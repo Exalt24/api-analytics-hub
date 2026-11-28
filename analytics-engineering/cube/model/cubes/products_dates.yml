@@ -1,0 +1,50 @@
+cubes:
+  - name: products
+    sql_table: analytics.dim_product
+    description: One row per product (dbt mart dim_product).
+    dimensions:
+      - name: product_id
+        sql: product_id
+        type: string
+        primary_key: true
+      - name: product_name
+        sql: product_name
+        type: string
+      - name: category
+        sql: category
+        type: string
+        description: apparel, home, outdoor or stationery.
+      - name: price_band
+        sql: price_band
+        type: string
+        description: low under $25, mid under $50, otherwise high, from the list price.
+    measures:
+      - name: product_count
+        type: count
+
+  - name: dates
+    sql_table: analytics.dim_date
+    description: One row per calendar day (dbt mart dim_date).
+    dimensions:
+      - name: date_day
+        sql: date_day
+        type: time
+        primary_key: true
+      - name: month_name
+        sql: month_name
+        type: string
+      - name: month_start
+        sql: month_start
+        type: time
+      - name: year_number
+        sql: year_number
+        type: number
+      - name: is_weekend
+        sql: is_weekend
+        type: boolean
+      - name: day_name
+        sql: day_name
+        type: string
+    measures:
+      - name: day_count
+        type: count

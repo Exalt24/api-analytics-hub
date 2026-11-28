@@ -1,0 +1,55 @@
+cubes:
+  # Grain: one ad account, campaign and day, the same as the dbt mart analytics.fct_ad_spend_daily.
+  - name: ad_spend
+    sql_table: analytics.fct_ad_spend_daily
+    description: One row per ad account, campaign and day. The ad platform's own sales figures, which are not the store's.
+
+    joins:
+      - name: dates
+        sql: "{CUBE}.date_day = {dates}.date_day"
+        relationship: many_to_one
+
+    dimensions:
+      - name: row_key
+        sql: "account_id || '|' || campaign_id || '|' || date_day"
+        type: string
+        primary_key: true
+      - name: campaign_id
+        sql: campaign_id
+        type: string
+      - name: campaign_name
+        sql: campaign_name
+        type: string
+      - name: date_day
+        sql: date_day
+        type: time
+
+    measures:
+      - name: spend
+        sql: "spend_cents / 100.0"
+        type: sum
+        format: currency
+        description: Ad spend in dollars.
+      - name: impressions
+        sql: impressions
+        type: sum
+      - name: clicks
+        sql: clicks
+        type: sum
+      - name: purchases
+        sql: purchases
+        type: sum
+        description: Purchases the AD PLATFORM claims. Not the store's orders.
+      - name: purchase_value
+        sql: "purchase_value_cents / 100.0"
+        type: sum
+        format: currency
+        description: Purchase value the ad platform claims, in dollars.
+      - name: roas
+        sql: "{purchase_value} / NULLIF({spend}, 0)"
+        type: number
+        description: Platform claimed purchase value divided by spend. It is a ratio of sums, so it is worked out after the sums, never averaged over days.
+      - name: click_through_rate
+        sql: "{clicks} * 1.0 / NULLIF({impressions}, 0)"
+        type: number
+        format: percent

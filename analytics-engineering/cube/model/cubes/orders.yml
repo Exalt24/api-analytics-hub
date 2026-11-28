@@ -1,0 +1,107 @@
+cubes:
+  # Grain: one order line, the same as the dbt mart analytics.fct_orders. Every measure below states what it counts, because the same word means different
+  # sums in different shops (see the metric definitions in docs/analytics-engineering.md and the NLQ report).
+  - name: orders
+    sql_table: analytics.fct_orders
+    description: One row per order line, with refunds spread over the lines of the order they were booked against.
+
+    joins:
+      - name: products
+        sql: "{CUBE}.product_id = {products}.product_id"
+        relationship: many_to_one
+      - name: dates
+        sql: "{CUBE}.order_date = {dates}.date_day"
+        relationship: many_to_one
+
+    dimensions:
+      - name: order_line_id
+        sql: order_line_id
+        type: string
+        primary_key: true
+      - name: order_id
+        sql: order_id
+        type: string
+      - name: customer_id
+        sql: customer_id
+        type: string
+      - name: order_date
+        sql: order_date
+        type: time
+        description: The calendar day the order was placed (UTC). Refunds are counted on this day too, not on the day they were paid out.
+      - name: channel
+        sql: channel
+        type: string
+        description: Where the order came from, one of paid_social, organic, email, direct.
+      - name: financial_status
+        sql: financial_status
+        type: string
+        description: paid, partially_refunded or refunded.
+      - name: customer_order_number
+        sql: customer_order_number
+        type: number
+      - name: is_first_order
+        sql: is_first_order_for_customer
+        type: boolean
+        description: True on every line of a customer's first order.
+
+    measures:
+      - name: order_lines
+        type: count
+        description: Order lines, not orders. An order with three products counts three.
+      - name: orders
+        sql: order_id
+        type: count_distinct
+        description: Distinct orders placed, refunded orders included.
+      - name: customers
+        sql: customer_id
+        type: count_distinct
+        description: Distinct customers who ordered in the period, new and returning.
+      - name: new_customers
+        sql: customer_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_first_order_for_customer"
+        description: Distinct customers whose first ever order falls in the period.
+      - name: units
+        sql: quantity
+        type: sum
+      - name: gross_revenue
+        sql: "line_gross_cents / 100.0"
+        type: sum
+        format: currency
+        description: Quantity times the price paid, in dollars, before refunds.
+      - name: refunds
+        sql: "allocated_refund_cents / 100.0"
+        type: sum
+        format: currency
+        description: Refunds in dollars, counted on the day of the ORDER they were booked against (the hub counts them on the day they were paid out).
+      - name: net_revenue
+        sql: "line_net_cents / 100.0"
+        type: sum
+        format: currency
+        description: Gross revenue minus refunds, in dollars.
+      - name: average_order_value
+        sql: "{gross_revenue} / NULLIF({orders}, 0)"
+        type: number
+        format: currency
+        description: Gross revenue divided by orders. Refunds are NOT taken off; see average_net_order_value.
+      - name: average_net_order_value
+        sql: "{net_revenue} / NULLIF({orders}, 0)"
+        type: number
+        format: currency
+        description: Net revenue divided by orders.
+      - name: refund_rate
+        sql: "{refunds} / NULLIF({gross_revenue}, 0)"
+        type: number
+        format: percent
+        description: Refunds as a share of gross revenue.
+
+    pre_aggregations:
+      # Additive measures only: a distinct count cannot be rolled up from a day grain without an approximate distinct count, which Postgres here does not have.
+      - name: daily_by_channel
+        measures: [orders.gross_revenue, orders.refunds, orders.net_revenue, orders.units, orders.order_lines]
+        dimensions: [orders.channel, orders.financial_status]
+        time_dimension: orders.order_date
+        granularity: day
+        refresh_key:
+          every: 1 hour

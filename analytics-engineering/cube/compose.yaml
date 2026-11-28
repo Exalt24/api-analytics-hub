@@ -1,0 +1,40 @@
+# Open source Cube against the dbt marts in the local Postgres warehouse (container ae-warehouse). Start it with:
+#   docker network create ae-net; docker network connect ae-net ae-warehouse
+#   docker compose -f analytics-engineering/cube/compose.yaml up -d
+# The API secret below is a throwaway value for this local container; nothing else uses it.
+services:
+  ae-cubestore:
+    container_name: ae-cubestore
+    image: cubejs/cubestore:v1.8.34
+    environment:
+      CUBESTORE_SERVER_NAME: ae-cubestore:10000
+      CUBESTORE_META_PORT: "9999"
+      CUBESTORE_WORKERS: ae-cubestore:10000
+    networks: [ae-net]
+
+  ae-cube:
+    container_name: ae-cube
+    image: cubejs/cube:v1.8.34
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      CUBEJS_DB_TYPE: postgres
+      CUBEJS_DB_HOST: ae-warehouse
+      CUBEJS_DB_PORT: "5432"
+      CUBEJS_DB_NAME: warehouse
+      CUBEJS_DB_USER: ae
+      CUBEJS_DB_PASS: ae
+      CUBEJS_API_SECRET: ae-local-throwaway-secret
+      CUBEJS_DEV_MODE: "false"
+      CUBEJS_CUBESTORE_HOST: ae-cubestore
+      CUBEJS_REFRESH_WORKER: "true"
+      CUBEJS_SCHEDULED_REFRESH_TIMER: "5"
+      CUBEJS_LOG_LEVEL: warn
+    depends_on: [ae-cubestore]
+    volumes:
+      - ./model:/cube/conf/model:ro
+    networks: [ae-net]
+
+networks:
+  ae-net:
+    external: true
