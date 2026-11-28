@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "_about": "The alert remediation rules table. The PowerShell runbook (Invoke-MspAlertRemediation) and the Python oracle in tests/msp_powershell_oracle.py both read THIS file, so a change here changes both. sourceType values are NinjaOne's own enum (docs/vendor-contract/ninjaone/ninjaone-openapi-devices-and-alerts-extract.txt); which source type means which fault, and every action below, are this table's choices and no vendor page states them.",
+  "priorityLevels": [
+    { "level": 1, "name": "Priority 1 - Critical", "id": 1 },
+    { "level": 2, "name": "Priority 2 - High", "id": 2 },
+    { "level": 3, "name": "Priority 3 - Normal", "id": 3 },
+    { "level": 4, "name": "Priority 4 - Low", "id": 4 }
+  ],
+  "severityLevel": { "CRITICAL": 1, "MAJOR": 2, "MODERATE": 3, "MINOR": 4, "NONE": 4 },
+  "defaultLevel": 3,
+  "failedAttemptEscalation": 1,
+  "verifyAttempts": 3,
+  "verifyDelaySeconds": 20,
+  "maxActionsPerRun": 25,
+  "defaultCompany": { "id": 5, "name": "Acme Co", "identifier": "ACME" },
+  "companies": {
+    "1": { "id": 5, "name": "Acme Co", "identifier": "ACME" },
+    "2": { "id": 6, "name": "Birch Dental", "identifier": "BIRCH" }
+  },
+  "rules": [
+    {
+      "id": "disk-space-low",
+      "sourceTypes": ["CONDITION_AGENT_DISK_FREE_SPACE", "CONDITION_AGENT_DISK_USAGE"],
+      "action": "clear-temp-files",
+      "risk": "low",
+      "nodeClasses": ["WINDOWS_SERVER", "WINDOWS_WORKSTATION"]
+    },
+    {
+      "id": "service-stopped",
+      "sourceTypes": ["CONDITION_WINDOWS_SERVICE_STATE_CHANGED"],
+      "action": "restart-service",
+      "risk": "low",
+      "nodeClasses": ["WINDOWS_SERVER", "WINDOWS_WORKSTATION"],
+      "serviceFromQuotes": true,
+      "serviceAllowlist": ["Spooler", "W32Time", "Dnscache", "BITS", "wuauserv"]
+    },
+    {
+      "id": "dns-drift",
+      "sourceTypes": ["CONDITION_DNS"],
+      "action": "reset-dns",
+      "risk": "low",
+      "nodeClasses": ["WINDOWS_SERVER", "WINDOWS_WORKSTATION"]
+    },
+    {
+      "id": "ntp-drift",
+      "sourceTypes": ["CONDITION_SCRIPT_RESULT"],
+      "textAnyOf": ["ntp", "time sync", "clock drift", "w32time"],
+      "action": "resync-time",
+      "risk": "low",
+      "nodeClasses": ["WINDOWS_SERVER", "WINDOWS_WORKSTATION"]
+    },
+    {
+      "id": "reboot-needed",
+      "sourceTypes": ["UI_MESSAGE_ACTION_REBOOT"],
+      "action": "reboot",
+      "risk": "high",
+      "nodeClasses": ["WINDOWS_SERVER", "WINDOWS_WORKSTATION"]
+    }
+  ]
+}

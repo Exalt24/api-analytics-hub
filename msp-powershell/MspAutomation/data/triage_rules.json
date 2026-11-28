@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "_about": "The ticket auto-triage rules. Invoke-MspTicketTriage (PowerShell) and the oracle in tests/msp_powershell_oracle.py both read THIS file. Keywords are lower case words; a keyword of several words matches only those words next to each other, ignoring case and punctuation. Every category, keyword, tier and shift below is this table's own choice: no vendor page states any of it.",
+  "priorityLevels": [
+    { "level": 1, "name": "Priority 1 - Critical", "id": 1 },
+    { "level": 2, "name": "Priority 2 - High", "id": 2 },
+    { "level": 3, "name": "Priority 3 - Normal", "id": 3 },
+    { "level": 4, "name": "Priority 4 - Low", "id": 4 }
+  ],
+  "categories": [
+    { "name": "Security", "route": "Security Desk", "basePriority": 3, "minLevel": 2,
+      "keywords": ["phishing", "ransomware", "malware", "virus", "suspicious login", "compromised", "breach", "spam wave"] },
+    { "name": "Network", "route": "NOC", "basePriority": 3,
+      "keywords": ["vpn", "wifi", "wi fi", "internet", "dns", "firewall", "switch", "router", "network", "latency"] },
+    { "name": "Email", "route": "Service Desk", "basePriority": 3,
+      "keywords": ["email", "outlook", "mailbox", "shared mailbox", "calendar", "distribution list"] },
+    { "name": "Access", "route": "Service Desk", "basePriority": 3,
+      "keywords": ["password", "locked out", "lockout", "mfa", "login", "account", "permissions", "access"] },
+    { "name": "Onboarding", "route": "Service Desk", "basePriority": 4,
+      "keywords": ["new hire", "new user", "onboarding", "offboarding", "terminated", "starting monday"] },
+    { "name": "Hardware", "route": "Field Services", "basePriority": 3,
+      "keywords": ["printer", "laptop", "monitor", "keyboard", "dock", "battery", "hard drive", "disk"] },
+    { "name": "Server", "route": "Infrastructure", "basePriority": 3,
+      "keywords": ["server", "backup", "hyper v", "vmware", "domain controller", "storage", "raid", "disk space"] },
+    { "name": "Software", "route": "Service Desk", "basePriority": 4,
+      "keywords": ["install", "license", "update", "excel", "teams", "office", "crash", "slow"] }
+  ],
+  "fallbackCategory": { "name": "General", "route": "Service Desk", "basePriority": 3 },
+  "urgentKeywords": ["down", "outage", "urgent", "all users", "cannot work", "production", "ceo", "asap"],
+  "urgentStep": 1,
+  "urgentMaxSteps": 2,
+  "calmKeywords": ["question", "when you can", "no rush", "how do i"],
+  "calmStep": 1,
+  "calmMaxSteps": 1,
+  "defaultTier": "silver",
+  "tierShift": { "platinum": -1, "gold": 0, "silver": 0, "bronze": 1 },
+  "clientTiers": {
+    "acme co": "platinum",
+    "birch dental": "gold",
+    "corner bakery": "bronze",
+    "delta freight": "silver"
+  },
+  "priorityDeskTiers": ["platinum"],
+  "priorityDeskMaxLevel": 2,
+  "priorityDeskRoute": "Priority Desk",
+  "boardIds": {
+    "Security Desk": 11, "NOC": 12, "Service Desk": 13, "Field Services": 14, "Infrastructure": 15, "Priority Desk": 16
+  }
+}

@@ -1,0 +1,82 @@
+name: MSP automation
+
+# The PowerShell module in msp-powershell/ (NinjaOne and ConnectWise REST helpers, the alert remediation runbook, ticket auto-triage) and the Entra Conditional Access and Intune baseline
+# checker in app/policy_baseline/. Two Linux jobs, only when their files change, never on a schedule; a newer run of the same branch cancels the old one. Each runs its tests and then its
+# mutation check, which breaks each guard one at a time and demands that a named test turn red. Nothing here talks to ConnectWise, NinjaOne, Microsoft Graph or a Windows machine: every
+# server is a stand-in written from the vendors' public documentation, and the real Windows executor of the runbook is not run (the runner is Linux).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "msp-powershell/**"
+      - "app/policy_baseline/**"
+      - "app/connectors/connectwise_fake.py"
+      - "app/connectors/ninjaone_fake.py"
+      - "app/connectors/fake_http.py"
+      - "scripts/policy_baseline.py"
+      - "tests/msp_standin_server.py"
+      - "tests/msp_powershell_oracle.py"
+      - "tests/test_connectwise_fake_writes.py"
+      - "tests/mutation_check_msp_powershell.py"
+      - "tests/mutation_check_policy_baseline.py"
+      - "tests/graph_policy_fake.py"
+      - "tests/policy_*.py"
+      - "tests/test_policy_*.py"
+      - "docs/policy-baseline/**"
+      - ".github/workflows/msp-automation.yml"
+  pull_request:
+    paths:
+      - "msp-powershell/**"
+      - "app/policy_baseline/**"
+      - "app/connectors/connectwise_fake.py"
+      - "app/connectors/ninjaone_fake.py"
+      - "app/connectors/fake_http.py"
+      - "scripts/policy_baseline.py"
+      - "tests/msp_standin_server.py"
+      - "tests/msp_powershell_oracle.py"
+      - "tests/test_connectwise_fake_writes.py"
+      - "tests/mutation_check_msp_powershell.py"
+      - "tests/mutation_check_policy_baseline.py"
+      - "tests/graph_policy_fake.py"
+      - "tests/policy_*.py"
+      - "tests/test_policy_*.py"
+      - "docs/policy-baseline/**"
+      - ".github/workflows/msp-automation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: msp-automation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  powershell:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Install Pester 5 and PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+          $PSVersionTable.PSVersion.ToString()
+      - name: The stand-in servers the module is tested against (ConnectWise writes, the connectors)
+        run: python -m pytest tests/test_connectwise_fake_writes.py tests/test_connectwise_connector.py tests/test_ninjaone_connector.py -q -rs
+      - name: PSScriptAnalyzer over the module and its tests
+        shell: pwsh
+        run: ./msp-powershell/Invoke-Analysis.ps1
+      - name: Pester 5 tests
+        shell: pwsh
+        run: ./msp-powershell/tests/Invoke-Tests.ps1
+      - name: Mutation check of the module
+        run: python tests/mutation_check_msp_powershell.py
+      - name: The mutation check left the source as it found it
+        run: git diff --exit-code
