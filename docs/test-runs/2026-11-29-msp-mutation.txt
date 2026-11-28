@@ -1,0 +1,321 @@
+The MSP mutation check, run on 2026-11-29 in a copy of the repository (the harness edits source in place), one target at a time:
+
+python tests/mutation_check_msp.py --only <target>
+
+=== connectwise ===
+baseline: green
+[ok]   company dropped from the Basic string: failed 75 test(s), including the expected one
+[ok]   clientId header dropped: failed 75 test(s), including the expected one
+[ok]   forward-only header dropped on the first page: failed 41 test(s), including the expected one
+[ok]   forward-only header dropped on the next pages: failed 39 test(s), including the expected one
+[ok]   forward-only header never built: failed 12 test(s), including the expected one
+[ok]   page size not asked for: failed 1 test(s), including the expected one
+[ok]   operator conditions dropped: failed 1 test(s), including the expected one
+[ok]   calls undercounted: failed 1 test(s), including the expected one
+[ok]   next host not checked: failed 3 test(s), including the expected one
+[ok]   next path prefix not checked: failed 2 test(s), including the expected one
+[ok]   next dotdot not checked: failed 1 test(s), including the expected one
+[ok]   loop not noticed: failed 1 test(s), including the expected one
+[ok]   duplicate record allowed: failed 1 test(s), including the expected one
+[ok]   list shape not checked: failed 1 test(s), including the expected one
+[ok]   cut body not refused: failed 1 test(s), including the expected one
+[ok]   record id type not checked: failed 1 test(s), including the expected one
+[ok]   dateEntered not required: failed 2 test(s), including the expected one
+[ok]   closedFlag type not checked: failed 1 test(s), including the expected one
+[ok]   closed without a closedDate allowed: failed 1 test(s), including the expected one
+[ok]   summary type not checked: failed 1 test(s), including the expected one
+[ok]   empty summary label changed: failed 1 test(s), including the expected one
+[ok]   board not required: failed 2 test(s), including the expected one
+[ok]   status not required: failed 1 test(s), including the expected one
+[ok]   member not required: failed 1 test(s), including the expected one
+[ok]   time entry ticket link dropped: failed 1 test(s), including the expected one
+[ok]   goal met exactly counted as missed: failed 1 test(s), including the expected one
+[ok]   open at the goal counted as missed: failed 1 test(s), including the expected one
+[ok]   closed time used instead of resolved: failed 29 test(s), including the expected one
+[ok]   time seconds undercounted: failed 38 test(s), including the expected one
+[ok]   closed counted on the opened day: failed 35 test(s), including the expected one
+[ok]   missed counted on the opened day: failed 37 test(s), including the expected one
+[ok]   refresh reads closed tickets too: failed 1 test(s), including the expected one
+[ok]   refresh answer for another ticket accepted: failed 1 test(s), including the expected one
+[ok]   refreshed ticket thrown away: failed 2 test(s), including the expected one
+[ok]   401 not revoked: failed 2 test(s), including the expected one
+[ok]   429 not retried: failed 3 test(s), including the expected one
+[ok]   retry-after ignored: failed 2 test(s), including the expected one
+[ok]   5xx not retried: failed 15 test(s), including the expected one
+[ok]   cursor ignored: failed 1 test(s), including the expected one
+[ok]   empty window allowed: failed 1 test(s), including the expected one
+[ok]   naive clock allowed: failed 1 test(s), including the expected one
+[ok]   credential presence not checked: failed 4 test(s), including the expected one
+[ok]   company id separators not checked: failed 2 test(s), including the expected one
+[ok]   public key colon not checked: failed 1 test(s), including the expected one
+[ok]   api path not required: failed 1 test(s), including the expected one
+
+source restored, suites green again
+mutants run 45: killed 45, survived 0, killed by the wrong test 0
+mutation control: PASS
+exit 0
+
+=== autotask ===
+baseline: green
+[ok]   zone lookup sends the credentials: failed 1 test(s), including the expected one
+[ok]   user name header dropped: failed 74 test(s), including the expected one
+[ok]   secret header dropped: failed 75 test(s), including the expected one
+[ok]   integration code header dropped: failed 74 test(s), including the expected one
+[ok]   content type dropped: failed 1 test(s), including the expected one
+[ok]   zone host not checked: failed 1 test(s), including the expected one
+[ok]   zone host suffix loosened: failed 1 test(s), including the expected one
+[ok]   loopback zone accepted from the real lookup: failed 1 test(s), including the expected one
+[ok]   zone path not checked: failed 1 test(s), including the expected one
+[ok]   zone user info and query allowed: failed 1 test(s), including the expected one
+[ok]   zone url missing allowed: failed 1 test(s), including the expected one
+[ok]   api address path not required: failed 1 test(s), including the expected one
+[ok]   next host not checked: failed 1 test(s), including the expected one
+[ok]   next path not checked: failed 1 test(s), including the expected one
+[ok]   next dotdot not checked: failed 1 test(s), including the expected one
+[ok]   next url not checked at all: failed 1 test(s), including the expected one
+[ok]   loop not noticed: failed 1 test(s), including the expected one
+[ok]   duplicate record allowed: failed 1 test(s), including the expected one
+[ok]   count not checked: failed 1 test(s), including the expected one
+[ok]   page size not checked: failed 1 test(s), including the expected one
+[ok]   answer shape not checked: failed 5 test(s), including the expected one
+[ok]   cut body not refused: failed 1 test(s), including the expected one
+[ok]   record id type not checked: failed 3 test(s), including the expected one
+[ok]   page size not asked for in the ticket query: failed 1 test(s), including the expected one
+[ok]   id left out of the fields: failed 69 test(s), including the expected one
+[ok]   rich text fields asked for: failed 1 test(s), including the expected one
+[ok]   goal day branch dropped: failed 6 test(s), including the expected one
+[ok]   open branch dropped: failed 1 test(s), including the expected one
+[ok]   window end inclusive: failed 1 test(s), including the expected one
+[ok]   window start exclusive: failed 1 test(s), including the expected one
+[ok]   time window start exclusive: failed 2 test(s), including the expected one
+[ok]   id chunk too large: failed 1 test(s), including the expected one
+[ok]   known tickets looked up again: failed 4 test(s), including the expected one
+[ok]   older tickets not kept as records: failed 1 test(s), including the expected one
+[ok]   threshold not checked before the queries: failed 44 test(s), including the expected one
+[ok]   headroom edge inclusive: failed 1 test(s), including the expected one
+[ok]   headroom never refused: failed 2 test(s), including the expected one
+[ok]   threshold answer not checked: failed 4 test(s), including the expected one
+[ok]   picklist list not checked: failed 1 test(s), including the expected one
+[ok]   picklist values not checked: failed 1 test(s), including the expected one
+[ok]   picklist value shape not checked: failed 1 test(s), including the expected one
+[ok]   picklist label not trimmed: failed 1 test(s), including the expected one
+[ok]   empty label shown as empty: failed 52 test(s), including the expected one
+[ok]   picklist number not checked: failed 2 test(s), including the expected one
+[ok]   status not required: failed 1 test(s), including the expected one
+[ok]   company id type not checked: failed 1 test(s), including the expected one
+[ok]   title type not checked: failed 1 test(s), including the expected one
+[ok]   blank title label changed: failed 1 test(s), including the expected one
+[ok]   createDate not required: failed 1 test(s), including the expected one
+[ok]   completion does not close: failed 52 test(s), including the expected one
+[ok]   ticket time zone assumption dropped: failed 93 test(s), including the expected one
+[ok]   time time zone assumption dropped: failed 64 test(s), including the expected one
+[ok]   hours field misread: failed 64 test(s), including the expected one
+[ok]   resource not required: failed 2 test(s), including the expected one
+[ok]   time ticket id type not checked: failed 1 test(s), including the expected one
+[ok]   time ticket link dropped: failed 2 test(s), including the expected one
+[ok]   goal met exactly counted as missed: failed 1 test(s), including the expected one
+[ok]   open at the goal counted as missed: failed 1 test(s), including the expected one
+[ok]   completed time used instead of resolved: failed 17 test(s), including the expected one
+[ok]   time seconds undercounted: suite HUNG, so the guard also stops an endless loop
+[ok]   completed counted on the opened day: failed 22 test(s), including the expected one
+[ok]   missed counted on the opened day: failed 21 test(s), including the expected one
+[ok]   401 not revoked: failed 2 test(s), including the expected one
+[ok]   429 not retried: failed 2 test(s), including the expected one
+[ok]   retry-after ignored: failed 2 test(s), including the expected one
+[ok]   5xx not retried: failed 19 test(s), including the expected one
+[ok]   cursor ignored: failed 1 test(s), including the expected one
+[ok]   empty window allowed: failed 1 test(s), including the expected one
+[ok]   naive clock allowed: failed 1 test(s), including the expected one
+[ok]   credential presence not checked: failed 2 test(s), including the expected one
+[ok]   user name shape not checked: failed 1 test(s), including the expected one
+[ok]   resolution field not checked: failed 1 test(s), including the expected one
+[ok]   verify answer not checked: failed 1 test(s), including the expected one
+
+source restored, suites green again
+mutants run 73: killed 73, survived 0, killed by the wrong test 0
+mutation control: PASS
+exit 0
+
+=== ninjaone ===
+baseline: green
+[ok]   grant type changed: failed 70 test(s), including the expected one
+[ok]   scope not asked for: failed 2 test(s), including the expected one
+[ok]   scope widened: failed 70 test(s), including the expected one
+[ok]   secret not sent: failed 70 test(s), including the expected one
+[ok]   invalid scope not read as a refusal: failed 1 test(s), including the expected one
+[ok]   oauth error word ignored: failed 2 test(s), including the expected one
+[ok]   token shape not checked: failed 5 test(s), including the expected one
+[ok]   bearer word case sensitive: failed 104 test(s), including the expected one
+[ok]   token lifetime not checked: failed 5 test(s), including the expected one
+[ok]   renewal point late: suite HUNG, so the guard also stops an endless loop
+[ok]   renewal point exclusive: failed 1 test(s), including the expected one
+[ok]   renewal margin removed: failed 1 test(s), including the expected one
+[ok]   token mint not locked: failed 1 test(s), including the expected one
+[ok]   renewal after a 401 not shared: failed 1 test(s), including the expected one
+[ok]   401 not noticed: failed 3 test(s), including the expected one
+[ok]   second 401 not an error: failed 1 test(s), including the expected one
+[ok]   bearer word dropped: failed 79 test(s), including the expected one
+[ok]   page size not asked for: failed 1 test(s), including the expected one
+[ok]   after not sent: failed 58 test(s), including the expected one
+[ok]   rising ids not checked: failed 2 test(s), including the expected one
+[ok]   device list shape not checked: failed 1 test(s), including the expected one
+[ok]   alert list shape not checked: failed 1 test(s), including the expected one
+[ok]   device id type not checked: failed 3 test(s), including the expected one
+[ok]   record id type not checked: failed 1 test(s), including the expected one
+[ok]   cut body not refused: failed 1 test(s), including the expected one
+[ok]   verify answer not checked: failed 1 test(s), including the expected one
+[ok]   offline type not checked: failed 2 test(s), including the expected one
+[ok]   organization type not checked: failed 1 test(s), including the expected one
+[ok]   device name fallback changed: failed 24 test(s), including the expected one
+[ok]   last contact always read: failed 112 test(s), including the expected one
+[ok]   unit not applied: failed 100 test(s), including the expected one
+[ok]   timestamp sanity bound removed: failed 4 test(s), including the expected one
+[ok]   timestamp overflow not refused: failed 2 test(s), including the expected one
+[ok]   alert uid not required: failed 2 test(s), including the expected one
+[ok]   alert device not required: failed 2 test(s), including the expected one
+[ok]   alert source type not required: failed 2 test(s), including the expected one
+[ok]   alert not an object accepted: failed 1 test(s), including the expected one
+[ok]   duplicate alert allowed: failed 1 test(s), including the expected one
+[ok]   device name from the alert dropped: failed 1 test(s), including the expected one
+[ok]   organization from the alert dropped: failed 1 test(s), including the expected one
+[ok]   severity dropped: failed 2 test(s), including the expected one
+[ok]   text not trimmed: failed 2 test(s), including the expected one
+[ok]   gauges written on the first day: failed 36 test(s), including the expected one
+[ok]   offline counted the wrong way: failed 42 test(s), including the expected one
+[ok]   devices undercounted: failed 43 test(s), including the expected one
+[ok]   alerts created miscounted: failed 38 test(s), including the expected one
+[ok]   429 not retried: failed 2 test(s), including the expected one
+[ok]   5xx not retried: failed 17 test(s), including the expected one
+[ok]   cursor ignored: failed 1 test(s), including the expected one
+[ok]   empty window allowed: failed 1 test(s), including the expected one
+[ok]   credential presence not checked: failed 2 test(s), including the expected one
+[ok]   timestamp unit not required: failed 2 test(s), including the expected one
+[ok]   page size not checked: failed 4 test(s), including the expected one
+
+source restored, suites green again
+mutants run 53: killed 53, survived 0, killed by the wrong test 0
+mutation control: PASS
+exit 0
+
+=== common ===
+baseline: green
+[ok]   hours rounded down: failed 123 test(s), including the expected one
+[ok]   hours upper bound removed: failed 2 test(s), including the expected one
+[ok]   negative hours allowed: failed 2 test(s), including the expected one
+[ok]   naive time accepted for a vendor that never says UTC: failed 2 test(s), including the expected one
+[ok]   offset sign ignored: failed 24 test(s), including the expected one
+[ok]   impossible offset allowed: failed 2 test(s), including the expected one
+[ok]   date shape not checked: failed 5 test(s), including the expected one
+[ok]   calendar check removed: failed 2 test(s), including the expected one
+[ok]   fraction of a second dropped: failed 1 test(s), including the expected one
+[ok]   non text date allowed: failed 4 test(s), including the expected one
+[ok]   plain http allowed to anywhere: failed 7 test(s), including the expected one
+[ok]   address user info allowed: failed 5 test(s), including the expected one
+[ok]   bare address path allowed: failed 2 test(s), including the expected one
+[ok]   address dotdot allowed: failed 1 test(s), including the expected one
+[ok]   window one day too long: failed 124 test(s), including the expected one
+
+source restored, suites green again
+mutants run 15: killed 15, survived 0, killed by the wrong test 0
+mutation control: PASS
+exit 0
+
+=== records ===
+baseline: green
+[ok]   instants kept in their own zone: suite HUNG, so the guard also stops an endless loop
+[ok]   resolved ticket still open: failed 3 test(s), including the expected one
+[ok]   closed date without closed allowed: failed 1 test(s), including the expected one
+
+source restored, suites green again
+mutants run 3: killed 3, survived 0, killed by the wrong test 0
+mutation control: PASS
+exit 0
+
+=== ledger ===
+baseline: green
+[ok]   merge accepts a repeated record: failed 2 test(s), including the expected one
+[ok]   merge as young as the youngest: failed 1 test(s), including the expected one
+[ok]   merge loses the header time: failed 11 test(s), including the expected one
+[ok]   version not checked: failed 1 test(s), including the expected one
+[ok]   header name not checked: failed 1 test(s), including the expected one
+[ok]   unknown field accepted: failed 1 test(s), including the expected one
+[ok]   missing field accepted: failed 1 test(s), including the expected one
+[ok]   duplicate read accepted: failed 1 test(s), including the expected one
+[ok]   header count not checked: failed 1 test(s), including the expected one
+[ok]   zone not required on read: failed 1 test(s), including the expected one
+[ok]   duplicate write accepted: failed 1 test(s), including the expected one
+[ok]   records not sorted: failed 1 test(s), including the expected one
+[ok]   header count wrong: failed 20 test(s), including the expected one
+[ok]   some dates not parsed: failed 16 test(s), including the expected one
+
+source restored, suites green again
+mutants run 14: killed 14, survived 0, killed by the wrong test 0
+mutation control: PASS
+exit 0
+
+=== analysis ===
+baseline: green
+[ok]   each digit its own mark: failed 67 test(s), including the expected one
+[ok]   title case kept: failed 67 test(s), including the expected one
+[ok]   number mark dropped: failed 68 test(s), including the expected one
+[ok]   empty title label dropped: failed 2 test(s), including the expected one
+[ok]   window end inclusive: failed 59 test(s), including the expected one
+[ok]   window start exclusive: failed 59 test(s), including the expected one
+[ok]   no company counted as a company: failed 12 test(s), including the expected one
+[ok]   repeats counted without the first: failed 62 test(s), including the expected one
+[ok]   issue type label dropped: failed 51 test(s), including the expected one
+[ok]   repeat percent of the wrong total: failed 20 test(s), including the expected one
+[ok]   drivers ranked by count first: failed 4 test(s), including the expected one
+[ok]   category share of the wrong total: failed 60 test(s), including the expected one
+[ok]   categories ranked by repeats first: failed 12 test(s), including the expected one
+[ok]   top not applied: failed 23 test(s), including the expected one
+[ok]   first ticket chosen by number: failed 29 test(s), including the expected one
+[ok]   top not checked: failed 7 test(s), including the expected one
+[ok]   empty window allowed: failed 3 test(s), including the expected one
+[ok]   window type not checked: failed 2 test(s), including the expected one
+[ok]   alert repeats miscounted: failed 60 test(s), including the expected one
+[ok]   alert share of the wrong total: failed 59 test(s), including the expected one
+[ok]   alert source label dropped: failed 56 test(s), including the expected one
+[ok]   alert sources ranked by name: failed 50 test(s), including the expected one
+[ok]   device list name ignored: failed 58 test(s), including the expected one
+[ok]   offline counted the wrong way: failed 48 test(s), including the expected one
+[ok]   noisy devices not ranked by sources: failed 25 test(s), including the expected one
+[ok]   as_of zone not checked: failed 1 test(s), including the expected one
+[ok]   closed at as_of still open: failed 1 test(s), including the expected one
+[ok]   finished later still open dropped: failed 50 test(s), including the expected one
+[ok]   goal at as_of breached: failed 6 test(s), including the expected one
+[ok]   goal at the horizon at risk: failed 8 test(s), including the expected one
+[ok]   horizon one hour long: failed 9 test(s), including the expected one
+[ok]   first response answered strictly before: failed 1 test(s), including the expected one
+[ok]   first response due now is overdue: failed 1 test(s), including the expected one
+[ok]   oldest is the youngest: failed 58 test(s), including the expected one
+[ok]   groups ranked by open first: failed 29 test(s), including the expected one
+[ok]   priority label dropped: failed 49 test(s), including the expected one
+[ok]   late counted at the goal: failed 1 test(s), including the expected one
+[ok]   finished outside the window counted: failed 59 test(s), including the expected one
+[ok]   late percent of the wrong total: failed 44 test(s), including the expected one
+[ok]   late percent with no goals: failed 5 test(s), including the expected one
+[ok]   flow ranked by volume: failed 16 test(s), including the expected one
+[ok]   idle categories listed: failed 8 test(s), including the expected one
+[ok]   horizon not checked: failed 2 test(s), including the expected one
+[ok]   tickets matched across vendors: failed 59 test(s), including the expected one
+[ok]   no ticket counted as unmatched: failed 54 test(s), including the expected one
+[ok]   mean taken per entry: failed 37 test(s), including the expected one
+[ok]   most time tie by entry order: failed 1 test(s), including the expected one
+[ok]   categories ranked by name: failed 37 test(s), including the expected one
+[ok]   entries outside the window counted: failed 60 test(s), including the expected one
+[ok]   total leaves out unplaced time: failed 58 test(s), including the expected one
+[ok]   entries miscounted: failed 57 test(s), including the expected one
+[ok]   technician tickets miscounted: failed 29 test(s), including the expected one
+[ok]   notes for absent vendors: failed 1 test(s), including the expected one
+[ok]   hours shown from the wrong remainder: failed 2 test(s), including the expected one
+[ok]   empty table not said: failed 1 test(s), including the expected one
+[ok]   no goal late line dropped: failed 3 test(s), including the expected one
+[ok]   time shown without its zone: failed 62 test(s), including the expected one
+
+source restored, suites green again
+mutants run 57: killed 57, survived 0, killed by the wrong test 0
+mutation control: PASS
+exit 0
+
+ALL TARGETS: 260 mutants run, 260 killed.
