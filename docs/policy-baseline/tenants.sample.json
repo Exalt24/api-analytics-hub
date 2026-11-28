@@ -1,0 +1,6 @@
+{
+  "tenants": [
+    { "name": "acme", "graph_url": "https://graph.microsoft.com", "token_env": "ACME_GRAPH_TOKEN" },
+    { "name": "birch-dental", "graph_url": "https://graph.microsoft.com", "token_env": "BIRCH_GRAPH_TOKEN" }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "break_glass": {
+    "users": ["c0ffee00-0000-0000-0000-000000000001"],
+    "groups": ["eedad040-3722-4bcb-bde5-bc7c857f4983"],
+    "roles": ["62e90394-69f5-4237-9190-012177145e10"]
+  },
+  "admin_roles": ["62e90394-69f5-4237-9190-012177145e10", "194ae4cb-b126-40b2-bd5b-6091b380977d"],
+  "allowed_exclusions": { "users": [], "groups": [], "roles": [] },
+  "conditional_access": ["mfa_for_admins", "block_legacy_auth", "require_compliant_device", "break_glass_excluded"],
+  "intune": {
+    "windows10": {
+      "passwordRequired": true,
+      "bitLockerEnabled": true,
+      "passwordMinimumLength": { "min": 8 },
+      "passwordMinutesOfInactivityBeforeLock": { "max": 15 }
+    }
+  }
+}

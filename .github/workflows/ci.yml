@@ -161,6 +161,8 @@ jobs:
       - run: python tests/mutation_check_salesforce.py --check-targets
       - run: python tests/mutation_check_harvest_graph.py --check-targets
       - run: python tests/mutation_check_msp.py --check-targets
+      - run: python tests/mutation_check_msp_powershell.py --check-targets
+      - run: python tests/mutation_check_policy_baseline.py --check-targets
       - run: python tests/mutation_check_inventory.py --check-targets
 
   # The web dashboard's own tests: strict TypeScript, ESLint with no explicit any, the Kysely layer against Postgres with row level security,

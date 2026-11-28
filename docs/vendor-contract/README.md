@@ -100,6 +100,7 @@ ConnectWise's own developer documentation needs a login that refuses a free mail
 | [connectwise/connectwise-developer-portal-not-retrieved.txt](connectwise/connectwise-developer-portal-not-retrieved.txt) | what was tried at developer.connectwise.com and what it answered |
 | [connectwise/connectwise-manage-openapi-extract.txt](connectwise/connectwise-manage-openapi-extract.txt) | an extract of the Manage OpenAPI file as kept in the open source connectwise-rest client (github.com/covenanttechnologysolutions/connectwise-rest, generator/manage-json/manage.json) |
 | [connectwise/connectwise-pagination-the-lazy-administrator.txt](connectwise/connectwise-pagination-the-lazy-administrator.txt) | a third party blog post showing real headers (thelazyadministrator.com, 2024-06-06) |
+| [connectwise/connectwise-manage-openapi-write-extract.txt](connectwise/connectwise-manage-openapi-write-extract.txt) | the three write calls the PowerShell module makes (create a ticket, patch it, add a note), from the same OpenAPI file; success statuses only, no error bodies |
 
 ### Autotask
 
@@ -131,3 +132,7 @@ NinjaOne's public API documentation (app.ninjarmm.com/apidocs and its beta site)
 | [ninjaone/ninjaone-oauth-client-credentials-flow.txt](ninjaone/ninjaone-oauth-client-credentials-flow.txt) | Client Credentials Flow (the token request and its answer) |
 | [ninjaone/ninjaone-oauth-overview.txt](ninjaone/ninjaone-oauth-overview.txt) | OAuth 2.0 Authorization Framework (endpoints and grant types) |
 | [ninjaone/ninjaone-api-oauth-token-configuration.txt](ninjaone/ninjaone-api-oauth-token-configuration.txt) | API OAuth Token Configuration (the scopes, the grant types; it contradicts itself on client credentials, see [MSP_SOURCES.md](../MSP_SOURCES.md#ninjaone-rmm)) |
+
+## Microsoft Graph policy pages
+
+The Conditional Access and Intune baseline checker is written from 14 Microsoft pages saved in [graph-policy/](graph-policy/README.md), which lists each page, what the checker takes from it and what the pages leave unstated. Nothing was run against a Microsoft tenant.

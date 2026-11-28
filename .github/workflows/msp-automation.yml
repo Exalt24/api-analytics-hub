@@ -80,3 +80,20 @@ jobs:
         run: python tests/mutation_check_msp_powershell.py
       - name: The mutation check left the source as it found it
         run: git diff --exit-code
+
+  policy-baseline:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Policy baseline (comparison against a brute force oracle, the Graph reader against a stand-in, the command line) and the doc links
+        run: python -m pytest tests/test_policy_baseline.py tests/test_policy_graph_client.py tests/test_policy_baseline_cli.py tests/test_doc_links.py tests/test_no_secrets_in_repo.py -q -rs
+      - name: Mutation check of the policy baseline
+        run: python tests/mutation_check_policy_baseline.py
+      - name: The mutation check left the source as it found it
+        run: git diff --exit-code
