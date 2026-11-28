@@ -148,7 +148,7 @@ mutations("cw_tickets", [
     ("404 on a ticket id thrown", [("if ($response.StatusCode -eq 404) { return }", "")],
      ["does not retry a 404"], "a missing ticket is nothing, not an error"),
     ("list shape not checked", [("if ($rows -isnot [array]) { throw 'ConnectWise answered the ticket list with something that is not a list.' }", "")],
-     ["follows forward-only paging"], "an object where a list belongs is a changed answer"),
+     ["answer that is not a list"], "an object where a list belongs is a changed answer"),
 ])
 mutations("cw_new", [
     ("summary length not limited", [("[ValidateLength(1, 100)]", "[ValidateLength(1, 1000)]")],
