@@ -1,4 +1,5 @@
 -- grain: one source (connection), metric and day, exactly as the hub stores it. Money stays in integer cents with its currency beside it.
+-- Left joins on purpose: an orphan row must stay visible so the relationships and not_null tests on it can fail, not be dropped by the join.
 select
     s.connection_id,
     c.platform,
@@ -11,5 +12,5 @@ select
     s.currency,
     s.synced_at
 from {{ source('hub', 'metric_snapshot') }} as s
-inner join {{ source('hub', 'platform_connection') }} as c on c.connection_id = s.connection_id
-inner join {{ source('hub', 'metric') }} as m on m.metric_key = s.metric_key
+left join {{ source('hub', 'platform_connection') }} as c on c.connection_id = s.connection_id
+left join {{ source('hub', 'metric') }} as m on m.metric_key = s.metric_key

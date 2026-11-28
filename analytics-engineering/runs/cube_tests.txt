@@ -1,0 +1,14 @@
+rootdir: C:\Projects\Professional\Projects\Apps\api-analytics-hub\analytics-engineering
+plugins: anyio-4.16.0, platformdirs-4.14.9
+collecting ... collected 8 items
+
+cube/test_cube_api.py::test_totals_match_plain_sql PASSED                [ 12%]
+cube/test_cube_api.py::test_net_revenue_by_channel_matches_plain_sql PASSED [ 25%]
+cube/test_cube_api.py::test_monthly_new_customers_and_orders_match_plain_sql PASSED [ 37%]
+cube/test_cube_api.py::test_join_to_products_net_revenue_by_category PASSED [ 50%]
+cube/test_cube_api.py::test_average_order_value_is_gross_not_net PASSED  [ 62%]
+cube/test_cube_api.py::test_ad_spend_and_roas_match_plain_sql PASSED     [ 75%]
+cube/test_cube_api.py::test_preaggregation_is_used_and_gives_the_same_answer PASSED [ 87%]
+cube/test_cube_api.py::test_the_semantic_layer_describes_its_measures PASSED [100%]
+
+============================== 8 passed in 0.47s ==============================
