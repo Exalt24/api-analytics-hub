@@ -1,10 +1,10 @@
 --- metadata ingest (postgres), exit 0
-/home/airflow/.local/lib/python3.12/site-packages/metadata/ingestion/source/database/postgres/models.py:29: UserWarning: Field name "schema" in "PostgresStoredProcedure" shadows an attribute in parent "BaseModel"
+<ingestion container home>/.local/lib/python3.12/site-packages/metadata/ingestion/source/database/postgres/models.py:29: UserWarning: Field name "schema" in "PostgresStoredProcedure" shadows an attribute in parent "BaseModel"
   class PostgresStoredProcedure(BaseModel):
 [2026-11-28 21:35:51] WARNING  {metadata.Utils:utils:506} - Neither 'total_exec_time' nor 'total_time' found in pg_stat_statements. Defaulting to 'total_exec_time'.
 [2026-11-28 21:35:51] WARNING  {metadata.Metadata:test_connections:236} - You might be missing metadata in: GetQueries due to None
 --- metadata ingest (dbt), exit 0
-/home/airflow/.local/lib/python3.12/site-packages/metadata/ingestion/source/database/postgres/models.py:29: UserWarning: Field name "schema" in "PostgresStoredProcedure" shadows an attribute in parent "BaseModel"
+<ingestion container home>/.local/lib/python3.12/site-packages/metadata/ingestion/source/database/postgres/models.py:29: UserWarning: Field name "schema" in "PostgresStoredProcedure" shadows an attribute in parent "BaseModel"
   class PostgresStoredProcedure(BaseModel):
 [2026-11-28 21:35:58] WARNING  {metadata.Ingestion:metadata:315} - Unable to ingest owner from DBT since no user or team was found with name ae
 [2026-11-28 21:35:59] WARNING  {metadata.Ingestion:metadata:315} - Unable to ingest owner from DBT since no user or team was found with name ae

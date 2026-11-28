@@ -1,4 +1,4 @@
-rootdir: C:\Projects\Professional\Projects\Apps\api-analytics-hub\analytics-engineering
+rootdir: <repository>/analytics-engineering
 plugins: anyio-4.16.0, platformdirs-4.14.9
 collecting ... collected 8 items
 
