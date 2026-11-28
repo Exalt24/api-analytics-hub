@@ -167,6 +167,12 @@ A Next.js proxy reads the Host header and rewrites a one label subdomain to an i
 
 ---
 
+## Analytics engineering
+
+`analytics-engineering/`: a dbt Core project (4 marts, 66 tests) run on Postgres and BigQuery's free sandbox, a Cube semantic layer, a local model answering 32 questions with Cube queries (85 of 96 trials right), a reconciliation that catches a planted variance, an OpenMetadata glossary, a Looker Studio report and Slack alerts, on invented data. [Results and limits](docs/analytics-engineering.md).
+
+---
+
 ## Testing
 
 ```bash

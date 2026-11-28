@@ -1,0 +1,67 @@
+name: Analytics engineering
+
+# The dbt project, the reconciliation, the alerts and the offline tests of analytics-engineering/, on Linux against a Postgres service. It runs only when that folder or this
+# file changes. It does not start Cube, OpenMetadata, BigQuery or Ollama (see docs/analytics-engineering.md) and does not run the eight minute dbt mutation check.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "analytics-engineering/**"
+      - "powerbi/data/**"
+      - "powerbi/export_data.py"
+      - ".github/workflows/analytics-engineering.yml"
+  pull_request:
+    paths:
+      - "analytics-engineering/**"
+      - "powerbi/data/**"
+      - "powerbi/export_data.py"
+      - ".github/workflows/analytics-engineering.yml"
+
+concurrency:
+  group: analytics-engineering-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dbt:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ae
+          POSTGRES_PASSWORD: ae
+          POSTGRES_DB: warehouse
+        ports:
+          - 5441:5432
+        options: >-
+          --health-cmd "pg_isready -U ae -d warehouse"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      # the scripts look for dbt in this folder's own venv, the same place as on a laptop
+      - name: Install dbt and the test tools into the project venv
+        run: |
+          python -m venv analytics-engineering/dbt/.venv
+          analytics-engineering/dbt/.venv/bin/pip install --quiet dbt-core==1.12.7 dbt-postgres==1.11.0 psycopg2-binary pytest
+      - name: The invented rows still match their formulas
+        run: python analytics-engineering/data/generate_raw.py --check
+      - name: Load the raw tables
+        run: analytics-engineering/dbt/.venv/bin/python analytics-engineering/data/load_warehouse.py postgres
+      - name: dbt source freshness and build (models and 66 tests)
+        working-directory: analytics-engineering/dbt
+        run: |
+          .venv/bin/dbt source freshness --profiles-dir .
+          .venv/bin/dbt build --profiles-dir .
+      - name: Reconciliation, alerts, glossary and NLQ tests, and the reconciliation guard's mutation check
+        env:
+          AE_REQUIRE_SERVICES: "1"
+        run: |
+          analytics-engineering/dbt/.venv/bin/python -m pytest analytics-engineering/reconcile analytics-engineering/alerts analytics-engineering/openmetadata/test_glossary.py::test_every_term_is_well_formed_without_a_server analytics-engineering/openmetadata/test_glossary.py::test_the_terms_agree_with_the_cube_model -q
+          analytics-engineering/dbt/.venv/bin/python -m pytest analytics-engineering/nlq/test_harness.py -q -k "not oracle"
+          analytics-engineering/dbt/.venv/bin/python analytics-engineering/reconcile/mutation_check.py
