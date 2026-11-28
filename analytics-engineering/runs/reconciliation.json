@@ -1,0 +1,450 @@
+{
+ "findings": [
+  {
+   "figure": "orders",
+   "period": "2026-05",
+   "report": 952,
+   "mart": 952,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "orders",
+   "period": "2026-06",
+   "report": 1017,
+   "mart": 1017,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "orders",
+   "period": "2026-07",
+   "report": 1133,
+   "mart": 1133,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "orders",
+   "period": "2026-08",
+   "report": 1197,
+   "mart": 1197,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "orders",
+   "period": "2026-09",
+   "report": 1254,
+   "mart": 1254,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "orders",
+   "period": "2026-10",
+   "report": 1358,
+   "mart": 1358,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "orders",
+   "period": "whole period",
+   "report": 6911,
+   "mart": 6911,
+   "grain": "total",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "gross sales",
+   "period": "2026-05",
+   "report": 4274650,
+   "mart": 4274650,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "gross sales",
+   "period": "2026-06",
+   "report": 4684900,
+   "mart": 4684900,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "gross sales",
+   "period": "2026-07",
+   "report": 5328400,
+   "mart": 5328400,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "gross sales",
+   "period": "2026-08",
+   "report": 5754900,
+   "mart": 5754900,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "gross sales",
+   "period": "2026-09",
+   "report": 6156750,
+   "mart": 6156750,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "gross sales",
+   "period": "2026-10",
+   "report": 6814950,
+   "mart": 6814950,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "gross sales",
+   "period": "whole period",
+   "report": 33014550,
+   "mart": 33014550,
+   "grain": "total",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "refunds",
+   "period": "2026-05",
+   "report": 44000,
+   "mart": 50091,
+   "grain": "month",
+   "difference": 6091,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($440.00 in 2026-05); the marts count it on the day of the order it belongs to ($500.91 for orders placed in 2026-05). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "refunds",
+   "period": "2026-06",
+   "report": 31500,
+   "mart": 37967,
+   "grain": "month",
+   "difference": 6467,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($315.00 in 2026-06); the marts count it on the day of the order it belongs to ($379.67 for orders placed in 2026-06). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "refunds",
+   "period": "2026-07",
+   "report": 35000,
+   "mart": 34942,
+   "grain": "month",
+   "difference": -58,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($350.00 in 2026-07); the marts count it on the day of the order it belongs to ($349.42 for orders placed in 2026-07). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "refunds",
+   "period": "2026-08",
+   "report": 40500,
+   "mart": 28000,
+   "grain": "month",
+   "difference": -12500,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($405.00 in 2026-08); the marts count it on the day of the order it belongs to ($280.00 for orders placed in 2026-08). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "refunds",
+   "period": "2026-09",
+   "report": 25500,
+   "mart": 42906,
+   "grain": "month",
+   "difference": 17406,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($255.00 in 2026-09); the marts count it on the day of the order it belongs to ($429.06 for orders placed in 2026-09). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "refunds",
+   "period": "2026-10",
+   "report": 35000,
+   "mart": 17594,
+   "grain": "month",
+   "difference": -17406,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($350.00 in 2026-10); the marts count it on the day of the order it belongs to ($175.94 for orders placed in 2026-10). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "refunds",
+   "period": "whole period",
+   "report": 211500,
+   "mart": 211500,
+   "grain": "total",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "net sales",
+   "period": "2026-05",
+   "report": 4230650,
+   "mart": 4224559,
+   "grain": "month",
+   "difference": -6091,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($440.00 in 2026-05); the marts count it on the day of the order it belongs to ($500.91 for orders placed in 2026-05). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "net sales",
+   "period": "2026-06",
+   "report": 4653400,
+   "mart": 4646933,
+   "grain": "month",
+   "difference": -6467,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($315.00 in 2026-06); the marts count it on the day of the order it belongs to ($379.67 for orders placed in 2026-06). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "net sales",
+   "period": "2026-07",
+   "report": 5293400,
+   "mart": 5293458,
+   "grain": "month",
+   "difference": 58,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($350.00 in 2026-07); the marts count it on the day of the order it belongs to ($349.42 for orders placed in 2026-07). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "net sales",
+   "period": "2026-08",
+   "report": 5714400,
+   "mart": 5726900,
+   "grain": "month",
+   "difference": 12500,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($405.00 in 2026-08); the marts count it on the day of the order it belongs to ($280.00 for orders placed in 2026-08). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "net sales",
+   "period": "2026-09",
+   "report": 6131250,
+   "mart": 6113844,
+   "grain": "month",
+   "difference": -17406,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($255.00 in 2026-09); the marts count it on the day of the order it belongs to ($429.06 for orders placed in 2026-09). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "net sales",
+   "period": "2026-10",
+   "report": 6779950,
+   "mart": 6797356,
+   "grain": "month",
+   "difference": 17406,
+   "status": "EXPLAINED",
+   "why": "refund timing. The report counts a refund on the day the money went back ($350.00 in 2026-10); the marts count it on the day of the order it belongs to ($175.94 for orders placed in 2026-10). The gap is exactly the difference between those two, worked out from the raw refunds"
+  },
+  {
+   "figure": "net sales",
+   "period": "whole period",
+   "report": 32803050,
+   "mart": 32803050,
+   "grain": "total",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad spend",
+   "period": "2026-05",
+   "report": 225450,
+   "mart": 225450,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad spend",
+   "period": "2026-06",
+   "report": 230050,
+   "mart": 230050,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad spend",
+   "period": "2026-07",
+   "report": 247560,
+   "mart": 247560,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad spend",
+   "period": "2026-08",
+   "report": 255170,
+   "mart": 255170,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad spend",
+   "period": "2026-09",
+   "report": 258450,
+   "mart": 258450,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad spend",
+   "period": "2026-10",
+   "report": 274480,
+   "mart": 274480,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad spend",
+   "period": "whole period",
+   "report": 1491160,
+   "mart": 1491160,
+   "grain": "total",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad purchase value",
+   "period": "2026-05",
+   "report": 205000,
+   "mart": 205000,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad purchase value",
+   "period": "2026-06",
+   "report": 460034,
+   "mart": 460034,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad purchase value",
+   "period": "2026-07",
+   "report": 243300,
+   "mart": 243300,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad purchase value",
+   "period": "2026-08",
+   "report": 514334,
+   "mart": 514334,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad purchase value",
+   "period": "2026-09",
+   "report": 548634,
+   "mart": 548634,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad purchase value",
+   "period": "2026-10",
+   "report": 291800,
+   "mart": 291800,
+   "grain": "month",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  },
+  {
+   "figure": "ad purchase value",
+   "period": "whole period",
+   "report": 2263102,
+   "mart": 2263102,
+   "grain": "total",
+   "difference": 0,
+   "status": "MATCH",
+   "why": ""
+  }
+ ],
+ "overclaims": [
+  {
+   "day": "2026-06-10",
+   "report": 91234,
+   "mart": 91234,
+   "status": "MATCH",
+   "why": "",
+   "difference": 0
+  },
+  {
+   "day": "2026-08-04",
+   "report": 91234,
+   "mart": 91678,
+   "status": "EXPLAINED",
+   "why": "the same refund timing effect on that day ($4.44)",
+   "difference": 444
+  },
+  {
+   "day": "2026-09-28",
+   "report": 91234,
+   "mart": 91234,
+   "status": "MATCH",
+   "why": "",
+   "difference": 0
+  }
+ ]
+}
