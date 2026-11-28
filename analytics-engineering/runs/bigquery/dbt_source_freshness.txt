@@ -1,0 +1,79 @@
+Core:
+  - installed: 1.12.7
+  - latest:    1.12.7 - Up to date!
+
+Plugins:
+21:01:04  Running with dbt=1.12.7
+21:01:05  Registered adapter: bigquery=1.12.4
+21:01:05  Unable to do partial parsing because config vars, config profile, or config target have changed
+21:01:05  Unable to do partial parsing because profile has changed
+21:01:05  Unable to do partial parsing because a project dependency has been added
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[0].tables[1]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[0].tables[1]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[0].tables[2]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[0].tables[2]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[0].tables[3]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[0].tables[3]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[0]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[0]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `loaded_at_field` as a top-level property of `sources[0]` in file
+`models\staging\_sources.yml`. The `loaded_at_field` top-level property should
+be moved into the `config` of `sources[0]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[1].tables[1]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[1].tables[1]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[1].tables[2]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[1].tables[2]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[1].tables[3]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[1].tables[3]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[1].tables[4]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[1].tables[4]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[1]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[1]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `loaded_at_field` as a top-level property of `sources[1]` in file
+`models\staging\_sources.yml`. The `loaded_at_field` top-level property should
+be moved into the `config` of `sources[1]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `freshness` as a top-level property of `sources[2]` in file
+`models\staging\_sources.yml`. The `freshness` top-level property should be
+moved into the `config` of `sources[2]`.
+21:01:05  [WARNING][PropertyMovedToConfigDeprecation]: Deprecated functionality
+Found `loaded_at_field` as a top-level property of `sources[2]` in file
+`models\staging\_sources.yml`. The `loaded_at_field` top-level property should
+be moved into the `config` of `sources[2]`.
+21:01:06  Found 11 models, 66 data tests, 10 sources, 584 macros
+21:01:06  
+21:01:06  Concurrency: 4 threads (target='bq_token')
+21:01:06  
+21:01:07  Pulling freshness from warehouse metadata tables for 0 sources
+21:01:07  1 of 3 START freshness of ads.ads_campaign_daily ............................... [RUN]
+21:01:07  3 of 3 START freshness of shop.orders .......................................... [RUN]
+21:01:07  2 of 3 START freshness of hub.metric_snapshot .................................. [RUN]
+21:01:09  2 of 3 PASS freshness of hub.metric_snapshot ................................... [PASS in 2.05s]
+21:01:09  3 of 3 PASS freshness of shop.orders ........................................... [PASS in 2.06s]
+21:01:09  1 of 3 PASS freshness of ads.ads_campaign_daily ................................ [PASS in 2.28s]
+21:01:09  
+21:01:09  Finished running 3 sources in 0 hours 0 minutes and 3.27 seconds (3.27s).
+21:01:09  Done.
+21:01:09  [WARNING][DeprecationsSummary]: Deprecated functionality
+Summary of encountered deprecations:
+- PropertyMovedToConfigDeprecation: 13 occurrences

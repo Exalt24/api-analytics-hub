@@ -31,3 +31,13 @@ ae:
       location: US
       threads: 4
       job_execution_timeout_seconds: 300
+    # the same BigQuery project signed in with a short lived access token (gcloud auth print-access-token), for a machine with no application default credentials
+    bq_token:
+      type: bigquery
+      method: oauth-secrets
+      token: "{{ env_var('AE_BQ_ACCESS_TOKEN', '') }}"
+      project: "{{ env_var('AE_BQ_PROJECT', 'unset') }}"
+      dataset: "{{ env_var('AE_BQ_DATASET', 'ae_analytics') }}"
+      location: US
+      threads: 4
+      job_execution_timeout_seconds: 300

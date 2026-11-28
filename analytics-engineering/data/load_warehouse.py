@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,7 +70,13 @@ def load_postgres(dsn: str, schema: str, synced_at: str) -> dict[str, int]:
 def load_bigquery(project: str, dataset: str, synced_at: str, location: str) -> dict[str, int]:
     from google.cloud import bigquery
 
-    client = bigquery.Client(project=project)
+    token = os.environ.get("AE_BQ_ACCESS_TOKEN")  # a short lived token from `gcloud auth print-access-token`; otherwise the default credentials are used
+    if token:
+        from google.oauth2.credentials import Credentials
+
+        client = bigquery.Client(project=project, credentials=Credentials(token))
+    else:
+        client = bigquery.Client(project=project)
     client.delete_dataset(f"{project}.{dataset}", delete_contents=True, not_found_ok=True)
     ds = bigquery.Dataset(f"{project}.{dataset}")
     ds.location = location
