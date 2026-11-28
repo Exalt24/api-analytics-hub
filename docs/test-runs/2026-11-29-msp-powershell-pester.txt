@@ -1,0 +1,25 @@
+The MspAutomation Pester 5 tests and PSScriptAnalyzer, run on 2026-11-29 on Windows (PowerShell 7.7.0, Pester 5.7.1, PSScriptAnalyzer 1.25.0, Python 3.13), one file at a time and then all together.
+The Windows only refusal test (a platform that is not Windows) is skipped on Windows; the Linux job in CI runs it.
+
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Module.Tests.ps1
+Pester 5.7.1: passed 57, failed 0, skipped 0, not run 0
+
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Clients.Tests.ps1
+Pester 5.7.1: passed 50, failed 0, skipped 0, not run 0
+
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Remediation.Tests.ps1
+Pester 5.7.1: passed 55, failed 0, skipped 0, not run 0
+
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Triage.Tests.ps1
+Pester 5.7.1: passed 41, failed 0, skipped 0, not run 0
+
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/WindowsAction.Tests.ps1
+Pester 5.7.1: passed 5, failed 0, skipped 1, not run 0
+
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1
+Pester 5.7.1: passed 208, failed 0, skipped 1, not run 0
+
+pwsh -NoProfile -File msp-powershell/Invoke-Analysis.ps1
+PSScriptAnalyzer 1.25.0: 0 finding(s) over 27 file(s), 0 analyzer retry(ies)
+
+On the Linux runner (GitHub Actions run 46201757183, commit c920d52): Pester 5.7.1 passed 208, failed 0, skipped 1 (the Windows only test); PSScriptAnalyzer 1.25.0: 0 findings over 27 files.

@@ -173,6 +173,14 @@ A Next.js proxy reads the Host header and rewrites a one label subdomain to an i
 
 ---
 
+## MSP automation: a PowerShell module and an Entra policy baseline
+
+`msp-powershell/MspAutomation` is a PowerShell 7 module: NinjaOne and ConnectWise REST helpers (OAuth client credentials, Basic plus clientId, retry on 429 and 5xx), an alert remediation runbook that decides from a rules table, runs an injected executor and opens or updates a ConnectWise ticket only when the alert did not clear, and ticket auto-triage. 208 Pester tests (25 seeded remediation worlds and 25 triage worlds checked against a Python oracle), PSScriptAnalyzer clean, 79 guards broken on purpose. Written from the vendors' public documentation and tested against a stand-in server written from the same pages, never a live tenant; the Windows executor is written but only its refusals run ([docs/msp.md](docs/msp.md#the-powershell-module)).
+
+`app/policy_baseline/` reads Conditional Access and Intune compliance policies from Microsoft Graph and reports drift from a baseline file per tenant: MFA for admins, legacy authentication blocked, a compliant device required, a break glass exclusion on every enabled policy that could lock the accounts out, report-only versus enabled. Written from 14 saved Microsoft pages (with a note of what they leave unstated) and tested against a stand-in Graph server, never a live tenant: 107 tests, 300 seeded tenants against a brute force oracle, 62 guards broken on purpose ([docs/msp.md](docs/msp.md#entra-conditional-access-and-intune-baseline)).
+
+---
+
 ## Testing
 
 ```bash
@@ -182,6 +190,9 @@ python tests/mutation_check_jobs.py       # the job pipeline's guards, run in a 
 python tests/mutation_check_inventory.py  # 114 inventory guards, each broken on purpose; use a copy
 python tests/mutation_check_fulfillment.py  # 182 portal guards (bank debit, invoices, roles, fulfilment); use a copy
 python tests/mutation_check_msp.py         # the MSP connectors, records, ledger and backlog analysis: every guard broken on purpose; use a copy
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1   # 208 Pester tests of the PowerShell module
+python tests/mutation_check_msp_powershell.py   # 79 module guards, each broken on purpose; use a copy
+python tests/mutation_check_policy_baseline.py  # 62 policy baseline guards, each broken on purpose; use a copy
 python live_check.py                      # against the real store
 cd web && npm test                        # 240 tests, 11 need the S3 stand-in ([docs/web-reports.md](docs/web-reports.md))
 cd web && npm run build && npx playwright test    # 21 browser tests in Chromium, Firefox and WebKit

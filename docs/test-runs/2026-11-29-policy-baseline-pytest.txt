@@ -1,0 +1,7 @@
+The policy baseline and ConnectWise write route tests, run on 2026-11-29 on Windows (Python 3.13):
+
+python -m pytest tests/test_policy_baseline.py tests/test_policy_graph_client.py tests/test_policy_baseline_cli.py -q -rs
+107 passed, 1 warning in 10.20s
+
+python -m pytest tests/test_connectwise_fake_writes.py tests/test_connectwise_connector.py tests/test_ninjaone_connector.py -q -rs
+275 passed, 1 warning in 14.93s

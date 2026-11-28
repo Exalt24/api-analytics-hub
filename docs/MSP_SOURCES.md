@@ -77,3 +77,19 @@ No ConnectWise, Autotask or NinjaOne account is held and none was used. All thre
 **The limits.** UNSTATED by every saved page: a rate limit, a 429, a `Retry-After`. The connector paces nothing and retries a 429 or a 5xx with a bound, as for ConnectWise.
 
 **What the NinjaOne stand-in invents.** The 401 for a refused client and the 400 for a wrong grant or scope; the form encoding of the token request; the token's shape; whether a 429 carries `Retry-After`; the unit of every timestamp (a test sets it); and the page cap a test sets.
+
+## The PowerShell module's calls (ConnectWise writes, NinjaOne alerts)
+
+`msp-powershell/MspAutomation` ([docs/msp.md](msp.md#the-powershell-module)) reads NinjaOne's active alerts and writes three ConnectWise calls. The NinjaOne alert list is the page already described above (`GET /v2/alerts`, enum of `sourceType`, `severity` as NONE, MINOR, MODERATE, MAJOR, CRITICAL; the module signs in with the `monitoring` scope, which NinjaOne describes as read only, so it cannot change a device).
+
+- [connectwise-manage-openapi-write-extract.txt](vendor-contract/connectwise/connectwise-manage-openapi-write-extract.txt): the three write calls, made by a script from the same Manage OpenAPI file as the read extract (an open source client library's copy, not ConnectWise's own page): `POST /service/tickets` (the `Ticket` schema, which requires `summary` and `company`, caps `summary` at 100 characters and marks `initialDescription` "Only available for POST"), `PATCH /service/tickets/{id}` (a list of `PatchOperation` objects with `op`, `path` and `value`, the value typed `object`) and `POST /service/tickets/{id}/notes` (the `ServiceNote` schema with `text`, `internalAnalysisFlag` and `detailDescriptionFlag`). It gives the success statuses 201, 200 and 201.
+
+**UNSTATED by the file:** any error status or body for these calls, the JSON Patch path grammar (the module uses `replace` on `/priority` and `/board` with an object value naming an `id`, which is its own choice), the priority and board ids of a real tenant (they are the tenant's own; the rules files carry a table and the stand-in uses 1 to 4), what a note does to a ticket's status, a rate limit, and whether `initialDescription` becomes the first note (the stand-in makes it one; the file only says it is accepted on POST).
+
+**What the extended ConnectWise stand-in invents for the writes.** A 415 unless the content type is `application/json`; a 400 with `{"code": "InvalidObject"}` for a body it cannot use; the patch operations it accepts (`replace` and `add`, on `/priority`, `/status`, `/board`, `/type`, `/team` and `/owner`, each with an object value naming an `id`); that a priority id must be one of its table; that `initialDescription` becomes the first note; and that a patch applies all or nothing. Real ConnectWise may differ on every one.
+
+**What the module itself decides, which no page states:** which NinjaOne `sourceType` is a disk, a service, DNS or time fault (the rules table: `CONDITION_AGENT_DISK_FREE_SPACE` and `CONDITION_AGENT_DISK_USAGE`, `CONDITION_WINDOWS_SERVICE_STATE_CHANGED`, `CONDITION_DNS`, `CONDITION_SCRIPT_RESULT` with a time word in its name or subject; the enum values are NinjaOne's, the mapping is not), the four actions, the service allowlist, the ticket categories, keywords, tiers and priority shifts of the triage rules, and the marker `[NJ <first 8 characters of the alert uid>]` that a ticket's summary starts with so a later run finds it.
+
+## Microsoft Graph policy pages (Conditional Access and Intune baseline)
+
+The pages, what the checker takes from them, what they leave unstated and what the stand-in invents are in [vendor-contract/graph-policy/README.md](vendor-contract/graph-policy/README.md) (14 pages, each saved with its address). No Microsoft tenant was used and nothing signs in to one.
