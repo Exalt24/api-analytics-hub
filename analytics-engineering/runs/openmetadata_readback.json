@@ -1,0 +1,231 @@
+{
+ "glossary": {
+  "displayName": "Analytics metrics",
+  "name": "AnalyticsMetrics",
+  "termCount": 15
+ },
+ "tables": {
+  "dim_date": {
+   "columnTerms": {},
+   "tableTerms": [
+    "CalendarDay"
+   ]
+  },
+  "dim_product": {
+   "columnTerms": {
+    "net_cents": [
+     "NetRevenue"
+    ]
+   },
+   "tableTerms": [
+    "Product"
+   ]
+  },
+  "fct_ad_spend_daily": {
+   "columnTerms": {
+    "roas_1d": [
+     "Roas"
+    ],
+    "roas_7d": [
+     "Roas"
+    ],
+    "spend_7d_cents": [
+     "RollingSevenDay"
+    ],
+    "spend_cents": [
+     "AdSpend"
+    ]
+   },
+   "tableTerms": []
+  },
+  "fct_orders": {
+   "columnTerms": {
+    "allocated_refund_cents": [
+     "Refunds"
+    ],
+    "customer_order_number": [
+     "ReturningOrder"
+    ],
+    "is_first_order_for_customer": [
+     "NewCustomer"
+    ],
+    "line_gross_cents": [
+     "GrossRevenue"
+    ],
+    "line_net_cents": [
+     "NetRevenue"
+    ],
+    "order_date": [
+     "RefundTiming"
+    ]
+   },
+   "tableTerms": [
+    "OrderLine"
+   ]
+  }
+ },
+ "terms": {
+  "AdSpend": {
+   "description": "Money spent on advertising by the ad platform's own report, in dollars (stored as integer cents), one row per account, campaign and day.",
+   "displayName": "Ad spend",
+   "relatedTerms": [
+    "Roas"
+   ],
+   "synonyms": [
+    "Ad cost"
+   ],
+   "usageCount": 1
+  },
+  "AverageOrderValue": {
+   "description": "Gross revenue divided by orders. Refunds are not taken off; average net order value is net revenue divided by orders.",
+   "displayName": "Average order value",
+   "relatedTerms": [
+    "GrossRevenue",
+    "Order"
+   ],
+   "synonyms": [
+    "AOV"
+   ],
+   "usageCount": 0
+  },
+  "CalendarDay": {
+   "description": "One row per day from the first to the last day the hub has a figure for, with no gaps (dim_date).",
+   "displayName": "Calendar day",
+   "relatedTerms": [],
+   "synonyms": [],
+   "usageCount": 1
+  },
+  "GrossRevenue": {
+   "description": "Quantity times the price paid, summed, in dollars (stored as integer cents), before any refund. The hub calls this gross_sales.",
+   "displayName": "Gross revenue",
+   "relatedTerms": [
+    "AverageOrderValue",
+    "NetRevenue",
+    "RefundRate",
+    "Refunds"
+   ],
+   "synonyms": [
+    "Gross sales"
+   ],
+   "usageCount": 1
+  },
+  "NetRevenue": {
+   "description": "Gross revenue minus refunds. When a report says just revenue, this is what it means. The marts and the hub's report agree on the total and differ by month because of RefundTiming.",
+   "displayName": "Net revenue",
+   "relatedTerms": [
+    "GrossRevenue",
+    "RefundTiming",
+    "Refunds"
+   ],
+   "synonyms": [
+    "Net sales",
+    "Revenue"
+   ],
+   "usageCount": 2
+  },
+  "NewCustomer": {
+   "description": "A customer on the day of their first ever order. True on every line of that first order (is_first_order_for_customer). Counting distinct customers who ordered in a month also counts returning ones; this does not.",
+   "displayName": "New customer",
+   "relatedTerms": [
+    "ReturningOrder"
+   ],
+   "synonyms": [
+    "First time customer"
+   ],
+   "usageCount": 1
+  },
+  "Order": {
+   "description": "One purchase by one customer, made of one or more order lines. Counted as distinct order ids, refunded orders included.",
+   "displayName": "Order",
+   "relatedTerms": [
+    "AverageOrderValue",
+    "OrderLine"
+   ],
+   "synonyms": [
+    "Purchase"
+   ],
+   "usageCount": 0
+  },
+  "OrderLine": {
+   "description": "One product on one order. The grain of fct_orders: an order with three products is three order lines.",
+   "displayName": "Order line",
+   "relatedTerms": [
+    "Order"
+   ],
+   "synonyms": [],
+   "usageCount": 1
+  },
+  "Product": {
+   "description": "One product in the catalogue, with its sales to date and its rank by net revenue inside its category (dim_product).",
+   "displayName": "Product",
+   "relatedTerms": [],
+   "synonyms": [
+    "SKU"
+   ],
+   "usageCount": 1
+  },
+  "RefundRate": {
+   "description": "Refunds divided by gross revenue, a ratio of two sums for the period asked about, never an average of daily rates.",
+   "displayName": "Refund rate",
+   "relatedTerms": [
+    "GrossRevenue",
+    "Refunds"
+   ],
+   "synonyms": [],
+   "usageCount": 0
+  },
+  "RefundTiming": {
+   "description": "The reason mart refunds and net revenue differ from the hub's report month by month: the report books a refund when it was paid out, the marts book it on the order's day. Over the whole period the two are equal.",
+   "displayName": "Refund timing",
+   "relatedTerms": [
+    "NetRevenue",
+    "Refunds"
+   ],
+   "synonyms": [],
+   "usageCount": 1
+  },
+  "Refunds": {
+   "description": "Money returned to customers. In the marts a refund is counted on the day of the ORDER it belongs to and spread over that order's lines in proportion to line value; the hub's own report counts it on the day it was paid out (see RefundTiming).",
+   "displayName": "Refunds",
+   "relatedTerms": [
+    "GrossRevenue",
+    "NetRevenue",
+    "RefundRate",
+    "RefundTiming"
+   ],
+   "synonyms": [
+    "Returns"
+   ],
+   "usageCount": 1
+  },
+  "ReturningOrder": {
+   "description": "Any order after the customer's first, that is an order whose lines have is_first_order_for_customer false.",
+   "displayName": "Returning order",
+   "relatedTerms": [
+    "NewCustomer"
+   ],
+   "synonyms": [],
+   "usageCount": 1
+  },
+  "Roas": {
+   "description": "Purchase value the AD PLATFORM claims divided by ad spend. It is the platform's own number, not the store's net revenue, and the platform can claim more than the store sold.",
+   "displayName": "Return on ad spend",
+   "relatedTerms": [
+    "AdSpend"
+   ],
+   "synonyms": [
+    "ROAS"
+   ],
+   "usageCount": 2
+  },
+  "RollingSevenDay": {
+   "description": "A sum over the six days before a day plus the day itself, per campaign, over a calendar with no gaps (a day without delivery counts as zero).",
+   "displayName": "Rolling seven day figure",
+   "relatedTerms": [],
+   "synonyms": [
+    "7 day rolling"
+   ],
+   "usageCount": 1
+  }
+ }
+}

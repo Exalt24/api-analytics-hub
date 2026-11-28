@@ -1,0 +1,8 @@
+docker stats --no-stream, OpenMetadata 2.1.1 quickstart (server, ingestion, MySQL, Elasticsearch) idle after the glossary run, 2026-11-29:
+ae-om-ingestion 1.48GiB / 15.62GiB cpu 1.71%
+ae-om-server 1.228GiB / 15.62GiB cpu 1.30%
+ae-om-mysql 748.7MiB / 15.62GiB cpu 2.38%
+ae-om-elasticsearch 1.761GiB / 15.62GiB cpu 0.83%
+
+Docker Desktop VM memory limit: 16771043328 bytes
+host free MB now: 26673 of 63094
