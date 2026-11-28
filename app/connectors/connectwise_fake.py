@@ -8,10 +8,15 @@ developer portal needs a login and refuses a free mailbox address at registratio
   * Forward-only paging when the request carries `pagination-type: forward-only`: records in id order, `pageSize`, a `pageId` that acts "like an additional condition of Id > pageId"
     (the blog's words), and a `Link: <url>; rel="next"` header while more remain. Without that header: navigable paging by `page`, with `rel="next"` and `rel="last"`.
   * 429 with a `Retry-After` header once `throttle_after` requests have been answered.
+  * WRITES, added for the PowerShell module (msp-powershell/): `POST /service/tickets`, `PATCH /service/tickets/{id}` and `POST /service/tickets/{id}/notes`. The saved OpenAPI extract for these
+    (docs/vendor-contract/connectwise/connectwise-manage-openapi-write-extract.txt) gives the three routes, the Ticket and ServiceNote fields, that a ticket needs `summary` and `company`,
+    and that a PATCH body is a list of `{op, path, value}` objects whose `value` is typed `object`; its success statuses are 201, 200 and 201. It gives no error status or body and no path grammar.
 
 Its own choices, UNVERIFIED against ConnectWise and written down in docs/MSP_SOURCES.md: the 401 for a wrong key or a missing `clientId` (third party sources say 401, no saved page does),
 the `Retry-After` on a 429 (no saved page says ConnectWise sends one), the shape of `/system/info`, the page cap a test sets, and the `conditions` parameter, which it records and
-IGNORES (the grammar is on no saved page, so it implements none).
+IGNORES (the grammar is on no saved page, so it implements none). For the writes it invents: 415 unless the request is `application/json`, 400 with `{"code": "InvalidObject"}` for a body it cannot
+use, the JSON Patch ops it accepts (`replace` and `add`, on `/priority`, `/status`, `/board`, `/type`, `/team` and `/owner`, each with an object value naming an `id`), that a priority id
+must be one of `priorities`, and that `initialDescription` becomes the ticket's first note. Real ConnectWise may differ on every one of these.
 """
 from __future__ import annotations
 
@@ -46,6 +51,12 @@ class FakeConnectWise(FakeHTTP):
         self.next_override: str | None = None
         #: Set to send `Link` on the last page too, naming the first page again (a changed cursor that loops).
         self.loop_back = False
+        #: The priority ids a write may name: id -> name (the stand-in's own table; a real tenant's ids are its own).
+        self.priorities: dict[int, str] = {1: "Priority 1 - Critical", 2: "Priority 2 - High", 3: "Priority 3 - Normal", 4: "Priority 4 - Low"}
+        #: Notes by ticket id, in the order written.
+        self.notes: dict[int, list[dict[str, Any]]] = {}
+        #: Every write the stand-in accepted, as (method, route, body), for a test to read.
+        self.writes: list[tuple[str, str, Any]] = []
 
     @property
     def api_url(self) -> str:
@@ -88,7 +99,7 @@ class FakeConnectWise(FakeHTTP):
     # ------------------------------------------------------------------ routing
 
     def answer(self, seen: Seen) -> Answer:
-        if seen.method != "GET":
+        if seen.method not in ("GET", "POST", "PATCH"):
             return 405, {}, {"code": "MethodNotAllowed", "message": "method not allowed"}
         if seen.headers.get("authorization") != "Basic " + self.basic or seen.headers.get("clientid") != self.client_id:
             return 401, {}, {"code": "Unauthorized", "message": "Unauthorized"}
@@ -101,6 +112,8 @@ class FakeConnectWise(FakeHTTP):
         if not path.startswith(self.api_path + "/"):
             return 404, {}, {"code": "NotFound", "message": "not found"}
         route = path[len(self.api_path):]
+        if seen.method != "GET":
+            return self._write(route, seen)
         if route == "/system/info":
             return 200, {}, {"version": "v2026.1.1", "isCloud": True, "serverTimeZone": "Eastern Standard Time"}
         if route == "/service/tickets":
@@ -144,3 +157,89 @@ class FakeConnectWise(FakeHTTP):
             links.append('<%s?%s>; rel="last"' % (base, urlencode({"pageSize": size, "page": last})))
         headers = {"Link": ", ".join(links)} if links else {}
         return 200, headers, json.dumps(chunk, cls=DecimalJSON).encode("utf-8")
+
+    # ------------------------------------------------------------------ writes
+
+    def _bad(self, message: str) -> Answer:
+        return 400, {}, {"code": "InvalidObject", "message": message}
+
+    def _write(self, route: str, seen: Seen) -> Answer:
+        if not seen.headers.get("content-type", "").lower().startswith("application/json"):
+            return 415, {}, {"code": "UnsupportedMediaType", "message": "send application/json"}
+        try:
+            body = json.loads(seen.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return self._bad("body is not JSON")
+        if seen.method == "POST" and route == "/service/tickets":
+            return self._create(body)
+        parts = route.strip("/").split("/")
+        if len(parts) >= 3 and parts[:2] == ["service", "tickets"] and parts[2].isdigit():
+            ticket = next((r for r in self.tickets if r["id"] == int(parts[2])), None)
+            if ticket is None:
+                return 404, {}, {"code": "NotFound", "message": "ticket not found"}
+            if seen.method == "PATCH" and len(parts) == 3:
+                return self._patch(ticket, body)
+            if seen.method == "POST" and len(parts) == 4 and parts[3] == "notes":
+                return self._note(ticket, body)
+        return 404, {}, {"code": "NotFound", "message": "not found"}
+
+    def _next_id(self) -> int:
+        ids = [r["id"] for r in self.tickets] + [n["id"] for notes in self.notes.values() for n in notes]
+        return max(ids + [1000]) + 1
+
+    def _create(self, body: Any) -> Answer:
+        if not isinstance(body, dict):
+            return self._bad("a ticket is an object")
+        summary, company = body.get("summary"), body.get("company")
+        if not isinstance(summary, str) or not summary.strip() or len(summary) > 100:
+            return self._bad("summary is required, at most 100 characters")
+        if not isinstance(company, dict) or not isinstance(company.get("id"), int) or isinstance(company.get("id"), bool):
+            return self._bad("company is required and names an id")
+        priority = body.get("priority")
+        if priority is not None and (not isinstance(priority, dict) or priority.get("id") not in self.priorities):
+            return self._bad("priority names an id this tenant does not have")
+        board = body.get("board")
+        row = self.add_ticket(self._next_id(), datetime.now(timezone.utc), summary=summary.strip(), board=board.get("name", "Service Board") if isinstance(board, dict) else "Service Board",
+                              ttype=None, priority=None, company=str(company.get("name") or "Acme Co"))
+        row["priority"] = None if priority is None else {"id": priority["id"], "name": self.priorities[priority["id"]], "sort": priority["id"]}
+        row["company"] = {"id": company["id"], "identifier": str(company.get("identifier") or "ACME"), "name": str(company.get("name") or "Acme Co")}
+        initial = body.get("initialDescription")
+        if isinstance(initial, str) and initial.strip():
+            self._add_note(row["id"], initial, detail=True, internal=False)
+        self.writes.append(("POST", "/service/tickets", body))
+        return 201, {}, json.dumps(row, cls=DecimalJSON).encode("utf-8")
+
+    def _patch(self, ticket: dict[str, Any], body: Any) -> Answer:
+        if not isinstance(body, list) or not body:
+            return self._bad("a patch is a non empty list of operations")
+        refs = {"/priority": "priority", "/status": "status", "/board": "board", "/type": "type", "/team": "team", "/owner": "owner"}
+        staged: list[tuple[str, dict[str, Any]]] = []
+        for op in body:
+            if not isinstance(op, dict) or op.get("op") not in ("replace", "add") or op.get("path") not in refs:
+                return self._bad("operation not supported by this stand-in")
+            value = op.get("value")
+            if not isinstance(value, dict) or not isinstance(value.get("id"), int) or isinstance(value.get("id"), bool):
+                return self._bad("value must be an object naming an id")
+            if op["path"] == "/priority":
+                if value["id"] not in self.priorities:
+                    return self._bad("priority names an id this tenant does not have")
+                value = {"id": value["id"], "name": self.priorities[value["id"]], "sort": value["id"]}
+            staged.append((refs[op["path"]], value))
+        for key, value in staged:
+            ticket[key] = value
+        ticket["_info"] = {**ticket.get("_info", {}), "lastUpdated": iso(datetime.now(timezone.utc))}
+        self.writes.append(("PATCH", "/service/tickets/%d" % ticket["id"], body))
+        return 200, {}, json.dumps(ticket, cls=DecimalJSON).encode("utf-8")
+
+    def _add_note(self, tid: int, text: str, *, detail: bool, internal: bool) -> dict[str, Any]:
+        note = {"id": self._next_id(), "ticketId": tid, "text": text, "detailDescriptionFlag": detail, "internalAnalysisFlag": internal, "resolutionFlag": False,
+                "_info": {"dateEntered": iso(datetime.now(timezone.utc))}}
+        self.notes.setdefault(tid, []).append(note)
+        return note
+
+    def _note(self, ticket: dict[str, Any], body: Any) -> Answer:
+        if not isinstance(body, dict) or not isinstance(body.get("text"), str) or not body["text"].strip():
+            return self._bad("text is required")
+        note = self._add_note(ticket["id"], body["text"], detail=bool(body.get("detailDescriptionFlag")), internal=bool(body.get("internalAnalysisFlag")))
+        self.writes.append(("POST", "/service/tickets/%d/notes" % ticket["id"], body))
+        return 201, {}, note

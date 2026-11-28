@@ -1,0 +1,80 @@
+URL: https://github.com/covenanttechnologysolutions/connectwise-rest/blob/master/generator/manage-json/manage.json
+WHAT THIS IS: the three WRITE calls the PowerShell module (msp-powershell/) makes, read from the same ConnectWise Manage OpenAPI file as connectwise-manage-openapi-extract.txt (an open source
+client library's copy, NOT a page of developer.connectwise.com, which needs a login). Made by a script from the file; nothing was added.
+FETCHED: 2026-11-29 (raw file from GitHub, 7,793,777 bytes)
+
+The file gives the success status of each call (201, 200, 201), and states NO error status or body, no JSON Patch path grammar for a PATCH and no rate limit.
+
+POST /service/tickets  (postServiceTickets)  summary: Post Ticket
+  header clientId | string | required
+  request body: ticket | {"$ref": "#/components/schemas/Ticket"}
+  responses: {"201": "Ticket"}
+
+PATCH /service/tickets/{id}  (patchServiceTicketsById)  summary: Patch Ticket
+  path id | integer | required
+  header clientId | string | required
+  request body: List of PatchOperation | {"type": "array", "items": {"$ref": "#/components/schemas/PatchOperation"}}
+  responses: {"200": "Ticket"}
+
+POST /service/tickets/{parentId}/notes  (postServiceTicketsByParentIdNotes)  summary: Post ServiceNote
+  path parentId | integer | required
+  header clientId | string | required
+  request body: serviceNote | {"$ref": "#/components/schemas/ServiceNote"}
+  responses: {"201": "ServiceNote"}
+
+PatchOperation: {"type": "object", "properties": {"op": {"type": "string"}, "path": {"type": "string"}, "value": {"type": "object"}}}
+
+schema Ticket | required: ['summary', 'company']
+  id | integer | 
+  summary | string |  Max length: 100;
+  board | BoardReference | 
+  status | ServiceStatusReference | 
+  company | CompanyReference | 
+  contact | ContactReference | 
+  type | ServiceTypeReference | 
+  team | ServiceTeamReference | 
+  owner | MemberReference | 
+  priority | PriorityReference | 
+  source | ServiceSourceReference | 
+  severity | string |  Required On Updates;
+  impact | string |  Required On Updates;
+  initialDescription | string | Only available for POST, will not be returned in the response.
+  processNotifications | boolean | Can be set to false to skip notification processing when adding or updating a ticket (Defaults to True).
+
+schema ServiceNote | required: None
+  id | integer | 
+  ticketId | integer | 
+  text | string | 
+  htmlContent | string | 
+  detailDescriptionFlag | boolean | 
+  internalAnalysisFlag | boolean | 
+  resolutionFlag | boolean | 
+  issueFlag | boolean | 
+  member | MemberReference | 
+  contact | ContactReference | 
+  customerUpdatedFlag | boolean | 
+  processNotifications | boolean | 
+  dateCreated | string | 
+  createdBy | string | 
+  internalFlag | boolean | 
+  externalFlag | boolean | 
+  sentimentScore | number | 
+  _info | object | 
+
+schema PriorityReference | required: None
+  id | integer | 
+  name | string | 
+  sort | integer | 
+  level | string | 
+  _info | object | 
+
+schema BoardReference | required: None
+  id | integer | 
+  name | string | 
+  _info | object | 
+
+schema CompanyReference | required: None
+  id | integer | 
+  identifier | string | 
+  name | string | 
+  _info | object | 
