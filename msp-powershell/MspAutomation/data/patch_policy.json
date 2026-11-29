@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "_about": "The patch approval policy, maintenance windows and blackouts. Invoke-MspPatchOrchestration, Resolve-MspPatchDecision and Test-MspMaintenanceWindow (PowerShell) and the Python oracle in tests/msp_powershell_oracle.py both read THIS file. NinjaOne's saved API file has no route that approves or rejects a patch and none that reads a patch policy, so approval here is a GATE the module applies to what NinjaOne has already approved: it starts an apply only when every patch NinjaOne lists as APPROVED is one this policy allows. The patch type and severity words are the stand-in's own (the file leaves them open); a tenant replaces them with the values its own patch lists carry. The tiers, windows, blackouts and rules are this file's choices.",
+  "verifyAttempts": 3,
+  "verifyDelaySeconds": 30,
+  "setMaintenanceMode": true,
+  "maintenanceDisabledFeatures": ["ALERTS"],
+  "pendingStatuses": ["PENDING", "APPROVED", "FAILED"],
+  "defaultTier": "bronze",
+  "clientTiers": { "1": "platinum", "2": "gold", "3": "silver" },
+  "tiers": {
+    "platinum": { "windows": [ { "days": ["Sat"], "start": "01:00", "end": "05:00", "utcOffsetMinutes": 480 } ] },
+    "gold": { "windows": [ { "days": ["Tue", "Thu"], "start": "22:00", "end": "02:00", "utcOffsetMinutes": -300 } ] },
+    "silver": { "windows": [ { "days": ["Sun"], "start": "02:00", "end": "06:00", "utcOffsetMinutes": 0 } ] },
+    "bronze": { "windows": [ { "days": ["Sat", "Sun"], "start": "00:00", "end": "12:00", "utcOffsetMinutes": 0 } ] }
+  },
+  "blackouts": [
+    { "tiers": ["platinum", "gold"], "from": "2026-12-20", "to": "2027-01-03", "utcOffsetMinutes": 0, "reason": "year end change freeze" },
+    { "tiers": ["*"], "from": "2026-12-24", "to": "2026-12-26", "utcOffsetMinutes": 0, "reason": "holiday" }
+  ],
+  "approval": {
+    "os": {
+      "blocked": [ { "types": ["PREVIEW_UPDATES"] } ],
+      "hold": [ { "types": ["FEATURE_PACKS", "DRIVERS"] }, { "severities": ["UNKNOWN"] } ],
+      "auto": [
+        { "types": ["SECURITY_UPDATES", "CRITICAL_UPDATES"], "severities": ["CRITICAL", "IMPORTANT", "MODERATE"] },
+        { "types": ["DEFINITION_UPDATES"] }
+      ]
+    },
+    "software": {
+      "blocked": [],
+      "hold": [ { "severities": ["UNKNOWN"] } ],
+      "auto": [ { "types": ["PATCH"], "severities": ["CRITICAL", "HIGH"] } ]
+    }
+  },
+  "ticket": {
+    "marker": "NJP",
+    "priorityId": 2,
+    "defaultCompany": { "id": 5, "name": "Acme Co", "identifier": "ACME" },
+    "companies": {
+      "1": { "id": 5, "name": "Acme Co", "identifier": "ACME" },
+      "2": { "id": 6, "name": "Birch Dental", "identifier": "BIRCH" }
+    }
+  }
+}

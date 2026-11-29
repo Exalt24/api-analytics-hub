@@ -3,6 +3,10 @@
 
     python tests/msp_powershell_oracle.py triage      world.json     -> JSON, one answer per ticket
     python tests/msp_powershell_oracle.py remediate   world.json     -> JSON, the outcome per alert and the ticket set that must exist afterwards
+    python tests/msp_powershell_oracle.py onboard | offboard | undo-offboard   world.json    -> the user lifecycle (tests/msp_oracle_lifecycle.py)
+    python tests/msp_powershell_oracle.py window | patch      world.json     -> maintenance windows and patch orchestration (tests/msp_oracle_patch.py)
+    python tests/msp_powershell_oracle.py inventory           world.json     -> inventory drift and its fix (tests/msp_oracle_inventory.py)
+    python tests/msp_powershell_oracle.py report              world.json     -> the automation report over a run log (tests/msp_oracle_report.py)
 
 It reads the SAME rules files as the module (msp-powershell/MspAutomation/data/*.json) and shares no code with it. Where the module uses a regular expression or a joined string, this does
 the plain thing instead: it walks characters, compares token slices and scans every rule in turn. A disagreement is therefore a real difference in behaviour, not a shared mistake.
@@ -199,16 +203,32 @@ def remediate(rules: dict, world: dict) -> dict:
     return {"results": results, "tickets": final, "actionsRun": ran}
 
 
+KINDS = ("triage", "remediate", "onboard", "offboard", "undo-offboard", "window", "patch", "inventory", "report")
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 3 or argv[1] not in ("triage", "remediate"):
+    if len(argv) != 3 or argv[1] not in KINDS:
         print(__doc__)
         return 2
     world = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     if argv[1] == "triage":
         rules = load("triage")
         out = [triage(rules, t) for t in world["tickets"]]
-    else:
+    elif argv[1] == "remediate":
         out = remediate(load("remediation"), world)
+    elif argv[1] in ("onboard", "offboard", "undo-offboard"):
+        import msp_oracle_lifecycle as lifecycle
+        out = {"onboard": lifecycle.onboard, "offboard": lifecycle.offboard, "undo-offboard": lifecycle.undo_offboarding}[argv[1]](world)
+    elif argv[1] in ("window", "patch"):
+        import msp_oracle_patch as patching
+        out = {"window": patching.windows, "patch": patching.orchestrate}[argv[1]](world)
+    elif argv[1] == "inventory":
+        import msp_oracle_inventory as inventory
+        out = inventory.compare(world)
+    else:
+        import msp_oracle_report as report
+        out = report.build(world)
     print(json.dumps(out))
     return 0
 

@@ -68,6 +68,8 @@ class FakeConnectWise(FakeHTTP):
         self.configurations: list[dict[str, Any]] = []
         self.config_types: dict[int, str] = {1: "Server", 2: "Workstation", 3: "Network device"}
         self.config_statuses: dict[int, str] = {1: "Active", 2: "Inactive"}
+        #: Configuration ids whose PATCH is answered 200 and then does not take effect: the knob that proves the inventory function trusts a read back, not an answer.
+        self.lossy_config_patches: set[int] = set()
 
     @property
     def api_url(self) -> str:
@@ -346,8 +348,9 @@ class FakeConnectWise(FakeHTTP):
                 staged.append((key, ref))
             else:
                 return self._bad("path not supported by this stand-in")
-        for key, value in staged:
-            config[key] = value
+        if config["id"] not in self.lossy_config_patches:
+            for key, value in staged:
+                config[key] = value
         config["_info"] = {**config.get("_info", {}), "lastUpdated": iso(datetime.now(timezone.utc))}
         self.writes.append(("PATCH", "/company/configurations/%d" % config["id"], body))
         return 200, {}, json.dumps(config, cls=DecimalJSON).encode("utf-8")

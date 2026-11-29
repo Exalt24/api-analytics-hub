@@ -17,7 +17,7 @@ Describe 'MspAutomation module' {
     It 'has a manifest that passes Test-ModuleManifest and asks for PowerShell 7' {
         $m = Test-ModuleManifest -Path $script:manifestPath
         $m.PowerShellVersion | Should -Be '7.0'
-        $m.Version.ToString() | Should -Be '0.1.0'
+        $m.Version.ToString() | Should -Be '0.2.0'
     }
     It 'exports exactly the functions the manifest lists, and no private helper' {
         $actual = @((Get-Module MspAutomation).ExportedFunctions.Keys | Sort-Object)
@@ -66,12 +66,17 @@ Describe 'WhatIf and Confirm' {
     It '<name> supports -WhatIf and -Confirm' -ForEach @(
         @{ name = 'New-ConnectWiseTicket' }, @{ name = 'Update-ConnectWiseTicket' }, @{ name = 'Add-ConnectWiseTicketNote' }
         @{ name = 'Invoke-MspAlertRemediation' }, @{ name = 'Invoke-MspWindowsAction' }, @{ name = 'Invoke-MspTicketTriage' }
+        @{ name = 'Invoke-MspUserOnboarding' }, @{ name = 'Invoke-MspUserOffboarding' }, @{ name = 'Undo-MspUserOnboarding' }, @{ name = 'Undo-MspUserOffboarding' }
+        @{ name = 'Invoke-MspPatchOrchestration' }, @{ name = 'Undo-MspPatchMaintenance' }, @{ name = 'Set-NinjaDeviceMaintenance' }, @{ name = 'Clear-NinjaDeviceMaintenance' }
+        @{ name = 'New-ConnectWiseConfiguration' }, @{ name = 'Update-ConnectWiseConfiguration' }, @{ name = 'Compare-MspInventory' }, @{ name = 'Undo-MspInventoryFix' }
     ) {
         (Get-Command $name).Parameters.Keys | Should -Contain 'WhatIf'
         (Get-Command $name).Parameters.Keys | Should -Contain 'Confirm'
     }
     It '<name> only reads, so it has neither (positive control for the check above)' -ForEach @(
         @{ name = 'Get-NinjaAlert' }, @{ name = 'Get-ConnectWiseTicket' }, @{ name = 'Resolve-MspRemediationAction' }, @{ name = 'Connect-NinjaOne' }
+        @{ name = 'Connect-MspGraph' }, @{ name = 'Get-MspGraphUser' }, @{ name = 'Get-NinjaDevice' }, @{ name = 'Get-NinjaDevicePatch' }, @{ name = 'Test-MspMaintenanceWindow' }
+        @{ name = 'Resolve-MspPatchDecision' }, @{ name = 'Get-ConnectWiseConfiguration' }, @{ name = 'Get-MspAutomationReport' }
     ) {
         (Get-Command $name).Parameters.Keys | Should -Not -Contain 'WhatIf'
     }

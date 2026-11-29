@@ -77,3 +77,12 @@ def test_a_write_needs_json_and_the_keys(cw):
     assert r.status_code == 415
     r = httpx.post(cw.api_url + "/company/configurations", json=GOOD, headers={"Authorization": "Basic nope", "clientId": cw.client_id})
     assert r.status_code == 401
+
+
+def test_a_lossy_patch_answers_200_and_changes_nothing(cw):
+    op = [{"op": "replace", "path": "/name", "value": "changed"}]
+    assert call(cw, "PATCH", "/company/configurations/1", op).json()["name"] == "changed"        # positive control: an ordinary patch applies
+    cw.lossy_config_patches.add(2)
+    r = call(cw, "PATCH", "/company/configurations/2", op)
+    assert r.status_code == 200 and r.json()["name"] == "WS-02"
+    assert call(cw, "GET", "/company/configurations/2").json()["name"] == "WS-02"

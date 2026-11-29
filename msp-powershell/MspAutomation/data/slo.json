@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "_about": "The service level targets Get-MspAutomationReport judges the run log against. These numbers are targets this file states, not measurements. A target is judged only when the log holds at least minAttempts attempts; below that the report says there is not enough data instead of calling it met.",
+  "successRateTarget": 95,
+  "minAttempts": 10,
+  "rollbackSuccessTarget": 100,
+  "autoResolveTarget": 40
+}

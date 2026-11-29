@@ -110,7 +110,7 @@ function Invoke-MspHttp {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
-        [Parameter(Mandatory)][ValidateSet('GET', 'POST', 'PATCH')][string]$Method,
+        [Parameter(Mandatory)][ValidateSet('GET', 'POST', 'PATCH', 'PUT', 'DELETE')][string]$Method,
         [Parameter(Mandatory)][uri]$Uri,
         [hashtable]$Headers = @{},
         [AllowNull()][object]$Body = $null,

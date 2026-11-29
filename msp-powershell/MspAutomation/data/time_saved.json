@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "assumption": "ASSUMPTION, not a measurement: the minutes a technician would spend doing each action by hand. Get-MspAutomationReport multiplies these by the number of successful automatic actions; change the figures to the desk's own timing before quoting the result.",
+  "minutesPerAction": {
+    "clear-temp-files": 10,
+    "restart-service": 8,
+    "reset-dns": 10,
+    "resync-time": 6,
+    "onboard-user": 45,
+    "offboard-user": 40,
+    "patch-device": 20,
+    "inventory-fix": 15,
+    "rollback": 0
+  }
+}

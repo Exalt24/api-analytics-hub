@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "_about": "How a NinjaOne device is compared with a ConnectWise configuration. Compare-MspInventory (PowerShell) and the Python oracle in tests/msp_powershell_oracle.py both read THIS file. The two records are matched on one key: the configuration's deviceIdentifier holds the NinjaOne device uid (a convention of this module, since no vendor page says how the two systems are linked). The field map, the value maps, the configuration type ids and the software baseline are this file's choices; the ConnectWise ids are placeholders that a tenant replaces with its own.",
+  "matchKey": { "ninja": "uid", "connectwise": "deviceIdentifier" },
+  "companies": {
+    "1": { "id": 5, "name": "Acme Co" },
+    "2": { "id": 6, "name": "Birch Dental" }
+  },
+  "managedConfigurationTypeIds": [1, 2],
+  "configurationTypes": { "WINDOWS_SERVER": 1, "WINDOWS_WORKSTATION": 2, "default": 2 },
+  "fields": [
+    { "name": "name", "ninja": "displayName", "cw": "name", "maxLength": 100 },
+    { "name": "osType", "ninja": "nodeClass", "cw": "osType", "values": { "WINDOWS_SERVER": "Windows Server", "WINDOWS_WORKSTATION": "Windows Workstation", "LINUX_WORKSTATION": "Linux", "MAC": "macOS" }, "default": "Other" },
+    { "name": "active", "ninja": "approvalStatus", "cw": "activeFlag", "values": { "DECOMMISSIONED": false }, "default": true }
+  ],
+  "software": {
+    "required": { "WINDOWS_SERVER": ["Contoso Backup Agent"], "WINDOWS_WORKSTATION": ["Contoso Backup Agent", "Contoso Endpoint Shield"] },
+    "forbidden": ["Torrent Client"]
+  }
+}

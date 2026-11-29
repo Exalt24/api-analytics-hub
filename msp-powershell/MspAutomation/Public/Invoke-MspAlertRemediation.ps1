@@ -29,6 +29,8 @@ function Invoke-MspAlertRemediation {
         The most automatic actions in this run. Defaults to maxActionsPerRun in the rules file.
     .PARAMETER RulesPath
         A remediation rules file other than the module's own.
+    .PARAMETER RunLog
+        A run log file to append one record per alert to (Get-MspAutomationReport reads it). Nothing is written under -WhatIf.
     .EXAMPLE
         $exec = { param($Action, $Alert, $Service) Invoke-MspWindowsAction -Action $Action -Service $Service -ComputerName $Alert.device.dnsName -Confirm:$false }
         Invoke-MspAlertRemediation -NinjaSession $ninja -ConnectWiseSession $cw -Executor $exec -WhatIf
@@ -44,9 +46,11 @@ function Invoke-MspAlertRemediation {
         [Parameter(Mandatory)][scriptblock]$Executor,
         [Parameter(ValueFromPipeline)][pscustomobject[]]$Alert,
         [ValidateRange(0, 1000)][int]$MaxActions,
-        [string]$RulesPath
+        [string]$RulesPath,
+        [string]$RunLog
     )
     begin {
+        $runId = [guid]::NewGuid().ToString('N').Substring(0, 12)
         $rules = if ($RulesPath) { Get-MspRuleSet -Name remediation -Path $RulesPath } else { Get-MspRuleSet -Name remediation }
         $budget = if ($PSBoundParameters.ContainsKey('MaxActions')) { $MaxActions } else { [int]$rules.maxActionsPerRun }
         $given = [System.Collections.Generic.List[object]]::new()
@@ -128,7 +132,7 @@ function Invoke-MspAlertRemediation {
                     else { $outcome = 'WhatIf' }
                 }
             }
-            [pscustomobject]@{
+            $row = [pscustomobject]@{
                 PSTypeName = 'MspAutomation.RemediationResult'
                 Uid        = $uid
                 Device     = $deviceName
@@ -145,6 +149,12 @@ function Invoke-MspAlertRemediation {
                 Checks     = $checks
                 Detail     = $detail
             }
+            $logWord = switch ($outcome) { 'Remediated' { 'success' } 'RemediationFailed' { 'failure' } 'Ticketed' { 'ticketed' } 'TicketRaised' { 'ticketed' } 'Unchanged' { 'unchanged' } default { $null } }
+            if ($logWord) {
+                Write-MspRunLog -Path $RunLog -RunId $runId -FunctionName 'Invoke-MspAlertRemediation' -Kind alert -Target "$deviceName $marker" -Action $(if ($decision.Action) { [string]$decision.Action } else { 'none' }) `
+                    -Result $logWord -Reason $reason -Ticket ($outcome -in 'RemediationFailed', 'Ticketed', 'TicketRaised')
+            }
+            $row
         }
     }
 }

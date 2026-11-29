@@ -59,8 +59,24 @@ function Get-MspTestCredential {
 }
 
 function Get-MspTestNinjaSession {
+    param([Parameter(Mandatory)]$StandIn, [switch]$Management)
+    $cred = Get-MspTestCredential -User $StandIn.Info.ninja_client_id -Secret $StandIn.Info.ninja_client_secret
+    if ($Management) {
+        $null = Invoke-MspControl -StandIn $StandIn -Path '/control/config' -Body @{ ninja_scopes = @('monitoring', 'management') }
+        return Connect-NinjaOne -BaseUrl $StandIn.Info.ninja -Credential $cred -Scope 'monitoring management'
+    }
+    Connect-NinjaOne -BaseUrl $StandIn.Info.ninja -Credential $cred
+}
+
+function Send-MspSeed {
+    param([Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)][hashtable]$World)
+    $null = Invoke-MspControl -StandIn $StandIn -Path '/control/seed' -Body $World
+}
+
+function Get-MspTestGraphSession {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '')]
     param([Parameter(Mandatory)]$StandIn)
-    Connect-NinjaOne -BaseUrl $StandIn.Info.ninja -Credential (Get-MspTestCredential -User $StandIn.Info.ninja_client_id -Secret $StandIn.Info.ninja_client_secret)
+    Connect-MspGraph -BaseUrl $StandIn.Info.graph -Token (ConvertTo-SecureString -String $StandIn.Info.graph_token -AsPlainText -Force)
 }
 
 function Get-MspTestCwSession {
@@ -70,13 +86,19 @@ function Get-MspTestCwSession {
 }
 
 function Invoke-MspOracle {
-    param([Parameter(Mandatory)][ValidateSet('triage', 'remediate')][string]$Kind, [Parameter(Mandatory)]$World)
+    param([Parameter(Mandatory)][ValidateSet('triage', 'remediate', 'onboard', 'offboard', 'undo-offboard', 'window', 'patch', 'inventory', 'report')][string]$Kind, [Parameter(Mandatory)]$World)
     $file = Join-Path ([System.IO.Path]::GetTempPath()) ("msp-oracle-{0}.json" -f [guid]::NewGuid().ToString('N'))
     try {
         Set-Content -LiteralPath $file -Value (ConvertTo-Json -InputObject $World -Depth 12) -Encoding utf8
         $text = & (Get-MspTestPython) -B (Join-Path (Get-MspTestRepoRoot) 'tests/msp_powershell_oracle.py') $Kind $file
         if ($LASTEXITCODE -ne 0) { throw "The oracle failed with exit code $LASTEXITCODE." }
-        return ConvertFrom-Json -InputObject ($text -join "`n") -NoEnumerate
+        return ConvertFrom-Json -InputObject ($text -join "`n") -NoEnumerate -DateKind String
     }
     finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+}
+
+function Get-MspTestSecureString {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '')]
+    param([Parameter(Mandatory)][string]$Text)
+    ConvertTo-SecureString -String $Text -AsPlainText -Force
 }

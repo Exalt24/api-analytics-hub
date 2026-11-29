@@ -41,14 +41,19 @@ function Sync-NinjaOneToken {
 function Invoke-NinjaOneRequest {
     <#
     .SYNOPSIS
-        A GET against the NinjaOne API with the session's token: renewed when it is about to expire, and once more on a 401. Returns the parsed JSON.
+        One call to the NinjaOne API with the session's token: renewed when it is about to expire, and once more on a 401. A GET by default; the patch, scan and maintenance calls use POST, PUT and DELETE. Returns the
+        parsed JSON, or $null for an answer with no body (the 204 of a patch job).
     #>
     [CmdletBinding()]
     [OutputType([object])]
     param(
         [Parameter(Mandatory)][pscustomobject]$Session,
-        [Parameter(Mandatory)][ValidatePattern('^/v2/[A-Za-z/]+$')][string]$Path,
-        [hashtable]$Query = @{}
+        [Parameter(Mandatory)][ValidatePattern('^/v2/[A-Za-z0-9/_-]+$')][string]$Path,
+        [hashtable]$Query = @{},
+        [ValidateSet('GET', 'POST', 'PUT', 'DELETE')][string]$Method = 'GET',
+        [AllowNull()][object]$Body = $null,
+        [int[]]$Expect = @(200),
+        [switch]$AllowNotFound
     )
     if ([datetimeoffset]::UtcNow -ge $Session.ExpiresAt) { Sync-NinjaOneToken -Session $Session }
     $uri = $Session.BaseUrl + $Path
@@ -58,12 +63,19 @@ function Invoke-NinjaOneRequest {
     }
     for ($try = 1; $try -le 2; $try++) {
         $bearer = [System.Net.NetworkCredential]::new('', $Session.Token).Password
-        $response = Invoke-MspHttp -Method GET -Uri $uri -Headers @{ Authorization = "Bearer $bearer"; Accept = 'application/json' } -What 'NinjaOne'
+        $params = @{ Method = $Method; Uri = $uri; Headers = @{ Authorization = "Bearer $bearer"; Accept = 'application/json' }; What = 'NinjaOne' }
+        if ($null -ne $Body) {
+            $params.Body = ConvertTo-Json -InputObject $Body -Depth 10 -Compress
+            $params.ContentType = 'application/json'
+        }
+        $response = Invoke-MspHttp @params
         if ($response.StatusCode -eq 401 -and $try -eq 1) {
             Sync-NinjaOneToken -Session $Session
             continue
         }
-        if ($response.StatusCode -ne 200) { throw "NinjaOne answered $($response.StatusCode) for $Path." }
+        if ($AllowNotFound -and $response.StatusCode -eq 404) { return $null }
+        if ($response.StatusCode -notin $Expect) { throw "NinjaOne answered $($response.StatusCode) for $Path." }
+        if ([string]::IsNullOrWhiteSpace($response.Content)) { return $null }
         return ConvertFrom-MspJson -Content $response.Content -What 'NinjaOne'
     }
 }

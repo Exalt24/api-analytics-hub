@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "_about": "The user lifecycle rules. Invoke-MspUserOnboarding and Invoke-MspUserOffboarding (PowerShell) and the Python oracle in tests/msp_powershell_oracle.py both read THIS file, so a change here changes both. Licences are named by skuPartNumber (resolved to a skuId with GET /subscribedSkus, which the saved Microsoft page documents). Groups are named by id: the saved pages show a group only by its id, and no saved page lists groups, so the ids below are placeholders that a tenant replaces with its own. Which role gets which licence and group, the offboarding order, the groups that are kept and the protected users are this file's choices; no vendor page states them.",
+  "defaultUsageLocation": "US",
+  "verifyAttempts": 3,
+  "verifyDelaySeconds": 5,
+  "roles": {
+    "technician": {
+      "licenses": ["O365_BUSINESS_PREMIUM"],
+      "mailbox": true,
+      "groups": [
+        { "id": "7a3c5e10-0001-4c00-8000-000000000001", "name": "All staff" },
+        { "id": "7a3c5e10-0001-4c00-8000-000000000002", "name": "Helpdesk" }
+      ]
+    },
+    "sales": {
+      "licenses": ["O365_BUSINESS_PREMIUM", "POWER_BI_PRO"],
+      "mailbox": true,
+      "groups": [
+        { "id": "7a3c5e10-0001-4c00-8000-000000000001", "name": "All staff" },
+        { "id": "7a3c5e10-0001-4c00-8000-000000000003", "name": "Sales" }
+      ]
+    },
+    "contractor": {
+      "licenses": [],
+      "mailbox": false,
+      "groups": [
+        { "id": "7a3c5e10-0001-4c00-8000-000000000004", "name": "Contractors" }
+      ]
+    }
+  },
+  "offboarding": {
+    "steps": ["block-sign-in", "revoke-sessions", "remove-licenses", "remove-groups"],
+    "keepGroups": ["7a3c5e10-0001-4c00-8000-000000000005"],
+    "protectedUsers": ["breakglass@acme.example"]
+  }
+}

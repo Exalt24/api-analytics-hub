@@ -125,13 +125,18 @@ class Control(FakeHTTP):
         self.ninja.maintenance_calls.clear()
         self.ninja.token_scopes.clear()
         self.cw.configurations.clear()
+        self.cw.lossy_config_patches.clear()
         self.graph.tenants.clear()
         self.graph.faults.clear()
         self.graph.requests.clear()
         self.graph.default_page, self.graph.next_override, self.graph.loop_back = 100, None, False
         for d in body.get("devices", []):
-            self.ninja.add_device(d["id"], d.get("name", "SRV-01"), offline=bool(d.get("offline", False)), node_class=d.get("nodeClass", "WINDOWS_SERVER"), org=d.get("org", 1),
-                                  last_contact=_when(d.get("lastContact")))
+            row = self.ninja.add_device(d["id"], d.get("name", "SRV-01"), offline=bool(d.get("offline", False)), node_class=d.get("nodeClass", "WINDOWS_SERVER"), org=d.get("org", 1),
+                                        last_contact=_when(d.get("lastContact")))
+            if "approvalStatus" in d:
+                row["approvalStatus"] = d["approvalStatus"]
+            if "uid" in d:
+                row["uid"] = d["uid"]
         for a in body.get("alerts", []):
             self.ninja.add_alert(a["uid"], a["deviceId"], _when(a.get("created")), source_type=a.get("sourceType", "CONDITION_AGENT_DISK_FREE_SPACE"),
                                  source_name=a.get("sourceName", "Disk free space low"), subject=a.get("subject", "Free space below 10 percent"), severity=a.get("severity", "MAJOR"),
@@ -152,6 +157,7 @@ class Control(FakeHTTP):
             self.ninja.software[int(did)] = list(rows)
         for did, mode in body.get("applyModes", {}).items():
             self.ninja.apply_mode[int(did)] = mode
+        self.cw.lossy_config_patches |= set(body.get("lossyConfigPatches", []))
         for c in body.get("configurations", []):
             self.cw.add_configuration(c["id"], c["name"], c.get("company", 5), device_identifier=c.get("deviceIdentifier"), type_id=c.get("typeId", 1), status_id=c.get("statusId", 1),
                                       active=c.get("active", True), **c.get("fields", {}))
