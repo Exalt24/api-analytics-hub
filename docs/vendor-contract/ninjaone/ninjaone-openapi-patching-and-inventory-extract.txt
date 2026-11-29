@@ -1,0 +1,180 @@
+URL: https://app.ninjarmm.com/apidocs/NinjaRMM-API-v2.json  (the OpenAPI file linked as NinjaRMM-API-v2.json on https://app.ninjarmm.com/apidocs/)
+STATUS: 200
+FETCHED: 2026-11-29, read in Chromium (webread.cjs), 2,369,784 characters.
+
+EXTRACT, made by a script from that file, for the calls the PowerShell module's patch orchestration and inventory drift functions use (the first extract, ninjaone-openapi-devices-and-alerts-extract.txt,
+holds devices, alerts and organizations). Parameters, request properties and response properties are copied unchanged, with their types and descriptions. Nothing was added. Component schemas are
+followed to two levels. The file has no `servers` entry, no rate limit text, no 429 response, and gives most responses only as `default` (the statuses below are the ones it lists).
+
+What the file does NOT contain, searched for by the words approve, reject and patch in every path: NO route that approves or rejects an individual patch, NO route that reads or writes a patch policy,
+and NO route that uninstalls a patch. Patch "approval" appears only as a status word (the description of the OS patch list says "pending/rejected/approved OS patches"). The patch apply routes take NO
+request body, so they cannot name which patches to install. security scheme oauth2: {"type": "http", "scheme": "bearer"} and a global requirement of the scopes monitoring, management and control; the
+file does not say which scope an individual route needs.
+
+GET /v2/device/{id}  (getDevice)  summary: Device details | description: Returns device details
+  path id | integer/int32 | Device identifier | required
+  response 200: Device information
+     | None
+GET /v2/device/{id}/os-patches  (getDevicePendingFailedRejectedOSPatches)  summary: OS Patches | description: Returns list of pending/rejected/approved OS patches for device
+  path id | integer/int32 | Device identifier | required
+  query status | string | Patch Status filter
+  query type | string | Patch Type filter
+  query severity | string | Patch Severity filter
+  response default: default response
+    [].id | string/uuid | Identifier
+    [].name | string | Name
+    [].severity | string | Severity
+    [].status | string | Status
+    [].type | string | Type
+    [].installedAt | number/double | Installation attempt timestamp
+    [].kbNumber | string | KB Number
+GET /v2/device/{id}/software-patches  (getDevicePendingFailedRejectedSoftwarePatches)  summary: Pending, Failed and Rejected Software patches for device | description: Returns list of 3rd party Software patches for a device (for which there were no installation attempts)
+  path id | integer/int32 | Device identifier | required
+  query status | string | Patch Status filter
+  query productIdentifier | string | Product Identifier
+  query type | string | Patch Type filter
+  query impact | string | Patch Impact filter
+  response default: default response
+    [].id | string/uuid | Identifier
+    [].productIdentifier | string/uuid | Software product identifier
+    [].title | string | Patch title
+    [].impact | string | Impact
+    [].status | string | Status
+    [].type | string | Patch type
+    [].installedAt | number/double | Installation attempt timestamp
+GET /v2/device/{id}/os-patch-installs  (getDeviceInstalledOSPatches)  summary: OS Patch installation report for device | description: Returns patch installation history records (successful and failed) for device
+  path id | integer/int32 | Device identifier | required
+  query status | string | Patch Status filter (FAILED, INSTALLED)
+  query installedBefore | string | Include patches installed before specified date
+  query installedAfter | string | Include patches installed after specified date
+  response default: default response
+    [].id | string/uuid | Identifier
+    [].name | string | Name
+    [].severity | string | Severity
+    [].status | string | Status
+    [].type | string | Type
+    [].installedAt | number/double | Installation attempt timestamp
+    [].kbNumber | string | KB Number
+GET /v2/device/{id}/software-patch-installs  (getDeviceInstalledSoftwarePatches)  summary: Software Patch history for device | description: Returns 3rd party software patch installation history records for device (successful and failed)
+  path id | integer/int32 | Device identifier | required
+  query type | string | Patch Type filter
+  query impact | string | Patch Impact filter
+  query status | string | Patch Status filter
+  query productIdentifier | string | Product Identifier
+  query installedBefore | string | Include patches installed before specified date
+  query installedAfter | string | Include patches installed after specified date
+  response default: default response
+    [].id | string/uuid | Identifier
+    [].productIdentifier | string/uuid | Software product identifier
+    [].title | string | Patch title
+    [].impact | string | Impact
+    [].status | string | Status
+    [].type | string | Patch type
+    [].installedAt | number/double | Installation attempt timestamp
+POST /v2/device/{id}/patch/os/scan  (submitOSPatchScan)  summary: Run OS patch scan | description: Submit a job to start a device OS patch scan
+  path id | integer/int32 | Device identifier | required
+  response 204: No Content
+  response 400: Device is not applicable for os scan.
+POST /v2/device/{id}/patch/os/apply  (submitOSPatchApply)  summary: Run OS patch apply | description: Submit a job to start a device OS patch apply
+  path id | integer/int32 | Device identifier | required
+  response 204: No Content
+  response 400: Device is not applicable for os apply.
+POST /v2/device/{id}/patch/software/scan  (submitSoftwarePatchScan)  summary: Run Software patch scan | description: Submit a job to start a device software patch scan
+  path id | integer/int32 | Device identifier | required
+  response 204: No Content
+  response 400: Device is not applicable for software scan.
+POST /v2/device/{id}/patch/software/apply  (submitSoftwarePatchApply)  summary: Run Software patch apply | description: Submit a job to start a device software patch apply
+  path id | integer/int32 | Device identifier | required
+  response 204: No Content
+  response 400: Device is not applicable for software apply.
+PUT /v2/device/{id}/maintenance  (updateDeviceMaintenance)  summary: Schedule maintenance | description: Schedule maintenance window for device
+  path id | integer/int32 | Device identifier | required
+  requestBody: {}
+  request content-type application/json:
+    body.disabledFeatures | array | List of features that will be disabled during maintenance
+    body.disabledFeatures[] | string
+    body.start | number/double | Maintenance window start (optional, defaults to now). Allowed formats: ISO-8601 date-time string or epoch milliseconds.
+    body.end | number/double | Maintenance window end. Allowed formats: ISO-8601 date-time string or epoch milliseconds.
+    body.reasonMessage | string | Reason for maintenance window
+  response default: default response
+     | None
+DELETE /v2/device/{id}/maintenance  (cancelDeviceMaintenance)  summary: Cancel maintenance | description: Cancel pending or active maintenance for device
+  path id | integer/int32 | Device identifier | required
+  response default: default response
+     | None
+GET /v2/device/{id}/software  (getDeviceSoftware)  summary: Device software inventory | description: Returns list of software installed on device
+  path id | integer/int32 | Device identifier | required
+  response default: default response
+    [].installDate | string/date-time | Installation Date
+    [].location | string | Location
+    [].name | string | Product Name
+    [].publisher | string | Publisher
+    [].size | integer/int64 | Size on disk
+    [].version | string | Version
+    [].productCode | string | Product Code
+    [].isSystemComponent | boolean | Is System Component
+GET /v2/queries/os-patches  (getPendingFailedRejectedOSPatches)  summary: Pending, Failed and Rejected OS patches report | description: Returns list of OS patches for which there were no installation attempts
+  query df | string | Device filter
+  query ts | string | Monitoring timestamp filter
+  query status | string | Patch Status filter
+  query type | string | Patch Type filter
+  query severity | string | Patch Severity filter
+  query cursor | string | Cursor name
+  query pageSize | integer/int32 | Limit number of records per page
+  response default: default response
+    .cursor | object | 
+    .cursor.name | string | 
+    .cursor.offset | integer/int32 | 
+    .cursor.count | integer/int32 | 
+    .cursor.expires | number/double | 
+    .results | array | 
+    .results[].id | string/uuid | Identifier
+    .results[].name | string | Name
+    .results[].severity | string | Severity
+    .results[].status | string | Status
+    .results[].type | string | Type
+    .results[].installedAt | number/double | Installation attempt timestamp
+    .results[].deviceId | integer/int32 | Device identifier
+    .results[].timestamp | number/double | Date/Time when data was collected/updated
+    .results[].kbNumber | string | KB Number
+GET /v2/queries/software  (getSoftware)  summary: Software inventory | description: Returns list software installed on devices
+  query df | string | Device filter
+  query cursor | string | Cursor name
+  query pageSize | integer/int32 | Limit number of records per page
+  query installedBefore | string | Include software installed before specified date
+  query installedAfter | string | Include software installed after specified date
+  response default: default response
+    .cursor | object | 
+    .cursor.name | string | 
+    .cursor.offset | integer/int32 | 
+    .cursor.count | integer/int32 | 
+    .cursor.expires | number/double | 
+    .results | array | 
+    .results[].installDate | string/date-time | Installation Date
+    .results[].location | string | Location
+    .results[].name | string | Product Name
+    .results[].publisher | string | Publisher
+    .results[].size | integer/int64 | Size on disk
+    .results[].version | string | Version
+    .results[].productCode | string | Product Code
+    .results[].isSystemComponent | boolean | Is System Component
+    .results[].deviceId | integer/int32 | Device identifier
+    .results[].timestamp | number/double | Date/Time when data was collected/updated
+POST /v2/device/{id}/reboot/{mode}  (rebootDevices)  summary: Reboot device | description: Sends a command to restart the computer
+  path id | integer/int32 | Device identifier | required
+  path mode | string | Reboot mode | required | enum: NORMAL, FORCED
+  requestBody: {}
+  request content-type application/json:
+    body.reason | string | Stated reboot reason
+  response default: default response
+     | None
+GET /v2/organizations  (getOrganizations)  summary: List organizations | description: Returns list of organizations (Brief mode)
+  query pageSize | integer/int32 | Limit number of organizations to return
+  query after | integer/int32 | Last Organization Identifier from previous page
+  query of | string | Organization filter
+  response default: default response
+    [].name | string | Organization full name
+    [].description | string | Organization Description
+    [].userData | object | Custom attributes
+    [].nodeApprovalMode | string | Device Approval Mode | enum: AUTOMATIC, MANUAL, REJECT
+    [].id | integer/int32 | Organization identifier

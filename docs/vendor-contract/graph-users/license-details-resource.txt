@@ -1,0 +1,35 @@
+URL: https://learn.microsoft.com/en-us/graph/api/resources/licensedetails?view=graph-rest-1.0
+FETCHED: 2026-11-29, read in Chromium (webread.cjs), HTTP 200. The site navigation menu and footer are cut; the page body is unchanged.
+
+Namespace: microsoft.graph
+
+Contains information about a license assigned to a user.
+
+Methods
+Expand table
+Method	Return Type	Description
+List license details	licenseDetails collection	Retrieve a list of licenseDetails objects for a user.
+Get	teamsLicensingDetails object	Get the Microsoft Teams license details for the specified user.
+Properties
+Expand table
+Property	Type	Description
+id	String	The unique identifier for the license detail object. Read-only. Key. Not nullable.
+servicePlans	servicePlanInfo collection	Information about the service plans assigned with the license. Read-only. Not nullable.
+skuId	Guid	Unique identifier (GUID) for the service SKU. Equal to the skuId property on the related subscribedSku object. Read-only.
+skuPartNumber	String	Unique SKU display name. Equal to the skuPartNumber on the related subscribedSku object; for example, AAD_Premium. Read-only.
+Relationships
+
+None.
+
+JSON representation
+
+The following JSON representation shows the resource type.
+
+JSON
+Copy
+{
+  "id": "String (identifier)",
+  "servicePlans": [{"@odata.type": "microsoft.graph.servicePlanInfo"}],
+  "skuId": "Guid",
+  "skuPartNumber": "String"
+}

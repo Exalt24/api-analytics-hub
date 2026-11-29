@@ -12,11 +12,18 @@ developer portal needs a login and refuses a free mailbox address at registratio
     (docs/vendor-contract/connectwise/connectwise-manage-openapi-write-extract.txt) gives the three routes, the Ticket and ServiceNote fields, that a ticket needs `summary` and `company`,
     and that a PATCH body is a list of `{op, path, value}` objects whose `value` is typed `object`; its success statuses are 201, 200 and 201. It gives no error status or body and no path grammar.
 
+  * COMPANY CONFIGURATIONS, added for the PowerShell module's inventory drift function: `GET /company/configurations`, `GET /company/configurations/{id}`, `POST /company/configurations` and
+    `PATCH /company/configurations/{id}`, from docs/vendor-contract/connectwise/connectwise-manage-openapi-configurations-extract.txt (the `Company.Configuration` schema requires `name`, `type` and
+    `company`, caps `name`, `deviceIdentifier` and the other strings at the lengths it lists, and gives the success statuses 200, 201 and 200; it states no error status or body).
+
 Its own choices, UNVERIFIED against ConnectWise and written down in docs/MSP_SOURCES.md: the 401 for a wrong key or a missing `clientId` (third party sources say 401, no saved page does),
 the `Retry-After` on a 429 (no saved page says ConnectWise sends one), the shape of `/system/info`, the page cap a test sets, and the `conditions` parameter, which it records and
 IGNORES (the grammar is on no saved page, so it implements none). For the writes it invents: 415 unless the request is `application/json`, 400 with `{"code": "InvalidObject"}` for a body it cannot
 use, the JSON Patch ops it accepts (`replace` and `add`, on `/priority`, `/status`, `/board`, `/type`, `/team` and `/owner`, each with an object value naming an `id`), that a priority id
 must be one of `priorities`, and that `initialDescription` becomes the ticket's first note. Real ConnectWise may differ on every one of these.
+For the configurations it invents the same 415 and 400 rules, the patch paths it accepts (`replace` and `add` on /name, /deviceIdentifier, /serialNumber, /modelNumber, /tagNumber, /osType, /osInfo,
+/ipAddress, /macAddress, /notes and /activeFlag with a plain value, and /status and /type with an object naming an id), the type and status id tables below, that a type or status id must be in them,
+and that `conditions` is recorded and ignored (its grammar is on no saved page).
 """
 from __future__ import annotations
 
@@ -57,6 +64,10 @@ class FakeConnectWise(FakeHTTP):
         self.notes: dict[int, list[dict[str, Any]]] = {}
         #: Every write the stand-in accepted, as (method, route, body), for a test to read.
         self.writes: list[tuple[str, str, Any]] = []
+        #: Company configurations (the PSA's device records), and the id tables a write may name (the stand-in's own: a real tenant's ids are its own).
+        self.configurations: list[dict[str, Any]] = []
+        self.config_types: dict[int, str] = {1: "Server", 2: "Workstation", 3: "Network device"}
+        self.config_statuses: dict[int, str] = {1: "Active", 2: "Inactive"}
 
     @property
     def api_url(self) -> str:
@@ -85,6 +96,17 @@ class FakeConnectWise(FakeHTTP):
             if value is not None:
                 row[key] = iso(value)
         self.tickets.append(row)
+        return row
+
+    def add_configuration(self, cid: int, name: str, company_id: int = 5, *, device_identifier: str | None = None, type_id: int = 1, status_id: int = 1, active: bool = True,
+                          **fields: Any) -> dict[str, Any]:
+        row: dict[str, Any] = {"id": cid, "name": name, "type": {"id": type_id, "name": self.config_types.get(type_id, "Type %d" % type_id)},
+                               "status": {"id": status_id, "name": self.config_statuses.get(status_id, "Status %d" % status_id)},
+                               "company": {"id": company_id, "identifier": "C%d" % company_id, "name": "Company %d" % company_id}, "activeFlag": active, "_info": {"lastUpdated": iso(datetime.now(timezone.utc))}}
+        if device_identifier is not None:
+            row["deviceIdentifier"] = device_identifier
+        row.update(fields)
+        self.configurations.append(row)
         return row
 
     def add_time(self, eid: int, start: datetime, hours: Any, *, ticket: int | None = None, member: str = "Kim Allen") -> dict[str, Any]:
@@ -120,6 +142,14 @@ class FakeConnectWise(FakeHTTP):
             return self._list(route, self.tickets, seen)
         if route == "/time/entries":
             return self._list(route, self.entries, seen)
+        if route == "/company/configurations":
+            return self._list(route, self.configurations, seen)
+        if route.startswith("/company/configurations/"):
+            tail = route.rsplit("/", 1)[1]
+            for row in self.configurations:
+                if str(row["id"]) == tail:
+                    return 200, {}, json.dumps(row, cls=DecimalJSON).encode("utf-8")
+            return 404, {}, {"code": "NotFound", "message": "configuration not found"}
         if route.startswith("/service/tickets/"):
             tail = route.rsplit("/", 1)[1]
             for row in self.tickets:
@@ -172,6 +202,14 @@ class FakeConnectWise(FakeHTTP):
             return self._bad("body is not JSON")
         if seen.method == "POST" and route == "/service/tickets":
             return self._create(body)
+        if seen.method == "POST" and route == "/company/configurations":
+            return self._create_configuration(body)
+        cparts = route.strip("/").split("/")
+        if seen.method == "PATCH" and len(cparts) == 3 and cparts[:2] == ["company", "configurations"] and cparts[2].isdigit():
+            config = next((r for r in self.configurations if r["id"] == int(cparts[2])), None)
+            if config is None:
+                return 404, {}, {"code": "NotFound", "message": "configuration not found"}
+            return self._patch_configuration(config, body)
         parts = route.strip("/").split("/")
         if len(parts) >= 3 and parts[:2] == ["service", "tickets"] and parts[2].isdigit():
             ticket = next((r for r in self.tickets if r["id"] == int(parts[2])), None)
@@ -243,3 +281,73 @@ class FakeConnectWise(FakeHTTP):
         note = self._add_note(ticket["id"], body["text"], detail=bool(body.get("detailDescriptionFlag")), internal=bool(body.get("internalAnalysisFlag")))
         self.writes.append(("POST", "/service/tickets/%d/notes" % ticket["id"], body))
         return 201, {}, note
+
+    # ------------------------------------------------------------------ company configurations
+
+    #: field -> the longest string the OpenAPI schema allows ("Max length: N" in the saved extract)
+    CONFIG_TEXT = {"name": 100, "deviceIdentifier": 100, "serialNumber": 250, "modelNumber": 50, "tagNumber": 50, "osType": 250, "osInfo": 250, "ipAddress": 50, "macAddress": 25, "notes": 100000}
+
+    def _ref(self, value: Any, table: dict[int, str]) -> dict[str, Any] | None:
+        if not isinstance(value, dict) or not isinstance(value.get("id"), int) or isinstance(value.get("id"), bool) or value["id"] not in table:
+            return None
+        return {"id": value["id"], "name": table[value["id"]]}
+
+    def _create_configuration(self, body: Any) -> Answer:
+        if not isinstance(body, dict):
+            return self._bad("a configuration is an object")
+        name = body.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > self.CONFIG_TEXT["name"]:
+            return self._bad("name is required, at most 100 characters")
+        kind = self._ref(body.get("type"), self.config_types)
+        if kind is None:
+            return self._bad("type is required and names an id this tenant has")
+        company = body.get("company")
+        if not isinstance(company, dict) or not isinstance(company.get("id"), int) or isinstance(company.get("id"), bool):
+            return self._bad("company is required and names an id")
+        status = self._ref(body.get("status"), self.config_statuses) if body.get("status") is not None else {"id": 1, "name": self.config_statuses[1]}
+        if status is None:
+            return self._bad("status names an id this tenant does not have")
+        extra: dict[str, Any] = {}
+        for key, limit in self.CONFIG_TEXT.items():
+            if key in ("name",) or key not in body:
+                continue
+            if not isinstance(body[key], str) or len(body[key]) > limit:
+                return self._bad("%s is a string of at most %d characters" % (key, limit))
+            extra[key] = body[key]
+        active = body.get("activeFlag", True)
+        if not isinstance(active, bool):
+            return self._bad("activeFlag is true or false")
+        new_id = max([r["id"] for r in self.configurations] + [2000]) + 1
+        row = self.add_configuration(new_id, name.strip(), company["id"], type_id=kind["id"], status_id=status["id"], active=active, **extra)
+        row["company"] = {"id": company["id"], "identifier": str(company.get("identifier") or "C%d" % company["id"]), "name": str(company.get("name") or "Company %d" % company["id"])}
+        self.writes.append(("POST", "/company/configurations", body))
+        return 201, {}, json.dumps(row, cls=DecimalJSON).encode("utf-8")
+
+    def _patch_configuration(self, config: dict[str, Any], body: Any) -> Answer:
+        if not isinstance(body, list) or not body:
+            return self._bad("a patch is a non empty list of operations")
+        staged: list[tuple[str, Any]] = []
+        for op in body:
+            if not isinstance(op, dict) or op.get("op") not in ("replace", "add") or not isinstance(op.get("path"), str) or not op["path"].startswith("/"):
+                return self._bad("operation not supported by this stand-in")
+            key, value = op["path"][1:], op.get("value")
+            if key in self.CONFIG_TEXT:
+                if not isinstance(value, str) or (key == "name" and not value.strip()) or len(value) > self.CONFIG_TEXT[key]:
+                    return self._bad("%s is a string of at most %d characters" % (key, self.CONFIG_TEXT[key]))
+                staged.append((key, value))
+            elif key == "activeFlag":
+                if not isinstance(value, bool):
+                    return self._bad("activeFlag is true or false")
+                staged.append((key, value))
+            elif key in ("status", "type"):
+                ref = self._ref(value, self.config_statuses if key == "status" else self.config_types)
+                if ref is None:
+                    return self._bad("%s names an id this tenant does not have" % key)
+                staged.append((key, ref))
+            else:
+                return self._bad("path not supported by this stand-in")
+        for key, value in staged:
+            config[key] = value
+        config["_info"] = {**config.get("_info", {}), "lastUpdated": iso(datetime.now(timezone.utc))}
+        self.writes.append(("PATCH", "/company/configurations/%d" % config["id"], body))
+        return 200, {}, json.dumps(config, cls=DecimalJSON).encode("utf-8")

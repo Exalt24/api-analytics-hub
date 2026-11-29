@@ -1,0 +1,172 @@
+URL: https://github.com/covenanttechnologysolutions/connectwise-rest/blob/master/generator/manage-json/manage.json
+WHAT THIS IS: the company configuration calls the PowerShell module's inventory drift function makes (Compare-MspInventory), read from the same ConnectWise Manage OpenAPI file as the other two
+extracts (an open source client library's copy, NOT a page of developer.connectwise.com, which needs a login). Made by a script from the file; nothing was added.
+FETCHED: 2026-11-29 (raw file read in Chromium with webread.cjs, 7,793,775 characters)
+
+The file gives the success status of each call (200 for the lists and the patch, 201 for the post) and states NO error status or body, no `conditions` grammar (the parameter has an empty description), no JSON Patch path
+grammar and no rate limit. `Company.Configuration` is the schema name; the file's own title for the list is "Get List of Configuration".
+
+GET /company/configurations  (getCompanyConfigurations)  summary: Get List of Configuration
+  query managedIdentifier | string | managedIdentifier
+  query conditions | string | 
+  query childConditions | string | 
+  query customFieldConditions | string | 
+  query orderBy | string | 
+  query fields | string | 
+  query page | integer/int32 | 
+  query pageSize | integer/int32 | 
+  query pageId | integer/int32 | 
+  header clientId | string |  | required
+  responses: 200: {"type": "array", "items": {"$ref": "#/components/schemas/Company.Configuration"}}
+POST /company/configurations  (postCompanyConfigurations)  summary: Post Configuration
+  query managedInformation | None | managedInformation
+  header clientId | string |  | required
+  request body (application/json): {"$ref": "#/components/schemas/Company.Configuration"}
+  responses: 201: {"$ref": "#/components/schemas/Company.Configuration"}
+GET /company/configurations/{id}  (getCompanyConfigurationsById)  summary: Get Configuration
+  path id | integer/int32 | configurationId | required
+  query conditions | string | 
+  query childConditions | string | 
+  query customFieldConditions | string | 
+  query orderBy | string | 
+  query fields | string | 
+  query page | integer/int32 | 
+  query pageSize | integer/int32 | 
+  query pageId | integer/int32 | 
+  header clientId | string |  | required
+  responses: 200: {"$ref": "#/components/schemas/Company.Configuration"}
+PATCH /company/configurations/{id}  (patchCompanyConfigurationsById)  summary: Patch Configuration
+  path id | integer/int32 | configurationId | required
+  query managedInformation | None | managedInformation
+  header clientId | string |  | required
+  request body (application/json): {"type": "array", "items": {"$ref": "#/components/schemas/PatchOperation"}}
+  responses: 200: {"$ref": "#/components/schemas/Company.Configuration"}
+GET /company/configurations/statuses  (getCompanyConfigurationsStatuses)  summary: Get List of ConfigurationStatus
+  query conditions | string | 
+  query childConditions | string | 
+  query customFieldConditions | string | 
+  query orderBy | string | 
+  query fields | string | 
+  query page | integer/int32 | 
+  query pageSize | integer/int32 | 
+  query pageId | integer/int32 | 
+  header clientId | string |  | required
+  responses: 200: {"type": "array", "items": {"$ref": "#/components/schemas/ConfigurationStatus"}}
+GET /company/configurations/types  (getCompanyConfigurationsTypes)  summary: Get List of ConfigurationType
+  query conditions | string | 
+  query childConditions | string | 
+  query customFieldConditions | string | 
+  query orderBy | string | 
+  query fields | string | 
+  query page | integer/int32 | 
+  query pageSize | integer/int32 | 
+  query pageId | integer/int32 | 
+  header clientId | string |  | required
+  responses: 200: {"type": "array", "items": {"$ref": "#/components/schemas/ConfigurationType"}}
+GET /company/companies  (getCompanyCompanies)  summary: Get List of ConnectWise.Apis.v3_0.v2015_3.Company.Company.Company
+  query conditions | string | 
+  query childConditions | string | 
+  query customFieldConditions | string | 
+  query orderBy | string | 
+  query fields | string | 
+  query page | integer/int32 | 
+  query pageSize | integer/int32 | 
+  query pageId | integer/int32 | 
+  header clientId | string |  | required
+  responses: 200: {"type": "array", "items": {"$ref": "#/components/schemas/Company"}}
+
+schema ConfigurationReference: required=None
+  id | integer |  int32
+  deviceIdentifier | string |  
+  _info | object |  
+
+schema ConfigurationTypeReference: required=None
+  id | integer |  int32
+  name | string |  
+  _info | object |  
+
+schema ConfigurationStatusReference: required=None
+  id | integer |  int32
+  name | string |  
+  _info | object |  
+
+schema CompanyReference: required=None
+  id | integer |  int32
+  identifier | string |  
+  name | string |  
+  _info | object |  
+
+schema SiteReference: required=None
+  id | integer |  int32
+  name | string |  
+  _info | object |  
+
+schema ContactReference: required=None
+  id | integer |  int32
+  name | string |  
+  _info | object |  
+
+schema PatchOperation: required=None
+  op | string |  
+  path | string |  
+  value | object |  
+
+schema Company.Configuration: required=['name', 'type', 'company']
+  id | integer |  | int32
+  name | string |  Max length: 100; | 
+  type | ref:ConfigurationTypeReference |  | 
+  status | ref:ConfigurationStatusReference |  | 
+  company | ref:CompanyReference |  | 
+  contact | ref:ContactReference |  | 
+  site | ref:SiteReference |  | 
+  locationId | integer |  | int32
+  location | ref:SystemLocationReference |  | 
+  businessUnitId | integer |  | int32
+  department | ref:SystemDepartmentReference |  | 
+  deviceIdentifier | string |  Max length: 100; | 
+  serialNumber | string |  Max length: 250; | 
+  modelNumber | string |  Max length: 50; | 
+  tagNumber | string |  Max length: 50; | 
+  purchaseDate | string |  | date-time
+  installationDate | string |  | date-time
+  installedBy | ref:MemberReference |  | 
+  warrantyExpirationDate | string |  | date-time
+  vendorNotes | string |  | 
+  notes | string |  | 
+  macAddress | string |  Max length: 25; | 
+  lastLoginName | string |  Max length: 100; | 
+  billFlag | boolean |  | 
+  backupSuccesses | integer |  | int32
+  backupIncomplete | integer |  | int32
+  backupFailed | integer |  | int32
+  backupRestores | integer |  | int32
+  lastBackupDate | string |  | date-time
+  backupServerName | string |  Max length: 50; | 
+  backupBillableSpaceGb | number |  | double
+  backupProtectedDeviceList | string |  | 
+  backupYear | integer |  | int32
+  backupMonth | integer |  | int32
+  ipAddress | string |  Max length: 50; | 
+  defaultGateway | string |  Max length: 50; | 
+  osType | string |  Max length: 250; | 
+  osInfo | string |  Max length: 250; | 
+  cpuSpeed | string |  Max length: 100; | 
+  ram | string |  Max length: 25; | 
+  localHardDrives | string |  | 
+  parentConfigurationId | integer |  | int32
+  vendor | ref:CompanyReference |  | 
+  manufacturer | ref:ManufacturerReference |  | 
+  questions | array of ConfigurationQuestion |  | 
+  activeFlag | boolean |  | 
+  managementLink | string |  Max length: 1000; | 
+  remoteLink | string |  Max length: 1000; | 
+  sla | ref:SLAReference |  | 
+  mobileGuid | string |  | uuid
+  displayVendorFlag | boolean |  | 
+  companyLocationId | integer |  | int32
+  showRemoteFlag | boolean |  | 
+  showAutomateFlag | boolean |  | 
+  needsRenewalFlag | boolean |  | 
+  manufacturerPartNumber | string |  Max length: 50; | 
+  _info | object |  | 
+  customFields | array of CustomFieldValue |  | 

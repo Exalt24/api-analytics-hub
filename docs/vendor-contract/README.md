@@ -101,6 +101,7 @@ ConnectWise's own developer documentation needs a login that refuses a free mail
 | [connectwise/connectwise-manage-openapi-extract.txt](connectwise/connectwise-manage-openapi-extract.txt) | an extract of the Manage OpenAPI file as kept in the open source connectwise-rest client (github.com/covenanttechnologysolutions/connectwise-rest, generator/manage-json/manage.json) |
 | [connectwise/connectwise-pagination-the-lazy-administrator.txt](connectwise/connectwise-pagination-the-lazy-administrator.txt) | a third party blog post showing real headers (thelazyadministrator.com, 2024-06-06) |
 | [connectwise/connectwise-manage-openapi-write-extract.txt](connectwise/connectwise-manage-openapi-write-extract.txt) | the three write calls the PowerShell module makes (create a ticket, patch it, add a note), from the same OpenAPI file; success statuses only, no error bodies |
+| [connectwise/connectwise-manage-openapi-configurations-extract.txt](connectwise/connectwise-manage-openapi-configurations-extract.txt) | the company configuration calls the inventory drift function makes (list, get, create, patch) and the `Company.Configuration` schema with its length limits, from the same OpenAPI file; success statuses only, no error bodies |
 
 ### Autotask
 
@@ -129,9 +130,14 @@ NinjaOne's public API documentation (app.ninjarmm.com/apidocs and its beta site)
 | Saved file | Page |
 |---|---|
 | [ninjaone/ninjaone-openapi-devices-and-alerts-extract.txt](ninjaone/ninjaone-openapi-devices-and-alerts-extract.txt) | a script-made extract of `NinjaRMM-API-v2.json`, the OpenAPI file the documentation links: the security scheme, and the devices, alerts and organizations calls with their parameters and response properties, plus the unit statements the file makes |
+| [ninjaone/ninjaone-openapi-patching-and-inventory-extract.txt](ninjaone/ninjaone-openapi-patching-and-inventory-extract.txt) | a script-made extract of the same file for the patch orchestration and inventory calls: device details, OS and software patch lists and histories, the four patch scan and apply jobs, maintenance windows, device software; it records that the file has no route that approves a patch, reads a patch policy or uninstalls a patch |
 | [ninjaone/ninjaone-oauth-client-credentials-flow.txt](ninjaone/ninjaone-oauth-client-credentials-flow.txt) | Client Credentials Flow (the token request and its answer) |
 | [ninjaone/ninjaone-oauth-overview.txt](ninjaone/ninjaone-oauth-overview.txt) | OAuth 2.0 Authorization Framework (endpoints and grant types) |
 | [ninjaone/ninjaone-api-oauth-token-configuration.txt](ninjaone/ninjaone-api-oauth-token-configuration.txt) | API OAuth Token Configuration (the scopes, the grant types; it contradicts itself on client credentials, see [MSP_SOURCES.md](../MSP_SOURCES.md#ninjaone-rmm)) |
+
+## Microsoft Graph user lifecycle pages
+
+The onboarding and offboarding functions of the PowerShell module are written from 19 Microsoft pages saved in [graph-users/](graph-users/README.md), which lists each page, what the module takes from it and what the pages leave unstated. Nothing was run against a Microsoft tenant.
 
 ## Microsoft Graph policy pages
 

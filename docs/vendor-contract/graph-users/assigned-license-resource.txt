@@ -1,0 +1,22 @@
+URL: https://learn.microsoft.com/en-us/graph/api/resources/assignedlicense?view=graph-rest-1.0
+FETCHED: 2026-11-29, read in Chromium (webread.cjs), HTTP 200. The site navigation menu and footer are cut; the page body is unchanged.
+
+Namespace: microsoft.graph
+
+Represents a license assigned to a user or group. The assignedLicenses property of the user or group entitity is a collection of assignedLicense objects.
+
+Properties
+Expand table
+Property	Type	Description
+disabledPlans	Guid collection	A collection of the unique identifiers for plans that have been disabled. IDs are available in servicePlans > servicePlanId in the tenant's subscribedSkus or serviceStatus > servicePlanId in the tenant's companySubscription.
+skuId	Guid	The unique identifier for the SKU. Corresponds to the skuId from subscribedSkus or companySubscription.
+JSON representation
+
+The following JSON representation shows the resource type.
+
+JSON
+Copy
+{
+  "disabledPlans": ["Guid"],
+  "skuId": "Guid"
+}
