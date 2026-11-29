@@ -38,3 +38,22 @@ function Get-MspTicketNote {
     }
     return "$head No automatic action was taken: $Reason."
 }
+
+function Get-MspWindowsActionArgument {
+    <#
+    .SYNOPSIS
+        The arguments the script block of one Windows action is called with: the service name for restart-service, nothing for the other actions.
+    .DESCRIPTION
+        Always an array of strings. The first version built this with an if expression that returned @($Service): PowerShell unrolls a one element array out of an if expression, so the caller
+        held the string 'Spooler', and splatting a string splats its characters: the first run on a real Windows Server asked for a service called 'S'.
+    #>
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [Parameter(Mandatory)][string]$Action,
+        [string]$Service
+    )
+    [string[]]$list = @()
+    if ($Action -eq 'restart-service') { $list = @($Service) }
+    return , $list
+}

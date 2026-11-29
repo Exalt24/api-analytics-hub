@@ -38,3 +38,25 @@ Describe 'Invoke-MspWindowsAction refusals that need no Windows' {
         $r.Detail | Should -BeLike 'WhatIf*'
     }
 }
+
+Describe 'the arguments of one Windows action' {
+    # Found by the first real run on a Windows Server (docs/windows-lab.md): the arguments were built with an if expression that unrolled the one element array to the string 'Spooler',
+    # and splatting a string splats its characters, so the call asked for a service named 'S'. This part needs no Windows.
+    It 'is an array holding the service name for restart-service, and splatting it passes the whole name' {
+        InModuleScope MspAutomation {
+            $a = Get-MspWindowsActionArgument -Action restart-service -Service 'Spooler'
+            , $a | Should -BeOfType [string[]]
+            $a.Count | Should -Be 1
+            $a[0] | Should -Be 'Spooler'
+            $probe = { param($Name) $Name }
+            (& $probe @a) | Should -Be 'Spooler'
+        }
+    }
+    It 'is an empty array for <action>, which takes no argument' -ForEach @(@{ action = 'clear-temp-files' }, @{ action = 'reset-dns' }, @{ action = 'resync-time' }) {
+        InModuleScope MspAutomation -Parameters @{ Action = $action } {
+            $a = Get-MspWindowsActionArgument -Action $Action -Service ''
+            , $a | Should -BeOfType [string[]]
+            $a.Count | Should -Be 0
+        }
+    }
+}

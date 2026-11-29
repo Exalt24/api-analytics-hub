@@ -1,7 +1,7 @@
 function Invoke-MspWindowsAction {
     <#
     .SYNOPSIS
-        The real executor for Invoke-MspAlertRemediation: runs one allowlisted action on a Windows machine. WINDOWS ONLY, and never run by this repo's tests or CI.
+        The real executor for Invoke-MspAlertRemediation: runs one allowlisted action on a Windows machine. WINDOWS ONLY. The Linux CI runs only its refusals; its work has run for real in the Windows lab (docs/windows-lab.md).
     .DESCRIPTION
         The checks that need no Windows run first and are tested everywhere: the action must be one of the four below, and a restart-service action must name a service from the allowlist.
         Then the platform check ($IsWindows) throws on any other system. Then -WhatIf/-Confirm, then the work, remotely through Invoke-Command when a ComputerName is given:
@@ -11,8 +11,10 @@ function Invoke-MspWindowsAction {
           reset-dns         Clear-DnsClientCache, then Register-DnsClient
           resync-time       w32tm /resync /force
 
-        THE WORK BELOW HAS NEVER RUN: the CI runner is Linux, and no Windows machine managed by an RMM was available. Only the refusals above it, and the decision and verification logic around it,
-        have been exercised. 'reboot' is deliberately not an action: the rules table marks it high risk and the runbook never runs it.
+        WHAT HAS RUN: the work below ran on one Windows Server 2022 Evaluation machine (a domain controller in a QEMU virtual machine, docs/windows-lab.md), under PowerShell 7, with a reading of the
+        machine before and after: restart-service on a running and on a stopped service and through -ComputerName, clear-temp-files, and reset-dns. resync-time ran only on a machine with no reachable
+        time source, where it correctly reports that it did not resync; its success branch has not run. No Windows machine under a NinjaOne agent was used, and the CI runner is Linux.
+        'reboot' is deliberately not an action: the rules table marks it high risk and the runbook never runs it.
     .PARAMETER Action
         clear-temp-files, restart-service, reset-dns or resync-time.
     .PARAMETER Service
@@ -82,11 +84,14 @@ function Invoke-MspWindowsAction {
         'resync-time' {
             {
                 $output = & w32tm.exe /resync /force 2>&1 | Out-String
-                [pscustomobject]@{ Succeeded = ($LASTEXITCODE -eq 0); Detail = $output.Trim() }
+                # w32tm exits 0 even when it printed "The computer did not resync because no time data was available" (seen on Windows Server 2022, docs/windows-lab.md), so the exit code alone says nothing.
+                # It prints "The command completed successfully." when the resync happened; the match is on that English text.
+                $resynced = ($LASTEXITCODE -eq 0) -and ($output -match 'completed successfully') -and ($output -notmatch 'did not resync')
+                [pscustomobject]@{ Succeeded = $resynced; Detail = $output.Trim() }
             }
         }
     }
-    $arguments = if ($Action -eq 'restart-service') { @($Service) } else { @() }
+    [string[]]$arguments = Get-MspWindowsActionArgument -Action $Action -Service $Service
     if ($ComputerName) {
         $result = Invoke-Command -ComputerName $ComputerName -ScriptBlock $work -ArgumentList $arguments -ErrorAction Stop
     }
