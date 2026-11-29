@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "_about": "The Windows infrastructure lab in one file: what the guest is called, the forest, the DNS records, the DHCP scope, the OU tree, the GPOs and the seed users. Every guest script reads THIS file and Read-LabConfig (guest/LabConfig.Lib.ps1) refuses a file that contradicts itself (a record outside its zone, a reservation outside its scope, a GPO linked to an OU that is not in the tree). The domain name ends in .test, a top level name reserved by RFC 2606 that can never collide with a real domain.",
+  "computerName": "LABDC01",
+  "forest": {
+    "name": "lab.test",
+    "netbios": "LAB",
+    "forestMode": "WinThreshold",
+    "domainMode": "WinThreshold"
+  },
+  "network": {
+    "address": "10.0.2.15",
+    "prefixLength": 24,
+    "gateway": "10.0.2.2",
+    "forwarder": "10.0.2.3"
+  },
+  "dns": {
+    "records": [
+      { "type": "A", "name": "app01", "address": "10.0.2.50" },
+      { "type": "A", "name": "files01", "address": "10.0.2.51" },
+      { "type": "A", "name": "print01", "address": "10.0.2.52" },
+      { "type": "CNAME", "name": "files", "target": "files01.lab.test." },
+      { "type": "CNAME", "name": "intranet", "target": "app01.lab.test." }
+    ],
+    "reverseZones": [
+      {
+        "network": "10.0.2.0/24",
+        "ptr": [
+          { "address": "10.0.2.15", "name": "labdc01.lab.test." },
+          { "address": "10.0.2.50", "name": "app01.lab.test." },
+          { "address": "10.0.2.51", "name": "files01.lab.test." },
+          { "address": "10.0.2.52", "name": "print01.lab.test." }
+        ]
+      }
+    ]
+  },
+  "dhcp": {
+    "scope": {
+      "name": "Lab clients",
+      "network": "10.20.30.0",
+      "prefixLength": 24,
+      "startRange": "10.20.30.100",
+      "endRange": "10.20.30.200",
+      "leaseHours": 8,
+      "router": "10.20.30.1",
+      "dnsServer": "10.0.2.15",
+      "domainName": "lab.test"
+    },
+    "exclusions": [
+      { "start": "10.20.30.150", "end": "10.20.30.159" }
+    ],
+    "reservations": [
+      { "name": "printer01", "ipAddress": "10.20.30.120", "clientId": "00-15-5D-00-00-01", "description": "Lab printer" }
+    ]
+  },
+  "ous": [
+    { "name": "LabCorp", "path": "" },
+    { "name": "Servers", "path": "LabCorp" },
+    { "name": "Workstations", "path": "LabCorp" },
+    { "name": "Users", "path": "LabCorp" },
+    { "name": "Disabled", "path": "LabCorp" }
+  ],
+  "passwordPolicy": {
+    "minPasswordLength": 12,
+    "complexityEnabled": true,
+    "passwordHistoryCount": 24,
+    "maxPasswordAgeDays": 90,
+    "minPasswordAgeDays": 1,
+    "lockoutThreshold": 5,
+    "lockoutDurationMinutes": 30,
+    "lockoutObservationMinutes": 30
+  },
+  "gpos": [
+    {
+      "name": "LAB-Logon-Banner",
+      "comment": "Legal notice shown before sign-in on every domain joined computer",
+      "links": ["DOMAIN"],
+      "registry": [
+        { "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "value": "legalnoticecaption", "type": "String", "data": "Authorised use only" },
+        { "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "value": "legalnoticetext", "type": "String", "data": "This is a lab system. Activity is logged." }
+      ]
+    },
+    {
+      "name": "LAB-DC-Hardening",
+      "comment": "SMB1 off on the server side and NTLMv2 only, on the domain controllers",
+      "links": ["Domain Controllers"],
+      "registry": [
+        { "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", "value": "SMB1", "type": "DWord", "data": 0 },
+        { "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa", "value": "LmCompatibilityLevel", "type": "DWord", "data": 5 }
+      ]
+    },
+    {
+      "name": "LAB-Workstation-Lockscreen",
+      "comment": "Lock a workstation after 15 minutes idle and ask for a password to unlock",
+      "links": ["LabCorp/Workstations"],
+      "registry": [
+        { "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "value": "InactivityTimeoutSecs", "type": "DWord", "data": 900 },
+        { "key": "HKCU\\Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop", "value": "ScreenSaveActive", "type": "String", "data": "1" },
+        { "key": "HKCU\\Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop", "value": "ScreenSaverIsSecure", "type": "String", "data": "1" }
+      ]
+    },
+    {
+      "name": "LAB-Server-Firewall",
+      "comment": "Windows Defender Firewall on for the domain profile, inbound blocked by default, RDP allowed from the lab subnets",
+      "links": ["LabCorp/Servers"],
+      "registry": [
+        { "key": "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile", "value": "EnableFirewall", "type": "DWord", "data": 1 },
+        { "key": "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile", "value": "DefaultInboundAction", "type": "DWord", "data": 1 },
+        { "key": "HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\FirewallRules", "value": "LabRdpIn", "type": "String", "data": "v2.31|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=3389|RA4=10.0.0.0/8|Name=Lab RDP from lab subnets|" }
+      ]
+    }
+  ],
+  "groups": [
+    { "name": "GG-IT", "scope": "Global", "ou": "LabCorp/Users", "description": "IT staff" },
+    { "name": "GG-Finance", "scope": "Global", "ou": "LabCorp/Users", "description": "Finance staff" },
+    { "name": "GG-HR", "scope": "Global", "ou": "LabCorp/Users", "description": "HR staff" },
+    { "name": "DL-Share-Finance-RW", "scope": "DomainLocal", "ou": "LabCorp/Users", "description": "Read and write on the finance share" }
+  ],
+  "seed": {
+    "usersCsv": "lab_users.csv",
+    "tag": "lab-seed"
+  }
+}

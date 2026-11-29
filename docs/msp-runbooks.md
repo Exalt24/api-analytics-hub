@@ -1,6 +1,6 @@
 # MSP automation runbooks
 
-One short runbook per function of the `MspAutomation` PowerShell module ([docs/msp.md](msp.md#the-powershell-module)): what it does, how to try it without changing anything, what to check afterwards, and how to put the change back. Written for a technician who has not read the code. Everything here was written from the vendors' public documentation and run only against stand-in servers on 127.0.0.1; none of it has run against a live NinjaOne, ConnectWise or Microsoft 365 tenant, and the Windows executor has never run at all, so a first real run belongs on a test client.
+One short runbook per function of the `MspAutomation` PowerShell module ([docs/msp.md](msp.md#the-powershell-module)): what it does, how to try it without changing anything, what to check afterwards, and how to put the change back. Written for a technician who has not read the code. Everything here was written from the vendors' public documentation and run only against stand-in servers on 127.0.0.1; none of it has run against a live NinjaOne, ConnectWise or Microsoft 365 tenant. The Windows executor has run on one Windows Server 2022 Evaluation machine, a domain controller in a virtual machine ([docs/windows-lab.md](windows-lab.md)), and has not run on a machine with a NinjaOne agent, so a first real run on a client belongs on a test machine.
 
 ## The habits that make a run safe
 
@@ -25,7 +25,7 @@ One short runbook per function of the `MspAutomation` PowerShell module ([docs/m
 | `Invoke-MspAlertRemediation` | none needed for the four actions it may run (clear temp files, restart an allowlisted service, reset DNS, resync time); a reboot is never run | deleted temp files; the ticket it opened (see the next row) |
 | `New-ConnectWiseTicket`, `Add-ConnectWiseTicketNote` | none in the module: the saved ConnectWise pages show no delete or close call, so a technician closes the ticket and a note stays | |
 | `Update-ConnectWiseTicket`, `Invoke-MspTicketTriage -Apply` | patch the old priority or board back with `Update-ConnectWiseTicket` (the ticket history has the old value) | the note `-Apply` added |
-| `Invoke-MspWindowsAction` | none | it has never run |
+| `Invoke-MspWindowsAction` | none | deleted temp files stay deleted; a restarted service is a new process; the lab ran each action ([docs/windows-lab.md](windows-lab.md)) |
 
 ## Permissions, from the saved pages
 
@@ -40,7 +40,7 @@ Reads NinjaOne's active alerts, decides from `data/remediation_rules.json`, runs
 Gives a ticket a category, a priority, a route and the client's tier from `data/triage_rules.json`. Without `-Apply` it only reports. **Dry run:** leave `-Apply` off, or add `-WhatIf`. **Check after:** the ticket's priority and the note.
 
 ### `Invoke-MspWindowsAction`
-Runs one of four allowlisted fixes on a Windows machine. It has never run: the tests cover only its refusals. Try it on a lab machine before any client.
+Runs one of four allowlisted fixes on a Windows machine. The Linux tests cover its refusals and the way its arguments are built; its work ran on a Windows Server 2022 Evaluation machine in the lab ([docs/windows-lab.md](windows-lab.md)): restart-service (a running service, a stopped one, and through `-ComputerName`), clear-temp-files and reset-dns each with a reading before and after, and resync-time on a machine with no reachable time source, where it reports `Succeeded = false` and w32tm's own words. Its success branch for resync-time has not run. Try it on a test machine under the RMM before any client.
 
 ## Users
 
@@ -80,4 +80,4 @@ Reads the run log and prints the success rate, alerts auto-resolved against tick
 
 ## Deployment pattern
 
-Keep the module and its `data/*.json` files in one folder under version control; a change to a rules file changes both the module and the Python oracle that the tests compare it with, so run `pwsh msp-powershell/tests/Invoke-Tests.ps1` after an edit (a malformed file is refused when it loads). Run scheduled work (the remediation runbook, the patch run, the inventory comparison) from a machine you control with `-RunLog` set to a folder the report reads, start every new schedule with `-WhatIf` for a cycle, and review the report weekly. The CI job runs on Linux only: the Windows executor is the one part that needs a Windows machine under NinjaOne.
+Keep the module and its `data/*.json` files in one folder under version control; a change to a rules file changes both the module and the Python oracle that the tests compare it with, so run `pwsh msp-powershell/tests/Invoke-Tests.ps1` after an edit (a malformed file is refused when it loads). Run scheduled work (the remediation runbook, the patch run, the inventory comparison) from a machine you control with `-RunLog` set to a folder the report reads, start every new schedule with `-WhatIf` for a cycle, and review the report weekly. The CI job runs on Linux only: the executor's work runs in the local Windows lab ([docs/windows-lab.md](windows-lab.md)), and a machine under a NinjaOne agent is the one thing not yet used.

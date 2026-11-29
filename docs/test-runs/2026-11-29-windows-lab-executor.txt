@@ -1,0 +1,39 @@
+The MspAutomation executor and remediation runbook run inside the Windows Server 2022 guest on 2026-11-29: PowerShell 7.7.0 in the guest, the module copied from this repository.
+
+- restart-service (running service): verified True
+    Spooler was Running as process 2852; afterwards Running as process 3708
+    module result: Succeeded True; 'service Spooler is Running'
+- restart-service (stopped service, name given in lower case): verified True
+    Spooler was Stopped; afterwards Running as process 564
+    module result: Succeeded True; 'service Spooler is Running'
+- restart-service (through Invoke-Command -ComputerName): verified True
+    Spooler process 564 became 4076 through remoting
+    module result: Succeeded True; 'service Spooler is Running'
+- clear-temp-files: verified True
+    35 files (30 older than 7 days, 9175040 bytes) before; 5 files (0 older, 1310720 bytes) after; the module said: freed 20594688 bytes
+    module result: Succeeded True; 'freed 20594688 bytes'
+- reset-dns: verified True
+    before: A record for labdc01.lab.test in the zone False, app01 cached True; after: record True, app01 cached False
+    module result: Succeeded True; 'DNS client cache cleared and registration refreshed'
+- resync-time (no time source reachable): verified True
+    w32tm could not resync and the module reported Succeeded False; w32tm said: Sending resync command to local computer The computer did not resync because no time data was available.
+    module result: Succeeded False; 'Sending resync command to local computer\r\nThe computer did not resync because no time data was available.'
+All six verified: True
+
+Runbook, one run, five alerts:
+  restart-service   Remediated         reason rule-matched             verified True checks 1
+  clear-temp-files  Remediated         reason rule-matched             verified True checks 1
+  reset-dns         Remediated         reason rule-matched             verified True checks 1
+  resync-time       RemediationFailed  reason rule-matched             verified False checks 3
+  restart-service   Ticketed           reason service-not-allowlisted  verified False checks 0
+  readings of the guest after each action:
+    restart-service   executor Succeeded True; fault gone when read back True; 'service Spooler is Running'
+    clear-temp-files  executor Succeeded True; fault gone when read back True; 'freed 5242880 bytes'
+    reset-dns         executor Succeeded True; fault gone when read back True; 'DNS client cache cleared and registration refreshed'
+    resync-time       executor Succeeded False; fault gone when read back False; 'Sending resync command to local computer\r\nThe computer did not resync because no time data was available.'
+  tickets opened on the ConnectWise stand-in:
+    [NJ 44444444] Clock offset 180 s on LABDC01
+    [NJ 55555555] Service 'Dhcp' stopped on LABDC01
+  notes on those tickets:
+    NinjaOne alert [NJ 44444444] (CONDITION_SCRIPT_RESULT, severity MAJOR) on LABDC01. Automatic action resync-time (rule ntp-drift) ran and the alert was still active after 3 check(s). The executor said: Sending resync command to local computer The computer did not resync because no time data was available.
+    NinjaOne alert [NJ 55555555] (CONDITION_WINDOWS_SERVICE_STATE_CHANGED, severity MAJOR) on LABDC01. No automatic action was taken: service-not-allowlisted.

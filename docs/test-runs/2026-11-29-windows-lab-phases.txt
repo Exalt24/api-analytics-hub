@@ -1,0 +1,162 @@
+The Windows lab run of 2026-11-29: what each phase of msp-powershell/lab/Invoke-WindowsLab.ps1 read back from the Windows Server 2022 Evaluation guest (QEMU on Windows 11 with the Windows Hypervisor Platform, no administrator rights on the host). Times are the guest clock, UTC. The lab password is in none of it.
+
+== Domain ==
+static address 10.0.2.15/24 on Ethernet; installed roles and tools: AD-Domain-Services, DNS, GPMC, RSAT-AD-Tools, RSAT-AD-PowerShell, RSAT-DNS-Server; Install-ADDSForest lab.test returned Success; restarting to finish
+lab.test is up: forest mode Windows2016Forest, domain mode Windows2016Domain, global catalog True, dcdiag passed 24 and failed 2 tests
+DNS root lab.test, NetBIOS LAB, forest mode Windows2016Forest, domain mode Windows2016Domain, global catalog True, site Default-First-Site-Name
+Shares:
+  NETLOGON=C:\Windows\SYSVOL\sysvol\lab.test\SCRIPTS
+  SYSVOL=C:\Windows\SYSVOL\sysvol
+dcdiag passed 24 tests:
+  Connectivity
+  Advertising
+  FrsEvent
+  SysVolCheck
+  KccEvent
+  KnowsOfRoleHolders
+  MachineAccount
+  NCSecDesc
+  NetLogons
+  ObjectsReplicated
+  Replications
+  RidManager
+  Services
+  VerifyReferences
+  CheckSDRefDom
+  CheckSDRefDom
+  CheckSDRefDom
+  CrossRefValidation
+  CheckSDRefDom
+  CrossRefValidation
+  CheckSDRefDom
+  CrossRefValidation
+  LocatorCheck
+  Intersite
+dcdiag failed 2: DFSREvent, SystemLog
+
+== DNS ==
+created 10, updated 0, unchanged 0; read back 9 of 9 records as Verified
+Actions:
+  forwarder 10.0.2.3
+  A app01 -> 10.0.2.50
+  A files01 -> 10.0.2.51
+  A print01 -> 10.0.2.52
+  CNAME files -> files01.lab.test.
+  CNAME intranet -> app01.lab.test.
+  reverse zone 2.0.10.in-addr.arpa
+  PTR 10.0.2.15 -> labdc01.lab.test.
+  PTR 10.0.2.50 -> app01.lab.test.
+  PTR 10.0.2.51 -> files01.lab.test.
+  PTR 10.0.2.52 -> print01.lab.test.
+Read back with Resolve-DnsName:
+  Verified  A     app01.lab.test -> 10.0.2.50
+  Verified  A     files01.lab.test -> 10.0.2.51
+  Verified  A     print01.lab.test -> 10.0.2.52
+  Verified  CNAME files.lab.test -> files01.lab.test
+  Verified  CNAME intranet.lab.test -> app01.lab.test
+  Verified  PTR   15.2.0.10.in-addr.arpa -> labdc01.lab.test
+  Verified  PTR   50.2.0.10.in-addr.arpa -> app01.lab.test
+  Verified  PTR   51.2.0.10.in-addr.arpa -> files01.lab.test
+  Verified  PTR   52.2.0.10.in-addr.arpa -> print01.lab.test
+Zone dump of the lab records:
+  app01      A      10.0.2.50
+  files      CNAME  files01.lab.test.
+  files01    A      10.0.2.51
+  intranet   CNAME  app01.lab.test.
+  print01    A      10.0.2.52
+
+== DHCP ==
+7 change(s); scope 10.20.30.0 is Active, 1 exclusion(s), 1 reservation(s), authorized in AD: True, leases handed out: 0 (no client machine exists on this network)
+Actions:
+  installed the DHCP Server role
+  created the DHCP Administrators and DHCP Users groups, marked the post-install configuration done
+  authorized labdc01.lab.test (10.0.2.15) in Active Directory
+  scope 10.20.30.0/24 (10.20.30.100 to 10.20.30.200)
+  options router 10.20.30.1, DNS 10.0.2.15, domain lab.test
+  exclusion 10.20.30.150 to 10.20.30.159
+  reservation printer01 10.20.30.120 for 00-15-5D-00-00-01
+Authorized: ['labdc01.lab.test 10.0.2.15']
+Scope: Lab clients 10.20.30.0 255.255.255.0 10.20.30.100 to 10.20.30.200 state Active lease 08:00:00
+Router ['10.20.30.1'], DNS ['10.0.2.15'], domain ['lab.test']
+Exclusions ['10.20.30.150 to 10.20.30.159']
+Reservations ['printer01 10.20.30.120 00-15-5d-00-00-01']
+Leases handed out: 0; lease table rows: ['10.20.30.120 InactiveReservation']
+
+== Group Policy ==
+24 change(s); 4 GPOs, 6 links; 4 of 4 settings read back on the DC after gpupdate
+Actions:
+  OU LabCorp
+  OU LabCorp/Servers
+  OU LabCorp/Workstations
+  OU LabCorp/Users
+  OU LabCorp/Disabled
+  password and lockout policy: changed MinPasswordLength, PasswordHistoryCount, MaxPasswordAge, MinPasswordAge, LockoutThreshold
+  GPO LAB-Logon-Banner
+  LAB-Logon-Banner: legalnoticecaption = Authorised use only
+  LAB-Logon-Banner: legalnoticetext = This is a lab system. Activity is logged.
+  LAB-Logon-Banner linked to DOMAIN
+  GPO LAB-DC-Hardening
+  LAB-DC-Hardening: SMB1 = 0
+  LAB-DC-Hardening: LmCompatibilityLevel = 5
+  LAB-DC-Hardening linked to Domain Controllers
+  GPO LAB-Workstation-Lockscreen
+  LAB-Workstation-Lockscreen: InactivityTimeoutSecs = 900
+  LAB-Workstation-Lockscreen: ScreenSaveActive = 1
+  LAB-Workstation-Lockscreen: ScreenSaverIsSecure = 1
+  LAB-Workstation-Lockscreen linked to LabCorp/Workstations
+  GPO LAB-Server-Firewall
+  LAB-Server-Firewall: EnableFirewall = 1
+  LAB-Server-Firewall: DefaultInboundAction = 1
+  LAB-Server-Firewall: LabRdpIn = v2.31|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=3389|RA4=10.0.0.0/8|Name=Lab RDP from lab subnets|
+  LAB-Server-Firewall linked to LabCorp/Servers
+Password and lockout policy before: MinPasswordLength=0; PasswordHistoryCount=0; MaxPasswordAge=00:00:00; MinPasswordAge=00:00:00; LockoutThreshold=0
+Password and lockout policy read back: {"MinPasswordLength": 12, "ComplexityEnabled": true, "PasswordHistoryCount": 24, "MaxPasswordAgeDays": 90.0, "MinPasswordAgeDays": 1.0, "LockoutThreshold": 5, "LockoutDurationMinutes": 30.0, "LockoutObservationMinutes": 30.0}
+Links (Get-GPInheritance):
+  DC=lab,DC=test <- Default Domain Policy enabled=True enforced=False order=1
+  DC=lab,DC=test <- LAB-Logon-Banner enabled=True enforced=False order=2
+  OU=Domain Controllers,DC=lab,DC=test <- Default Domain Controllers Policy enabled=True enforced=False order=1
+  OU=Domain Controllers,DC=lab,DC=test <- LAB-DC-Hardening enabled=True enforced=False order=2
+  OU=Servers,OU=LabCorp,DC=lab,DC=test <- LAB-Server-Firewall enabled=True enforced=False order=1
+  OU=Workstations,OU=LabCorp,DC=lab,DC=test <- LAB-Workstation-Lockscreen enabled=True enforced=False order=1
+Effect on the domain controller after gpupdate /force:
+  Verified   LAB-Logon-Banner: legalnoticecaption expected Authorised use only got Authorised use only
+  Verified   LAB-Logon-Banner: legalnoticetext expected This is a lab system. Activity is logged. got This is a lab system. Activity is logged.
+  Verified   LAB-DC-Hardening: SMB1 expected 0 got 0
+  Verified   LAB-DC-Hardening: LmCompatibilityLevel expected 5 got 5
+gpresult /scope computer: applied GPOs:
+  Default Domain Controllers Policy
+  LAB-DC-Hardening
+  Default Domain Policy
+  LAB-Logon-Banner
+
+== Users and groups ==
+Apply Complete: 10 of 10 users Verified, 0 Missing, 0 Mismatch, 0 Extra; 26 change(s) made; seed sha256 eb6b455924aa
+Seed file sha256 eb6b455924aa42c9327c18ff0304ecccf89848f4e663113156429a5d1f04cca7
+Changes:
+  group GG-IT
+  group GG-Finance
+  group GG-HR
+  group DL-Share-Finance-RW
+  user amendoza
+  amendoza added to GG-IT
+  user bsantos
+  bsantos added to GG-IT
+  user creyes
+  creyes added to GG-IT
+  user dlim
+  dlim added to GG-Finance
+  dlim added to DL-Share-Finance-RW
+  user egarcia
+  egarcia added to GG-Finance
+  egarcia added to DL-Share-Finance-RW
+  user fvillanueva
+  fvillanueva added to GG-Finance
+  fvillanueva added to DL-Share-Finance-RW
+  user gtan
+  gtan added to GG-HR
+  user hcruz
+  hcruz added to GG-HR
+  user ibautista
+  ibautista added to GG-HR
+  user jdelrosario
+Completion report: Complete, Verified 10, Missing 0, Mismatch 0, Extra 0

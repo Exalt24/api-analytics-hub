@@ -1,0 +1,11 @@
+SamAccountName,GivenName,Surname,Title,Department,Ou,Groups
+amendoza,Ana,Mendoza,Systems Administrator,IT,LabCorp/Users,GG-IT
+bsantos,Ben,Santos,Help Desk Technician,IT,LabCorp/Users,GG-IT
+creyes,Carla,Reyes,Network Engineer,IT,LabCorp/Users,GG-IT
+dlim,Dante,Lim,Accountant,Finance,LabCorp/Users,GG-Finance;DL-Share-Finance-RW
+egarcia,Elena,Garcia,Finance Manager,Finance,LabCorp/Users,GG-Finance;DL-Share-Finance-RW
+fvillanueva,Felix,Villanueva,Payroll Officer,Finance,LabCorp/Users,GG-Finance;DL-Share-Finance-RW
+gtan,Grace,Tan,HR Generalist,HR,LabCorp/Users,GG-HR
+hcruz,Hector,Cruz,Recruiter,HR,LabCorp/Users,GG-HR
+ibautista,Iris,Bautista,HR Manager,HR,LabCorp/Users,GG-HR
+jdelrosario,Jun,Del Rosario,Former Contractor,IT,LabCorp/Disabled,

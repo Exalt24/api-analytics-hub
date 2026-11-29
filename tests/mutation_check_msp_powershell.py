@@ -605,6 +605,82 @@ ALSO_KILLED_BY = {
 MUTATIONS[:] = [(t, n, e, x + ALSO_KILLED_BY.get(n, []), w, f, su) for t, n, e, x, w, f, su in MUTATIONS]
 
 
+# ---------------------------------------------------------------------- the Windows lab's pure parts (msp-powershell/lab: config, users, answer file, QEMU line, SNTP)
+LAB = ROOT / "msp-powershell" / "lab"
+TARGETS["windows_args"] = (MOD / "Private" / "Remediation.ps1", [TESTS + "WindowsAction.Tests.ps1"])
+mutations("windows_args", [
+    ("the service argument is returned as a bare string", [("return , $list", "return $list")], ["is an array holding the service name", "is an empty array for"],
+     "an if expression unrolled the one element array and the first real run asked for a service named 'S'"),
+    ("restart-service gets no service argument", [("if ($Action -eq 'restart-service') { $list = @($Service) }", "")], ["is an array holding the service name"], "the action would run on no service"),
+    ("an action that takes no argument is given the service", [("if ($Action -eq 'restart-service') { $list = @($Service) }", "$list = @($Service)")], ["is an empty array for"], "reset-dns must not receive a service name"),
+])
+TARGETS.update({
+    "lab_config": (LAB / "guest" / "LabConfig.Lib.ps1", [TESTS + "WindowsLab.Tests.ps1"]),
+    "lab_host": (LAB / "WindowsLab.Lib.ps1", [TESTS + "WindowsLab.Tests.ps1"]),
+    "lab_vmstatus": (LAB / "LabVmStatus.Lib.ps1", [TESTS + "WindowsLab.Tests.ps1"]),
+})
+mutations("lab_config", [
+    ("an address with a wrong octet count accepted", [("if ($parts.Count -ne 4) { throw", "if ($false) { throw")], ["refuses <bad>", "refuses 10.0.2"], "an address must have four octets"),
+    ("an octet above 255 accepted", [("-or [int]$part -gt 255) { throw", ") { throw")], ["refuses <bad>", "refuses 10.0.2.256"], "an octet is at most 255"),
+    ("reverse zone prefix not checked", [("if ($Network -notmatch '^(\\d{1,3})", "if ($false -and $Network -notmatch '^(\\d{1,3})")], ["refuses a reverse zone that is not a /8"], "a /25 has no in-addr.arpa zone of its own"),
+    ("forest name need not be a .test name", [("if ($config.forest.name -cnotmatch", "if ($false -and $config.forest.name -cnotmatch")], ["a forest name that is not a .test name"], "the lab domain must never collide with a real one"),
+    ("computer name length not checked", [("if ($config.computerName -notmatch '^[A-Za-z0-9][A-Za-z0-9-]{0,14}$' -or", "if ($false -or")], ["a computer name longer than 15"], "a NetBIOS name is at most 15 characters"),
+    ("computer name may equal the NetBIOS domain", [("if ($config.computerName -eq $config.forest.netbios) {", "if ($false) {")], ["a NetBIOS domain name equal to the computer name"], "the two names would collide"),
+    ("gateway may be outside the subnet", [("if ($problems.Count -eq 0 -and -not (Test-LabIpInSubnet -Address $net.gateway", "if ($false -and -not (Test-LabIpInSubnet -Address $net.gateway")], ["a gateway outside the guest subnet"], "an unreachable gateway breaks the guest's route out"),
+    ("CNAME may point outside the zone", [("elseif (-not ([string]$r.target).EndsWith($zoneSuffix)) {", "elseif ($false) {")], ["a CNAME that points outside the zone"], "the zone cannot answer for another zone's names"),
+    ("CNAME target may lack the closing dot", [("if (-not ([string]$r.target).EndsWith('.')) {", "if ($false) {")], ["a CNAME target without the closing dot"], "DNS would append the zone name a second time"),
+    ("CNAME may point at a name with no A record", [("if (-not $seenA.ContainsKey($targetHost)) {", "if ($false) {")], ["a CNAME that points at a name with no A record"], "a dangling alias resolves to nothing"),
+    ("an A record may be listed twice", [("if ($seenA.ContainsKey($r.name)) {", "if ($false) {")], ["an A record listed twice"], "two A records make round robin by accident"),
+    ("PTR may sit outside its reverse zone", [("if (-not (Test-LabIpInSubnet -Address $p.address -Network $base -PrefixLength $prefix)) {", "if ($false) {")], ["a PTR address outside its reverse zone"], "the zone would not hold the record"),
+    ("DHCP range may leave the scope network", [("if (-not (& $inScope $scope.startRange) -or -not (& $inScope $scope.endRange)) {", "if ($false) {")], ["a DHCP range outside its scope network"], "the server cannot lease addresses of another network"),
+    ("DHCP range may start after it ends", [("if ($start -ge $end) {", "if ($false) {")], ["a DHCP range that starts after it ends"], "an empty range hands out nothing"),
+    ("an exclusion may leave the range", [("if ($xs -lt $start -or $xe -gt $end) {", "if ($false) {")], ["an exclusion outside the range"], "an exclusion outside the range excludes nothing"),
+    ("a reservation may sit inside an exclusion", [("if ($n -ge $pair[0] -and $n -le $pair[1]) {", "if ($false) {")], ["a reservation inside an exclusion"], "the server refuses such a reservation"),
+    ("a reservation may be outside the scope", [("if (-not (& $inScope $res.ipAddress)) {", "if ($false) {")], ["a reservation outside the scope"], "the server refuses such a reservation"),
+    ("a reservation client id need not be a MAC", [("if ($res.clientId -notmatch", "if ($false -and $res.clientId -notmatch")], ["a reservation whose client id is not a MAC address"], "the client id is how the reservation is matched"),
+    ("an OU may come before its parent", [("if ($ou.path -and -not $ouPaths.ContainsKey([string]$ou.path)) {", "if ($false) {")], ["an OU listed before its parent"], "creating a child needs its parent to exist"),
+    ("a GPO may be linked to an OU that does not exist", [("if ($link -ne 'DOMAIN' -and $link -ne 'Domain Controllers' -and -not $ouPaths.ContainsKey([string]$link)) {", "if ($false) {")], ["a GPO linked to an OU that does not exist"], "New-GPLink would fail at run time"),
+    ("a GPO may set nothing", [("if (@($gpo.registry).Count -eq 0) {", "if ($false) {")], ["a GPO that sets nothing"], "an empty GPO proves nothing"),
+    ("a GPO value type is not checked", [("if ($setting.type -notin 'String', 'DWord', 'ExpandString', 'MultiString', 'QWord') {", "if ($false) {")], ["a GPO value of an unsupported type"], "Set-GPRegistryValue takes only these types"),
+    ("a GPO key hive is not checked", [("if ($setting.key -notmatch '^HK(LM|CU)\\\\') {", "if ($false) {")], ["a GPO key outside HKLM and HKCU"], "a GPO writes machine or user policy only"),
+    ("a group may sit in an OU that does not exist", [("if (-not $ouPaths.ContainsKey([string]$g.ou)) {", "if ($false) {")], ["a group in an OU that is not in the tree"], "New-ADGroup would fail at run time"),
+    ("the lockout window may exceed the duration", [("if ([int]$pol.lockoutObservationMinutes -gt [int]$pol.lockoutDurationMinutes) {", "if ($false) {")], ["a lockout observation window longer"], "Windows refuses such a policy"),
+    ("a user account name need not be valid", [("if ($sam -cnotmatch", "if ($false -and $sam -cnotmatch")], ["refuses an account name with a capital letter", "refuses an account name that is too long"], "the account name is the logon name"),
+    ("a repeated account name accepted", [("if ($seen.ContainsKey($sam)) {", "if ($false) {")], ["refuses an account name that appears twice"], "the second row would silently overwrite the first"),
+    ("a user may name an OU that does not exist", [("if (-not $ouPaths.ContainsKey([string]$row.Ou)) {", "if ($false) {")], ["an OU that is not in the tree"], "New-ADUser would fail at run time"),
+    ("a user may name a group lab.json does not declare", [("if (-not $groupNames.ContainsKey($g)) {", "if ($false) {")], ["a group lab.json does not declare"], "the membership would fail at run time"),
+    ("a user may have no surname", [("if (-not $row.GivenName -or -not $row.Surname) {", "if ($false) {")], ["a missing surname"], "the display name is built from both"),
+    ("a missing user is not reported", [("[pscustomobject]@{ SamAccountName = $e.SamAccountName; Status = 'Missing';", "[pscustomobject]@{ SamAccountName = $e.SamAccountName; Status = 'Verified';")], ["names a missing account"], "a missing account must be reported"),
+    ("a wrong OU is not reported", [("if ([string]$a.Ou -ne [string]$e.Ou) {", "if ($false) {")], ["names each kind of mismatch: OU"], "a user in the wrong OU gets the wrong policies"),
+    ("the enabled flag is not compared", [("if ([bool]$a.Enabled -ne $shouldBeEnabled) {", "if ($false) {")], ["names each kind of mismatch: enabled flag", "treats the disabled contractor"], "a disabled account that is enabled is a finding"),
+    ("a wrong title is not reported", [("if ([string]$a.Title -ne [string]$e.Title) {", "if ($false) {")], ["names each kind of mismatch: title"], "attributes drift too"),
+    ("a wrong department is not reported", [("if ([string]$a.Department -ne [string]$e.Department) {", "if ($false) {")], ["names each kind of mismatch: department"], "attributes drift too"),
+    ("a wrong group list is not reported", [("if (($have -join ';') -ne ($want -join ';')) {", "if ($false) {")], ["names each kind of mismatch: a missing group"], "access follows group membership"),
+    ("an account of another origin is reported as extra", [("-and [string]$a.Tag -eq $Tag) {", "-and $true) {")], ["reports an extra account only when it carries the seed tag"], "accounts the seed never made are not its business"),
+    ("the report is Complete with an extra account", [("-and $mismatch -eq 0 -and $extra -eq 0) { 'Complete' }", "-and $mismatch -eq 0) { 'Complete' }")], ["reports an extra account only when it carries the seed tag"], "an extra account makes the run incomplete"),
+    ("line endings change the seed hash", [(".Replace(\"`r`n\", \"`n\")", "")], ["hashes the same text the same way whatever the line endings"], "the pin must hold on Windows and Linux"),
+])
+mutations("lab_host", [
+    ("the answer file does not escape the password", [("$pw = [System.Security.SecurityElement]::Escape($plain)", "$pw = $plain")], ["carries a password with XML special characters"], "a password with an ampersand would break the XML"),
+    ("the answer file ignores the image index", [("<Value>$ImageIndex</Value>", "<Value>2</Value>")], ["names the computer, the image"], "the wrong image installs"),
+    ("the answer file does not wipe the disk", [("<WillWipeDisk>true</WillWipeDisk>", "<WillWipeDisk>false</WillWipeDisk>")], ["names the computer, the image"], "an unattended install must start from an empty disk"),
+    ("the secret file may hold a short password", [("if ($line.Length -lt 12) {", "if ($false) {")], ["refuses a short one"], "a lab password still needs length"),
+    ("the secret file NAME=value form is not read", [("if ($line -match '^[A-Z_]+=(.+)$') { $line = $Matches[1] }", "")], ["reads a NAME=value line"], "the stored file uses that form"),
+    ("WinRM is forwarded on every interface", [("hostfwd=tcp:127.0.0.1:${WinRmPort}-:5986", "hostfwd=tcp::${WinRmPort}-:5986")], ["forwards only the WinRM and RDP ports, bound to 127.0.0.1"], "the guest must not be reachable from the network"),
+    ("the install disc is always attached", [("if ($IsoPath) {", "if ($true) {")], ["attaches the install disc and the answer disc only when given them"], "a started guest does not need the install disc"),
+    ("the disk is not tried first", [("'ide-hd,drive=disk0,bus=ide.0,bootindex=1'", "'ide-hd,drive=disk0,bus=ide.0,bootindex=3'")], ["attaches the install disc and the answer disc only when given them"], "after the install the disk must boot before the disc"),
+    ("whpx asks for the user space interrupt controller", [("'whpx,kernel-irqchip=on'", "'whpx,kernel-irqchip=off'")], ["asks for the Windows Hypervisor Platform"], "with the user space controller Windows Server hangs at its boot logo here"),
+    ("the guest clock is set from the host's local time", [("'-rtc', 'base=utc,clock=host'", "'-rtc', 'base=localtime,clock=host'")], ["gives the guest the host UTC time as its real time clock"], "the guest clock jumped by the host's offset during the promotion"),
+    ("the guest restart is not left to the lab", [("'-no-reboot', ", "")], ["lets QEMU exit when Windows restarts"], "a restart inside one QEMU process stopped the guest with a WHPX exit"),
+    ("the monitor listens on every interface", [("\"tcp:127.0.0.1:${MonitorPort},server=on,wait=off\"", "\"tcp::${MonitorPort},server=on,wait=off\"")], ["keeps the monitor on the loopback address"], "the monitor can run any command on the guest"),
+    ("the domain user form is not used after the promotion", [("\"Administrator@$($Config.forest.name)\"", "'Administrator'")], ["signs in as the local administrator before the promotion"], "the domain account is a different logon"),
+])
+mutations("lab_vmstatus", [
+    ("a paused guest is read as running", [("if ($clean -match 'VM status: paused') { return 'paused' }", "if ($clean -match 'VM status: paused') { return 'running' }")], ["reads the monitor answer"], "the watchdog would never reset a stopped guest"),
+    ("an unknown answer is read as running", [("    return 'unreachable'\n}\n\nfunction Get-LabVmStatus", "    return 'running'\n}\n\nfunction Get-LabVmStatus")], ["reads the monitor answer"], "an answer nobody understands must not hide a dead QEMU"),
+])
+
+
 # ---------------------------------------------------------------------- runner
 def pwsh() -> str:
     for candidate in (os.environ.get("MSP_PWSH"), shutil.which("pwsh")):

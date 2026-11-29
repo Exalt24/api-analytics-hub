@@ -1,0 +1,230 @@
+The console of one clean rebuild of the whole lab, 'Invoke-WindowsLab.ps1 -Phase All', started at 13:34:26 (host clock) on 2026-11-29, with the VM Pester tests in full at the end. QEMU restarts in the log are the guest restarting: QEMU runs with -no-reboot and the script starts a new process.
+
+[13:34:26] Phase Download
+[13:34:26] The ISO is already there (4.7 GB).
+[13:34:26] QEMU emulator version 11.1.0 (v11.1.0-12130-ge470268ff4)
+[13:34:26] Phase Download took 0.0 minutes
+[13:34:26] Phase Install
+[13:34:27] QEMU started (process 27656, accelerator whpx).
+[13:35:18] Windows Setup is running; polling WinRM every 15 seconds.
+[13:36:48] QEMU is not running the guest; starting it again on the same disk.
+[13:36:48] QEMU started (process 38884, accelerator whpx).
+[13:37:46] QEMU is not running the guest; starting it again on the same disk.
+[13:37:46] QEMU started (process 25908, accelerator whpx).
+[13:38:25] The guest is installed and answers on WinRM after 4 minutes.
+[13:38:25] install result saved to C:\Lab\logs\install-20261129-133426.json
+[13:38:25] Phase Install took 4.0 minutes
+[13:38:25] Phase Domain
+WARNING: The network connection to 127.0.0.1 has been interrupted. Attempting to reconnect for up to 4 minutes...
+WARNING: Attempting to reconnect to 127.0.0.1 ...
+WARNING: The network connection to 127.0.0.1 has been restored.
+[13:39:51] Domain: static address 10.0.2.15/24 on Ethernet; installed roles and tools: AD-Domain-Services, DNS, GPMC, RSAT-AD-Tools, RSAT-AD-PowerShell, RSAT-DNS-Server; Install-ADDSForest lab.test returned Success; restarting to finish
+[13:39:51] The guest restarts to finish the promotion; waiting for it to come back as a domain controller.
+[13:40:13] QEMU is not running the guest; starting it again on the same disk.
+[13:40:13] QEMU started (process 24572, accelerator whpx).
+[13:41:11] Domain read back: lab.test is up: forest mode Windows2016Forest, domain mode Windows2016Domain, global catalog True, dcdiag passed 24 and failed 2 tests
+[13:41:11] domain result saved to C:\Lab\logs\domain-20261129-133426.json
+[13:41:11] Phase Domain took 2.8 minutes
+[13:41:11] Phase Dns
+[13:41:14] Dns: created 10, updated 0, unchanged 0; read back 9 of 9 records as Verified
+[13:41:14] dns result saved to C:\Lab\logs\dns-20261129-133426.json
+[13:41:14] Phase Dns took 0.0 minutes
+[13:41:14] Phase Dhcp
+WARNING: Waiting for service 'DHCP Server (DHCPServer)' to start...
+[13:41:49] Dhcp: 7 change(s); scope 10.20.30.0 is Active, 1 exclusion(s), 1 reservation(s), authorized in AD: True, leases handed out: 0 (no client machine exists on this network)
+[13:41:49] dhcp result saved to C:\Lab\logs\dhcp-20261129-133426.json
+[13:41:49] Phase Dhcp took 0.6 minutes
+[13:41:49] Phase Gpo
+[13:43:04] Gpo: 24 change(s); 4 GPOs, 6 links; 4 of 4 settings read back on the DC after gpupdate
+[13:43:04] gpo result saved to C:\Lab\logs\gpo-20261129-133426.json
+[13:43:04] Phase Gpo took 1.3 minutes
+[13:43:04] Phase Users
+[13:43:08] Users: Apply Complete: 10 of 10 users Verified, 0 Missing, 0 Mismatch, 0 Extra; 26 change(s) made; seed sha256 eb6b455924aa
+[13:43:08] users result saved to C:\Lab\logs\users-20261129-133426.json
+[13:43:08] Phase Users took 0.1 minutes
+[13:43:08] Phase Executor
+[13:47:37] executor result saved to C:\Lab\logs\executor-20261129-133426.json
+[13:47:37] Phase Executor took 4.5 minutes
+[13:47:37] Phase Verify
+Pester v5.7.1
+
+Starting discovery in 6 files.
+Discovery found 106 tests in 244ms.
+Running tests.
+
+Running tests from 'C:\Projects\Professional\Projects\Apps\api-analytics-hub\msp-powershell\lab\tests\Dhcp.Vm.Tests.ps1'
+Describing the DHCP Server role
+  [+] is installed and its service is running 48ms (30ms|18ms)
+  [+] is authorized in Active Directory under the name and address of the domain controller 3ms (2ms|0ms)
+
+Describing the scope
+  [+] is the Lab clients scope, 255.255.255.0, 10.20.30.100 to 10.20.30.200, Active, 8 hour lease 2ms (1ms|1ms)
+  [+] hands out the router, DNS server and domain name options 3ms (3ms|0ms)
+  [+] excludes 10.20.30.150 to 10.20.30.159 2ms (1ms|0ms)
+  [+] reserves 10.20.30.120 for the printer by MAC address 1ms (1ms|0ms)
+  [+] has handed out no lease, because no client machine exists on this network 3ms (3ms|0ms)
+  [+] lists the reservation only as an inactive reservation, which is not a lease 1ms (1ms|0ms)
+  [+] counts the range as 101 addresses less the 10 excluded and the 1 reserved, which leaves 90 free 2ms (2ms|0ms)
+
+Describing the DHCP script run again
+  [+] changes nothing and says so 260ms (259ms|1ms)
+  [+] puts back an option someone changed 292ms (292ms|0ms)
+
+Running tests from 'C:\Projects\Professional\Projects\Apps\api-analytics-hub\msp-powershell\lab\tests\Dns.Vm.Tests.ps1'
+Describing forward records, read back with Resolve-DnsName against the guest
+  [+] resolves the A record app01 to 10.0.2.50 49ms (48ms|1ms)
+  [+] resolves the A record files01 to 10.0.2.51 31ms (31ms|0ms)
+  [+] resolves the A record print01 to 10.0.2.52 36ms (35ms|0ms)
+  [+] resolves the CNAME files to files01.lab.test 32ms (32ms|0ms)
+  [+] resolves the CNAME intranet to app01.lab.test 30ms (30ms|0ms)
+  [+] follows a CNAME to the address of the host it names 36ms (36ms|0ms)
+  [+] knows the domain controller itself, registered by the promotion 32ms (31ms|0ms)
+  [+] answers NXDOMAIN for a name nobody created 31ms (31ms|0ms)
+
+Describing the reverse lookup zone
+  [+] exists as an Active Directory integrated primary zone named 2.0.10.in-addr.arpa 114ms (113ms|1ms)
+  [+] resolves the PTR of 10.0.2.15 to labdc01.lab.test 37ms (37ms|0ms)
+  [+] resolves the PTR of 10.0.2.50 to app01.lab.test 31ms (31ms|0ms)
+  [+] resolves the PTR of 10.0.2.51 to files01.lab.test 30ms (30ms|0ms)
+  [+] resolves the PTR of 10.0.2.52 to print01.lab.test 31ms (30ms|0ms)
+
+Describing the zone dump
+  [+] lists the five lab records with their values 49ms (48ms|1ms)
+  [+] forwards names outside the lab to the network resolver in lab.json 37ms (37ms|0ms)
+
+Describing the DNS script run again
+  [+] changes nothing and counts every record as unchanged 123ms (122ms|1ms)
+  [+] repairs a record that was changed by hand, and says it updated one 598ms (597ms|0ms)
+
+Running tests from 'C:\Projects\Professional\Projects\Apps\api-analytics-hub\msp-powershell\lab\tests\Domain.Vm.Tests.ps1'
+Describing the forest and the domain controller
+  [+] runs Windows Server 2022 (an evaluation copy) 2ms (1ms|1ms)
+  [+] is a primary domain controller of lab.test 5ms (4ms|0ms)
+  [+] is in the forest and domain functional level the config asks for 2ms (2ms|0ms)
+  [+] is a global catalog and holds the PDC emulator and schema master roles 3ms (2ms|0ms)
+  [+] shares SYSVOL and NETLOGON from the SYSVOL folder 3ms (2ms|0ms)
+  [+] runs the five directory services 2ms (2ms|0ms)
+  [+] has the static address from lab.json, not one from DHCP 2ms (2ms|0ms)
+
+Describing dcdiag
+  [+] ran the default tests and reports no failure of the core ones: Connectivity 12ms (10ms|1ms)
+  [+] ran the default tests and reports no failure of the core ones: Advertising 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: KnowsOfRoleHolders 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: MachineAccount 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: NCSecDesc 2ms (1ms|1ms)
+  [+] ran the default tests and reports no failure of the core ones: NetLogons 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: ObjectsReplicated 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: Replications 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: RidManager 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: Services 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: SysVolCheck 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: VerifyReferences 1ms (1ms|0ms)
+  [+] ran the default tests and reports no failure of the core ones: KccEvent 1ms (1ms|0ms)
+  [+] reports at least 20 passed tests, and no failed test except the two that read the last 24 hours of an event log 17ms (17ms|0ms)
+
+Describing SYSVOL
+  [+] was initialized by the DFS Replication service as the designated primary member, whatever dcdiag says about its event log 181ms (179ms|1ms)
+
+Describing the promotion script run again
+  [+] changes nothing and says so 83ms (83ms|1ms)
+
+Running tests from 'C:\Projects\Professional\Projects\Apps\api-analytics-hub\msp-powershell\lab\tests\Executor.Vm.Tests.ps1'
+Describing the module in the guest
+  [+] ran under PowerShell 7 on Windows Server 2022 4ms (3ms|1ms)
+  [+] is the module from this repository, at the version in its manifest 4ms (3ms|0ms)
+  [+] has PowerShell 7 in the guest right now 581ms (581ms|0ms)
+
+Describing Invoke-MspWindowsAction, each action run for real with a reading before and after
+  [+] restart-service restarts a running Spooler: a new process, running again 7ms (6ms|1ms)
+  [+] restart-service brings a stopped Spooler back when the name is given in lower case 2ms (1ms|0ms)
+  [+] restart-service works through Invoke-Command -ComputerName as well 1ms (1ms|0ms)
+  [+] clear-temp-files removes the 30 old files and keeps the 5 recent ones 6ms (6ms|0ms)
+  [+] reset-dns empties the client cache and registers the machine in DNS again 3ms (2ms|0ms)
+  [+] resync-time reports that it did not resync when no time source can be reached, instead of reporting success 1ms (1ms|0ms)
+  [+] verified all of them 1ms (1ms|0ms)
+
+Describing Invoke-MspAlertRemediation with the guest as the managed machine
+  [+] remediated the three alerts whose action works here, each checked against the alert list 3ms (3ms|1ms)
+  [+] read the guest after each of the four actions it ran, and found the fault gone for three of them 2ms (2ms|0ms)
+  [+] failed for real on the time alert: the real w32tm answer is in the result, the alert stayed and a ticket was opened 9ms (9ms|0ms)
+  [+] sent the alert for a service that is not on the allowlist to a person and ran nothing for it 2ms (2ms|0ms)
+  [+] opened exactly two tickets, one for each alert a person has to look at 1ms (1ms|0ms)
+
+Describing the guest after the run
+  [+] has Spooler running again 36ms (35ms|1ms)
+  [+] has left no test files behind 41ms (41ms|0ms)
+
+Running tests from 'C:\Projects\Professional\Projects\Apps\api-analytics-hub\msp-powershell\lab\tests\Gpo.Vm.Tests.ps1'
+Describing the OU tree
+  [+] has LabCorp with Servers, Workstations, Users and Disabled under it 2ms (2ms|1ms)
+  [+] protects every OU from accidental deletion 2ms (2ms|0ms)
+
+Describing the domain password and lockout policy, read back from Active Directory
+  [+] asks for 12 characters, complexity and 24 remembered passwords 4ms (3ms|1ms)
+  [+] expires a password after 90 days and not before 1 day 2ms (2ms|0ms)
+  [+] locks an account for 30 minutes after 5 bad passwords counted over 30 minutes 3ms (3ms|0ms)
+
+Describing the GPOs
+  [+] exist: LAB-Logon-Banner 4ms (3ms|1ms)
+  [+] exist: LAB-DC-Hardening 1ms (1ms|0ms)
+  [+] exist: LAB-Workstation-Lockscreen 1ms (1ms|0ms)
+  [+] exist: LAB-Server-Firewall 1ms (1ms|0ms)
+  [+] store legalnoticecaption as Authorised use only in LAB-Logon-Banner 53ms (53ms|0ms)
+  [+] store SMB1 as 0 in LAB-DC-Hardening 36ms (35ms|0ms)
+  [+] store LmCompatibilityLevel as 5 in LAB-DC-Hardening 37ms (37ms|0ms)
+  [+] store InactivityTimeoutSecs as 900 in LAB-Workstation-Lockscreen 52ms (51ms|0ms)
+  [+] store ScreenSaverIsSecure as 1 in LAB-Workstation-Lockscreen 37ms (36ms|0ms)
+  [+] store DefaultInboundAction as 1 in LAB-Server-Firewall 38ms (37ms|0ms)
+  [+] keeps the RDP firewall rule string of LAB-Server-Firewall intact 37ms (37ms|0ms)
+
+Describing the links, read back with Get-GPInheritance
+  [+] links the banner to the domain, enabled and not enforced 43ms (42ms|1ms)
+  [+] links the hardening policy to Domain Controllers 32ms (32ms|0ms)
+  [+] links the lock screen policy to Workstations only 62ms (61ms|0ms)
+  [+] links the firewall policy to Servers 31ms (31ms|0ms)
+  [+] lets Servers inherit the banner from the domain 48ms (48ms|0ms)
+
+Describing the effect on the domain controller after gpupdate /force
+  [+] shows the banner caption in the registry the policy writes to 5.46s (5.46s|1ms)
+  [+] shows SMB1 off and NTLMv2-only in the registry 35ms (34ms|0ms)
+  [+] lists both policies as applied in gpresult 413ms (413ms|0ms)
+  [+] does not apply the workstation policy to the domain controller 391ms (391ms|0ms)
+
+Describing the GPO report
+  [+] is an HTML report that lists the setting the policy makes 62ms (61ms|1ms)
+
+Describing the GPO script run again
+  [+] changes nothing and says so 6.26s (6.26s|1ms)
+  [+] puts back a value that was changed in the GPO 6.36s (6.36s|0ms)
+
+Running tests from 'C:\Projects\Professional\Projects\Apps\api-analytics-hub\msp-powershell\lab\tests\Users.Vm.Tests.ps1'
+Describing the seed users, read back from Active Directory
+  [+] reports every one of the ten users Verified and the run Complete 313ms (313ms|1ms)
+  [+] has the users in the right OU, with title and department, and the contractor disabled 42ms (42ms|0ms)
+  [+] has the four groups with the right members 114ms (114ms|0ms)
+  [+] makes every enabled user change the password at the first sign-in 38ms (38ms|0ms)
+
+Describing the apply run again
+  [+] creates nothing and reports unchanged 528ms (527ms|1ms)
+
+Describing drift
+  [+] names a user deleted by hand as Missing, and Apply puts the user back 1.03s (1.03s|1ms)
+  [+] names a user in the wrong group list as Mismatch, and Apply adds the membership back 1.07s (1.06s|0ms)
+  [+] names a user moved to another OU as Mismatch, and Apply moves the user back 1.03s (1.03s|0ms)
+  [+] names an account the seed made but the CSV no longer lists as Extra, and does not touch accounts the seed never made 856ms (856ms|0ms)
+
+Describing undo
+  [+] removes what the seed made, leaves nothing tagged behind, and a later apply rebuilds all of it 1.25s (1.25s|1ms)
+Tests completed in 31.5s
+Tests Passed: 106, Failed: 0, Skipped: 0, Inconclusive: 0, NotRun: 0
+[13:48:10] VM tests: passed 106, failed 0, skipped 0
+[13:48:10] verify result saved to C:\Lab\logs\verify-20261129-133426.json
+[13:48:10] Phase Verify took 0.6 minutes
+EXIT 0
+
+--- The Group Policy phase run again on the same machine afterwards: it changed nothing, and it wrote the HTML reports (the first run had the report code looking at the wrong property) ---
+[13:51:23] Phase Gpo
+[13:51:33] Gpo: unchanged; 4 GPOs, 6 links; 4 of 4 settings read back on the DC after gpupdate
+[13:51:33] gpo result saved to C:\Lab\logs\gpo-20261129-135123.json
+[13:51:33] Phase Gpo took 0.2 minutes
+EXIT 0

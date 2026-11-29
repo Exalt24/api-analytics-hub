@@ -3,7 +3,7 @@ name: MSP automation
 # The PowerShell module in msp-powershell/ (NinjaOne, ConnectWise and Microsoft Graph REST helpers, the alert remediation runbook, patch orchestration, user onboarding and offboarding, inventory drift,
 # ticket auto-triage, the run log and its report) and the Entra Conditional Access, Intune and Defender for Endpoint baseline checker in app/policy_baseline/. Two Linux jobs, only when their files change, never on a schedule; a newer run of the same branch cancels the old one. Each runs its tests and then its
 # mutation check, which breaks each guard one at a time and demands that a named test turn red. Nothing here talks to ConnectWise, NinjaOne, Microsoft Graph or a Windows machine: every
-# server is a stand-in written from the vendors' public documentation, and the real Windows executor of the runbook is not run (the runner is Linux).
+# server is a stand-in written from the vendors' public documentation, and the Windows executor's work runs only in the local Windows lab (docs/windows-lab.md), never on this Linux runner.
 on:
   push:
     branches: [main]

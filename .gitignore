@@ -47,3 +47,14 @@ lakehouse/metastore_db/
 derby.log
 
 n8n/jobs/node_modules/
+
+# msp-powershell/lab/: the Windows Server evaluation ISO, the guest's disk images, the answer file (it holds the lab password) and the lab password file never live in git.
+*.iso
+*.qcow2
+*.vhd
+*.vhdx
+autounattend.xml
+windows_lab_admin*
+msp-powershell/lab/vm/
+msp-powershell/lab/dl/
+msp-powershell/lab/logs/
