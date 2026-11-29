@@ -1,0 +1,314 @@
+The MspAutomation mutation check of the second module version, run on 2026-11-29 by the 'MSP automation' workflow on a Linux runner (GitHub Actions run 46217165538, commit 3f12971), in the runner's own checkout, so the Linux only guard of the real Windows executor ran too. The same run passed 753 Pester tests and PSScriptAnalyzer with no finding:
+
+python tests/mutation_check_msp_powershell.py
+^[[36;1mpython tests/mutation_check_msp_powershell.py^[[0m
+baseline: green (9 Pester files)
+[ok]   http to a real host allowed: failed 2 test(s), including the expected one
+[ok]   user name and query allowed in an address: failed 3 test(s), including the expected one
+[ok]   path allowed where none belongs: failed 1 test(s), including the expected one
+[ok]   429 not retried: failed 2 test(s), including the expected one
+[ok]   own delay does not double: failed 2 test(s), including the expected one
+[ok]   Retry-After cap not applied: failed 1 test(s), including the expected one
+[ok]   retries never stop: failed 2 test(s), including the expected one
+[ok]   retry after date not read: failed 1 test(s), including the expected one
+[ok]   remediation action name not checked: failed 1 test(s), including the expected one
+[ok]   duplicate rule id not checked: failed 1 test(s), including the expected one
+[ok]   risk word not checked: failed 1 test(s), including the expected one
+[ok]   severity level not checked: failed 1 test(s), including the expected one
+[ok]   priority level order not checked: failed 1 test(s), including the expected one
+[ok]   several word keyword matched as a substring: failed 1 test(s), including the expected one
+[ok]   sign in asks for the wrong grant: failed 18 test(s), including the expected one
+[ok]   token kept as plain text: failed 1 test(s), including the expected one
+[ok]   401 does not renew the token: failed 1 test(s), including the expected one
+[ok]   expiry not checked before a call: failed 1 test(s), including the expected one
+[ok]   refused sign in not reported: failed 2 test(s), including the expected one
+[ok]   default scope widened: failed 17 test(s), including the expected one
+[ok]   device filter dropped: failed 1 test(s), including the expected one
+[ok]   uid filter dropped: failed 1 test(s), including the expected one
+[ok]   source type filter dropped: failed 1 test(s), including the expected one
+[ok]   next page on another host followed: failed 1 test(s), including the expected one
+[ok]   next page path not checked: failed 1 test(s), including the expected one
+[ok]   clientId header dropped: failed 17 test(s), including the expected one
+[ok]   forward-only header never sent: failed 4 test(s), including the expected one
+[ok]   body not sent as JSON: failed 6 test(s), including the expected one
+[ok]   company dropped from the Basic string: failed 17 test(s), including the expected one
+[ok]   keys not verified at sign in: failed 2 test(s), including the expected one
+[ok]   verify call made with -SkipVerify: failed 1 test(s), including the expected one
+[ok]   duplicate ticket id allowed: failed 1 test(s), including the expected one
+[ok]   open filter dropped: failed 1 test(s), including the expected one
+[ok]   404 on a ticket id thrown: failed 1 test(s), including the expected one
+[ok]   list shape not checked: failed 1 test(s), including the expected one
+[ok]   summary length not limited: failed 1 test(s), including the expected one
+[ok]   blank summary allowed: failed 1 test(s), including the expected one
+[ok]   -WhatIf ignored on create: failed 1 test(s), including the expected one
+[ok]   create status not checked: failed 1 test(s), including the expected one
+[ok]   empty patch sent: failed 1 test(s), including the expected one
+[ok]   -WhatIf ignored on patch: failed 1 test(s), including the expected one
+[ok]   patch status not checked: failed 1 test(s), including the expected one
+[ok]   blank note allowed: failed 1 test(s), including the expected one
+[ok]   -WhatIf ignored on note: failed 1 test(s), including the expected one
+[ok]   later rule overrides the first: failed 1 test(s), including the expected one
+[ok]   text phrases ignored: failed 6 test(s), including the expected one
+[ok]   high risk rule runs: failed 20 test(s), including the expected one
+[ok]   offline device runs: failed 18 test(s), including the expected one
+[ok]   node class not checked: failed 25 test(s), including the expected one
+[ok]   service allowlist not enforced: failed 7 test(s), including the expected one
+[ok]   service match case sensitive: failed 2 test(s), including the expected one
+[ok]   an open ticket does not stop a second attempt: failed 13 test(s), including the expected one
+[ok]   action budget not enforced: failed 3 test(s), including the expected one
+[ok]   executor result trusted over the alert list: failed 15 test(s), including the expected one
+[ok]   failed attempt does not raise the priority: failed 11 test(s), including the expected one
+[ok]   equal priority raises a ticket again: failed 9 test(s), including the expected one
+[ok]   closed tickets count as open: failed 16 test(s), including the expected one
+[ok]   an executor that throws stops the run: failed 4 test(s), including the expected one
+[ok]   -WhatIf still runs the action: failed 1 test(s), including the expected one
+[ok]   long ticket summary not cut: failed 6 test(s), including the expected one
+[ok]   company mapping ignored: failed 1 test(s), including the expected one
+[ok]   a fixed alert still gets a ticket: failed 17 test(s), including the expected one
+[ok]   reboot rule marked low risk: failed 3 test(s), including the expected one
+[ok]   disk rule allowed on Linux: failed 1 test(s), including the expected one
+[ok]   a tie goes to the later category: failed 30 test(s), including the expected one
+[ok]   no keyword not marked for a person: failed 31 test(s), including the expected one
+[ok]   category minimum level ignored: failed 26 test(s), including the expected one
+[ok]   priority not held at the lowest level: failed 20 test(s), including the expected one
+[ok]   urgent steps not capped: failed 3 test(s), including the expected one
+[ok]   client name spacing not normalised: failed 27 test(s), including the expected one
+[ok]   priority desk never used: failed 28 test(s), including the expected one
+[ok]   device names matched inside longer words: failed 26 test(s), including the expected one
+[ok]   -Apply without a session not refused: failed 1 test(s), including the expected one
+[ok]   writes without -Apply: failed 39 test(s), including the expected one
+[ok]   Security loses its minimum level: failed 1 test(s), including the expected one
+[ok]   platinum clients lose their shift: failed 1 test(s), including the expected one
+[ok]   service allowlist not enforced: failed 3 test(s), including the expected one
+[ok]   a service accepted on an action that takes none: failed 1 test(s), including the expected one
+[ok]   platform check removed: failed 1 test(s), including the expected one
+[ok]   a next link on another host followed: failed 1 test(s), including the expected one
+[ok]   a next link on another scheme followed: failed 1 test(s), including the expected one
+[ok]   a next link outside /v1.0/ followed: failed 1 test(s), including the expected one
+[ok]   a next link given twice followed: failed 1 test(s), including the expected one
+[ok]   a user seen twice accepted: failed 1 test(s), including the expected one
+[ok]   the page bound is far too high: failed 1 test(s), including the expected one
+[ok]   an answer that is not a list accepted: failed 1 test(s), including the expected one
+[ok]   a next link that is not an address followed: failed 6 test(s), including the expected one
+[ok]   accountEnabled not selected: failed 56 test(s), including the expected one
+[ok]   a missing user not recognised: failed 6 test(s), including the expected one
+[ok]   every licence read as direct: failed 14 test(s), including the expected one
+[ok]   a dynamic group not recognised: failed 10 test(s), including the expected one
+[ok]   a mailbox that cannot be read counted as readable: failed 4 test(s), including the expected one
+[ok]   the request is sent without the bearer word: failed 8 test(s), including the expected one
+[ok]   a licence that does not apply to users assignable: failed 1 test(s), including the expected one
+[ok]   a suspended subscription assignable: failed 2 test(s), including the expected one
+[ok]   free units not subtracted: failed 4 test(s), including the expected one
+[ok]   verification never waits: failed 1 test(s), including the expected one
+[ok]   verification never stops early: failed 36 test(s), including the expected one
+[ok]   a failed read counted as readable: failed 1 test(s), including the expected one
+[ok]   a failed step not reported as failed: failed 19 test(s), including the expected one
+[ok]   an unverified fact not reported as incomplete: failed 10 test(s), including the expected one
+[ok]   what was left undone ignored: failed 11 test(s), including the expected one
+[ok]   an incomplete run logged as a success: failed 1 test(s), including the expected one
+[ok]   a refusal not logged: failed 1 test(s), including the expected one
+[ok]   a bearer credential kept in the log: failed 2 test(s), including the expected one
+[ok]   a secret assignment kept in the log: failed 4 test(s), including the expected one
+[ok]   control characters kept: failed 1 test(s), including the expected one
+[ok]   a long text not cut: failed 1 test(s), including the expected one
+[ok]   a log written when no path is given: failed 1 test(s), including the expected one
+[ok]   the folder is not created: failed 1 test(s), including the expected one
+[ok]   a byte order mark written: failed 1 test(s), including the expected one
+[ok]   a software patch read by the OS field names: failed 7 test(s), including the expected one
+[ok]   a matcher that needs only one list: failed 80 test(s), including the expected one
+[ok]   a matcher that compares with case: failed 1 test(s), including the expected one
+[ok]   a blackout for another tier applied: failed 11 test(s), including the expected one
+[ok]   a blackout end not inclusive: failed 9 test(s), including the expected one
+[ok]   blocked not tried first: failed 2 test(s), including the expected one
+[ok]   hold not tried before auto: failed 6 test(s), including the expected one
+[ok]   an unmatched patch allowed: failed 32 test(s), including the expected one
+[ok]   a window end inclusive: failed 1 test(s), including the expected one
+[ok]   a window start exclusive: failed 3 test(s), including the expected one
+[ok]   a window that crosses midnight forgotten the next morning: failed 2 test(s), including the expected one
+[ok]   a blackout does not stop the window: failed 9 test(s), including the expected one
+[ok]   the next start may fall in a blackout: failed 3 test(s), including the expected one
+[ok]   the earliest next start not chosen: failed 1 test(s), including the expected one
+[ok]   an unknown tier accepted: failed 1 test(s), including the expected one
+[ok]   the window offset ignored: failed 6 test(s), including the expected one
+[ok]   device ids not required to rise: failed 1 test(s), including the expected one
+[ok]   a short page taken for the last: failed 1 test(s), including the expected one
+[ok]   the history read from the pending list: failed 26 test(s), including the expected one
+[ok]   the status filter not sent: failed 1 test(s), including the expected one
+[ok]   the software impact sent as a severity: failed 1 test(s), including the expected one
+[ok]   the management scope not required: failed 1 test(s), including the expected one
+[ok]   an end before the start accepted: failed 1 test(s), including the expected one
+[ok]   the start not sent when given: failed 1 test(s), including the expected one
+[ok]   WhatIf still sends: failed 1 test(s), including the expected one
+[ok]   the management scope not required: failed 1 test(s), including the expected one
+[ok]   the cancel not read back: failed 1 test(s), including the expected one
+[ok]   a scope check skipped: failed 5 test(s), including the expected one
+[ok]   an unknown device not refused: failed 26 test(s), including the expected one
+[ok]   a patch the policy holds started because NinjaOne approved it: failed 33 test(s), including the expected one
+[ok]   nothing to apply still starts: failed 9 test(s), including the expected one
+[ok]   a blackout does not stop the apply: failed 7 test(s), including the expected one
+[ok]   outside the window still starts: failed 9 test(s), including the expected one
+[ok]   an offline device not skipped: failed 9 test(s), including the expected one
+[ok]   a patch only pending counted installable: failed 31 test(s), including the expected one
+[ok]   the maintenance window not cancelled afterwards: failed 33 test(s), including the expected one
+[ok]   verification attempts ignore the policy: failed 24 test(s), including the expected one
+[ok]   an install not required in the history: failed 7 test(s), including the expected one
+[ok]   an unexpected install not noticed: failed 7 test(s), including the expected one
+[ok]   a failed install called still pending: failed 10 test(s), including the expected one
+[ok]   no ticket on failure: failed 31 test(s), including the expected one
+[ok]   an open ticket not reused: failed 14 test(s), including the expected one
+[ok]   a closed ticket reused: failed 6 test(s), including the expected one
+[ok]   WhatIf starts the apply: failed 1 test(s), including the expected one
+[ok]   no maintenance window set: failed 33 test(s), including the expected one
+[ok]   the run log not written: failed 2 test(s), including the expected one
+[ok]   a window already cleared cancelled again: failed 1 test(s), including the expected one
+[ok]   a configuration id seen twice accepted: failed 1 test(s), including the expected one
+[ok]   a missing configuration an error: failed 1 test(s), including the expected one
+[ok]   a blank name accepted: failed 1 test(s), including the expected one
+[ok]   the device identifier not sent: failed 26 test(s), including the expected one
+[ok]   the active flag not sent: failed 7 test(s), including the expected one
+[ok]   nothing to patch accepted: failed 1 test(s), including the expected one
+[ok]   the osType never patched: failed 12 test(s), including the expected one
+[ok]   a value table default ignored: failed 24 test(s), including the expected one
+[ok]   a name not cut at the maximum: failed 20 test(s), including the expected one
+[ok]   text compared without case: failed 1 test(s), including the expected one
+[ok]   a boolean read as text: failed 1 test(s), including the expected one
+[ok]   the company difference not reported: failed 14 test(s), including the expected one
+[ok]   the uid compared without case: failed 1 test(s), including the expected one
+[ok]   an unmapped organization compared anyway: failed 35 test(s), including the expected one
+[ok]   a duplicate not reported: failed 9 test(s), including the expected one
+[ok]   an extra outside the managed types reported: failed 18 test(s), including the expected one
+[ok]   an extra of an unmapped company reported: failed 25 test(s), including the expected one
+[ok]   software not compared without case: failed 9 test(s), including the expected one
+[ok]   forbidden software not reported: failed 17 test(s), including the expected one
+[ok]   a fix that only changes the company attempted: failed 8 test(s), including the expected one
+[ok]   the read back not required: failed 1 test(s), including the expected one
+[ok]   the uid not checked on the read back: failed 1 test(s), including the expected one
+[ok]   WhatIf writes: failed 1 test(s), including the expected one
+[ok]   an organization filter ignored: failed 9 test(s), including the expected one
+[ok]   the summary counts every row as ok: failed 1 test(s), including the expected one
+[ok]   a created configuration deleted instead of deactivated is not what the undo does: failed 11 test(s), including the expected one
+[ok]   a fix that was never made undone: failed 16 test(s), including the expected one
+[ok]   a skipped record counted as an attempt: failed 41 test(s), including the expected one
+[ok]   the success rate rounded to nearest: failed 24 test(s), including the expected one
+[ok]   a failed alert not counted as ticketed: failed 22 test(s), including the expected one
+[ok]   minutes counted for a failure: failed 29 test(s), including the expected one
+[ok]   an unpriced action not named: failed 29 test(s), including the expected one
+[ok]   a target met with too little data: failed 32 test(s), including the expected one
+[ok]   a target met below it: failed 20 test(s), including the expected one
+[ok]   a damaged line stops the report: failed 10 test(s), including the expected one
+[ok]   the since limit ignored: failed 13 test(s), including the expected one
+[ok]   the until limit inclusive: failed 1 test(s), including the expected one
+[ok]   a rate written to Prometheus with no data: failed 1 test(s), including the expected one
+[ok]   the slo gauge written for no data: failed 1 test(s), including the expected one
+[ok]   a missing log not an error: failed 1 test(s), including the expected one
+[ok]   technician gets no mailbox check: failed 2 test(s), including the expected one
+[ok]   the legal hold group no longer kept: failed 2 test(s), including the expected one
+[ok]   the break glass user no longer protected: failed 6 test(s), including the expected one
+[ok]   the offboarding order reversed: failed 2 test(s), including the expected one
+[ok]   the default usage location changed: failed 1 test(s), including the expected one
+[ok]   a hold rule for drivers removed: failed 2 test(s), including the expected one
+[ok]   the preview block removed: failed 2 test(s), including the expected one
+[ok]   the platinum window moved: failed 1 test(s), including the expected one
+[ok]   the holiday freeze removed: failed 136 test(s), including the expected one
+[ok]   verification gets one look: failed 3 test(s), including the expected one
+[ok]   no maintenance window set by default: failed 2 test(s), including the expected one
+[ok]   failed patches no longer counted as pending: failed 2 test(s), including the expected one
+[ok]   the ticket priority changed: failed 1 test(s), including the expected one
+[ok]   the osType value table changed: failed 8 test(s), including the expected one
+[ok]   decommissioned devices stay active: failed 1 test(s), including the expected one
+[ok]   the name limit raised: failed 11 test(s), including the expected one
+[ok]   the forbidden software emptied: failed 1 test(s), including the expected one
+[ok]   a managed type dropped: failed 1 test(s), including the expected one
+[ok]   the success target lowered: failed 1 test(s), including the expected one
+[ok]   the minimum attempts lowered: failed 1 test(s), including the expected one
+[ok]   the minutes for an onboarding changed: failed 1 test(s), including the expected one
+[ok]   the minutes for a patch changed: failed 2 test(s), including the expected one
+[ok]   a 404 on one device is an error: failed 27 test(s), including the expected one
+[ok]   the expected statuses ignored: failed 1 test(s), including the expected one
+[ok]   a host nobody named accepted: failed 2 test(s), including the expected one
+[ok]   an empty token accepted: failed 1 test(s), including the expected one
+[ok]   a missing user an error: failed 1 test(s), including the expected one
+[ok]   select not sent: failed 2 test(s), including the expected one
+[ok]   an unknown role not refused: failed 10 test(s), including the expected one
+[ok]   a bad usage location not refused: failed 13 test(s), including the expected one
+[ok]   an existing user not refused: failed 5 test(s), including the expected one
+[ok]   a missing manager not refused: failed 7 test(s), including the expected one
+[ok]   an unknown licence not refused: failed 4 test(s), including the expected one
+[ok]   a licence with no free unit not refused: failed 10 test(s), including the expected one
+[ok]   a failed step does not stop the run: failed 4 test(s), including the expected one
+[ok]   rollback ignored: failed 3 test(s), including the expected one
+[ok]   the report skipped: failed 12 test(s), including the expected one
+[ok]   the mailbox never read: failed 18 test(s), including the expected one
+[ok]   the account created blocked: failed 24 test(s), including the expected one
+[ok]   the usage location not sent: failed 27 test(s), including the expected one
+[ok]   WhatIf writes: failed 2 test(s), including the expected one
+[ok]   a protected user not refused: failed 2 test(s), including the expected one
+[ok]   a protected user named by id not refused: failed 1 test(s), including the expected one
+[ok]   an unknown user not refused: failed 5 test(s), including the expected one
+[ok]   an offboarded user offboarded again: failed 5 test(s), including the expected one
+[ok]   licences removed when there are none: failed 4 test(s), including the expected one
+[ok]   sign in blocked again: failed 6 test(s), including the expected one
+[ok]   a kept group removed: failed 16 test(s), including the expected one
+[ok]   a dynamic group removal attempted: failed 9 test(s), including the expected one
+[ok]   the snapshot not saved: failed 2 test(s), including the expected one
+[ok]   sessions not read back: failed 1 test(s), including the expected one
+[ok]   every inherited licence expected gone: failed 5 test(s), including the expected one
+[ok]   WhatIf writes: failed 1 test(s), including the expected one
+[ok]   nothing to undo undone anyway: failed 3 test(s), including the expected one
+[ok]   groups removed in the order they were added: failed 1 test(s), including the expected one
+[ok]   licences removed when none were added: failed 2 test(s), including the expected one
+[ok]   the manager said to be cleared: failed 1 test(s), including the expected one
+[ok]   WhatIf writes: failed 1 test(s), including the expected one
+[ok]   a snapshot of another version accepted: failed 1 test(s), including the expected one
+[ok]   a missing user not refused: failed 1 test(s), including the expected one
+[ok]   licences already held added again: failed 2 test(s), including the expected one
+[ok]   a dynamic group added back: failed 2 test(s), including the expected one
+[ok]   the account enabled when it was never blocked: failed 2 test(s), including the expected one
+[ok]   WhatIf writes: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The patch policy rule in $Label may hold types a: failed 2 test(s), including the expected one
+[ok]   a rules file check is off: The patch policy rule in $Label has an empty or : failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The $Name rules file must have version 1.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: defaultUsageLocation must be a two letter countr: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: verifyAttempts must be a whole number from 1 to : failed 1 test(s), including the expected one
+[ok]   a rules file check is off: verifyDelaySeconds must be a whole number from 0: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The onboarding rules file has no roles.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The role '$($role.Name)' lists a licence that is: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The role '$($role.Name)' lists a licence twice.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The role '$($role.Name)' needs mailbox true or f: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The role '$($role.Name)' has a group with no id.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The role '$($role.Name)' lists a group twice.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: An offboarding step is not one of: $($known -joi: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The offboarding steps must be a non-empty list w: failed 2 test(s), including the expected one
+[ok]   a rules file check is off: keepGroups and protectedUsers are lists of text.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: verifyAttempts must be a whole number from 1 to : failed 1 test(s), including the expected one
+[ok]   a rules file check is off: verifyDelaySeconds must be a whole number from 0: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: setMaintenanceMode must be true or false.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: pendingStatuses must not be empty.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The patch policy has no tiers.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: defaultTier is not a tier.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The tier '$($tier.Name)' has no maintenance wind: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The tier '$($tier.Name)' has a window day that i: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The tier '$($tier.Name)' has a window with a bad: failed 2 test(s), including the expected one
+[ok]   a rules file check is off: The tier '$($tier.Name)' has a window with a bad: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The client '$($client.Name)' names a tier that d: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: A blackout needs from and to dates (yyyy-MM-dd),: failed 2 test(s), including the expected one
+[ok]   a rules file check is off: A blackout needs a utcOffsetMinutes.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: A blackout names a tier that does not exist.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: ticket.priorityId must be a whole number.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: ticket.marker must be 2 to 6 capital letters.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: matchKey must be uid and deviceIdentifier: the o: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The inventory mapping has no fields.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The inventory mapping holds a field name twice.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The field '$($f.name)' maps to a ConnectWise fie: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The field '$($f.name)' reads a NinjaOne field th: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The inventory mapping has no companies.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: managedConfigurationTypeIds must not be empty.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: configurationTypes needs a default type id.: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: $key must be a whole number from 0 to 100." }: failed 4 test(s), including the expected one
+[ok]   a rules file check is off: minAttempts must be a whole number of at least 1: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The minutes table must carry its ASSUMPTION labe: failed 1 test(s), including the expected one
+[ok]   a rules file check is off: The minutes for '$($row.Name)' must be a whole n: failed 2 test(s), including the expected one
+
+source restored, suites green again
+mutants run 305: killed 305, survived 0, killed by the wrong test 0, skipped on this platform 0
+mutation control: PASS
