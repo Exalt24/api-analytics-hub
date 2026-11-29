@@ -16,7 +16,7 @@ BeforeAll {
         $script:cw = Get-MspTestCwSession -StandIn $script:s
     }
     function Get-Estate { Get-MspStandInState -StandIn $script:s }
-    function Sort-Ordinal($Items) { $a = [string[]]@($Items); [Array]::Sort($a, [StringComparer]::Ordinal); $a }
+    function Get-OrdinalSorted($Items) { $a = [string[]]@($Items); [Array]::Sort($a, [StringComparer]::Ordinal); $a }
     function Invoke-Compare([hashtable]$Extra = @{}) {
         $p = @{ NinjaSession = $script:ninja; ConnectWiseSession = $script:cw }
         foreach ($k in $Extra.Keys) { $p[$k] = $Extra[$k] }
@@ -271,8 +271,8 @@ Describe 'Seeded random estates against the Python oracle' {
             }
             if ($undone.Count -gt 0) { $null = $script:seen.Add('undo') }
         }
-        $haveFinal = Sort-Ordinal (Get-ConfigText (Get-Estate).configurations)
-        $wantFinal = Sort-Ordinal $want.final
+        $haveFinal = Get-OrdinalSorted (Get-ConfigText (Get-Estate).configurations)
+        $wantFinal = Get-OrdinalSorted $want.final
         ($haveFinal -join "`n") | Should -BeExactly ($wantFinal -join "`n") -Because "final configurations, seed $seed"
     }
     It 'the 50 estates reached every kind of row, every fix result and an undo (so the comparison is not vacuous)' {

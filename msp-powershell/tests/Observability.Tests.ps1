@@ -10,7 +10,7 @@ BeforeAll {
     $null = New-Item -ItemType Directory -Path $script:dir
 
     function Get-LogPath { Join-Path $script:dir "$([guid]::NewGuid().ToString('N')).jsonl" }
-    function Write-Records([string]$Path, [object[]]$Rows) {
+    function Write-LogFile([string]$Path, [object[]]$Rows) {
         $lines = foreach ($r in $Rows) {
             if ($r -is [string]) { $r; continue }
             $rec = [ordered]@{ ts = '2026-11-29T10:00:00Z'; run = 'abc'; function = 'f'; kind = 'alert'; target = 'SRV-01'; action = 'clear-temp-files'; result = 'success'; reason = ''; ticket = $false }
@@ -89,7 +89,7 @@ Describe 'The run log' {
         $ninja = Get-MspTestNinjaSession -StandIn $script:s
         $cw = Get-MspTestCwSession -StandIn $script:s
         $ctl = $script:s.Info.control
-        $exec = { param($Action, $Alert, $Service) if ($Alert.uid -eq $healed) { $null = Invoke-RestMethod -Method POST -Uri ($ctl + '/control/clear-alert') -ContentType 'application/json' -Body (@{ uid = $Alert.uid } | ConvertTo-Json -Compress) } }.GetNewClosure()
+        $exec = { param($Action, $Alert, $Service) $null = $Action, $Service; if ($Alert.uid -eq $healed) { $null = Invoke-RestMethod -Method POST -Uri ($ctl + '/control/clear-alert') -ContentType 'application/json' -Body (@{ uid = $Alert.uid } | ConvertTo-Json -Compress) } }.GetNewClosure()
         $path = Get-LogPath
         $null = @(Invoke-MspAlertRemediation -NinjaSession $ninja -ConnectWiseSession $cw -Executor $exec -RunLog $path -WhatIf)
         Test-Path -LiteralPath $path | Should -BeFalse
@@ -123,7 +123,7 @@ Describe 'Get-MspAutomationReport' {
             '{"ts":"2026-11-29T10:00:00Z","kind":"nonsense","result":"success"}'
             '42'
         )
-        Write-Records $path $rows
+        Write-LogFile $path $rows
         $r = Get-MspAutomationReport -LogPath $path
         $r.Records | Should -Be 17
         $r.SkippedLines | Should -Be 3
@@ -143,7 +143,7 @@ Describe 'Get-MspAutomationReport' {
     }
     It 'adds up the minutes from the table for successful actions only, labels them an assumption, and names an action the table does not price' {
         $path = Get-LogPath
-        Write-Records $path @(
+        Write-LogFile $path @(
             @{ kind = 'alert'; result = 'success'; action = 'clear-temp-files' }, @{ kind = 'alert'; result = 'success'; action = 'reset-dns' }
             @{ kind = 'alert'; result = 'failure'; action = 'restart-service'; reason = 'x' }, @{ kind = 'patch'; result = 'success'; action = 'patch-device' }
             @{ kind = 'inventory'; result = 'success'; action = 'mystery-action' }
@@ -155,20 +155,18 @@ Describe 'Get-MspAutomationReport' {
         (Get-MspAutomationReport -LogPath $path -AsText) | Should -BeLike '*Technician minutes saved: about 40. ASSUMPTION*'
     }
     It 'judges each service level only with enough data: NoData below minAttempts, Met at the target, NotMet below it' {
-        $slo = 'x'
         $enough = Get-LogPath
-        Write-Records $enough @(1..19 | ForEach-Object { @{ kind = 'alert'; result = 'success'; action = 'reset-dns' } })
-        Write-Records $enough @(@(1..19 | ForEach-Object { @{ kind = 'alert'; result = 'success'; action = 'reset-dns' } }) + @(@{ kind = 'alert'; result = 'failure'; action = 'reset-dns'; reason = 'r' }))
+        Write-LogFile $enough @(@(1..19 | ForEach-Object { @{ kind = 'alert'; result = 'success'; action = 'reset-dns' } }) + @(@{ kind = 'alert'; result = 'failure'; action = 'reset-dns'; reason = 'r' }))
         $r = Get-MspAutomationReport -LogPath $enough
         ($r.Slo | Where-Object Name -EQ 'success-rate').Actual | Should -Be 95
         ($r.Slo | Where-Object Name -EQ 'success-rate').Status | Should -Be 'Met'          # 19 of 20 is exactly the 95 target
         $short = Get-LogPath
-        Write-Records $short @(1..9 | ForEach-Object { @{ kind = 'alert'; result = 'success'; action = 'reset-dns' } })
+        Write-LogFile $short @(1..9 | ForEach-Object { @{ kind = 'alert'; result = 'success'; action = 'reset-dns' } })
         $shortLine = (Get-MspAutomationReport -LogPath $short).Slo | Where-Object Name -EQ 'success-rate'
         $shortLine.Status | Should -Be 'NoData'          # 100 percent of 9 is not enough data to call it met
         $shortLine.Actual | Should -Be 100
         $low = Get-LogPath
-        Write-Records $low @(@(1..18 | ForEach-Object { @{ kind = 'alert'; result = 'success'; action = 'reset-dns' } }) + @(@{ kind = 'alert'; result = 'failure'; action = 'reset-dns'; reason = 'r' }, @{ kind = 'alert'; result = 'failure'; action = 'reset-dns'; reason = 'r' }))
+        Write-LogFile $low @(@(1..18 | ForEach-Object { @{ kind = 'alert'; result = 'success'; action = 'reset-dns' } }) + @(@{ kind = 'alert'; result = 'failure'; action = 'reset-dns'; reason = 'r' }, @{ kind = 'alert'; result = 'failure'; action = 'reset-dns'; reason = 'r' }))
         $lowSlo = (Get-MspAutomationReport -LogPath $low).Slo
         ($lowSlo | Where-Object Name -EQ 'success-rate').Status | Should -Be 'NotMet'          # 18 of 20 is 90
         ($lowSlo | Where-Object Name -EQ 'rollback-success').Status | Should -Be 'NoData'      # no rollback was tried
@@ -176,7 +174,7 @@ Describe 'Get-MspAutomationReport' {
     }
     It 'reads a service level file of its own and a minutes file of its own, and refuses a file that is malformed' {
         $path = Get-LogPath
-        Write-Records $path @(@{ kind = 'alert'; result = 'success'; action = 'reset-dns' })
+        Write-LogFile $path @(@{ kind = 'alert'; result = 'success'; action = 'reset-dns' })
         $slo = Join-Path $script:dir 'slo.json'
         $minutes = Join-Path $script:dir 'minutes.json'
         Set-Content -LiteralPath $slo -Value '{"version":1,"successRateTarget":50,"minAttempts":1,"rollbackSuccessTarget":100,"autoResolveTarget":10}'
@@ -192,7 +190,7 @@ Describe 'Get-MspAutomationReport' {
     }
     It 'keeps the records inside -Since and -Until' {
         $path = Get-LogPath
-        Write-Records $path @(
+        Write-LogFile $path @(
             @{ ts = '2026-11-01T00:00:00Z'; result = 'success' }, @{ ts = '2026-11-15T00:00:00Z'; result = 'success' }, @{ ts = '2026-11-20T00:00:00Z'; result = 'failure'; reason = 'r' }, @{ ts = '2026-12-01T00:00:00Z'; result = 'success' }
         )
         (Get-MspAutomationReport -LogPath $path).Records | Should -Be 4
@@ -203,7 +201,7 @@ Describe 'Get-MspAutomationReport' {
     }
     It 'writes the same counts in the Prometheus text format, and leaves a rate out when there is no data for it' {
         $path = Get-LogPath
-        Write-Records $path @(@{ kind = 'alert'; result = 'success' }, @{ kind = 'alert'; result = 'success' }, @{ kind = 'alert'; result = 'ticketed'; action = 'none' }, @{ kind = 'patch'; result = 'failure'; action = 'patch-device'; reason = 'x' })
+        Write-LogFile $path @(@{ kind = 'alert'; result = 'success' }, @{ kind = 'alert'; result = 'success' }, @{ kind = 'alert'; result = 'ticketed'; action = 'none' }, @{ kind = 'patch'; result = 'failure'; action = 'patch-device'; reason = 'x' })
         $prom = Join-Path $script:dir 'metrics.prom'
         $null = Get-MspAutomationReport -LogPath $path -PrometheusPath $prom
         $text = [System.IO.File]::ReadAllText($prom)
@@ -219,7 +217,7 @@ Describe 'Get-MspAutomationReport' {
         $text | Should -BeLike '*msp_automation_minutes_saved_estimate 20*'
         $text | Should -Not -BeLike '*msp_automation_slo_met{*'                 # too few attempts to call any target met or not
         $empty = Get-LogPath
-        Write-Records $empty @(@{ kind = 'patch'; result = 'skipped'; action = 'patch-device' })
+        Write-LogFile $empty @(@{ kind = 'patch'; result = 'skipped'; action = 'patch-device' })
         $null = Get-MspAutomationReport -LogPath $empty -PrometheusPath $prom
         $none = [System.IO.File]::ReadAllText($prom)
         ($none -split "`n" | Where-Object { $_ -match '^msp_automation_success_rate_percent ' }) | Should -BeNullOrEmpty
@@ -245,7 +243,7 @@ Describe 'The report over every function that writes the log' {
         $cw = Get-MspTestCwSession -StandIn $script:s
         $graph = Get-MspTestGraphSession -StandIn $script:s
         $ctl = $script:s.Info.control
-        $exec = { param($Action, $Alert, $Service) $null = Invoke-RestMethod -Method POST -Uri ($ctl + '/control/clear-alert') -ContentType 'application/json' -Body (@{ uid = $Alert.uid } | ConvertTo-Json -Compress) }.GetNewClosure()
+        $exec = { param($Action, $Alert, $Service) $null = $Action, $Service; $null = Invoke-RestMethod -Method POST -Uri ($ctl + '/control/clear-alert') -ContentType 'application/json' -Body (@{ uid = $Alert.uid } | ConvertTo-Json -Compress) }.GetNewClosure()
         $null = @(Invoke-MspAlertRemediation -NinjaSession $ninja -ConnectWiseSession $cw -Executor $exec -RunLog $path)
         $null = @(Invoke-MspPatchOrchestration -NinjaSession $ninja -ConnectWiseSession $cw -DeviceId 1 -At ([datetimeoffset]'2026-12-04T18:00:00Z') -RunLog $path)
         $on = Invoke-MspUserOnboarding -Session $graph -UserPrincipalName 'ada@acme.example' -DisplayName 'Ada' -Role technician -InitialPassword (Get-MspTestSecureString -Text 'Xy-12345-placeholder') -RunLog $path
