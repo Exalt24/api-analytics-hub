@@ -90,6 +90,14 @@ Describe 'Test-MspMaintenanceWindow' {
         $seenIn | Should -BeGreaterThan 10
         $seenBlack | Should -BeGreaterThan 20
     }
+    It 'names the earliest next start when a tier has several windows, whatever order they are listed in' {
+        $policy = $script:policy | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
+        $policy.tiers.gold.windows = @(
+            [pscustomobject]@{ days = @('Thu'); start = '22:00'; end = '23:00'; utcOffsetMinutes = 0 },
+            [pscustomobject]@{ days = @('Tue'); start = '22:00'; end = '23:00'; utcOffsetMinutes = 0 })
+        $r = Test-MspMaintenanceWindow -Policy $policy -Tier gold -At ([datetimeoffset]'2026-11-30T12:00:00Z')         # a Monday
+        $r.NextStart.UtcDateTime | Should -Be ([datetime]'2026-12-01T22:00:00Z').ToUniversalTime()                       # Tuesday, though Thursday is listed first
+    }
     It 'refuses a tier the policy does not have' {
         { Test-MspMaintenanceWindow -Policy $script:policy -Tier gold -At $script:SAT } | Should -Not -Throw
         { Test-MspMaintenanceWindow -Policy $script:policy -Tier diamond -At $script:SAT } | Should -Throw '*no tier*'
@@ -117,6 +125,7 @@ Describe 'The patch policy file' {
         @{ why = 'a default tier that is not a tier'; edit = { param($p) $p.defaultTier = 'diamond' }; message = '*defaultTier*' }
         @{ why = 'a bad verify count'; edit = { param($p) $p.verifyAttempts = 0 }; message = '*verifyAttempts*' }
         @{ why = 'a version other than 1'; edit = { param($p) $p.version = 2 }; message = '*version 1*' }
+        @{ why = 'no tiers at all'; edit = { param($p) $p.tiers = [pscustomobject]@{} }; message = '*no tiers*' }
         @{ why = 'a delay over 600 seconds'; edit = { param($p) $p.verifyDelaySeconds = 601 }; message = '*verifyDelaySeconds*' }
         @{ why = 'a maintenance flag that is not a boolean'; edit = { param($p) $p.setMaintenanceMode = 'yes' }; message = '*setMaintenanceMode*' }
         @{ why = 'no pending statuses'; edit = { param($p) $p.pendingStatuses = @() }; message = '*pendingStatuses*' }
@@ -184,6 +193,12 @@ Describe 'NinjaOne device, patch and maintenance calls' {
             { Get-NinjaDevice -Session ([pscustomobject]@{}) } | Should -Throw '*do not rise*'
         }
     }
+    It 'sends a software patch filter as its impact, and reads a missing device as an error from the patch list' {
+        Open-Fleet @{ patches = @((Get-PatchSpec 's1' -Kind software -Type PATCH -Severity CRITICAL), (Get-PatchSpec 's2' -Kind software -Type PATCH -Severity LOW)) }
+        @(Get-NinjaDevicePatch -Session $script:ninja -DeviceId 1 -Kind Software).Count | Should -Be 2
+        @(Get-NinjaDevicePatch -Session $script:ninja -DeviceId 1 -Kind Software -Severity CRITICAL).id | Should -Be @('s1')
+        { Get-NinjaDevicePatch -Session $script:ninja -DeviceId 99 } | Should -Throw '*answered 404*'
+    }
     It 'reads the pending list and the history, and passes the filters NinjaOne lists' {
         Open-Fleet @{ patches = @((Get-PatchSpec 'p1'), (Get-PatchSpec 'p2' -Status PENDING -Type DRIVERS -Severity MODERATE), (Get-PatchSpec 's1' -Kind software -Type PATCH)) }
         @(Get-NinjaDevicePatch -Session $script:ninja -DeviceId 1).Count | Should -Be 2
@@ -198,6 +213,7 @@ Describe 'NinjaOne device, patch and maintenance calls' {
     It 'sets and cancels maintenance, reads it back, and refuses before sending when the session lacks the management scope' {
         Open-Fleet @{}
         (Set-NinjaDeviceMaintenance -Session $script:ninja -DeviceId 1 -End $script:SAT.AddHours(2) -Start $script:SAT -DisabledFeature ALERTS -Reason 'patching') | Should -BeTrue
+        ([datetimeoffset](Get-Fleet).maintenance.'1'.start).UtcDateTime | Should -Be ([datetime]'2026-12-05T06:00:00Z').ToUniversalTime()
         ([datetimeoffset](Get-Fleet).maintenance.'1'.end).UtcDateTime | Should -Be ([datetime]'2026-12-05T08:00:00Z').ToUniversalTime()
         (Clear-NinjaDeviceMaintenance -Session $script:ninja -DeviceId 1) | Should -BeTrue
         (Get-Fleet).maintenance.'1' | Should -BeNullOrEmpty
@@ -206,6 +222,16 @@ Describe 'NinjaOne device, patch and maintenance calls' {
         { Set-NinjaDeviceMaintenance -Session $readOnly -DeviceId 1 -End $script:SAT.AddHours(2) -Start $script:SAT } | Should -Throw '*management scope*'
         { Clear-NinjaDeviceMaintenance -Session $readOnly -DeviceId 1 } | Should -Throw '*management scope*'
         @((Get-Fleet).maintenance_calls).Count | Should -Be $calls
+    }
+    It 'does not say a window is cancelled when the device still shows it' {
+        InModuleScope MspAutomation {
+            $session = [pscustomobject]@{ Scope = 'monitoring management' }
+            Mock Invoke-NinjaOneRequest { $null } -ParameterFilter { $Method -eq 'DELETE' }
+            Mock Invoke-NinjaOneRequest { [pscustomobject]@{ id = 1; maintenance = [pscustomobject]@{ status = 'ACTIVE' } } } -ParameterFilter { $Method -ne 'DELETE' }
+            Clear-NinjaDeviceMaintenance -Session $session -DeviceId 1 | Should -BeFalse
+            Mock Invoke-NinjaOneRequest { [pscustomobject]@{ id = 1 } } -ParameterFilter { $Method -ne 'DELETE' }
+            Clear-NinjaDeviceMaintenance -Session $session -DeviceId 1 | Should -BeTrue
+        }
     }
     It 'refuses an end that is not after the start and sends nothing under -WhatIf' {
         Open-Fleet @{}
@@ -219,7 +245,7 @@ Describe 'NinjaOne device, patch and maintenance calls' {
 }
 
 Describe 'Invoke-MspPatchOrchestration' {
-    BeforeEach { Mock -ModuleName MspAutomation Wait-MspInterval {} }
+    BeforeEach { Mock -ModuleName MspAutomation Wait-MspInterval {}; Remove-Item -LiteralPath $script:LOG -Force -ErrorAction SilentlyContinue }
 
     It 'applies an approved patch the policy allows inside the window, proves it from the pending list and the history, and opens no ticket' {
         Open-Fleet @{ patches = @((Get-PatchSpec 'p1'), (Get-PatchSpec 'p2' -Status PENDING -Type FEATURE_PACKS)) }
@@ -241,7 +267,9 @@ Describe 'Invoke-MspPatchOrchestration' {
         @($f.patches.'1:os' | ForEach-Object { $_.id }) | Should -Be @('p2')        # the held patch was left alone
         @($f.installs.'1:os' | ForEach-Object { '{0}:{1}' -f $_.id, $_.status }) | Should -Be @('p1:INSTALLED')
         $f.maintenance.'1' | Should -BeNullOrEmpty
-        (Get-Content -LiteralPath $script:LOG | Select-Object -Last 1 | ConvertFrom-Json) | ForEach-Object { $_.kind | Should -Be 'patch'; $_.result | Should -Be 'success'; $_.action | Should -Be 'patch-device' }
+        $rec = @(Get-Content -LiteralPath $script:LOG | ForEach-Object { $_ | ConvertFrom-Json })
+        $rec | Should -HaveCount 1
+        '{0}:{1}:{2}:{3}' -f $rec[0].kind, $rec[0].result, $rec[0].action, $rec[0].target | Should -Be 'patch:success:patch-device:SRV-01'
     }
     It 'starts nothing when NinjaOne has approved a patch the policy holds, and the same fleet without it starts' {
         Open-Fleet @{ patches = @((Get-PatchSpec 'p1')) }
@@ -311,7 +339,10 @@ Describe 'Invoke-MspPatchOrchestration' {
         $f.tickets[0].summary | Should -Be '[NJP 1] Patch install failed on SRV-01'
         $f.tickets[0].priority.id | Should -Be 2
         @($f.notes.PSObject.Properties.Value[0]).text | Should -BeLike '*install-failed*'
-        (Get-Content -LiteralPath $script:LOG | Select-Object -Last 1 | ConvertFrom-Json) | ForEach-Object { $_.result | Should -Be 'failure'; $_.ticket | Should -BeTrue }
+        $rec = @(Get-Content -LiteralPath $script:LOG | ForEach-Object { $_ | ConvertFrom-Json })
+        $rec | Should -HaveCount 1
+        $rec[0].result | Should -Be 'failure'
+        $rec[0].ticket | Should -BeTrue
     }
     It 'adds a note to the open ticket for the device instead of opening another, and opens a new one when the old one is closed' {
         Open-Fleet @{ patches = @((Get-PatchSpec 'p1')); applyModes = @{ '1' = 'fail' }; tickets = @(@{ id = 40; summary = '[NJP 1] Patch install failed on SRV-01'; priorityId = 2; closed = $false }) }

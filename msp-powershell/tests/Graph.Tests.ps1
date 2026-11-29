@@ -85,6 +85,10 @@ Describe 'Get-MspGraphUser' {
         { Get-MspGraphUser -Session $script:graph -All } | Should -Throw '*outside its own API*'
         $null = Invoke-MspControl -StandIn $script:s -Path '/control/config' -Body @{ graph_next_override = ($script:s.Info.graph + '/other/users?$skiptoken=x') }
         { Get-MspGraphUser -Session $script:graph -All } | Should -Throw '*outside its own API*'
+        $null = Invoke-MspControl -StandIn $script:s -Path '/control/config' -Body @{ graph_next_override = (($script:s.Info.graph -replace '^http:', 'https:') + '/v1.0/users?$skiptoken=x') }
+        { Get-MspGraphUser -Session $script:graph -All } | Should -Throw '*outside its own API*'
+        $null = Invoke-MspControl -StandIn $script:s -Path '/control/config' -Body @{ graph_next_override = (($script:s.Info.graph -replace '^http:', 'https:') + '/v1.0/users?$skiptoken=x') }
+        { Get-MspGraphUser -Session $script:graph -All } | Should -Throw '*outside its own API*'
     }
     It 'refuses a next link that loops back instead of reading for ever' {
         Open-Graph -Users 4

@@ -19,16 +19,16 @@ pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell
 Pester 5.7.1: passed 21, failed 0, skipped 0, not run 0
 
 pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Lifecycle.Tests.ps1
-Pester 5.7.1: passed 134, failed 0, skipped 0, not run 0
+Pester 5.7.1: passed 144, failed 0, skipped 0, not run 0
 
 pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Patch.Tests.ps1
-Pester 5.7.1: passed 131, failed 0, skipped 0, not run 0
+Pester 5.7.1: passed 135, failed 0, skipped 0, not run 0
 
 pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Inventory.Tests.ps1
-Pester 5.7.1: passed 73, failed 0, skipped 0, not run 0
+Pester 5.7.1: passed 80, failed 0, skipped 0, not run 0
 
 pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1 -Path msp-powershell/tests/Observability.Tests.ps1
 Pester 5.7.1: passed 65, failed 0, skipped 0, not run 0
 
 pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1   (all files together)
-Pester 5.7.1: passed 732, failed 0, skipped 1, not run 0
+Pester 5.7.1: passed 753, failed 0, skipped 1, not run 0

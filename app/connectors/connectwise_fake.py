@@ -70,6 +70,10 @@ class FakeConnectWise(FakeHTTP):
         self.config_statuses: dict[int, str] = {1: "Active", 2: "Inactive"}
         #: Configuration ids whose PATCH is answered 200 and then does not take effect: the knob that proves the inventory function trusts a read back, not an answer.
         self.lossy_config_patches: set[int] = set()
+        #: A POST of a configuration is answered 201 but the stored record carries no deviceIdentifier: proves the inventory fix reads the uid back from the record.
+        self.forget_identifier = False
+        #: A POST of a configuration is answered 201 but the stored record carries no deviceIdentifier: proves the inventory fix reads the uid back from the record.
+        self.forget_identifier = False
 
     @property
     def api_url(self) -> str:
@@ -320,6 +324,10 @@ class FakeConnectWise(FakeHTTP):
         if not isinstance(active, bool):
             return self._bad("activeFlag is true or false")
         new_id = max([r["id"] for r in self.configurations] + [2000]) + 1
+        if self.forget_identifier:
+            extra.pop("deviceIdentifier", None)
+        if self.forget_identifier:
+            extra.pop("deviceIdentifier", None)
         row = self.add_configuration(new_id, name.strip(), company["id"], type_id=kind["id"], status_id=status["id"], active=active, **extra)
         row["company"] = {"id": company["id"], "identifier": str(company.get("identifier") or "C%d" % company["id"]), "name": str(company.get("name") or "Company %d" % company["id"])}
         self.writes.append(("POST", "/company/configurations", body))

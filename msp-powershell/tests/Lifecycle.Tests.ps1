@@ -115,6 +115,8 @@ Describe 'Invoke-MspUserOnboarding' {
         @{ why = 'a manager that does not exist'; extra = @{ ManagerUserPrincipalName = 'ghost@acme.example' }; reason = 'manager-not-found'; tenant = @{} }
         @{ why = 'a licence the tenant does not have'; extra = @{}; reason = 'unknown-sku:O365_BUSINESS_PREMIUM'; tenant = @{ skus = @(@{ skuId = '33333333-cccc-4ccc-8ccc-000000000003'; partNumber = 'OTHER'; enabled = 1 }) } }
         @{ why = 'a licence with no free unit'; extra = @{}; reason = 'no-free-licence:O365_BUSINESS_PREMIUM'; tenant = @{ skus = @(@{ skuId = '11111111-aaaa-4aaa-8aaa-000000000001'; partNumber = 'O365_BUSINESS_PREMIUM'; enabled = 0 }) } }
+        @{ why = 'a licence whose subscription is suspended'; extra = @{}; reason = 'unknown-sku:O365_BUSINESS_PREMIUM'; tenant = @{ skus = @(@{ skuId = '11111111-aaaa-4aaa-8aaa-000000000001'; partNumber = 'O365_BUSINESS_PREMIUM'; enabled = 5; capabilityStatus = 'Suspended' }) } }
+        @{ why = 'a licence whose subscription is suspended'; extra = @{}; reason = 'unknown-sku:O365_BUSINESS_PREMIUM'; tenant = @{ skus = @(@{ skuId = '11111111-aaaa-4aaa-8aaa-000000000001'; partNumber = 'O365_BUSINESS_PREMIUM'; enabled = 5; capabilityStatus = 'Suspended' }) } }
         @{ why = 'a licence that does not apply to users'; extra = @{}; reason = 'unknown-sku:O365_BUSINESS_PREMIUM'; tenant = @{ skus = @(@{ skuId = '11111111-aaaa-4aaa-8aaa-000000000001'; partNumber = 'O365_BUSINESS_PREMIUM'; enabled = 5; appliesTo = 'Company' }) } }
     ) {
         Open-Tenant (Get-TenantSpec)
@@ -201,6 +203,22 @@ Describe 'Undo-MspUserOnboarding' {
         $u = Get-GraphUser 'ada@acme.example'
         $u | Should -Not -BeNullOrEmpty        # the account is blocked, never deleted
         $u.enabled | Should -BeFalse
+    }
+    It 'removes no licence when the onboarding added none' {
+        Open-Tenant (Get-TenantSpec @{ groups = @(@{ id = $script:G.Contr; name = 'Contractors'; dynamic = $true }) })
+        $failed = Invoke-MspUserOnboarding -Session $script:graph -UserPrincipalName 'con@acme.example' -DisplayName 'Con' -Role contractor -InitialPassword $script:pw
+        $failed.Outcome | Should -Be 'Failed'
+        $r = Undo-MspUserOnboarding -Session $script:graph -Result $failed
+        (Join-PairText $r.Steps) | Should -Be 'block-sign-in:Done'
+        $r.Outcome | Should -Be 'Complete'
+    }
+    It 'removes no licence when the onboarding added none' {
+        Open-Tenant (Get-TenantSpec @{ groups = @(@{ id = $script:G.Contr; name = 'Contractors'; dynamic = $true }) })
+        $failed = Invoke-MspUserOnboarding -Session $script:graph -UserPrincipalName 'con@acme.example' -DisplayName 'Con' -Role contractor -InitialPassword $script:pw
+        $failed.Outcome | Should -Be 'Failed'
+        $r = Undo-MspUserOnboarding -Session $script:graph -Result $failed
+        (Join-PairText $r.Steps) | Should -Be 'block-sign-in:Done'
+        $r.Outcome | Should -Be 'Complete'
     }
     It 'has nothing to undo for a refused onboarding (positive control: a real one has)' {
         Open-Tenant (Get-TenantSpec)
@@ -291,6 +309,18 @@ Describe 'Invoke-MspUserOffboarding' {
         Open-Tenant (Get-LeaverSpec)
         (Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example').Outcome | Should -Be 'Complete'      # positive control
     }
+    It 'refuses a protected user before it reads anything' {
+        Open-Tenant (Get-LeaverSpec)
+        $before = @((Get-MspStandInState -StandIn $script:s).graph_requests).Count
+        (Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'breakglass@acme.example').Reason | Should -Be 'protected-user'
+        @((Get-MspStandInState -StandIn $script:s).graph_requests).Count | Should -Be $before
+    }
+    It 'refuses a protected user before it reads anything' {
+        Open-Tenant (Get-LeaverSpec)
+        $before = @((Get-MspStandInState -StandIn $script:s).graph_requests).Count
+        (Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'breakglass@acme.example').Reason | Should -Be 'protected-user'
+        @((Get-MspStandInState -StandIn $script:s).graph_requests).Count | Should -Be $before
+    }
     It 'under -WhatIf reads and plans and writes nothing' {
         Open-Tenant (Get-LeaverSpec)
         $r = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example' -WhatIf
@@ -370,6 +400,42 @@ Describe 'Undo-MspUserOffboarding' {
             (Undo-MspUserOffboarding -Session $script:graph -Snapshot $bad).Reason | Should -Be 'bad-snapshot'
         }
         finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+    }
+    It 'does nothing the second time: what is already back is not added again' {
+        Open-Tenant (Get-TenantSpec @{ groups = @(@{ id = $script:G.All; name = 'All staff'; members = @($script:TARGET) }); users = @(@{ id = $script:BOSS; upn = 'boss@acme.example'; usageLocation = 'US' }, @{ id = $script:TARGET; upn = 'target@acme.example'; usageLocation = 'US'; licenses = @(@{ skuId = $script:SKU_A }) }) })
+        $off = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example'
+        (Undo-MspUserOffboarding -Session $script:graph -Snapshot $off.Snapshot).Steps.Count | Should -Be 3
+        $again = Undo-MspUserOffboarding -Session $script:graph -Snapshot $off.Snapshot
+        $again.Outcome | Should -Be 'Complete'
+        @($again.Steps) | Should -HaveCount 0
+    }
+    It 'does not try to add back a dynamic group the user is no longer in, and says so' {
+        Open-Tenant (Get-TenantSpec @{ groups = @(@{ id = $script:G.All; name = 'All staff'; members = @($script:TARGET) }, @{ id = $script:G.Dyn; name = 'Dynamic'; dynamic = $true }); users = @(@{ id = $script:BOSS; upn = 'boss@acme.example'; usageLocation = 'US' }, @{ id = $script:TARGET; upn = 'target@acme.example'; usageLocation = 'US' }) })
+        $off = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example'
+        $snap = $off.Snapshot
+        $snap.Groups = @($snap.Groups) + @([pscustomobject]@{ id = $script:G.Dyn; name = 'Dynamic'; dynamic = $true })
+        $r = Undo-MspUserOffboarding -Session $script:graph -Snapshot $snap
+        (Join-PairText $r.Steps) | Should -Not -BeLike '*restore-group:*Dyn*'
+        $r.NotDone | Should -Contain "dynamic-membership:$($script:G.Dyn)"
+        $r.Outcome | Should -Be 'Incomplete'
+    }
+    It 'does nothing the second time: what is already back is not added again' {
+        Open-Tenant (Get-TenantSpec @{ groups = @(@{ id = $script:G.All; name = 'All staff'; members = @($script:TARGET) }); users = @(@{ id = $script:BOSS; upn = 'boss@acme.example'; usageLocation = 'US' }, @{ id = $script:TARGET; upn = 'target@acme.example'; usageLocation = 'US'; licenses = @(@{ skuId = $script:SKU_A }) }) })
+        $off = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example'
+        (Undo-MspUserOffboarding -Session $script:graph -Snapshot $off.Snapshot).Steps.Count | Should -Be 3
+        $again = Undo-MspUserOffboarding -Session $script:graph -Snapshot $off.Snapshot
+        $again.Outcome | Should -Be 'Complete'
+        @($again.Steps) | Should -HaveCount 0
+    }
+    It 'does not try to add back a dynamic group the user is no longer in, and says so' {
+        Open-Tenant (Get-TenantSpec @{ groups = @(@{ id = $script:G.All; name = 'All staff'; members = @($script:TARGET) }, @{ id = $script:G.Dyn; name = 'Dynamic'; dynamic = $true }); users = @(@{ id = $script:BOSS; upn = 'boss@acme.example'; usageLocation = 'US' }, @{ id = $script:TARGET; upn = 'target@acme.example'; usageLocation = 'US' }) })
+        $off = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example'
+        $snap = $off.Snapshot
+        $snap.Groups = @($snap.Groups) + @([pscustomobject]@{ id = $script:G.Dyn; name = 'Dynamic'; dynamic = $true })
+        $r = Undo-MspUserOffboarding -Session $script:graph -Snapshot $snap
+        (Join-PairText $r.Steps) | Should -Not -BeLike '*restore-group:*Dyn*'
+        $r.NotDone | Should -Contain "dynamic-membership:$($script:G.Dyn)"
+        $r.Outcome | Should -Be 'Incomplete'
     }
     It 'refuses a snapshot of a user that no longer exists' {
         Open-Tenant (Get-TenantSpec @{ users = @(@{ id = $script:BOSS; upn = 'boss@acme.example'; usageLocation = 'US' }, @{ id = $script:TARGET; upn = 'target@acme.example'; usageLocation = 'US'; licenses = @(@{ skuId = $script:SKU_A }) }) })

@@ -78,6 +78,13 @@ Describe 'Compare-MspInventory' {
         @($r.Fields | ForEach-Object Field) | Should -Be @('osType', 'activeFlag')
         ($r.Fields | Where-Object Field -EQ 'osType').Ninja | Should -Be 'Other'
     }
+    It 'compares a name with case, and reports an extra record of a workstation type' {
+        Open-Estate @{ devices = @((Get-DeviceSpec 1)); configurations = @((Get-ConfigSpec 101 'srv-01' -Uid 'uid-1'), (Get-ConfigSpec 102 'Stray PC' -Type 2)) }
+        $rows = @(Invoke-Compare)
+        $rows[0].Kind | Should -Be 'Mismatch'
+        @($rows[0].Fields.Field) | Should -Be @('name')
+        $rows[1].Kind | Should -Be 'Extra'
+    }
     It 'reports a company difference and never fixes it' {
         Open-Estate @{ devices = @((Get-DeviceSpec 1)); configurations = @((Get-ConfigSpec 101 'SRV-01' -Company 6 -Uid 'uid-1')) }
         $r = @(Invoke-Compare -Extra @{ Fix = $true })[0]
@@ -148,6 +155,15 @@ Describe 'Compare-MspInventory -Fix' {
         @($rows | Where-Object Kind -In 'Duplicate', 'Extra', 'Unmapped' | ForEach-Object FixAction | Select-Object -Unique) | Should -Be @('None')
         @((Get-Estate).writes) | Should -HaveCount 0
     }
+    It 'does not call a created configuration fixed when the stored record has lost the device identifier' {
+        Open-Estate @{ devices = @((Get-DeviceSpec 1)); configurations = @() }
+        @(Invoke-Compare -Extra @{ Fix = $true })[0].FixVerified | Should -BeTrue                       # positive control
+        Open-Estate @{ devices = @((Get-DeviceSpec 1)); configurations = @() }
+        $null = Invoke-MspControl -StandIn $script:s -Path '/control/config' -Body @{ cw_forget_identifier = $true }
+        $r = @(Invoke-Compare -Extra @{ Fix = $true })[0]
+        $r.FixAction | Should -Be 'Created'
+        $r.FixVerified | Should -BeFalse
+    }
     It 'trusts the read back, not the answer: a patch that is answered 200 and does not take is not reported as fixed' {
         Open-Estate @{ devices = @((Get-DeviceSpec 1)); configurations = @((Get-ConfigSpec 101 'wrong' -Uid 'uid-1')); lossyConfigPatches = @(101) }
         $r = @(Invoke-Compare -Extra @{ Fix = $true; RunLog = $script:LOG })[0]
@@ -167,6 +183,37 @@ Describe 'Compare-MspInventory -Fix' {
     }
 }
 
+Describe 'The ConnectWise configuration calls on their own' {
+    It 'reads one configuration by id, and nothing for one that is not there' {
+        Open-Estate @{ configurations = @((Get-ConfigSpec 101 'SRV-01' -Uid 'uid-1')) }
+        (Get-ConnectWiseConfiguration -Session $script:cw -Id 101).name | Should -Be 'SRV-01'
+        Get-ConnectWiseConfiguration -Session $script:cw -Id 999 | Should -BeNullOrEmpty
+    }
+    It 'refuses a configuration id given twice, so a cursor that loops ends' {
+        InModuleScope MspAutomation {
+            Mock Invoke-ConnectWiseRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '[{"id":1},{"id":1}]' } }
+            { Get-ConnectWiseConfiguration -Session ([pscustomobject]@{}) } | Should -Throw '*twice*'
+            Mock Invoke-ConnectWiseRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '[{"id":1},{"id":2}]' } }
+            @(Get-ConnectWiseConfiguration -Session ([pscustomobject]@{})).Count | Should -Be 2
+        }
+    }
+    It 'refuses a blank name and an empty patch before sending anything' {
+        Open-Estate @{ configurations = @((Get-ConfigSpec 101 'SRV-01' -Uid 'uid-1')) }
+        { New-ConnectWiseConfiguration -Session $script:cw -Name 'SRV-09' -CompanyId 5 -TypeId 1 -Confirm:$false } | Should -Not -Throw
+        { New-ConnectWiseConfiguration -Session $script:cw -Name '   ' -CompanyId 5 -TypeId 1 -Confirm:$false } | Should -Throw '*blank*'
+        { Update-ConnectWiseConfiguration -Session $script:cw -Id 101 -Confirm:$false } | Should -Throw '*nothing to patch*'
+        (Update-ConnectWiseConfiguration -Session $script:cw -Id 101 -OsType 'Linux' -Confirm:$false).osType | Should -Be 'Linux'
+        @((Get-Estate).writes) | Should -HaveCount 2
+    }
+    It 'compares a boolean only with a boolean' {
+        InModuleScope MspAutomation {
+            Test-MspSameFieldValue -Desired $false -Actual $false | Should -BeTrue
+            Test-MspSameFieldValue -Desired $false -Actual 'False' | Should -BeFalse
+            Test-MspSameFieldValue -Desired 'SRV' -Actual 'SRV' | Should -BeTrue
+        }
+    }
+}
+
 Describe 'Undo-MspInventoryFix' {
     BeforeEach { Mock -ModuleName MspAutomation Wait-MspInterval {} }
     It 'puts the old values back on a configuration it updated and deactivates one it created' {
@@ -181,6 +228,14 @@ Describe 'Undo-MspInventoryFix' {
         ($state.configurations | Where-Object { $_.deviceIdentifier -eq 'uid-2' }).activeFlag | Should -BeFalse
         @($state.configurations).Count | Should -Be 2                                                      # nothing was deleted
         (Get-Content -LiteralPath $script:LOG | Select-Object -Last 1 | ConvertFrom-Json).kind | Should -Be 'rollback'
+    }
+    It 'does not call a restore done when the old values did not come back' {
+        Open-Estate @{ devices = @((Get-DeviceSpec 1)); configurations = @((Get-ConfigSpec 101 'old name' -Uid 'uid-1')) }
+        $fixed = @(Invoke-Compare -Extra @{ Fix = $true })
+        $null = Invoke-MspControl -StandIn $script:s -Path '/control/config' -Body @{ cw_lossy_config_patches = @(101) }
+        $undone = @($fixed | Undo-MspInventoryFix -ConnectWiseSession $script:cw)
+        $undone[0].Action | Should -Be 'Restored'
+        $undone[0].Restored | Should -BeFalse
     }
     It 'skips rows that were not fixed and does nothing under -WhatIf' {
         Open-Estate @{ devices = @((Get-DeviceSpec 1)); configurations = @((Get-ConfigSpec 101 'old' -Uid 'uid-1')) }

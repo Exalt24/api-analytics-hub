@@ -79,6 +79,20 @@ def test_a_write_needs_json_and_the_keys(cw):
     assert r.status_code == 401
 
 
+def test_a_create_that_forgets_the_identifier_answers_201_and_stores_none(cw):
+    assert call(cw, "POST", "/company/configurations", GOOD).json()["deviceIdentifier"] == "uid-9"      # positive control
+    cw.forget_identifier = True
+    row = call(cw, "POST", "/company/configurations", {**GOOD, "name": "SRV-10"})
+    assert row.status_code == 201 and "deviceIdentifier" not in row.json() and "deviceIdentifier" not in cw.configurations[-1]
+
+
+def test_a_create_that_forgets_the_identifier_answers_201_and_stores_none(cw):
+    assert call(cw, "POST", "/company/configurations", GOOD).json()["deviceIdentifier"] == "uid-9"      # positive control
+    cw.forget_identifier = True
+    row = call(cw, "POST", "/company/configurations", {**GOOD, "name": "SRV-10"})
+    assert row.status_code == 201 and "deviceIdentifier" not in row.json() and "deviceIdentifier" not in cw.configurations[-1]
+
+
 def test_a_lossy_patch_answers_200_and_changes_nothing(cw):
     op = [{"op": "replace", "path": "/name", "value": "changed"}]
     assert call(cw, "PATCH", "/company/configurations/1", op).json()["name"] == "changed"        # positive control: an ordinary patch applies

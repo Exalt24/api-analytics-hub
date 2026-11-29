@@ -91,6 +91,14 @@ class Control(FakeHTTP):
                 self.graph.next_override = body["graph_next_override"]
             if "graph_loop_back" in body:
                 self.graph.loop_back = bool(body["graph_loop_back"])
+            if "cw_lossy_config_patches" in body:
+                self.cw.lossy_config_patches = set(body["cw_lossy_config_patches"])
+            if "cw_forget_identifier" in body:
+                self.cw.forget_identifier = bool(body["cw_forget_identifier"])
+            if "cw_lossy_config_patches" in body:
+                self.cw.lossy_config_patches = set(body["cw_lossy_config_patches"])
+            if "cw_forget_identifier" in body:
+                self.cw.forget_identifier = bool(body["cw_forget_identifier"])
             if "graph_permissions" in body:
                 for tenant in self.graph.tenants.values():
                     tenant.permissions = set(body["graph_permissions"])
@@ -126,6 +134,8 @@ class Control(FakeHTTP):
         self.ninja.token_scopes.clear()
         self.cw.configurations.clear()
         self.cw.lossy_config_patches.clear()
+        self.cw.forget_identifier = False
+        self.cw.forget_identifier = False
         self.graph.tenants.clear()
         self.graph.faults.clear()
         self.graph.requests.clear()

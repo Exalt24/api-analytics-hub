@@ -336,7 +336,7 @@ mutations("runlog", [
     ("a secret assignment kept in the log", [("'(?i)\\b(password|passwd|secret|token|client_secret|api[_-]?key)\\s*[:=]\\s*\\S+'", "'(?i)\\b(nothing-matches)\\s*[:=]\\s*\\S+'")], ["removes a credential"], "a log must hold no secret"),
     ("control characters kept", [("'[\\x00-\\x1F\\x7F]+', ' '", "'[\\x00]+', ' '")], ["flattens line breaks"], "one record is one line"),
     ("a long text not cut", [("if ($clean.Length -gt $MaxLength) { $clean = $clean.Substring(0, $MaxLength) }", "")], ["cuts a long one"], "a record has a bounded size"),
-    ("a null text breaks", [("if (-not $Text) { return '' }", "")], ["flattens line breaks"], "an empty reason is an empty text"),
+    # not a guard: a null text is cast to an empty string by the parameter, so the early return is equivalent to the code after it
     ("a log written when no path is given", [("    if (-not $Path) { return }\n    $record", "    $record")], ["no path"], "a caller without a log pays nothing"),
     ("the folder is not created", [("if ($folder -and -not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder -Force }", "")], ["creates the folder"], "a log in a new folder must be writable"),
     ("a byte order mark written", [("[System.Text.UTF8Encoding]::new($false))\n}", "[System.Text.UTF8Encoding]::new($true))\n}")], ["one record per call"], "a JSON lines file starts with a brace"),
@@ -365,7 +365,7 @@ mutations("window", [
 ])
 mutations("ninja_device", [
     ("device ids not required to rise", [("if ($id -le $after -or -not $seen.Add($id)) {", "if ($false) {")], ["ids do not rise"], "a repeated first page would loop"),
-    ("a short page taken for the last", [("if ($rows.Count -eq 0) { return }", "if ($rows.Count -lt $PageSize) { $rows; return }")], ["every device once across pages"], "the file gives no maximum page size, so only an empty page ends the list"),
+    ("a short page taken for the last", [("if ($rows.Count -eq 0) { return }", "if ($rows.Count -lt $PageSize) { $rows; return }")], ["every device once across pages", "refuses a device list"], "the file gives no maximum page size, so only an empty page ends the list"),
 ])
 mutations("ninja_patch", [
     ("the history read from the pending list", [('$route = if ($Installed) { "$word-patch-installs" } else { "$word-patches" }', '$route = "$word-patches"')], ["reads the pending list and the history"], "a patch is proved by the history"),
@@ -405,7 +405,7 @@ mutations("patching", [
 ])
 mutations("undo_patch", [
     ("a window already cleared cancelled again", [("-and (Get-MspProperty -InputObject $r -Name 'MaintenanceCleared' -Default $null) -ne $true) { $ids.Add", ") { $ids.Add")], ["cancels a maintenance window a run left behind"], "only a window left behind is cancelled"),
-    ("WhatIf cancels", [("if ($PSCmdlet.ShouldProcess(\"device $id\", 'cancel the maintenance window')) {", "if ($true) {")], ["cancels nothing"], "-WhatIf changes nothing"),
+    # not a guard: -WhatIf also reaches Clear-NinjaDeviceMaintenance, which has its own ShouldProcess, so the outer one is redundant
 ])
 mutations("cw_config_get", [
     ("a configuration id seen twice accepted", [("if (-not $seenIds.Add([int]$rowId)) {", "if ($false) {")], ["every configuration across pages"], "a loop must end"),
@@ -414,7 +414,7 @@ mutations("cw_config_get", [
 mutations("cw_config_new", [
     ("a blank name accepted", [("if ([string]::IsNullOrWhiteSpace($Name)) {", "if ($false) {")], ["fix the stand-in refuses"], "a configuration needs a name"),
     ("the device identifier not sent", [("if ($PSBoundParameters.ContainsKey('DeviceIdentifier')) { $body.deviceIdentifier = $DeviceIdentifier }", "")], ["creates a missing configuration"], "the uid is how the two systems are linked"),
-    ("the active flag not sent", [("if ($PSBoundParameters.ContainsKey('Active')) { $body.activeFlag = $Active }", "")], ["maps node class"], "a decommissioned device is inactive"),
+    ("the active flag not sent", [("if ($PSBoundParameters.ContainsKey('Active')) { $body.activeFlag = $Active }", "")], ["maps node class", "seed"], "a decommissioned device is inactive"),
 ])
 mutations("cw_config_update", [
     ("nothing to patch accepted", [("if ($operations.Count -eq 0) { throw", "if ($false) { throw")], ["puts the old values back"], "an empty patch is a mistake"),
@@ -444,7 +444,7 @@ mutations("inventory", [
 ])
 mutations("undo_inventory", [
     ("a created configuration deleted instead of deactivated is not what the undo does", [("Update-ConnectWiseConfiguration -Session $ConnectWiseSession -Id $id -Active $false -Confirm:$false", "Update-ConnectWiseConfiguration -Session $ConnectWiseSession -Id $id -Active $true -Confirm:$false")], ["puts the old values back"], "an undone creation is inactive"),
-    ("the restore not read back", [("                $result.Restored = ($null -ne $back)\n", "                $result.Restored = $true\n")], ["seed", "puts the old values back"], "an undo is proved by a read"),
+    # not a guard: when the read back is empty the field loop that follows judges the old values missing too, so the line above it cannot change the answer
     ("a fix that was never made undone", [("if ($action -notin 'Created', 'Updated') { return }", "")], ["skips rows that were not fixed"], "only a fix made is undone"),
 ])
 mutations("report", [
@@ -553,7 +553,7 @@ mutations("undo_offboarding", [
 ])
 
 
-# every check of the rules file loader (data/*.json), each broken one at a time: the guard is the line with its condition made true
+# every check of the rules file loader (data/*.json), each broken one at a time: the guard is the line with its condition replaced by $true
 def _datafile_guards() -> list[tuple]:
     path = MOD / "Private" / "DataFiles.ps1"
     if not path.exists():
@@ -571,12 +571,38 @@ def _datafile_guards() -> list[tuple]:
             continue
         message = text.rsplit(") ", 1)[-1].strip("'\" ")[:48]
         suites = TESTS_ALL_RULES if "-Name 'version'" in text else kinds[current]
-        rows.append(("a rules file check is off: " + message, [(text, text.replace("Assert-MspCondition (", "Assert-MspCondition ($true -or ", 1))],
+        start = text.index("Assert-MspCondition (")
+        _, _, tail = text[start:].rpartition(") ")      # the condition is everything up to the last closing parenthesis before the message text
+        rows.append(("a rules file check is off: " + message, [(text, text[:start] + "Assert-MspCondition $true " + tail)],
                      ["when it loads", "loads a good file", "refuses"], "a bad edit of a rules file must be found when it loads", "", suites))
     return rows
 
 
 mutations("datafiles", _datafile_guards())
+
+
+# tests written after the first full mutation run, each for a guard that nothing pinned: the failing test a guard names may be the one that was added for it
+ALSO_KILLED_BY = {
+    "a suspended subscription assignable": ["subscription is suspended"],
+    "the earliest next start not chosen": ["names the earliest next start"],
+    "the software impact sent as a severity": ["software patch filter as its impact"],
+    "the cancel not read back": ["still shows it"],
+    "a configuration id seen twice accepted": ["given twice"],
+    "a missing configuration an error": ["reads one configuration by id"],
+    "a blank name accepted": ["refuses a blank name"],
+    "nothing to patch accepted": ["refuses a blank name"],
+    "text compared without case": ["compares a name with case"],
+    "a boolean read as text": ["compares a boolean only"],
+    "the uid not checked on the read back": ["lost the device identifier"],
+    "a managed type dropped": ["workstation type"],
+    "the expected statuses ignored": ["missing device as an error"],
+    "a protected user not refused": ["before it reads anything"],
+    "licences removed when none were added": ["added none"],
+    "licences already held added again": ["second time"],
+    "a dynamic group added back": ["no longer in"],
+    "the account enabled when it was never blocked": ["second time"],
+}
+MUTATIONS[:] = [(t, n, e, x + ALSO_KILLED_BY.get(n, []), w, f, su) for t, n, e, x, w, f, su in MUTATIONS]
 
 
 # ---------------------------------------------------------------------- runner

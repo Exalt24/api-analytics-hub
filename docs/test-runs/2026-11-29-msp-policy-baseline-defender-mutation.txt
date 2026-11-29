@@ -1,0 +1,107 @@
+The policy baseline mutation check with the Defender for Endpoint guards, run on 2026-11-29 on Windows (Python 3.13) in a COPY of the repository, as the script requires:
+
+python tests/mutation_check_policy_baseline.py
+baseline: green
+[ok]   unknown baseline key accepted: failed 1 test(s), including the expected one
+[ok]   baseline version not checked: failed 1 test(s), including the expected one
+[ok]   unknown item accepted: failed 1 test(s), including the expected one
+[ok]   item listed twice accepted: failed 1 test(s), including the expected one
+[ok]   admin roles not required: failed 1 test(s), including the expected one
+[ok]   break glass ids not required: failed 1 test(s), including the expected one
+[ok]   duplicate id accepted: failed 1 test(s), including the expected one
+[ok]   intune rule keys not checked: failed 1 test(s), including the expected one
+[ok]   min above max accepted: failed 1 test(s), including the expected one
+[ok]   AND ignores a dead control: failed 5 test(s), including the expected one
+[ok]   OR passes with only dead controls: failed 15 test(s), including the expected one
+[ok]   block treated as satisfiable: failed 10 test(s), including the expected one
+[ok]   requires ignores whether the policy can pass at all: failed 9 test(s), including the expected one
+[ok]   block with OR still counts as blocking: failed 4 test(s), including the expected one
+[ok]   authentication strength not read: failed 2 test(s), including the expected one
+[ok]   report-only counts as enforced: failed 4 test(s), including the expected one
+[ok]   extra excluded users not noticed: failed 2 test(s), including the expected one
+[ok]   extra excluded groups not noticed: failed 1 test(s), including the expected one
+[ok]   extra excluded roles not noticed: failed 2 test(s), including the expected one
+[ok]   apps not required to be all: failed 3 test(s), including the expected one
+[ok]   users not required to be all: failed 1 test(s), including the expected one
+[ok]   admin roles not checked for coverage: failed 3 test(s), including the expected one
+[ok]   legacy needs only one client type: failed 2 test(s), including the expected one
+[ok]   closest policy is the first listed: failed 1 test(s), including the expected one
+[ok]   report-only policy is checked for break glass: failed 2 test(s), including the expected one
+[ok]   break glass role scope ignored: failed 2 test(s), including the expected one
+[ok]   one break glass exclusion is enough: failed 3 test(s), including the expected one
+[ok]   compliance policy of another platform counts: failed 2 test(s), including the expected one
+[ok]   unreadable answer judged as weak: failed 2 test(s), including the expected one
+[ok]   a number equal to true passes a boolean setting: failed 1 test(s), including the expected one
+[ok]   a boolean passes as a number: failed 1 test(s), including the expected one
+[ok]   the maximum is not enforced: failed 2 test(s), including the expected one
+[ok]   intune items reported when it was not read: failed 34 test(s), including the expected one
+[ok]   a refused token read as a broken answer: failed 7 test(s), including the expected one
+[ok]   429 not retried: failed 5 test(s), including the expected one
+[ok]   5xx not retried: failed 2 test(s), including the expected one
+[ok]   next link host not checked: failed 2 test(s), including the expected one
+[ok]   next link path prefix not checked: failed 2 test(s), including the expected one
+[ok]   next link dotdot not checked: failed 1 test(s), including the expected one
+[ok]   same policy twice allowed: failed 1 test(s), including the expected one
+[ok]   a repeated link allowed: failed 1 test(s), including the expected one
+[ok]   page limit removed: failed 1 test(s), including the expected one
+[ok]   collection shape not checked: failed 2 test(s), including the expected one
+[ok]   policy without an id accepted: failed 2 test(s), including the expected one
+[ok]   a cut body not refused: failed 1 test(s), including the expected one
+[ok]   link that is not a string followed: failed 1 test(s), including the expected one
+[ok]   bearer token sent in another scheme: failed 36 test(s), including the expected one
+[ok]   top never sent: failed 1 test(s), including the expected one
+[ok]   top sent to Intune: failed 1 test(s), including the expected one
+[ok]   host not checked: failed 3 test(s), including the expected one
+[ok]   http allowed to a real host: failed 1 test(s), including the expected one
+[ok]   page size range not checked: failed 3 test(s), including the expected one
+[ok]   path allowed in the base address: failed 1 test(s), including the expected one
+[ok]   a long throttle stops the whole run: failed 1 test(s), including the expected one
+[ok]   an Intune refusal fails the tenant: failed 2 test(s), including the expected one
+[ok]   an unreadable tenant exits as drift: failed 2 test(s), including the expected one
+[ok]   the table drops the policy names: failed 3 test(s), including the expected one
+[ok]   a missing token variable not noticed: failed 1 test(s), including the expected one
+[ok]   allow-host ignored: failed 1 test(s), including the expected one
+[ok]   a host that is not graph accepted until the first call: failed 1 test(s), including the expected one
+[ok]   a tenant listed twice accepted: failed 1 test(s), including the expected one
+[ok]   page size not passed: failed 1 test(s), including the expected one
+[ok]   unknown defender key accepted: failed 1 test(s), including the expected one
+[ok]   edr not required to be a boolean: failed 1 test(s), including the expected one
+[ok]   edr false still an item: failed 2 test(s), including the expected one
+[ok]   empty antivirus accepted: failed 1 test(s), including the expected one
+[ok]   a setting with no definition id accepted: failed 1 test(s), including the expected one
+[ok]   a setting value of another type accepted: failed 3 test(s), including the expected one
+[ok]   a legacy property this tool does not read accepted: failed 1 test(s), including the expected one
+[ok]   a legacy value that is not a boolean accepted: failed 1 test(s), including the expected one
+[ok]   an empty legacy section accepted: failed 1 test(s), including the expected one
+[ok]   a defender section that asks for nothing accepted: failed 1 test(s), including the expected one
+[ok]   defender items reported when the data was not read: failed 3 test(s), including the expected one
+[ok]   edr satisfied by a policy of another family: failed 2 test(s), including the expected one
+[ok]   an unassigned policy passes: failed 3 test(s), including the expected one
+[ok]   an unknown assignment counts as assigned: failed 2 test(s), including the expected one
+[ok]   antivirus satisfied by a policy of another family: failed 1 test(s), including the expected one
+[ok]   a missing setting not noticed: failed 3 test(s), including the expected one
+[ok]   a duplicated setting not noticed: failed 2 test(s), including the expected one
+[ok]   a number read as a boolean: failed 2 test(s), including the expected one
+[ok]   a boolean read as a number: failed 1 test(s), including the expected one
+[ok]   the closest candidate is the first listed: failed 1 test(s), including the expected one
+[ok]   an unreadable profile judged weak: failed 2 test(s), including the expected one
+[ok]   a profile of another type counts: failed 6 test(s), including the expected one
+[ok]   a number passes a boolean property: failed 2 test(s), including the expected one
+[ok]   nested settings not walked: failed 13 test(s), including the expected one
+[ok]   a collection read as a value: failed 3 test(s), including the expected one
+[ok]   group settings not walked: failed 1 test(s), including the expected one
+[ok]   edr evaluated when not asked: failed 1 test(s), including the expected one
+[ok]   antivirus evaluated when not asked: failed 6 test(s), including the expected one
+[ok]   legacy evaluated when not asked: failed 2 test(s), including the expected one
+[ok]   a 404 not told from other errors: failed 3 test(s), including the expected one
+[ok]   a policy id put into the path unencoded: failed 1 test(s), including the expected one
+[ok]   settings read for every policy: failed 1 test(s), including the expected one
+[ok]   device configurations read when not asked: failed 1 test(s), including the expected one
+[ok]   the catalog read when not asked: failed 1 test(s), including the expected one
+[ok]   settings read for an edr only baseline: failed 1 test(s), including the expected one
+[ok]   a defender refusal fails the tenant: failed 2 test(s), including the expected one
+[ok]   the table drops the defender skip: failed 1 test(s), including the expected one
+
+source restored, suites green again
+mutants run 99: killed 99, survived 0, killed by the wrong test 0
+mutation control: PASS

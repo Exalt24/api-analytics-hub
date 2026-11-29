@@ -182,10 +182,10 @@ Runbooks for every function, with a dry run, what to check and the undo, are in 
 ### Tests
 
 ```bash
-python -m pytest tests/test_connectwise_fake_writes.py tests/test_connectwise_fake_configurations.py tests/test_ninjaone_fake_patching.py tests/test_graph_users_fake.py -q    # the stand-ins' routes (60 tests)
-pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1                       # 732 Pester 5 tests: the clients, retries, the runbook, triage, Graph, onboarding and offboarding, patching, inventory, the log and the report, the module's shape
+python -m pytest tests/test_connectwise_fake_writes.py tests/test_connectwise_fake_configurations.py tests/test_ninjaone_fake_patching.py tests/test_graph_users_fake.py -q    # the stand-ins' routes (61 tests)
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1                       # 753 Pester 5 tests: the clients, retries, the runbook, triage, Graph, onboarding and offboarding, patching, inventory, the log and the report, the module's shape
 pwsh -NoProfile -File msp-powershell/Invoke-Analysis.ps1                          # PSScriptAnalyzer over the module and the tests, every default rule
-python tests/mutation_check_msp_powershell.py                                     # 308 guards broken one at a time; edits source, so use a copy
+python tests/mutation_check_msp_powershell.py                                     # 305 guards broken one at a time; edits source, so use a copy
 ```
 
 The Pester files start the Python stand-ins as one process (`tests/msp_standin_server.py`: NinjaOne, ConnectWise and a Microsoft Graph server for users) and seed and read it over a control port. Seeded random worlds are replayed against `tests/msp_powershell_oracle.py` and the `tests/msp_oracle_*.py` modules, second implementations that read the same rules files and share no code with the module: 25 remediation worlds and 25 triage worlds, 40 onboarding and 40 offboarding tenants (with the undo of each offboarding), 400 maintenance window instants checked one minute at a time and 60 patch fleets, 50 inventory estates (with fix and undo) and 40 run logs. A final test in each group asserts that the worlds reached every outcome, reason and kind, so a comparison cannot pass empty. Every refusal runs a positive control first. The mutation check names, for each broken guard, a test that must be among the failures; the platform check of the real executor is guarded by a test that is skipped on Windows, so that mutant is reported as skipped there and killed by the Linux job.
