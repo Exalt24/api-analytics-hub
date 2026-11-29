@@ -1,0 +1,12 @@
+The Linux runner's run of the commit that added the Windows lab (27712e6) and the fix before it (ba44d0f), on 2026-11-29. The tests that need the Windows guest are not in this run: a Windows virtual machine does not run on the hosted Linux runner, and the local run is in 2026-11-29-windows-lab-run.txt.
+
+MSP automation, GitHub Actions run 46231010614, job "powershell" (68 minutes on ubuntu-latest, PowerShell 7, Pester 5.7.1, PSScriptAnalyzer 1.25.0):
+PSScriptAnalyzer 1.25.0: 0 finding(s) over 79 file(s), 0 analyzer retry(ies)
+Pester 5.7.1: passed 830, failed 0, skipped 1, not run 0
+mutants run 362: killed 362, survived 0, killed by the wrong test 0, skipped on this platform 0
+mutation control: PASS
+
+The 362 guards are the 305 the module had before plus 57 new ones: 3 for the argument building of Invoke-MspWindowsAction and 54 for the lab's pure parts (the lab.json checks, the users file, the drift comparison and report, the answer file, the QEMU command line, the reading of the QEMU monitor). The skipped test is the one that needs Windows (a platform that is not Windows refuses, so on Windows it is skipped; the Linux job ran it).
+
+MSP automation, same run, job "policy-baseline": mutants run 99: killed 99, survived 0; mutation control: PASS.
+CI, run 46231010609: success. CI more folders, run 46231010613: success.
