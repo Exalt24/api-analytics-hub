@@ -9,8 +9,15 @@ What the pages give, and this server does:
   * 429 with `Retry-After` as a number of seconds (a scripted fault: `server.faults.append(Fault(429, ..., {"Retry-After": "10"}))`).
   * `Authorization: Bearer <token>` on every call.
 
+For the Defender for Endpoint checks, from the pages saved under docs/vendor-contract/graph-policy/ (settings-catalog-*.txt, intune-*-configuration*.txt):
+  * `GET /v1.0/deviceManagement/deviceConfigurations` and `/{id}` (device configuration profiles, permission DeviceManagementConfiguration.Read.All).
+  * `GET /v1.0/deviceManagement/configurationPolicies` and `/{id}` (the settings catalog: permission DeviceManagementConfiguration.Read.All or DeviceManagementEndpointSecurity.Read.All) and
+    `GET .../configurationPolicies/{id}/settings` (DeviceManagementConfiguration.Read.All), answering rows of `{"id", "settingInstance": {...}}`.
+
 What it INVENTS, because the pages are silent (listed in docs/vendor-contract/graph-policy/README.md): the default page size (`default_page`), the form of the skip token (an offset, base64), the order of rows
-(insertion), the 401 and 403 and 404 bodies and that a missing permission is a 403, what a `$top` outside 1 to 999 does (400), and that a tenant with no Intune licence answers 403. Real Graph may differ on every
+(insertion), the 401 and 403 and 404 bodies and that a missing permission is a 403, what a `$top` outside 1 to 999 does (400), and that a tenant with no Intune licence answers 403. For the Defender routes it also
+invents that a tenant may not answer the settings catalog on v1.0 at all (`catalog_available=False` makes both settings catalog routes a 404: the pages carry the Intune /beta notice and do not say), and
+that a settings call for an unknown policy is a 404. Real Graph may differ on every
 one of these. The server is a test double: it implements no filter, no `$select`, no OAuth token endpoint.
 """
 from __future__ import annotations
@@ -30,6 +37,7 @@ from app.connectors.fake_http import Answer, FakeHTTP, Seen  # noqa: E402
 
 CA_PERMISSION = "Policy.Read.All"
 INTUNE_PERMISSION = "DeviceManagementConfiguration.Read.All"
+ENDPOINT_PERMISSION = "DeviceManagementEndpointSecurity.Read.All"
 
 
 @dataclass
@@ -39,6 +47,11 @@ class Tenant:
     compliance: list[dict[str, Any]] = field(default_factory=list)
     permissions: set[str] = field(default_factory=lambda: {CA_PERMISSION, INTUNE_PERMISSION})
     licensed: bool = True
+    #: Device configuration profiles, settings catalog policies, and each catalog policy's settings rows by policy id.
+    device_configs: list[dict[str, Any]] = field(default_factory=list)
+    catalog: list[dict[str, Any]] = field(default_factory=list)
+    catalog_settings: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    catalog_available: bool = True
 
 
 class FakeGraphPolicy(FakeHTTP):
@@ -53,8 +66,9 @@ class FakeGraphPolicy(FakeHTTP):
         #: This many pages at the start hold no rows but still carry a link (the paging page says a page may hold zero results).
         self.empty_pages = 0
 
-    def add_tenant(self, token: str, ca=(), compliance=(), *, permissions=None, licensed: bool = True) -> Tenant:
-        tenant = Tenant(token, list(ca), list(compliance), set(permissions) if permissions is not None else {CA_PERMISSION, INTUNE_PERMISSION}, licensed)
+    def add_tenant(self, token: str, ca=(), compliance=(), *, permissions=None, licensed: bool = True, device_configs=(), catalog=(), catalog_settings=None, catalog_available: bool = True) -> Tenant:
+        tenant = Tenant(token, list(ca), list(compliance), set(permissions) if permissions is not None else {CA_PERMISSION, INTUNE_PERMISSION}, licensed, list(device_configs), list(catalog),
+                        {k: list(v) for k, v in (catalog_settings or {}).items()}, catalog_available)
         self.tenants[token] = tenant
         return tenant
 
@@ -76,14 +90,33 @@ class FakeGraphPolicy(FakeHTTP):
             return self._collection(tenant, seen, tenant.compliance, INTUNE_PERMISSION, top_allowed=False, context=None)
         if path.startswith("/v1.0/deviceManagement/deviceCompliancePolicies/"):
             return self._one(tenant, tenant.compliance, INTUNE_PERMISSION, path.rsplit("/", 1)[1])
+        if path == "/v1.0/deviceManagement/deviceConfigurations":
+            return self._collection(tenant, seen, tenant.device_configs, INTUNE_PERMISSION, top_allowed=False, context=None)
+        if path.startswith("/v1.0/deviceManagement/deviceConfigurations/"):
+            return self._one(tenant, tenant.device_configs, INTUNE_PERMISSION, path.rsplit("/", 1)[1])
+        if path.startswith("/v1.0/deviceManagement/configurationPolicies"):
+            if not tenant.catalog_available:
+                return 404, {}, {"error": {"code": "ResourceNotFound", "message": "no such resource"}}
+            rest = path[len("/v1.0/deviceManagement/configurationPolicies"):].strip("/")
+            if not rest:
+                return self._collection(tenant, seen, tenant.catalog, {INTUNE_PERMISSION, ENDPOINT_PERMISSION}, top_allowed=False, context=None)
+            if "/" not in rest:
+                return self._one(tenant, tenant.catalog, {INTUNE_PERMISSION, ENDPOINT_PERMISSION}, rest)
+            ident, tail = rest.split("/", 1)
+            if tail == "settings":
+                if not any(p.get("id") == ident for p in tenant.catalog):
+                    return 404, {}, {"error": {"code": "ResourceNotFound", "message": "no such policy"}}
+                return self._collection(tenant, seen, tenant.catalog_settings.get(ident, []), INTUNE_PERMISSION, top_allowed=False, context=None)
         return 404, {}, {"error": {"code": "ResourceNotFound", "message": "no such resource"}}
 
-    def _denied(self, tenant: Tenant, permission: str) -> Answer | None:
-        if permission not in tenant.permissions or (permission == INTUNE_PERMISSION and not tenant.licensed):
+    def _denied(self, tenant: Tenant, permission: "str | set[str]") -> Answer | None:
+        wanted = {permission} if isinstance(permission, str) else set(permission)
+        needs_licence = bool(wanted & {INTUNE_PERMISSION, ENDPOINT_PERMISSION})
+        if not (wanted & tenant.permissions) or (needs_licence and not tenant.licensed):
             return 403, {}, {"error": {"code": "Forbidden", "message": "insufficient privileges"}}
         return None
 
-    def _one(self, tenant: Tenant, rows: list[dict[str, Any]], permission: str, ident: str) -> Answer:
+    def _one(self, tenant: Tenant, rows: list[dict[str, Any]], permission: "str | set[str]", ident: str) -> Answer:
         denied = self._denied(tenant, permission)
         if denied:
             return denied
@@ -92,7 +125,7 @@ class FakeGraphPolicy(FakeHTTP):
                 return 200, {}, row
         return 404, {}, {"error": {"code": "ResourceNotFound", "message": "no such policy"}}
 
-    def _collection(self, tenant: Tenant, seen: Seen, rows: list[dict[str, Any]], permission: str, *, top_allowed: bool, context: str | None) -> Answer:
+    def _collection(self, tenant: Tenant, seen: Seen, rows: list[dict[str, Any]], permission: "str | set[str]", *, top_allowed: bool, context: str | None) -> Answer:
         denied = self._denied(tenant, permission)
         if denied:
             return denied

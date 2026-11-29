@@ -8,7 +8,7 @@ THIS EDITS THE SOURCE FILES IN PLACE. It writes each mutation into the real file
 commit: a killed process can leave a weakened guard in the source, and `git diff` is how to check. A normal exit, Ctrl-C and SIGTERM all restore the files first.
 
     python tests/mutation_check_policy_baseline.py --check-targets      only confirm every guard finds its text exactly once
-    python tests/mutation_check_policy_baseline.py --only graph         one target (baseline, graph, report, cli)
+    python tests/mutation_check_policy_baseline.py --only graph         one target (baseline, defender, graph, report, cli)
     python tests/mutation_check_policy_baseline.py --match top,cap      only the guards whose name holds a word
     python tests/mutation_check_policy_baseline.py                      every guard
 """
@@ -29,9 +29,10 @@ MUTANT_TIMEOUT_SECONDS = 240
 
 #: name -> (source file, the test files that guard it). Only files that exist are run.
 TARGETS = {
-    "baseline": (PB / "baseline.py", ["tests/test_policy_baseline.py"]),
-    "graph": (PB / "graph.py", ["tests/test_policy_graph_client.py"]),
-    "report": (PB / "report.py", ["tests/test_policy_baseline_cli.py"]),
+    "baseline": (PB / "baseline.py", ["tests/test_policy_baseline.py", "tests/test_policy_defender.py"]),
+    "defender": (PB / "defender.py", ["tests/test_policy_defender.py"]),
+    "graph": (PB / "graph.py", ["tests/test_policy_graph_client.py", "tests/test_policy_defender.py"]),
+    "report": (PB / "report.py", ["tests/test_policy_baseline_cli.py", "tests/test_policy_defender.py"]),
     "cli": (ROOT / "scripts" / "policy_baseline.py", ["tests/test_policy_baseline_cli.py"]),
 }
 
@@ -127,6 +128,55 @@ mutations("cli", [
     ("a host that is not graph accepted until the first call", [('            checked_origin(r["graph_url"], hosts)', "            pass")], ["host_that_is_not_graph"], "a bad address must stop the run before any call"),
     ("a tenant listed twice accepted", [('        if row["name"] in names:', "        if False:")], ["listed_twice"], "two tenants of one name would share a report line"),
     ("page size not passed", [("page_size=args.page_size)", "page_size=None)")], ["page_size_reaches"], "--page-size must reach the request"),
+])
+
+
+# ---------------------------------------------------------------------- the Defender for Endpoint items (added with the defender section of the baseline)
+mutations("baseline", [
+    ("unknown defender key accepted", [('    if unknown:\n        raise BaselineError("unknown defender key(s)', '    if False:\n        raise BaselineError("unknown defender key(s)')], ["a_defender_section_that_is_wrong"], "a typo in the defender section must stop the run"),
+    ("edr not required to be a boolean", [('if not isinstance(section["edr"], bool):', "if False:")], ["a_defender_section_that_is_wrong"], "edr is true or false"),
+    ("edr false still an item", [('        if section["edr"]:\n            out["edr"] = True', '        if True:\n            out["edr"] = True')], ["a_defender_section_that_is_wrong", "false_edr"], "edr false asks for nothing"),
+    ("empty antivirus accepted", [('settings = section["antivirus"]\n        if not isinstance(settings, dict) or not settings:', 'settings = section["antivirus"]\n        if False:')], ["a_defender_section_that_is_wrong"], "an antivirus item with no settings checks nothing"),
+    ("a setting with no definition id accepted", [("if not isinstance(did, str) or not did.strip():", "if False:")], ["a_defender_section_that_is_wrong"], "a setting is named by its definition id"),
+    ("a setting value of another type accepted", [("if not isinstance(value, (bool, int, str)) or (isinstance(value, str) and not value):", "if False:")], ["a_defender_section_that_is_wrong"], "a value is a boolean, a whole number or a string"),
+    ("a legacy property this tool does not read accepted", [("if name not in LEGACY_PROPS:", "if False:")], ["a_defender_section_that_is_wrong"], "a misspelt property would check nothing"),
+    ("a legacy value that is not a boolean accepted", [('            if not isinstance(value, bool):\n                raise BaselineError("defender.legacy_atp.', '            if False:\n                raise BaselineError("defender.legacy_atp.')], ["a_defender_section_that_is_wrong"], "the properties are booleans"),
+    ("an empty legacy section accepted", [("if not isinstance(props, dict) or not props:", "if False:")], ["a_defender_section_that_is_wrong"], "a legacy item with no properties checks nothing"),
+    ("a defender section that asks for nothing accepted", [("    if not out:\n        raise BaselineError(\"defender asks for nothing", "    if False:\n        raise BaselineError(\"defender asks for nothing")], ["a_defender_section_that_is_wrong"], "an empty section is a mistake"),
+    ("defender items reported when the data was not read", [("    if defender is not None and baseline.defender:", "    if baseline.defender:")], ["not_reported_when_the_defender_data"], "a tenant not read for Defender has no Defender findings"),
+])
+mutations("defender", [
+    ("edr satisfied by a policy of another family", [("rows = [(p, _assigned_defect(p)) for p in policies if _family(p) == FAMILY_EDR]", "rows = [(p, _assigned_defect(p)) for p in policies]")], ["edr_needs", "oracle"], "a firewall policy is not an EDR policy"),
+    ("an unassigned policy passes", [('return [] if policy.get("isAssigned") is True else ["not-assigned"]', "return []")], ["edr_needs", "antivirus_policy_that_is_not_assigned", "oracle"], "a policy assigned to nobody enforces nothing"),
+    ("an unknown assignment counts as assigned", [('policy.get("isAssigned") is True', 'policy.get("isAssigned") is not False')], ["edr_needs", "oracle"], "a missing answer is not assigned"),
+    ("antivirus satisfied by a policy of another family", [("        if _family(p) != FAMILY_AV:\n            continue", "        if False:\n            continue")], ["antivirus_policy_that_is_not_assigned", "oracle"], "an EDR policy is not an antivirus policy"),
+    ("a missing setting not noticed", [("        if not values:\n            out.append", "        if False:\n            out.append")], ["antivirus_setting_that_is_missing", "oracle"], "a setting the policy does not carry is not set"),
+    ("a duplicated setting not noticed", [("        elif len(values) > 1:", "        elif False:")], ["antivirus_setting_that_is_missing", "oracle"], "two answers for one setting are ambiguous"),
+    ("a number read as a boolean", [("        return isinstance(value, bool) and value == expected", "        return value == expected")], ["oracle"], "1 is not true"),
+    ("a boolean read as a number", [("return isinstance(value, int) and not isinstance(value, bool) and value == expected", "return isinstance(value, int) and value == expected")], ["antivirus_setting_that_is_missing", "oracle"], "True is not 50"),
+    ("the closest candidate is the first listed", [('best = min(rows, key=lambda r: (len(r[1]), r[0]["id"]))', "best = rows[0]")], ["antivirus_policy_that_is_not_assigned", "oracle"], "the report must name the policy nearest the baseline"),
+    ("an unreadable profile judged weak", [("    if all(all(name not in c or c[name] is None for name in expected) for c in candidates):", "    if False:")], ["legacy_defender_profile", "oracle"], "no properties returned is not the same as wrong properties"),
+    ("a profile of another type counts", [('candidates = [c for c in configurations if c.get("@odata.type") == LEGACY_TYPE]', "candidates = list(configurations)")], ["legacy_defender_profile", "oracle"], "a general profile is not a Defender for Endpoint profile"),
+    ("a number passes a boolean property", [("elif not (isinstance(c[name], bool) and c[name] == expected[name]):", "elif c[name] != expected[name]:")], ["legacy_defender_profile", "oracle"], "1 is not true"),
+    ("nested settings not walked", [('for child in choice.get("children") or []:', "for child in []:")], ["nested_under_another", "antivirus_setting", "oracle"], "the settings catalog nests dependent settings"),
+    ("a collection read as a value", [("found.setdefault(did, []).append(COLLECTION)", 'found.setdefault(did, []).append("x")')], ["nested_under_another", "oracle"], "a collection never equals a baseline value"),
+    ("group settings not walked", [('elif "groupSettingCollectionValue" in instance or "groupSettingValue" in instance:', "elif False:")], ["nested_under_another"], "a group of settings holds settings"),
+    ("edr evaluated when not asked", [('    if defender.get("edr"):', "    if True:")], ["oracle"], "a baseline without edr has no edr item"),
+    ("antivirus evaluated when not asked", [('    if defender.get("antivirus"):', "    if True:")], ["oracle"], "a baseline without antivirus settings has no antivirus item"),
+    ("legacy evaluated when not asked", [('    if defender.get("legacy_atp"):', "    if True:")], ["oracle"], "a baseline without legacy properties has no legacy item"),
+])
+mutations("graph", [
+    ("a 404 not told from other errors", [("        if status == 404:\n            raise GraphNotFound(", "        if False:\n            raise GraphNotFound(")], ["policy_id_is_one_path_segment"], "a tenant without the settings catalog is not a broken answer"),
+    ("a policy id put into the path unencoded", [('quote(policy_id, safe="")', "policy_id")], ["policy_id_is_one_path_segment"], "an id with a slash must not change the route"),
+    ("settings read for every policy", [('if isinstance(ref, dict) and ref.get("templateFamily") == "endpointSecurityAntivirus":', "if True:")], ["reads_only_what_the_baseline_asks"], "only antivirus policies need their settings read"),
+    ("device configurations read when not asked", [('        if wants.get("legacy_atp"):\n            data["configurations"]', '        if True:\n            data["configurations"]')], ["reads_only_what_the_baseline_asks"], "a call nobody asked for is a request"),
+    ("the catalog read when not asked", [('        if wants.get("edr") or wants.get("antivirus"):', "        if True:")], ["reads_only_what_the_baseline_asks"], "a call nobody asked for is a request"),
+    ("settings read for an edr only baseline", [('            if wants.get("antivirus"):\n                for policy in policies:', "            if True:\n                for policy in policies:")], ["reads_only_what_the_baseline_asks"], "an EDR policy is judged by isAssigned"),
+])
+mutations("report", [
+    ("a defender refusal fails the tenant", [("            except (GraphRefused, GraphNotFound) as exc:\n                result.defender_skipped = str(exc)", "            except ZeroDivisionError as exc:\n                result.defender_skipped = str(exc)")], ["not_answer_the_settings_catalog"], "a tenant that cannot be read for Defender is still reported for the rest"),
+    ("defender read without a defender section", [("        if baseline.defender:\n            try:", "        if True:\n            try:")], ["makes_no_defender_call"], "a baseline without the section makes no Defender call"),
+    ("the table drops the defender skip", [("        if r.defender_skipped:\n            rows.append", "        if False:\n            rows.append")], ["skipped_row_for_defender"], "a skipped item must be visible"),
 ])
 
 

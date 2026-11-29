@@ -27,6 +27,8 @@ THE ITEMS.
                               `excludeUsers` and every break glass group is in `excludeGroups`. Status `ok`, or `gap` naming the policies. Microsoft's emergency access page says report-only policies need no exclusion.
     intune.<platform>         a compliance policy of `#microsoft.graph.<platform>CompliancePolicy` whose every baseline setting holds (a boolean must be equal, a number within `min` and `max`). A
                               setting the policy does not carry is a defect `<name>:not-returned`; a candidate that carries none of the baseline settings is `unreadable`.
+    defender.edr, defender.antivirus, defender.legacy_atp
+                              the Microsoft Defender for Endpoint items of the baseline's `defender` section, defined in app/policy_baseline/defender.py.
 """
 from __future__ import annotations
 
@@ -35,6 +37,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from .defender import LEGACY_PROPS, evaluate_defender
+
 __all__ = ["Baseline", "BaselineError", "Finding", "load_baseline", "parse_baseline", "evaluate", "can_pass", "requires", "blocks", "CA_ITEMS", "STATUSES"]
 
 CA_ITEMS = ("mfa_for_admins", "block_legacy_auth", "require_compliant_device", "break_glass_excluded")
@@ -42,7 +46,8 @@ STATUSES = ("ok", "weak", "missing", "gap", "unreadable")
 LEGACY_CLIENT_TYPES = ("exchangeActiveSync", "other")
 MFA_CONTROLS = frozenset({"mfa", "authStrength:mfa"})
 STRENGTH_MFA = "authStrength:mfa"
-TOP_KEYS = {"version", "break_glass", "admin_roles", "allowed_exclusions", "conditional_access", "intune"}
+TOP_KEYS = {"version", "break_glass", "admin_roles", "allowed_exclusions", "conditional_access", "intune", "defender"}
+DEFENDER_KEYS = {"edr", "antivirus", "legacy_atp"}
 
 
 class BaselineError(ValueError):
@@ -72,6 +77,8 @@ class Baseline:
     allowed_roles: tuple[str, ...]
     ca_items: tuple[str, ...]
     intune: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    #: The Defender for Endpoint section: `edr` (True to require an assigned EDR policy), `antivirus` (setting definition id -> the value it must hold), `legacy_atp` (property -> boolean). Empty: not checked.
+    defender: dict[str, Any] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------------------- loading
@@ -85,6 +92,45 @@ def _strings(value: Any, what: str) -> tuple[str, ...]:
     if len(set(value)) != len(value):
         raise BaselineError("%s lists the same id twice" % what)
     return tuple(value)
+
+
+def _parse_defender(section: Any) -> dict[str, Any]:
+    if section is None:
+        return {}
+    if not isinstance(section, dict) or not section:
+        raise BaselineError("defender must be an object with edr, antivirus and/or legacy_atp")
+    unknown = set(section) - DEFENDER_KEYS
+    if unknown:
+        raise BaselineError("unknown defender key(s): %s (known: %s)" % (", ".join(sorted(unknown)), ", ".join(sorted(DEFENDER_KEYS))))
+    out: dict[str, Any] = {}
+    if "edr" in section:
+        if not isinstance(section["edr"], bool):
+            raise BaselineError("defender.edr must be true or false")
+        if section["edr"]:
+            out["edr"] = True
+    if "antivirus" in section:
+        settings = section["antivirus"]
+        if not isinstance(settings, dict) or not settings:
+            raise BaselineError("defender.antivirus must name at least one setting")
+        for did, value in settings.items():
+            if not isinstance(did, str) or not did.strip():
+                raise BaselineError("defender.antivirus names a setting with no definition id")
+            if not isinstance(value, (bool, int, str)) or (isinstance(value, str) and not value):
+                raise BaselineError("defender.antivirus.%s must be a boolean, a whole number or a non-empty string" % did)
+        out["antivirus"] = dict(settings)
+    if "legacy_atp" in section:
+        props = section["legacy_atp"]
+        if not isinstance(props, dict) or not props:
+            raise BaselineError("defender.legacy_atp must name at least one property")
+        for name, value in props.items():
+            if name not in LEGACY_PROPS:
+                raise BaselineError("defender.legacy_atp.%s is not a property this tool reads (known: %s)" % (name, ", ".join(LEGACY_PROPS)))
+            if not isinstance(value, bool):
+                raise BaselineError("defender.legacy_atp.%s must be true or false" % name)
+        out["legacy_atp"] = dict(props)
+    if not out:
+        raise BaselineError("defender asks for nothing: set edr true, or name antivirus settings or legacy_atp properties")
+    return out
 
 
 def parse_baseline(data: Any) -> Baseline:
@@ -129,7 +175,7 @@ def parse_baseline(data: Any) -> Baseline:
                 raise BaselineError("intune.%s.%s must be true, false or an object with min and/or max whole numbers" % (platform, name))
         intune[platform] = rules
     return Baseline(users, groups, roles, admin_roles, _strings(allowed.get("users"), "allowed_exclusions.users"), _strings(allowed.get("groups"), "allowed_exclusions.groups"),
-                    _strings(allowed.get("roles"), "allowed_exclusions.roles"), items, intune)
+                    _strings(allowed.get("roles"), "allowed_exclusions.roles"), items, intune, _parse_defender(data.get("defender")))
 
 
 def load_baseline(path: str | Path) -> Baseline:
@@ -306,11 +352,14 @@ _CA_CHECKS = {"mfa_for_admins": _check_mfa_for_admins, "block_legacy_auth": _che
               "break_glass_excluded": _check_break_glass}
 
 
-def evaluate(baseline: Baseline, ca_policies: Iterable[dict[str, Any]], compliance_policies: Iterable[dict[str, Any]] | None = None) -> list[Finding]:
-    """One finding per baseline item, in the order of the baseline. Intune items are skipped when `compliance_policies` is None (the tenant has no Intune licence or was not read)."""
+def evaluate(baseline: Baseline, ca_policies: Iterable[dict[str, Any]], compliance_policies: Iterable[dict[str, Any]] | None = None, defender: dict[str, Any] | None = None) -> list[Finding]:
+    """One finding per baseline item, in the order of the baseline. Intune items are skipped when `compliance_policies` is None (the tenant has no Intune licence or was not read), and the Defender items
+    when `defender` is None (not read). `defender` holds `policies` (settings catalog policies, each with its `settings`) and `configurations` (device configurations)."""
     ca = list(ca_policies)
     out = [_CA_CHECKS[item](baseline, ca) for item in baseline.ca_items]
     if compliance_policies is not None:
         comp = list(compliance_policies)
         out += [_check_intune(baseline, platform, rules, comp) for platform, rules in sorted(baseline.intune.items())]
+    if defender is not None and baseline.defender:
+        out += [Finding(req, status, detail, policies) for req, status, detail, policies in evaluate_defender(baseline.defender, defender)]
     return out

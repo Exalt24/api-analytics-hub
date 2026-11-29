@@ -1,0 +1,56 @@
+URL: https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfig-windowsdefenderadvancedthreatprotectionconfiguration?view=graph-rest-1.0
+FETCHED: 2026-11-29, read in Chromium (webread.cjs), HTTP 200. The site navigation menu and footer are cut; the page body is unchanged.
+
+Namespace: microsoft.graph
+
+Note: The Microsoft Graph API for Intune requires an active Intune license for the tenant.
+
+Windows Defender AdvancedThreatProtection Configuration.
+
+Inherits from deviceConfiguration
+
+Methods
+Expand table
+Method	Return Type	Description
+List windowsDefenderAdvancedThreatProtectionConfigurations	windowsDefenderAdvancedThreatProtectionConfiguration collection	List properties and relationships of the windowsDefenderAdvancedThreatProtectionConfiguration objects.
+Get windowsDefenderAdvancedThreatProtectionConfiguration	windowsDefenderAdvancedThreatProtectionConfiguration	Read properties and relationships of the windowsDefenderAdvancedThreatProtectionConfiguration object.
+Create windowsDefenderAdvancedThreatProtectionConfiguration	windowsDefenderAdvancedThreatProtectionConfiguration	Create a new windowsDefenderAdvancedThreatProtectionConfiguration object.
+Delete windowsDefenderAdvancedThreatProtectionConfiguration	None	Deletes a windowsDefenderAdvancedThreatProtectionConfiguration.
+Update windowsDefenderAdvancedThreatProtectionConfiguration	windowsDefenderAdvancedThreatProtectionConfiguration	Update the properties of a windowsDefenderAdvancedThreatProtectionConfiguration object.
+Properties
+Expand table
+Property	Type	Description
+id	String	Key of the entity. Inherited from deviceConfiguration
+lastModifiedDateTime	DateTimeOffset	DateTime the object was last modified. Inherited from deviceConfiguration
+createdDateTime	DateTimeOffset	DateTime the object was created. Inherited from deviceConfiguration
+description	String	Admin provided description of the Device Configuration. Inherited from deviceConfiguration
+displayName	String	Admin provided name of the device configuration. Inherited from deviceConfiguration
+version	Int32	Version of the device configuration. Inherited from deviceConfiguration
+allowSampleSharing	Boolean	Windows Defender AdvancedThreatProtection "Allow Sample Sharing" Rule
+enableExpeditedTelemetryReporting	Boolean	Expedite Windows Defender Advanced Threat Protection telemetry reporting frequency.
+Relationships
+Expand table
+Relationship	Type	Description
+assignments	deviceConfigurationAssignment collection	The list of assignments for the device configuration profile. Inherited from deviceConfiguration
+deviceStatuses	deviceConfigurationDeviceStatus collection	Device configuration installation status by device. Inherited from deviceConfiguration
+userStatuses	deviceConfigurationUserStatus collection	Device configuration installation status by user. Inherited from deviceConfiguration
+deviceStatusOverview	deviceConfigurationDeviceOverview	Device Configuration devices status overview Inherited from deviceConfiguration
+userStatusOverview	deviceConfigurationUserOverview	Device Configuration users status overview Inherited from deviceConfiguration
+deviceSettingStateSummaries	settingStateDeviceSummary collection	Device Configuration Setting State Device Summary Inherited from deviceConfiguration
+JSON Representation
+
+Here is a JSON representation of the resource.
+
+JSON
+Copy
+{
+  "@odata.type": "#microsoft.graph.windowsDefenderAdvancedThreatProtectionConfiguration",
+  "id": "String (identifier)",
+  "lastModifiedDateTime": "String (timestamp)",
+  "createdDateTime": "String (timestamp)",
+  "description": "String",
+  "displayName": "String",
+  "version": 1024,
+  "allowSampleSharing": true,
+  "enableExpeditedTelemetryReporting": true
+}

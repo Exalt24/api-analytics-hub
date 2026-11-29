@@ -117,3 +117,110 @@ def random_world(seed: int) -> tuple[dict[str, Any], list[dict[str, Any]], list[
     rng.shuffle(ca)
     comp = None if rng.random() < 0.1 else [random_compliance_policy(rng, i) for i in range(rng.randrange(0, 6))]
     return baseline, ca, comp
+
+
+# ---------------------------------------------------------------------------------------- Defender for Endpoint (settings catalog policies and device configuration profiles)
+
+AV_FAMILY, EDR_FAMILY, OTHER_FAMILY = "endpointSecurityAntivirus", "endpointSecurityEndpointDetectionAndResponse", "endpointSecurityFirewall"
+LEGACY_ATP = "#microsoft.graph.windowsDefenderAdvancedThreatProtectionConfiguration"
+SET_RT = "device_vendor_msft_policy_config_defender_allowrealtimemonitoring"
+SET_BEH = "device_vendor_msft_policy_config_defender_allowbehaviormonitoring"
+SET_CLOUD = "device_vendor_msft_policy_config_defender_allowcloudprotection"
+SET_TIMEOUT = "device_vendor_msft_policy_config_defender_cloudextendedtimeout"
+SET_PUA = "device_vendor_msft_policy_config_defender_puaprotection"
+DEFENDER_SECTION = {"edr": True, "antivirus": {SET_RT: SET_RT + "_1", SET_BEH: SET_BEH + "_1", SET_CLOUD: SET_CLOUD + "_1", SET_TIMEOUT: 50, SET_PUA: SET_PUA + "_1"},
+                    "legacy_atp": {"allowSampleSharing": True, "enableExpeditedTelemetryReporting": True}}
+
+
+def choice_row(row_id: str, did: str, value: str, children=()) -> dict[str, Any]:
+    return {"id": row_id, "settingInstance": {"@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance", "settingDefinitionId": did,
+                                              "choiceSettingValue": {"@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue", "value": value, "children": list(children)}}}
+
+
+def simple_row(row_id: str, did: str, value: Any) -> dict[str, Any]:
+    return {"id": row_id, "settingInstance": {"@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance", "settingDefinitionId": did,
+                                              "simpleSettingValue": {"@odata.type": "#microsoft.graph.deviceManagementConfigurationIntegerSettingValue", "value": value}}}
+
+
+def collection_row(row_id: str, did: str, values=("a", "b")) -> dict[str, Any]:
+    return {"id": row_id, "settingInstance": {"@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingCollectionInstance", "settingDefinitionId": did,
+                                              "simpleSettingCollectionValue": [{"value": v} for v in values]}}
+
+
+def catalog_policy(pid: str, family: str = AV_FAMILY, *, assigned: Any = True, name: str = "policy") -> dict[str, Any]:
+    return {"id": pid, "name": name, "description": "", "platforms": "windows10", "technologies": "mdm,microsoftSense", "settingCount": 1, "isAssigned": assigned,
+            "createdDateTime": "2026-01-01T00:00:00Z", "lastModifiedDateTime": "2026-01-02T00:00:00Z", "templateReference": {"templateId": "t-" + family, "templateFamily": family, "templateDisplayName": family}}
+
+
+def good_av_rows() -> list[dict[str, Any]]:
+    """Settings that meet DEFENDER_SECTION['antivirus'], one of them nested as a child of another (the settings catalog nests dependent settings)."""
+    return [choice_row("r1", SET_RT, SET_RT + "_1", children=[choice_row("c1", SET_BEH, SET_BEH + "_1")["settingInstance"]]), choice_row("r2", SET_CLOUD, SET_CLOUD + "_1"),
+            simple_row("r3", SET_TIMEOUT, 50), choice_row("r4", SET_PUA, SET_PUA + "_1")]
+
+
+def legacy_atp(pid: str, name: str = "MDE onboarding", **props: Any) -> dict[str, Any]:
+    return {"@odata.type": LEGACY_ATP, "id": pid, "displayName": name, "version": 1, "createdDateTime": "2026-01-01T00:00:00Z", **props}
+
+
+def defender_good_world() -> dict[str, Any]:
+    av = catalog_policy("av-1", AV_FAMILY, name="AV baseline")
+    av["settings"] = good_av_rows()
+    return {"policies": [av, catalog_policy("edr-1", EDR_FAMILY, name="MDE onboarding EDR")], "configurations": [legacy_atp("atp-1", allowSampleSharing=True, enableExpeditedTelemetryReporting=True)]}
+
+
+def random_defender_world(seed: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(the baseline's defender section, the data) from one seed: near misses of every kind the three items report."""
+    rng = random.Random(seed)
+    section: dict[str, Any] = {}
+    if rng.random() < 0.7:
+        section["edr"] = True
+    if rng.random() < 0.8:
+        pool = {SET_RT: SET_RT + "_1", SET_BEH: SET_BEH + "_1", SET_CLOUD: SET_CLOUD + "_1", SET_TIMEOUT: 50, SET_PUA: SET_PUA + "_1", "flag_setting": True}
+        section["antivirus"] = {k: v for k, v in pool.items() if rng.random() < 0.55} or {SET_RT: SET_RT + "_1"}
+    if rng.random() < 0.7:
+        section["legacy_atp"] = {k: rng.random() < 0.8 for k in ("allowSampleSharing", "enableExpeditedTelemetryReporting") if rng.random() < 0.7} or {"allowSampleSharing": True}
+    if not section:
+        section["edr"] = True
+    wanted = section.get("antivirus", {})
+    policies = []
+    for i in range(rng.randrange(0, 6)):
+        family = rng.choice([AV_FAMILY, AV_FAMILY, EDR_FAMILY, OTHER_FAMILY, None])
+        p = catalog_policy("c-%02d-%04x" % (i, rng.randrange(65536)), family or "none", assigned=rng.choice([True, True, False, None]), name="catalog %d" % i)
+        if family is None:
+            p["templateReference"] = None if rng.random() < 0.5 else {"templateId": "x"}
+        rows = []
+        for n, (did, want) in enumerate(sorted(wanted.items())):
+            roll = rng.random()
+            if roll < 0.55:
+                value = want
+            elif roll < 0.7:
+                continue                                                   # the policy does not carry the setting
+            else:
+                value = rng.choice([want if isinstance(want, bool) else str(want), "other", 7, True, None, 1 if want is True else want])
+            kind = rng.random()
+            if kind < 0.1:
+                rows.append(collection_row("r%d" % n, did))
+            elif kind < 0.45 and isinstance(want, str):
+                rows.append(choice_row("r%d" % n, did, value))
+            else:
+                rows.append(simple_row("r%d" % n, did, value))
+            if rng.random() < 0.08:
+                rows.append(simple_row("d%d" % n, did, want))              # the same setting twice
+        holders = [r for r in rows if "choiceSettingValue" in r["settingInstance"]]
+        if len(rows) > 1 and holders and rng.random() < 0.4:
+            nested = next(r for r in reversed(rows) if r is not holders[0])
+            rows.remove(nested)
+            holders[0]["settingInstance"]["choiceSettingValue"]["children"] = list(holders[0]["settingInstance"]["choiceSettingValue"].get("children") or []) + [nested["settingInstance"]]
+        p["settings"] = rows
+        policies.append(p)
+    configs = []
+    for i in range(rng.randrange(0, 4)):
+        kind = rng.choice([LEGACY_ATP, LEGACY_ATP, "#microsoft.graph.windows10GeneralConfiguration"])
+        c = {"@odata.type": kind, "id": "k-%02d-%04x" % (i, rng.randrange(65536)), "displayName": "config %d" % i, "version": 1}
+        if rng.random() < 0.85:
+            for name in ("allowSampleSharing", "enableExpeditedTelemetryReporting"):
+                if rng.random() < 0.8:
+                    c[name] = rng.choice([True, True, False, "true", 1, None])
+        configs.append(c)
+    rng.shuffle(policies)
+    return section, {"policies": policies, "configurations": configs}

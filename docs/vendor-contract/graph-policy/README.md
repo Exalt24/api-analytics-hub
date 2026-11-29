@@ -50,3 +50,46 @@ Each of these is a place where the checker or the stand-in made a choice. None i
 ## What the stand-in invents
 
 `tests/graph_policy_fake.py`, on top of items 1 and 2: the form of the skip token (an offset, base64 encoded), that `$top` is honoured on the Conditional Access list and ignored on the Intune list, and the 400 for a `$top` outside 1 to 999. It implements no `$filter`, no `$select`, no `$expand`, no token endpoint and no batch.
+
+## Defender for Endpoint
+
+The Defender for Endpoint items of the checker (`defender.edr`, `defender.antivirus` and `defender.legacy_atp`, in `app/policy_baseline/defender.py`) are written from these 12 further pages, read on 2026-11-29 in Chromium (HTTP 200 for every one, one address per call and without `--follow`) and saved the same way as the 14 above. They are Microsoft's documentation, not a test: the checker has never talked to a Microsoft tenant, and it runs only against the same stand-in Graph server, which cannot catch a misreading of them. Nothing in the repository ran against Microsoft Defender for Endpoint's own API, and no vulnerability remediation workflow is built (see item 9).
+
+| Saved file | Page it came from |
+|---|---|
+| [settings-catalog-list-policies.txt](settings-catalog-list-policies.txt) | https://learn.microsoft.com/en-us/graph/api/intune-deviceconfigv2-devicemanagementconfigurationpolicy-list?view=graph-rest-1.0 |
+| [settings-catalog-get-policy.txt](settings-catalog-get-policy.txt) | https://learn.microsoft.com/en-us/graph/api/intune-deviceconfigv2-devicemanagementconfigurationpolicy-get?view=graph-rest-1.0 |
+| [settings-catalog-policy-resource.txt](settings-catalog-policy-resource.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfigv2-devicemanagementconfigurationpolicy?view=graph-rest-1.0 |
+| [settings-catalog-policy-template-reference.txt](settings-catalog-policy-template-reference.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfigv2-devicemanagementconfigurationpolicytemplatereference?view=graph-rest-1.0 |
+| [settings-catalog-template-family.txt](settings-catalog-template-family.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfigv2-devicemanagementconfigurationtemplatefamily?view=graph-rest-1.0 |
+| [settings-catalog-list-settings.txt](settings-catalog-list-settings.txt) | https://learn.microsoft.com/en-us/graph/api/intune-deviceconfigv2-devicemanagementconfigurationsetting-list?view=graph-rest-1.0 |
+| [settings-catalog-setting-resource.txt](settings-catalog-setting-resource.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfigv2-devicemanagementconfigurationsetting?view=graph-rest-1.0 |
+| [settings-catalog-choice-setting-instance.txt](settings-catalog-choice-setting-instance.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfigv2-devicemanagementconfigurationchoicesettinginstance?view=graph-rest-1.0 |
+| [settings-catalog-simple-setting-instance.txt](settings-catalog-simple-setting-instance.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfigv2-devicemanagementconfigurationsimplesettinginstance?view=graph-rest-1.0 |
+| [intune-list-device-configurations.txt](intune-list-device-configurations.txt) | https://learn.microsoft.com/en-us/graph/api/intune-deviceconfig-deviceconfiguration-list?view=graph-rest-1.0 |
+| [intune-defender-atp-configuration-resource.txt](intune-defender-atp-configuration-resource.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfig-windowsdefenderadvancedthreatprotectionconfiguration?view=graph-rest-1.0 |
+| [intune-windows10-endpoint-protection-resource.txt](intune-windows10-endpoint-protection-resource.txt) | https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfig-windows10endpointprotectionconfiguration?view=graph-rest-1.0 |
+
+### What the checker takes from them
+
+- **Settings catalog policies.** `GET /deviceManagement/configurationPolicies` (permission `DeviceManagementConfiguration.Read.All` or `DeviceManagementEndpointSecurity.Read.All`) lists policies with `id`, `name`, `platforms`, `technologies` (an enumeration that includes `microsoftSense`), `isAssigned` ("Policy assignment status. This property is read-only.") and `templateReference.templateFamily`. The family enumeration names `endpointSecurityAntivirus` ("manages the discrete group of antivirus settings for managed devices") and `endpointSecurityEndpointDetectionAndResponse` ("facilitates management of the EDR settings and onboard devices to Microsoft Defender for Endpoint").
+- **Their settings.** `GET /deviceManagement/configurationPolicies/{id}/settings` (permission `DeviceManagementConfiguration.Read.All`) returns rows of `settingInstance`, a choice instance (`settingDefinitionId`, `choiceSettingValue.value` and nested `children`) or a simple instance (`simpleSettingValue.value`).
+- **The legacy profile.** `GET /deviceManagement/deviceConfigurations` lists every device configuration profile by `@odata.type`, and the Defender for Endpoint profile (`#microsoft.graph.windowsDefenderAdvancedThreatProtectionConfiguration`) has the booleans `allowSampleSharing` and `enableExpeditedTelemetryReporting`.
+- **Paging and throttling** are the saved pages above; every collection is read with the same reader.
+
+### What the pages leave unstated
+
+1. **Whether a tenant answers the settings catalog on v1.0.** All the settings catalog pages carry "Microsoft supports Intune /beta APIs ... Check an API's availability in version v1.0 using the Version selector". The checker calls `/v1.0/...`; a 404 is read as "not available for this tenant" and the Defender items are reported as `skipped`, never as drift.
+2. **The setting definition ids and the value strings.** No saved page lists the ids of the Defender antivirus settings or the strings a choice takes (the pages show `"Setting Definition Id value"`). The names in `docs/policy-baseline/baseline.sample.json` (for example `device_vendor_msft_policy_config_defender_allowrealtimemonitoring` with the value `..._1`) are the author's, from how Intune's settings catalog names such settings, and a tenant checks them against its own catalog before relying on the baseline.
+3. **Whether the list of policies returns anything but the base fields.** The list example shows placeholders and says the object "may be truncated for brevity". The checker reads `isAssigned` and `templateReference` from the list and the settings from the separate call.
+4. **Whether `isAssigned` is current.** It is read-only; how fast it follows an assignment is unstated. A policy assigned to a group that holds no device passes the assignment check.
+5. **Whether the device configuration list returns derived properties.** The saved list example shows only base fields (the same unreadable case as the compliance list), so a profile that carries none of the baseline properties is `unreadable`, and assignment of a device configuration is not checked.
+6. **What a policy of a template the family list does not name is.** The enumeration lists families up to `companyPortal`; a future one is `unknownFutureValue`. The checker ignores any family it does not check.
+7. **How a collection setting or a group of settings compares.** The checker walks the children of choice and group instances and never lets a collection equal a baseline value; that is this tool's definition.
+8. **Onboarding itself.** Whether a device is onboarded to Defender for Endpoint is not read: the onboarding package is not a property any saved page shows, and device compliance and per-device policy status are not checked.
+9. **Vulnerability remediation workflows.** The post names them; they belong to Microsoft Defender for Endpoint's own API, whose pages were not saved. Nothing here reads a vulnerability or remediates one.
+10. **Permissions in a real tenant.** The pages list the permissions per call; consent, an Intune licence and the role of the app's identity are the tenant's. The stand-in answers 403 for a missing permission and for an unlicensed tenant, which the pages do not say.
+
+### What the stand-in invents for these routes
+
+`tests/graph_policy_fake.py`, on top of the items above and the earlier list: that a tenant may not answer the settings catalog at all (`catalog_available=False` makes both routes a 404), that a settings call for an unknown policy is a 404, that the endpoint security permission alone lists the policies but not their settings (the settings page lists only `DeviceManagementConfiguration.Read.All`), and the shape of the settings rows beyond the fields the pages name.

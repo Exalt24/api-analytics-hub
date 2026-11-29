@@ -154,3 +154,102 @@ def evaluate(b: dict[str, Any], ca: list[dict[str, Any]], comp: list[dict[str, A
             best = sorted(scored, key=lambda r: (len(r[1]), r[0]["id"]))[0]
             out.append({"requirement": item, "status": "ok" if not best[1] else "weak", "defects": sorted(best[1]), "ids": [best[0]["id"]]})
     return out
+
+
+# ---------------------------------------------------------------------------------------- Defender for Endpoint
+
+
+def all_instances(rows: list[dict[str, Any]]) -> list[tuple[str, Any]]:
+    """Every (settingDefinitionId, value) of a policy's setting rows, children included, found with an explicit stack instead of recursion. A collection instance gives the value COLLECTION."""
+    out: list[tuple[str, Any]] = []
+    stack = [r.get("settingInstance") for r in reversed(rows) if isinstance(r, dict)]
+    while stack:
+        inst = stack.pop()
+        if not isinstance(inst, dict):
+            continue
+        did = inst.get("settingDefinitionId")
+        if isinstance(inst.get("choiceSettingValue"), dict):
+            out.append((did, inst["choiceSettingValue"].get("value")))
+            stack.extend(reversed(inst["choiceSettingValue"].get("children") or []))
+        elif isinstance(inst.get("simpleSettingValue"), dict):
+            out.append((did, inst["simpleSettingValue"].get("value")))
+        elif "choiceSettingCollectionValue" in inst or "simpleSettingCollectionValue" in inst:
+            out.append((did, "<collection>"))
+            for member in inst.get("choiceSettingCollectionValue") or []:
+                stack.extend(reversed((member or {}).get("children") or []))
+        else:
+            members = list(inst.get("groupSettingCollectionValue") or [])
+            if isinstance(inst.get("groupSettingValue"), dict):
+                members.append(inst["groupSettingValue"])
+            for member in members:
+                stack.extend(reversed((member or {}).get("children") or []))
+    return [(d, v) for d, v in out if isinstance(d, str)]
+
+
+def holds(value: Any, want: Any) -> bool:
+    if type(want) is bool:
+        return type(value) is bool and value == want
+    if type(want) is int:
+        return type(value) is int and value == want
+    return type(value) is str and value == want
+
+
+def family_of(p: dict[str, Any]) -> Any:
+    ref = p.get("templateReference")
+    return ref.get("templateFamily") if isinstance(ref, dict) else None
+
+
+def label(p: dict[str, Any]) -> str:
+    return str(p.get("name") or p.get("displayName") or "")
+
+
+def choose(item: str, rows: list[tuple[dict[str, Any], list[str]]]) -> dict[str, Any]:
+    if not rows:
+        return {"requirement": item, "status": "missing", "defects": [], "ids": []}
+    clean = sorted(p["id"] for p, d in rows if not d)
+    if clean:
+        return {"requirement": item, "status": "ok", "defects": [], "ids": clean}
+    best = sorted(rows, key=lambda r: (len(r[1]), r[0]["id"]))[0]
+    return {"requirement": item, "status": "weak", "defects": sorted(best[1]), "ids": [best[0]["id"]]}
+
+
+def evaluate_defender(section: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
+    policies = data.get("policies") or []
+    if section.get("edr"):
+        out.append(choose("defender.edr", [(p, [] if p.get("isAssigned") is True else ["not-assigned"]) for p in policies if family_of(p) == "endpointSecurityEndpointDetectionAndResponse"]))
+    if section.get("antivirus"):
+        rows = []
+        for p in policies:
+            if family_of(p) != "endpointSecurityAntivirus":
+                continue
+            found = all_instances(p.get("settings") or [])
+            defects = [] if p.get("isAssigned") is True else ["not-assigned"]
+            for did, want in section["antivirus"].items():
+                values = [v for d, v in found if d == did]
+                if not values:
+                    defects.append("%s:not-set" % did)
+                elif len(values) > 1:
+                    defects.append("%s:duplicate" % did)
+                elif not holds(values[0], want):
+                    defects.append("%s:%r" % (did, values[0]))
+            rows.append((p, defects))
+        out.append(choose("defender.antivirus", rows))
+    if section.get("legacy_atp"):
+        cands = [c for c in data.get("configurations") or [] if c.get("@odata.type") == "#microsoft.graph.windowsDefenderAdvancedThreatProtectionConfiguration"]
+        if not cands:
+            out.append({"requirement": "defender.legacy_atp", "status": "missing", "defects": [], "ids": []})
+        elif all(c.get(n) is None for c in cands for n in section["legacy_atp"]):
+            out.append({"requirement": "defender.legacy_atp", "status": "unreadable", "defects": [], "ids": sorted(c["id"] for c in cands)})
+        else:
+            rows = []
+            for c in cands:
+                defects = []
+                for name, want in section["legacy_atp"].items():
+                    if c.get(name) is None:
+                        defects.append("%s:not-returned" % name)
+                    elif not (type(c[name]) is bool and c[name] == want):
+                        defects.append("%s:%r" % (name, c[name]))
+                rows.append((c, defects))
+            out.append(choose("defender.legacy_atp", rows))
+    return out

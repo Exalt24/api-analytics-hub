@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .baseline import Baseline, Finding, evaluate
-from .graph import GraphBroken, GraphPolicyClient, GraphRefused, RateLimited
+from .graph import GraphBroken, GraphNotFound, GraphPolicyClient, GraphRefused, RateLimited
 
 __all__ = ["TenantResult", "check_tenants", "render_table", "render_json", "exit_code"]
 
@@ -23,6 +23,8 @@ class TenantResult:
     error: str | None = None
     #: Intune was not read: the tenant answered the compliance list with a refusal (no licence or no consent), so Intune items are not reported.
     intune_skipped: str | None = None
+    #: The Defender items were not read: the tenant refused the call (a missing permission) or does not answer the settings catalog here (404), so no Defender finding is reported for it.
+    defender_skipped: str | None = None
 
     @property
     def drift(self) -> int:
@@ -39,7 +41,13 @@ async def check_one(name: str, client: GraphPolicyClient, baseline: Baseline) ->
                 compliance = await client.device_compliance_policies()
             except GraphRefused as exc:
                 result.intune_skipped = str(exc)
-        result.findings = evaluate(baseline, ca, compliance)
+        defender = None
+        if baseline.defender:
+            try:
+                defender = await client.defender_data(baseline.defender)
+            except (GraphRefused, GraphNotFound) as exc:
+                result.defender_skipped = str(exc)
+        result.findings = evaluate(baseline, ca, compliance, defender)
     except (GraphRefused, GraphBroken, RateLimited) as exc:
         result.error = "%s: %s" % (type(exc).__name__, exc)
     finally:
@@ -69,6 +77,8 @@ def render_table(results: list[TenantResult]) -> str:
             rows.append((r.tenant, f.requirement, f.status, detail))
         if r.intune_skipped:
             rows.append((r.tenant, "intune", "skipped", r.intune_skipped))
+        if r.defender_skipped:
+            rows.append((r.tenant, "defender", "skipped", r.defender_skipped))
     widths = [max(len(row[i]) for row in rows) for i in range(3)]
     lines = ["%-*s  %-*s  %-*s  %s" % (widths[0], a, widths[1], b, widths[2], c, d) for a, b, c, d in rows]
     drift = sum(r.drift for r in results)
@@ -79,6 +89,6 @@ def render_table(results: list[TenantResult]) -> str:
 
 
 def render_json(results: list[TenantResult]) -> str:
-    return json.dumps([{"tenant": r.tenant, "error": r.error, "intune_skipped": r.intune_skipped, "drift": r.drift,
+    return json.dumps([{"tenant": r.tenant, "error": r.error, "intune_skipped": r.intune_skipped, "defender_skipped": r.defender_skipped, "drift": r.drift,
                         "findings": [{"requirement": f.requirement, "status": f.status, "detail": f.detail, "policies": [{"id": i, "displayName": n} for i, n in f.policies]} for f in r.findings]}
                        for r in results], indent=2)

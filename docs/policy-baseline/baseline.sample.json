@@ -15,5 +15,16 @@
       "passwordMinimumLength": { "min": 8 },
       "passwordMinutesOfInactivityBeforeLock": { "max": 15 }
     }
+  },
+  "defender": {
+    "edr": true,
+    "antivirus": {
+      "device_vendor_msft_policy_config_defender_allowrealtimemonitoring": "device_vendor_msft_policy_config_defender_allowrealtimemonitoring_1",
+      "device_vendor_msft_policy_config_defender_allowbehaviormonitoring": "device_vendor_msft_policy_config_defender_allowbehaviormonitoring_1",
+      "device_vendor_msft_policy_config_defender_allowcloudprotection": "device_vendor_msft_policy_config_defender_allowcloudprotection_1",
+      "device_vendor_msft_policy_config_defender_cloudextendedtimeout": 50,
+      "device_vendor_msft_policy_config_defender_puaprotection": "device_vendor_msft_policy_config_defender_puaprotection_1"
+    },
+    "legacy_atp": { "allowSampleSharing": true, "enableExpeditedTelemetryReporting": true }
   }
 }

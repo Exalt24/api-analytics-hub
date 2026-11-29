@@ -1,0 +1,82 @@
+URL: https://learn.microsoft.com/en-us/graph/api/resources/intune-deviceconfigv2-devicemanagementconfigurationpolicy?view=graph-rest-1.0
+FETCHED: 2026-11-29, read in Chromium (webread.cjs), HTTP 200. The site navigation menu and footer are cut; the page body is unchanged.
+
+Namespace: microsoft.graph
+
+Important: Microsoft supports Intune /beta APIs, but they are subject to more frequent change. Microsoft recommends using version v1.0 when possible. Check an API's availability in version v1.0 using the Version selector.
+
+Note: The Microsoft Graph API for Intune requires an active Intune license for the tenant.
+
+Device Management Configuration Policy
+
+Methods
+Expand table
+Method	Return Type	Description
+List deviceManagementConfigurationPolicies	deviceManagementConfigurationPolicy collection	List properties and relationships of the deviceManagementConfigurationPolicy objects.
+Get deviceManagementConfigurationPolicy	deviceManagementConfigurationPolicy	Read properties and relationships of the deviceManagementConfigurationPolicy object.
+Create deviceManagementConfigurationPolicy	deviceManagementConfigurationPolicy	Create a new deviceManagementConfigurationPolicy object.
+Delete deviceManagementConfigurationPolicy	None	Deletes a deviceManagementConfigurationPolicy.
+Update deviceManagementConfigurationPolicy	deviceManagementConfigurationPolicy	Update the properties of a deviceManagementConfigurationPolicy object.
+assign action	deviceManagementConfigurationPolicyAssignment collection	
+createCopy action	deviceManagementConfigurationPolicy	
+reorder action	None	
+retrieveLatestUpgradeDefaultBaselinePolicy function	deviceManagementConfigurationPolicy	
+retrieveJustInTimeConfiguration action	deviceManagementConfigurationJustInTimeAssignmentPolicy	
+assignJustInTimeConfiguration action	Boolean	
+retrieveEnrollmentTimeDeviceMembershipTarget action	enrollmentTimeDeviceMembershipTargetResult	
+setEnrollmentTimeDeviceMembershipTarget action	enrollmentTimeDeviceMembershipTargetResult	
+clearEnrollmentTimeDeviceMembershipTarget action	Boolean	
+Properties
+Expand table
+Property	Type	Description
+id	String	Key of the policy document. Automatically generated.
+name	String	Policy name
+description	String	Policy description
+platforms	deviceManagementConfigurationPlatforms	Platforms for this policy. The possible values are: none, android, iOS, macOS, windows10X, windows10, linux, unknownFutureValue, androidEnterprise, aosp, visionOS, tvOS.
+technologies	deviceManagementConfigurationTechnologies	Technologies for this policy. The possible values are: none, mdm, windows10XManagement, configManager, appleRemoteManagement, microsoftSense, exchangeOnline, mobileApplicationManagement, linuxMdm, extensibility, enrollment, endpointPrivilegeManagement, unknownFutureValue, windowsOsRecovery, android.
+createdDateTime	DateTimeOffset	Policy creation date and time
+lastModifiedDateTime	DateTimeOffset	Policy last modification date and time
+settingCount	Int32	Number of settings
+creationSource	String	Policy creation source
+roleScopeTagIds	String collection	List of Scope Tags for this Entity instance.
+isAssigned	Boolean	Policy assignment status. This property is read-only.
+templateReference	deviceManagementConfigurationPolicyTemplateReference	Template reference information
+priorityMetaData	deviceManagementPriorityMetaData	Indicates the priority of each policies that are selected by the admin during enrollment process
+Relationships
+Expand table
+Relationship	Type	Description
+settings	deviceManagementConfigurationSetting collection	Policy settings
+assignments	deviceManagementConfigurationPolicyAssignment collection	Policy assignments
+JSON Representation
+
+Here is a JSON representation of the resource.
+
+JSON
+Copy
+{
+  "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicy",
+  "id": "String (identifier)",
+  "name": "String",
+  "description": "String",
+  "platforms": "String",
+  "technologies": "String",
+  "createdDateTime": "String (timestamp)",
+  "lastModifiedDateTime": "String (timestamp)",
+  "settingCount": 1024,
+  "creationSource": "String",
+  "roleScopeTagIds": [
+    "String"
+  ],
+  "isAssigned": true,
+  "templateReference": {
+    "@odata.type": "microsoft.graph.deviceManagementConfigurationPolicyTemplateReference",
+    "templateId": "String",
+    "templateFamily": "String",
+    "templateDisplayName": "String",
+    "templateDisplayVersion": "String"
+  },
+  "priorityMetaData": {
+    "@odata.type": "microsoft.graph.deviceManagementPriorityMetaData",
+    "priority": 1024
+  }
+}

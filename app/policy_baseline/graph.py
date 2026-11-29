@@ -5,6 +5,10 @@ pages. It has never talked to a Microsoft tenant, and nothing here signs in to o
 
 WHAT IT CALLS. `GET {base}/v1.0/identity/conditionalAccess/policies` (permission Policy.Read.All) and `GET {base}/v1.0/deviceManagement/deviceCompliancePolicies` (permission
 DeviceManagementConfiguration.Read.All, and an Intune licence, which the page says is required). Every request carries `Authorization: Bearer <token>` and `Accept: application/json`.
+For the Defender for Endpoint items it also calls `GET {base}/v1.0/deviceManagement/configurationPolicies` (the settings catalog, which carries the endpoint security policies; permission
+DeviceManagementConfiguration.Read.All or DeviceManagementEndpointSecurity.Read.All), `GET .../configurationPolicies/{id}/settings` for each antivirus policy the baseline needs settings of, and
+`GET {base}/v1.0/deviceManagement/deviceConfigurations` (device configuration profiles). The settings catalog pages carry Microsoft's notice about Intune /beta APIs, so whether a tenant answers
+them on v1.0 is unstated: a 404 is read as "not available here" (GraphNotFound) and the Defender items are reported as skipped, never as drift.
 
 PAGING, from the paging page. A page may hold zero or more results. While a response carries `@odata.nextLink` the next call uses that whole URL as given, with no other header than the
 Authorization one; the link is followed only when it is on the same scheme, host and port as the base address and under `/v1.0/`, so the token cannot be sent elsewhere. A policy id that appears
@@ -21,17 +25,20 @@ from __future__ import annotations
 
 import json
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
 from app.connectors.base import RateLimited
 from app.connectors.common import Retrier, Retry, retry_after
 
-__all__ = ["GraphPolicyClient", "GraphRefused", "GraphBroken", "RateLimited", "MAX_PAGES", "CA_POLICIES_PATH", "COMPLIANCE_POLICIES_PATH"]
+__all__ = ["GraphPolicyClient", "GraphRefused", "GraphBroken", "GraphNotFound", "RateLimited", "MAX_PAGES", "CA_POLICIES_PATH", "COMPLIANCE_POLICIES_PATH", "DEVICE_CONFIGURATIONS_PATH",
+           "CONFIGURATION_POLICIES_PATH"]
 
 CA_POLICIES_PATH = "/v1.0/identity/conditionalAccess/policies"
 COMPLIANCE_POLICIES_PATH = "/v1.0/deviceManagement/deviceCompliancePolicies"
+DEVICE_CONFIGURATIONS_PATH = "/v1.0/deviceManagement/deviceConfigurations"
+CONFIGURATION_POLICIES_PATH = "/v1.0/deviceManagement/configurationPolicies"
 MAX_PAGES = 1000
 DEFAULT_HOSTS = frozenset({"graph.microsoft.com"})
 LOOPBACK = ("127.0.0.1", "localhost")
@@ -44,6 +51,10 @@ class GraphRefused(Exception):
 
 class GraphBroken(Exception):
     """An answer this client cannot read as the documented shape."""
+
+
+class GraphNotFound(GraphBroken):
+    """A 404: the resource is not there for this tenant (for the settings catalog: not answered on v1.0). The report treats it as "not read" for the Defender items."""
 
 
 def checked_origin(base_url: str, allowed_hosts: frozenset[str]) -> str:
@@ -84,6 +95,34 @@ class GraphPolicyClient:
         """Every Intune device compliance policy. No query parameter is sent: the saved list page names none."""
         return await self._list(COMPLIANCE_POLICIES_PATH, None)
 
+    async def device_configurations(self) -> list[dict[str, Any]]:
+        """Every device configuration profile of the tenant. No query parameter is sent: the saved list page names none."""
+        return await self._list(DEVICE_CONFIGURATIONS_PATH, None)
+
+    async def configuration_policies(self) -> list[dict[str, Any]]:
+        """Every settings catalog policy (the endpoint security policies among them). No query parameter is sent."""
+        return await self._list(CONFIGURATION_POLICIES_PATH, None)
+
+    async def policy_settings(self, policy_id: str) -> list[dict[str, Any]]:
+        """The settings of one settings catalog policy (GET .../configurationPolicies/{id}/settings), paged like every collection. The id is encoded as one path segment."""
+        return await self._list("%s/%s/settings" % (CONFIGURATION_POLICIES_PATH, quote(policy_id, safe="")), None)
+
+    async def defender_data(self, wants: dict[str, Any]) -> dict[str, Any]:
+        """What the Defender items of a baseline need, and no more: the device configurations when `legacy_atp` is asked for, the settings catalog policies when `edr` or `antivirus` is, and the settings of
+        each antivirus policy (read one policy at a time) when `antivirus` is."""
+        data: dict[str, Any] = {}
+        if wants.get("legacy_atp"):
+            data["configurations"] = await self.device_configurations()
+        if wants.get("edr") or wants.get("antivirus"):
+            policies = await self.configuration_policies()
+            if wants.get("antivirus"):
+                for policy in policies:
+                    ref = policy.get("templateReference")
+                    if isinstance(ref, dict) and ref.get("templateFamily") == "endpointSecurityAntivirus":
+                        policy["settings"] = await self.policy_settings(policy["id"])
+            data["policies"] = policies
+        return data
+
     # ------------------------------------------------------------------ internals
 
     def _classify(self, response: httpx.Response) -> Retry | None:
@@ -92,6 +131,8 @@ class GraphPolicyClient:
             return None
         if status in (401, 403):
             raise GraphRefused("Graph refused the token (HTTP %d): check the app registration, its admin consent and the permission" % status)
+        if status == 404:
+            raise GraphNotFound("Graph answered HTTP 404: the resource is not available for this tenant")
         if status == 429:
             return Retry(retry_after(response), "HTTP 429 throttled")
         if status in RETRYABLE:
