@@ -10,7 +10,7 @@ a sync might commit: a killed process can leave a weakened guard in the source, 
 A mutant marked LINUX_ONLY is guarded by a test that is skipped on Windows (the platform check of the real executor). On Windows it is reported as skipped, not as killed; the Linux CI job runs it.
 
     python tests/mutation_check_msp_powershell.py --check-targets      only confirm every guard finds its text exactly once
-    python tests/mutation_check_msp_powershell.py --only triage        one target (common, ninjaone, connectwise, remediation, triage, windows, rules)
+    python tests/mutation_check_msp_powershell.py --only triage        one target (common, ninjaone, connectwise, remediation, triage, windows, rules, and the targets of the Graph, patch, inventory and report code)
     python tests/mutation_check_msp_powershell.py --match offline,tie  only the guards whose name holds a word
     python tests/mutation_check_msp_powershell.py                      every guard
 """
@@ -51,6 +51,42 @@ TARGETS = {
     "triage_rules": (MOD / "data" / "triage_rules.json", [TESTS + "Triage.Tests.ps1"]),
 }
 
+TESTS_ALL_RULES = [TESTS + "Lifecycle.Tests.ps1", TESTS + "Patch.Tests.ps1", TESTS + "Inventory.Tests.ps1", TESTS + "Observability.Tests.ps1"]
+TARGETS.update({
+    "graph_private": (MOD / "Private" / "Graph.ps1", [TESTS + "Graph.Tests.ps1", TESTS + "Lifecycle.Tests.ps1"]),
+    "lifecycle_private": (MOD / "Private" / "Lifecycle.ps1", [TESTS + "Lifecycle.Tests.ps1"]),
+    "datafiles": (MOD / "Private" / "DataFiles.ps1", TESTS_ALL_RULES),
+    "runlog": (MOD / "Private" / "RunLog.ps1", [TESTS + "Observability.Tests.ps1"]),
+    "patch_private": (MOD / "Private" / "Patch.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "inventory_private": (MOD / "Private" / "Inventory.ps1", [TESTS + "Inventory.Tests.ps1"]),
+    "graph_connect": (MOD / "Public" / "Connect-MspGraph.ps1", [TESTS + "Graph.Tests.ps1"]),
+    "graph_user": (MOD / "Public" / "Get-MspGraphUser.ps1", [TESTS + "Graph.Tests.ps1"]),
+    "onboarding": (MOD / "Public" / "Invoke-MspUserOnboarding.ps1", [TESTS + "Lifecycle.Tests.ps1"]),
+    "offboarding": (MOD / "Public" / "Invoke-MspUserOffboarding.ps1", [TESTS + "Lifecycle.Tests.ps1"]),
+    "undo_onboarding": (MOD / "Public" / "Undo-MspUserOnboarding.ps1", [TESTS + "Lifecycle.Tests.ps1"]),
+    "undo_offboarding": (MOD / "Public" / "Undo-MspUserOffboarding.ps1", [TESTS + "Lifecycle.Tests.ps1"]),
+    "ninja_device": (MOD / "Public" / "Get-NinjaDevice.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "ninja_patch": (MOD / "Public" / "Get-NinjaDevicePatch.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "ninja_maintenance_set": (MOD / "Public" / "Set-NinjaDeviceMaintenance.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "ninja_maintenance_clear": (MOD / "Public" / "Clear-NinjaDeviceMaintenance.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "window": (MOD / "Public" / "Test-MspMaintenanceWindow.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "decision": (MOD / "Public" / "Resolve-MspPatchDecision.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "patching": (MOD / "Public" / "Invoke-MspPatchOrchestration.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "undo_patch": (MOD / "Public" / "Undo-MspPatchMaintenance.ps1", [TESTS + "Patch.Tests.ps1"]),
+    "cw_config_get": (MOD / "Public" / "Get-ConnectWiseConfiguration.ps1", [TESTS + "Inventory.Tests.ps1"]),
+    "cw_config_new": (MOD / "Public" / "New-ConnectWiseConfiguration.ps1", [TESTS + "Inventory.Tests.ps1"]),
+    "cw_config_update": (MOD / "Public" / "Update-ConnectWiseConfiguration.ps1", [TESTS + "Inventory.Tests.ps1"]),
+    "inventory": (MOD / "Public" / "Compare-MspInventory.ps1", [TESTS + "Inventory.Tests.ps1"]),
+    "undo_inventory": (MOD / "Public" / "Undo-MspInventoryFix.ps1", [TESTS + "Inventory.Tests.ps1"]),
+    "report": (MOD / "Public" / "Get-MspAutomationReport.ps1", [TESTS + "Observability.Tests.ps1"]),
+    "rules_onboarding": (MOD / "data" / "onboarding_rules.json", [TESTS + "Lifecycle.Tests.ps1"]),
+    "rules_patch": (MOD / "data" / "patch_policy.json", [TESTS + "Patch.Tests.ps1"]),
+    "rules_inventory": (MOD / "data" / "inventory_mapping.json", [TESTS + "Inventory.Tests.ps1"]),
+    "rules_slo": (MOD / "data" / "slo.json", [TESTS + "Observability.Tests.ps1"]),
+    "rules_minutes": (MOD / "data" / "time_saved.json", [TESTS + "Observability.Tests.ps1"]),
+})
+TARGETS["ninjaone"] = (MOD / "Private" / "NinjaOne.ps1", [TESTS + "Clients.Tests.ps1", TESTS + "Patch.Tests.ps1"])
+
 # (target, name, [(old, new), ...], test-name fragments of which at least one must be among the failures, why, flags)
 MUTATIONS: list[tuple] = []
 
@@ -58,7 +94,7 @@ MUTATIONS: list[tuple] = []
 def mutations(target: str, rows: list[tuple]) -> None:
     for row in rows:
         name, edits, expected, why = row[:4]
-        MUTATIONS.append((target, name, edits, expected, why, row[4] if len(row) > 4 else ""))
+        MUTATIONS.append((target, name, edits, expected, why, row[4] if len(row) > 4 else "", row[5] if len(row) > 5 else None))
 
 
 # ---------------------------------------------------------------------- shared helpers
@@ -264,6 +300,285 @@ mutations("windows", [
 ])
 
 
+# ====================================================================== the Graph client, the lifecycle, patching, inventory and the report (added with the second module version)
+mutations("graph_private", [
+    ("a next link on another host followed", [("$next.Authority -ne $origin.Authority", "$false")], ["next link only on its own host"], "the token must never be sent to a host the answer names"),
+    ("a next link on another scheme followed", [("$next.Scheme -ne $origin.Scheme", "$false")], ["next link only on its own host"], "an https API must not be read over http through a link"),
+    ("a next link outside /v1.0/ followed", [("-not $next.AbsolutePath.StartsWith('/v1.0/', [System.StringComparison]::Ordinal)", "$false")], ["next link only on its own host"], "the token must only go to the API"),
+    ("a next link given twice followed", [("if (-not $seenUrls.Add($url)) {", "if ($false) {")], ["given twice even when every page holds new users"], "a link that names itself would loop"),
+    ("a user seen twice accepted", [("if (-not $seenIds.Add($id)) {", "if ($false) {")], ["loops back"], "the same user twice doubles a fact"),
+    ("the page bound is far too high", [("for ($page = 1; $page -le 1000; $page++) {", "for ($page = 1; $page -le 10000; $page++) {")], ["stops after 1000 pages"], "a cursor that never ends needs a bound"),
+    ("an answer that is not a list accepted", [("if ($null -eq $valueProperty -or $valueProperty.Value -isnot [array]) {", "if ($false) {")], ["not a list"], "an object where a list belongs is a changed answer"),
+    ("a next link that is not an address followed", [("if ($link -isnot [string] -or -not [uri]::TryCreate($link, [System.UriKind]::Absolute, [ref]$next)) {", "if ($false) {")], ["not an address"], "a link that is not an address is not followed"),
+    ("accountEnabled not selected", [("$select = 'accountEnabled,usageLocation,", "$select = 'usageLocation,")], ["creates the user", "select"], "Graph does not return accountEnabled without $select"),
+    ("a missing user not recognised", [("if ($response.StatusCode -eq 404) { return [pscustomobject]@{ PSTypeName = 'MspAutomation.GraphUserState'", "if ($response.StatusCode -eq 999) { return [pscustomobject]@{ PSTypeName = 'MspAutomation.GraphUserState'")],
+     ["does not exist", "refuses a user that does not exist"], "a missing user is not an error"),
+    ("every licence read as direct", [("Where-Object { $null -eq (Get-MspProperty -InputObject $_ -Name 'assignedByGroup' -Default $null) }", "Where-Object { $true }")], ["inherited licence"], "a group licence cannot be removed from the user"),
+    ("a dynamic group not recognised", [("-contains 'DynamicMembership'", "-contains 'NotARealGroupType'")], ["dynamic group alone"], "a dynamic group cannot lose a member"),
+    ("a mailbox that cannot be read counted as readable", [("$mailboxReadable = ($box.StatusCode -eq 200)", "$mailboxReadable = $true")], ["mailbox when it appears late"], "an unreadable mailbox is not a mailbox"),
+    ("the request is sent without the bearer word", [('Authorization = "Bearer $bearer"', 'Authorization = "$bearer"')], ["default properties", "creates the user"], "Graph reads Bearer"),
+])
+mutations("lifecycle_private", [
+    ("a licence that does not apply to users assignable", [("(Get-MspProperty -InputObject $sku -Name 'appliesTo' -Default '') -eq 'User' -and ", "")], ["a licence that does not apply to users"], "only SKUs with target class User are assignable"),
+    ("a suspended subscription assignable", [(" -and (Get-MspProperty -InputObject $sku -Name 'capabilityStatus' -Default '') -eq 'Enabled')", ")")], ["onboarding seed"], "a subscription that is not enabled is not assignable"),
+    ("free units not subtracted", [("[int](Get-MspProperty -InputObject $prepaid -Name 'enabled' -Default 0) - [int]", "[int](Get-MspProperty -InputObject $prepaid -Name 'enabled' -Default 0) + [int]")], ["onboarding seed", "no free unit"], "a licence with every unit used has none free"),
+    ("verification never waits", [("if ($i -gt 1) { Wait-MspInterval -Seconds $DelaySeconds }", "if ($false) { Wait-MspInterval -Seconds $DelaySeconds }")], ["mailbox when it appears late"], "a mailbox needs time"),
+    ("verification never stops early", [("if (@($facts | Where-Object { $_.Status -ne 'Verified' }).Count -eq 0) { break }", "if ($false) { break }")], ["mailbox when it appears late"], "a verified report needs no more reads"),
+    ("a failed read counted as readable", [("-Readable $false", "-Readable $true")], ["Unreadable"], "a read that failed proves nothing"),
+    ("a failed step not reported as failed", [("if (@($Steps | Where-Object { $_.Status -eq 'Failed' }).Count -gt 0) { return 'Failed' }", "if ($false) { return 'Failed' }")], ["first failed step"], "a failed step is a failed run"),
+    ("an unverified fact not reported as incomplete", [("if (@($Facts | Where-Object { $_.Status -ne 'Verified' }).Count -gt 0 -or $NotDone.Count -gt 0) { return 'Incomplete' }", "if ($NotDone.Count -gt 0) { return 'Incomplete' }")], ["did not take effect", "onboarding seed"], "only a verified fact is done"),
+    ("what was left undone ignored", [("-or $NotDone.Count -gt 0) { return 'Incomplete' }", ") { return 'Incomplete' }")], ["dynamic group alone"], "a dynamic group left behind is not a complete offboarding"),
+    ("an incomplete run logged as a success", [("'Incomplete' { 'failure' }", "'Incomplete' { 'success' }")], ["run log of a lifecycle run"], "the report counts what failed"),
+    ("a refusal not logged", [("'Refused' { 'refused' }", "'Refused' { $null }")], ["run log of a lifecycle run"], "a refusal is a decision"),
+])
+mutations("runlog", [
+    ("a bearer credential kept in the log", [("'(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]{6,}'", "'(?i)\\b(nothing-matches)\\s+[A-Za-z0-9._~+/=-]{6,}'")], ["removes a credential"], "a log must hold no secret"),
+    ("a secret assignment kept in the log", [("'(?i)\\b(password|passwd|secret|token|client_secret|api[_-]?key)\\s*[:=]\\s*\\S+'", "'(?i)\\b(nothing-matches)\\s*[:=]\\s*\\S+'")], ["removes a credential"], "a log must hold no secret"),
+    ("control characters kept", [("'[\\x00-\\x1F\\x7F]+', ' '", "'[\\x00]+', ' '")], ["flattens line breaks"], "one record is one line"),
+    ("a long text not cut", [("if ($clean.Length -gt $MaxLength) { $clean = $clean.Substring(0, $MaxLength) }", "")], ["cuts a long one"], "a record has a bounded size"),
+    ("a null text breaks", [("if (-not $Text) { return '' }", "")], ["flattens line breaks"], "an empty reason is an empty text"),
+    ("a log written when no path is given", [("    if (-not $Path) { return }\n    $record", "    $record")], ["no path"], "a caller without a log pays nothing"),
+    ("the folder is not created", [("if ($folder -and -not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder -Force }", "")], ["creates the folder"], "a log in a new folder must be writable"),
+    ("a byte order mark written", [("[System.Text.UTF8Encoding]::new($false))\n}", "[System.Text.UTF8Encoding]::new($true))\n}")], ["one record per call"], "a JSON lines file starts with a brace"),
+])
+mutations("patch_private", [
+    ("a software patch read by the OS field names", [("$nameField, $severityField = if ($Kind -eq 'Os') { 'name', 'severity' } else { 'title', 'impact' }", "$nameField, $severityField = 'name', 'severity'")], ["software patch by its title"], "a software patch has a title and an impact"),
+    ("a matcher that needs only one list", [("if ($null -ne $severities -and @($severities | Where-Object { $_ -ieq $Severity }).Count -eq 0) { return $false }", "")], ["seed", "decides"], "every list a matcher holds must match"),
+    ("a matcher that compares with case", [("@($types | Where-Object { $_ -ieq $Type }).Count -eq 0) { return $false }", "@($types | Where-Object { $_ -ceq $Type }).Count -eq 0) { return $false }")], ["decides"], "a type is matched without regard to case"),
+    ("a blackout for another tier applied", [("if (@($b.tiers) -notcontains '*' -and @($b.tiers) -notcontains $Tier) { continue }", "")], ["blackout win"], "a blackout covers the tiers it names"),
+    ("a blackout end not inclusive", [("$local -le $b.to", "$local -lt $b.to")], ["400 instants"], "both ends of a blackout are days off"),
+])
+mutations("decision", [
+    ("blocked not tried first", [("if (@($rules.blocked | Where-Object", "if ($false -and @($rules.blocked | Where-Object")], ["decides", "beat an auto rule"], "a blocked patch is never allowed"),
+    ("hold not tried before auto", [("elseif (@($rules.hold | Where-Object", "elseif ($false -and @($rules.hold | Where-Object")], ["decides", "beat an auto rule"], "a held patch waits for a person"),
+    ("an unmatched patch allowed", [("$decision, $reason = 'Hold', 'no-rule'", "$decision, $reason = 'Allowed', 'no-rule'")], ["decides"], "a new patch type waits for a person"),
+])
+mutations("window", [
+    ("a window end inclusive", [("$tod -ge $start -and $tod -lt $end)", "$tod -ge $start -and $tod -le $end)")], ["says", "400 instants"], "the end of a window is outside it"),
+    ("a window start exclusive", [("$tod -ge $start -and $tod -lt $end)", "$tod -gt $start -and $tod -lt $end)")], ["says", "400 instants"], "the start of a window is inside it"),
+    ("a window that crosses midnight forgotten the next morning", [("elseif (@($w.days) -contains $yesterdayName -and $tod -lt $end)", "elseif ($false)")], ["says", "400 instants"], "Tuesday night runs into Wednesday"),
+    ("a blackout does not stop the window", [("    if (-not $blackout) {\n        foreach ($w in @($tierRow.Value.windows)) {", "    if ($true) {\n        foreach ($w in @($tierRow.Value.windows)) {")], ["blackout win", "400 instants"], "a freeze beats a window"),
+    ("the next start may fall in a blackout", [("if (Get-MspBlackout -Policy $Policy -Tier $Tier -At $candidate) { continue }", "")], ["blackout win", "400 instants"], "the next window cannot be inside the freeze"),
+    ("the earliest next start not chosen", [("if ($null -eq $next -or $candidate -lt $next) { $next = $candidate }", "if ($null -eq $next) { $next = $candidate }")], ["400 instants"], "the next window is the earliest one"),
+    ("an unknown tier accepted", [("if ($null -eq $tierRow) { throw", "if ($false) { throw")], ["tier the policy does not have"], "a typo in a tier must stop the run"),
+    ("the window offset ignored", [("$local = $At.ToOffset($offset)", "$local = $At.ToOffset([timespan]::Zero)")], ["says", "400 instants"], "a window is in the client's own time"),
+])
+mutations("ninja_device", [
+    ("device ids not required to rise", [("if ($id -le $after -or -not $seen.Add($id)) {", "if ($false) {")], ["ids do not rise"], "a repeated first page would loop"),
+    ("a short page taken for the last", [("if ($rows.Count -eq 0) { return }", "if ($rows.Count -lt $PageSize) { $rows; return }")], ["every device once across pages"], "the file gives no maximum page size, so only an empty page ends the list"),
+])
+mutations("ninja_patch", [
+    ("the history read from the pending list", [('$route = if ($Installed) { "$word-patch-installs" } else { "$word-patches" }', '$route = "$word-patches"')], ["reads the pending list and the history"], "a patch is proved by the history"),
+    ("the status filter not sent", [("if ($Status) { $query.status = $Status }", "")], ["reads the pending list and the history"], "a filter asked for must reach NinjaOne"),
+    ("the software impact sent as a severity", [("$query[$(if ($Kind -eq 'Os') { 'severity' } else { 'impact' })] = $Severity", "$query['severity'] = $Severity")], ["reads the pending list and the history"], "a software patch has an impact, not a severity"),
+])
+mutations("ninja_maintenance_set", [
+    ("the management scope not required", [("if (@($Session.Scope -split ' ') -notcontains 'management') { throw", "if ($false) { throw")], ["lacks the management scope"], "a read only session must not schedule maintenance"),
+    ("an end before the start accepted", [("if ($End -le $from) { throw", "if ($false) { throw")], ["end that is not after the start"], "a window of no length is a mistake"),
+    ("the start not sent when given", [("if ($PSBoundParameters.ContainsKey('Start')) { $body.start =", "if ($false) { $body.start =")], ["sets and cancels maintenance"], "a start asked for must reach NinjaOne"),
+    ("WhatIf still sends", [("if (-not $PSCmdlet.ShouldProcess(\"device $DeviceId\", \"schedule maintenance until $($body.end)\")) { return }", "")], ["sends nothing under -WhatIf"], "-WhatIf means nothing is sent"),
+])
+mutations("ninja_maintenance_clear", [
+    ("the management scope not required", [("if (@($Session.Scope -split ' ') -notcontains 'management') { throw", "if ($false) { throw")], ["lacks the management scope"], "a read only session must not cancel maintenance"),
+    ("the cancel not read back", [("    return ($null -ne $device -and $null -eq (Get-MspProperty -InputObject $device -Name 'maintenance' -Default $null))", "    return $true")], ["sets and cancels maintenance", "leaves a maintenance window behind"], "a cancel is proved by a read"),
+])
+mutations("patching", [
+    ("a scope check skipped", [("if (-not $hasScope) { $result.Outcome, $result.Reason = 'Refused', 'scope-missing' }", "if ($false) { $result.Outcome, $result.Reason = 'Refused', 'scope-missing' }")], ["no management scope"], "patching needs the management scope"),
+    ("an unknown device not refused", [("if ($null -eq $device) { $result.Outcome, $result.Reason = 'Refused', 'device-not-found' }", "")], ["offline device and refuses a device"], "an unknown device is refused"),
+    ("a patch the policy holds started because NinjaOne approved it", [("if ($violations.Count -gt 0) {", "if ($false) {")], ["policy holds", "seed"], "apply cannot leave a patch out, so it must not start"),
+    ("nothing to apply still starts", [("elseif ($installable.Count -eq 0) {", "elseif ($false) {")], ["awaiting-approval"], "no approved patch is nothing to do"),
+    ("a blackout does not stop the apply", [("elseif ($check.Blackout) {", "elseif ($false) {")], ["waits for the window"], "a freeze beats a window"),
+    ("outside the window still starts", [("elseif (-not $check.InWindow) {", "elseif ($false) {")], ["waits for the window", "client tier"], "the apply starts inside the window only"),
+    ("an offline device not skipped", [("elseif ($offline) {", "elseif ($false) {")], ["skips an offline device"], "an offline device cannot take an apply"),
+    ("a patch only pending counted installable", [("$installable = @($pending | Where-Object { $_.Status -eq 'APPROVED' -and $_.Decision -eq 'Allowed' })", "$installable = @($pending | Where-Object { $_.Decision -eq 'Allowed' })")], ["awaiting-approval", "seed"], "the module cannot approve a patch"),
+    ("the maintenance window not cancelled afterwards", [("if ($result.MaintenanceSet) {\n                    try { $result.MaintenanceCleared", "if ($false) {\n                    try { $result.MaintenanceCleared")], ["applies an approved patch", "seed"], "a window left open silences alerts"),
+    ("verification attempts ignore the policy", [("for ($i = 1; $i -le [int]$policy.verifyAttempts; $i++) {", "for ($i = 1; $i -le 1; $i++) {")], ["checks again for a job that finishes late"], "a late job needs more than one look"),
+    ("an install not required in the history", [("if ($unconfirmed.Count -gt 0) { $reasonNow = 'not-confirmed'; continue }", "")], ["left the pending list"], "a patch is installed when the history says so"),
+    ("an unexpected install not noticed", [("if ($unexpected.Count -gt 0) {", "if ($false) {")], ["did not allow a failure"], "an install the policy did not allow is a breach"),
+    ("a failed install called still pending", [("$reasonNow = if (@($remaining | Where-Object { $_.Status -eq 'FAILED' }).Count -gt 0) { 'install-failed' } else { 'still-pending' }", "$reasonNow = 'still-pending'")], ["opens a ticket when the apply fails", "seed"], "a failed install says so"),
+    ("no ticket on failure", [("                if ($failure) {\n                    $result.Outcome, $result.Reason = 'PatchFailed', $failure", "                if ($false) {\n                    $result.Outcome, $result.Reason = 'PatchFailed', $failure")], ["opens a ticket when the apply fails"], "a failed patch run is a ticket"),
+    ("an open ticket not reused", [("$existing = @($open | Where-Object", "$existing = @(@() | Where-Object")], ["adds a note to the open ticket"], "one failing device is one ticket"),
+    ("a closed ticket reused", [("$t in @(Get-ConnectWiseTicket -Session $ConnectWiseSession -OpenOnly)", "$t in @(Get-ConnectWiseTicket -Session $ConnectWiseSession)")], ["adds a note to the open ticket"], "a closed ticket is not a failure in progress"),
+    ("WhatIf starts the apply", [("elseif (-not $PSCmdlet.ShouldProcess(", "elseif ($false -and -not $PSCmdlet.ShouldProcess(")], ["under -WhatIf reads and decides"], "-WhatIf starts nothing"),
+    ("no maintenance window set", [("if ($policy.setMaintenanceMode) {", "if ($false) {")], ["applies an approved patch"], "the policy asks for a maintenance window"),
+    ("the run log not written", [("        if ($logResult) {\n            Write-MspRunLog", "        if ($false) {\n            Write-MspRunLog")], ["applies an approved patch"], "a patch run is logged"),
+])
+mutations("undo_patch", [
+    ("a window already cleared cancelled again", [("-and (Get-MspProperty -InputObject $r -Name 'MaintenanceCleared' -Default $null) -ne $true) { $ids.Add", ") { $ids.Add")], ["cancels a maintenance window a run left behind"], "only a window left behind is cancelled"),
+    ("WhatIf cancels", [("if ($PSCmdlet.ShouldProcess(\"device $id\", 'cancel the maintenance window')) {", "if ($true) {")], ["cancels nothing"], "-WhatIf changes nothing"),
+])
+mutations("cw_config_get", [
+    ("a configuration id seen twice accepted", [("if (-not $seenIds.Add([int]$rowId)) {", "if ($false) {")], ["every configuration across pages"], "a loop must end"),
+    ("a missing configuration an error", [("if ($response.StatusCode -eq 404) { return }", "")], ["puts the old values back"], "a missing configuration is nothing"),
+])
+mutations("cw_config_new", [
+    ("a blank name accepted", [("if ([string]::IsNullOrWhiteSpace($Name)) {", "if ($false) {")], ["fix the stand-in refuses"], "a configuration needs a name"),
+    ("the device identifier not sent", [("if ($PSBoundParameters.ContainsKey('DeviceIdentifier')) { $body.deviceIdentifier = $DeviceIdentifier }", "")], ["creates a missing configuration"], "the uid is how the two systems are linked"),
+    ("the active flag not sent", [("if ($PSBoundParameters.ContainsKey('Active')) { $body.activeFlag = $Active }", "")], ["maps node class"], "a decommissioned device is inactive"),
+])
+mutations("cw_config_update", [
+    ("nothing to patch accepted", [("if ($operations.Count -eq 0) { throw", "if ($false) { throw")], ["puts the old values back"], "an empty patch is a mistake"),
+    ("the osType never patched", [("if ($PSBoundParameters.ContainsKey('OsType')) { $operations.Add", "if ($false) { $operations.Add")], ["creates a missing configuration and patches"], "a changed field must be sent"),
+])
+mutations("inventory_private", [
+    ("a value table default ignored", [("$value = if ($null -ne $hit) { $hit.Value } else { Get-MspProperty -InputObject $Field -Name 'default' -Default '' }", "$value = if ($null -ne $hit) { $hit.Value } else { $raw }")], ["maps node class", "seed"], "an unlisted node class has a default"),
+    ("a name not cut at the maximum", [("if ($null -ne $max -and $text.Length -gt [int]$max) { $text = $text.Substring(0, [int]$max) }", "")], ["maps node class"], "a configuration name holds 100 characters"),
+    ("text compared without case", [("return ([string]$Desired -ceq [string]$Actual)", "return ([string]$Desired -eq [string]$Actual)")], ["seed"], "a name that differs by case differs"),
+    ("a boolean read as text", [("if ($Desired -is [bool]) { return ($Actual -is [bool] -and $Actual -eq $Desired) }", "")], ["seed", "maps node class"], "false is not the text False"),
+    ("the company difference not reported", [("if ($actualCompanyId -ne $CompanyId) {", "if ($false) {")], ["company difference"], "a device in another company is a mismatch"),
+])
+mutations("inventory", [
+    ("the uid compared without case", [("([string](Get-MspProperty -InputObject $_ -Name 'deviceIdentifier' -Default '')) -ceq $uid", "([string](Get-MspProperty -InputObject $_ -Name 'deviceIdentifier' -Default '')) -eq $uid")], ["exact uid"], "the match key is exact"),
+    ("an unmapped organization compared anyway", [("if ($null -eq $company -or -not $org) {", "if ($false) {")], ["Unmapped"], "a device with no company cannot be compared"),
+    ("a duplicate not reported", [("foreach ($later in @($matching | Select-Object -Skip 1)) {", "foreach ($later in @()) {")], ["Duplicate"], "two records for one device is drift"),
+    ("an extra outside the managed types reported", [("if (@($mapping.managedConfigurationTypeIds) -notcontains (Get-MspProperty -InputObject $type -Name 'id' -Default $null)) { continue }", "")], ["Extra"], "a printer record is not a missing device"),
+    ("an extra of an unmapped company reported", [("if ($judgedCompanyIds -notcontains $companyId) { continue }", "")], ["Extra"], "another client's record is not ours"),
+    ("software not compared without case", [("@($installed | Where-Object { $_ -ieq $r }).Count -eq 0", "@($installed | Where-Object { $_ -ceq $r }).Count -eq 0")], ["missing and forbidden software"], "a product name is matched without regard to case"),
+    ("forbidden software not reported", [("$row.SoftwareForbidden = @(@($mapping.software.forbidden) | Where-Object { $f = $_; @($installed | Where-Object { $_ -ieq $f }).Count -gt 0 })", "$row.SoftwareForbidden = @()")], ["missing and forbidden software"], "a forbidden product is drift"),
+    ("a fix that only changes the company attempted", [("if ($row.Kind -eq 'Mismatch' -and $fixable.Count -eq 0) {", "if ($false) {")], ["reports a company difference and never fixes it"], "a company move is not an automatic fix"),
+    ("the read back not required", [("$row.FixVerified = ($null -ne $back -and @(Get-MspConfigurationDifference", "$row.FixVerified = ($true -or @(Get-MspConfigurationDifference")], ["trusts the read back"], "a fix is proved by a read"),
+    ("the uid not checked on the read back", [("([string](Get-MspProperty -InputObject $back -Name 'deviceIdentifier' -Default '')) -ceq $row.DeviceUid)", "$true)")], ["seed"], "a created record must carry the uid"),
+    ("WhatIf writes", [("if (-not $PSCmdlet.ShouldProcess(\"$($row.Client): $($row.DeviceName)\",", "if ($false -and -not $PSCmdlet.ShouldProcess(\"$($row.Client): $($row.DeviceName)\",")], ["under -WhatIf writes nothing"], "-WhatIf writes nothing"),
+    ("an organization filter ignored", [("$OrganizationId -contains [int](Get-MspProperty -InputObject $_ -Name 'organizationId' -Default 0)", "$true")], ["seed"], "a client filter must narrow the devices"),
+    ("the summary counts every row as ok", [("Ok = @($g | Where-Object Kind -EQ 'Ok').Count;", "Ok = $g.Count;")], ["summarises per client"], "a summary counts what it says"),
+])
+mutations("undo_inventory", [
+    ("a created configuration deleted instead of deactivated is not what the undo does", [("Update-ConnectWiseConfiguration -Session $ConnectWiseSession -Id $id -Active $false -Confirm:$false", "Update-ConnectWiseConfiguration -Session $ConnectWiseSession -Id $id -Active $true -Confirm:$false")], ["puts the old values back"], "an undone creation is inactive"),
+    ("the restore not read back", [("                $result.Restored = ($null -ne $back)\n", "                $result.Restored = $true\n")], ["seed", "puts the old values back"], "an undo is proved by a read"),
+    ("a fix that was never made undone", [("if ($action -notin 'Created', 'Updated') { return }", "")], ["skips rows that were not fixed"], "only a fix made is undone"),
+])
+mutations("report", [
+    ("a skipped record counted as an attempt", [("$attempts = @($all | Where-Object { $_.Result -in 'success', 'failure' })", "$attempts = @($all)")], ["counts a known log by hand", "seed"], "an attempt is a try, not a decision"),
+    ("the success rate rounded to nearest", [("[int][math]::Floor(100 * $Part / $Whole)", "[int][math]::Round(100 * $Part / $Whole)")], ["counts a known log by hand", "seed"], "a percentage is rounded down"),
+    ("a failed alert not counted as ticketed", [("$ticketed = @($alertRows | Where-Object Result -In 'ticketed', 'failure', 'unchanged').Count", "$ticketed = @($alertRows | Where-Object Result -In 'ticketed', 'unchanged').Count")], ["counts a known log by hand", "seed"], "an alert that failed went to a ticket"),
+    ("minutes counted for a failure", [("foreach ($s in $successes) {", "foreach ($s in $attempts) {")], ["adds up the minutes", "seed"], "a failed action saved no time"),
+    ("an unpriced action not named", [("if ($null -eq $row) { $null = $unpriced.Add($s.Action) } else { $minutes += [int]$row.Value }", "if ($null -eq $row) { } else { $minutes += [int]$row.Value }")], ["adds up the minutes", "seed"], "an action with no figure is named, not counted as zero silently"),
+    ("a target met with too little data", [("$status = if (-not $Enough) { 'NoData' } elseif", "$status = if ($false) { 'NoData' } elseif")], ["judges each service level", "seed"], "100 percent of nine is not enough data"),
+    ("a target met below it", [("elseif ($Actual -ge $Target) { 'Met' }", "elseif ($Actual -gt $Target) { 'Met' }")], ["judges each service level", "seed"], "exactly the target is met"),
+    ("a damaged line stops the report", [("try { $r = ConvertFrom-Json -InputObject $line -ErrorAction Stop } catch { $skippedLines++; continue }", "$r = ConvertFrom-Json -InputObject $line -ErrorAction Stop")], ["counts a known log by hand"], "a damaged line is counted and skipped"),
+    ("the since limit ignored", [("if ($PSBoundParameters.ContainsKey('Since') -and $at -lt $Since) { continue }", "")], ["inside -Since and -Until"], "a window of time must narrow the report"),
+    ("the until limit inclusive", [("if ($PSBoundParameters.ContainsKey('Until') -and $at -ge $Until) { continue }", "if ($PSBoundParameters.ContainsKey('Until') -and $at -gt $Until) { continue }")], ["inside -Since and -Until"], "the end of a window is outside it"),
+    ("a rate written to Prometheus with no data", [("if ($null -ne $rate) { $lines.Add(\"msp_automation_success_rate_percent $rate\") }", "$lines.Add(\"msp_automation_success_rate_percent $rate\")")], ["leaves a rate out when there is no data"], "no data is not zero"),
+    ("the slo gauge written for no data", [("foreach ($l in $sloLines) { if ($l.Status -ne 'NoData') {", "foreach ($l in $sloLines) { if ($true) {")], ["Prometheus text format"], "a target not judged is not 0"),
+    ("a missing log not an error", [("if (-not (Test-Path -LiteralPath $LogPath)) { throw", "if ($false) { throw")], ["refuses a file that is malformed"], "a missing log is not an empty report"),
+])
+mutations("rules_onboarding", [
+    ("technician gets no mailbox check", [('"mailbox": true,\n      "groups": [\n        { "id": "7a3c5e10-0001-4c00-8000-000000000001", "name": "All staff" },\n        { "id": "7a3c5e10-0001-4c00-8000-000000000002", "name": "Helpdesk" }', '"mailbox": false,\n      "groups": [\n        { "id": "7a3c5e10-0001-4c00-8000-000000000001", "name": "All staff" },\n        { "id": "7a3c5e10-0001-4c00-8000-000000000002", "name": "Helpdesk" }')], ["mailbox when it appears late", "onboarding seed"], "a technician has a mailbox"),
+    ("the legal hold group no longer kept", [('"keepGroups": ["7a3c5e10-0001-4c00-8000-000000000005"]', '"keepGroups": []')], ["blocks, revokes", "offboarding seed"], "a legal hold group is never removed"),
+    ("the break glass user no longer protected", [('"protectedUsers": ["breakglass@acme.example"]', '"protectedUsers": []')], ["protected user"], "an emergency account is never offboarded"),
+    ("the offboarding order reversed", [('"steps": ["block-sign-in", "revoke-sessions", "remove-licenses", "remove-groups"]', '"steps": ["remove-groups", "remove-licenses", "revoke-sessions", "block-sign-in"]')], ["blocks, revokes"], "sign in is blocked first"),
+    ("the default usage location changed", [('"defaultUsageLocation": "US"', '"defaultUsageLocation": "PH"')], ["creates the user"], "the rules file decides the default"),
+])
+mutations("rules_patch", [
+    ("a hold rule for drivers removed", [('{ "types": ["FEATURE_PACKS", "DRIVERS"] }, ', "")], ["decides", "seed"], "a driver waits for a person"),
+    ("the preview block removed", [('"blocked": [ { "types": ["PREVIEW_UPDATES"] } ]', '"blocked": []')], ["decides", "seed"], "a preview update is blocked"),
+    ("the platinum window moved", [('"days": ["Sat"], "start": "01:00", "end": "05:00", "utcOffsetMinutes": 480', '"days": ["Sat"], "start": "02:00", "end": "05:00", "utcOffsetMinutes": 480')], ["says", "400 instants"], "the window is the contract's"),
+    ("the holiday freeze removed", [('{ "tiers": ["*"], "from": "2026-12-24", "to": "2026-12-26", "utcOffsetMinutes": 0, "reason": "holiday" }', '{ "tiers": ["*"], "from": "2026-12-24", "to": "2026-12-23", "utcOffsetMinutes": 0, "reason": "holiday" }')], ["blackout", "when it loads"], "a freeze with no days is refused when it loads"),
+    ("verification gets one look", [('"verifyAttempts": 3,\n  "verifyDelaySeconds": 30', '"verifyAttempts": 1,\n  "verifyDelaySeconds": 30')], ["finishes late", "seed"], "a late job needs more than one look"),
+    ("no maintenance window set by default", [('"setMaintenanceMode": true', '"setMaintenanceMode": false')], ["applies an approved patch"], "the policy asks for the window"),
+    ("failed patches no longer counted as pending", [('"pendingStatuses": ["PENDING", "APPROVED", "FAILED"]', '"pendingStatuses": ["PENDING", "APPROVED"]')], ["apply fails", "seed"], "a failed patch is still not installed"),
+    ("the ticket priority changed", [('"priorityId": 2,\n    "defaultCompany"', '"priorityId": 3,\n    "defaultCompany"')], ["apply fails"], "a failed patch run is priority 2"),
+])
+mutations("rules_inventory", [
+    ("the osType value table changed", [('"WINDOWS_SERVER": "Windows Server", "WINDOWS_WORKSTATION"', '"WINDOWS_SERVER": "Server", "WINDOWS_WORKSTATION"')], ["seed", "reports Ok"], "a server is a Windows Server"),
+    ("decommissioned devices stay active", [('"values": { "DECOMMISSIONED": false }', '"values": { "DECOMMISSIONED": true }')], ["maps node class", "seed"], "a decommissioned device is inactive"),
+    ("the name limit raised", [('"cw": "name", "maxLength": 100', '"cw": "name", "maxLength": 120')], ["maps node class", "seed"], "a name holds 100 characters"),
+    ("the forbidden software emptied", [('"forbidden": ["Torrent Client"]', '"forbidden": []')], ["missing and forbidden software"], "a torrent client is forbidden"),
+    ("a managed type dropped", [('"managedConfigurationTypeIds": [1, 2]', '"managedConfigurationTypeIds": [1]')], ["seed", "reports Ok"], "workstations are managed"),
+])
+mutations("rules_slo", [
+    ("the success target lowered", [('"successRateTarget": 95', '"successRateTarget": 90')], ["judges each service level", "seed"], "the target is 95"),
+    ("the minimum attempts lowered", [('"minAttempts": 10', '"minAttempts": 5')], ["judges each service level", "seed"], "ten attempts are needed to judge"),
+])
+mutations("rules_minutes", [
+    ("the minutes for an onboarding changed", [('"onboard-user": 45', '"onboard-user": 30')], ["counts what a remediation run"], "the table is the assumption"),
+    ("the minutes for a patch changed", [('"patch-device": 20', '"patch-device": 25')], ["adds up the minutes", "counts what a remediation run"], "the table is the assumption"),
+])
+mutations("ninjaone", [
+    ("a 404 on one device is an error", [("if ($AllowNotFound -and $response.StatusCode -eq 404) { return $null }", "")], ["is $null"], "a missing device is nothing, not an error"),
+    ("the expected statuses ignored", [("if ($response.StatusCode -notin $Expect) {", "if ($response.StatusCode -lt 200) {")], ["Clients", "alert"], "an answer the call does not expect is an error"),
+])
+
+mutations("graph_connect", [
+    ("a host nobody named accepted", [("if ($hostName -notin @('graph.microsoft.com', '127.0.0.1', 'localhost') -and $hostName -notin $AllowedHost) {", "if ($false) {")], ["a host it was not given"], "a token must not go to a host nobody named"),
+    ("an empty token accepted", [("if ($Token.Length -eq 0) {", "if ($false) {")], ["empty token"], "a session with no token fails every call"),
+])
+mutations("graph_user", [
+    ("a missing user an error", [("if ($response.StatusCode -eq 404) { return $null }", "if ($response.StatusCode -eq 999) { return $null }")], ["gives $null for a user"], "a user that is not there is nothing"),
+    ("select not sent", [("if ($Select.Count -gt 0) { $query['$select'] = ($Select -join ',') }", "")], ["default properties unless"], "Graph returns a default set unless $select names more"),
+])
+mutations("onboarding", [
+    ("an unknown role not refused", [("if ($null -eq $roleRow) { return & $refuse 'unknown-role' }", "")], ["an unknown role"], "a role the rules file lacks has no licences or groups"),
+    ("a bad usage location not refused", [("if ($location -notmatch '^[A-Za-z]{2}$') { return & $refuse 'bad-usage-location' }", "")], ["usage location that is not two letters"], "Graph needs a two letter country code"),
+    ("an existing user not refused", [("if ($null -ne $existing) { return & $refuse 'already-exists' }", "")], ["a user that already exists"], "an onboarding must not touch an existing user"),
+    ("a missing manager not refused", [("if ($null -eq $manager) { return & $refuse 'manager-not-found' }", "")], ["manager that does not exist"], "a manager that is not there cannot be set"),
+    ("an unknown licence not refused", [('if ($null -eq $sku) { return & $refuse "unknown-sku:$part" }', "")], ["a licence the tenant does not have", "a licence that does not apply"], "a licence the tenant lacks cannot be assigned"),
+    ("a licence with no free unit not refused", [("if ($sku.Free -lt 1) { return & $refuse", "if ($false) { return & $refuse")], ["no free unit"], "assignLicense would fail half way"),
+    ("a failed step does not stop the run", [("if ($step.Status -eq 'Failed') { $stopped = $true }", "")], ["first failed step"], "a run that failed must not go on writing"),
+    ("rollback ignored", [("if ($failedStep -and $RollbackOnFailure) {", "if ($false) {")], ["RollbackOnFailure"], "-RollbackOnFailure undoes what was done"),
+    ("the report skipped", [("if ($userId -and -not $failedStep) {", "if ($false) {")], ["did not take effect", "reports every fact as read back"], "nothing is done until it is read back"),
+    ("the mailbox never read", [("-Mailbox:([bool]$roleRow.Value.mailbox)", "-Mailbox:$false")], ["mailbox when it appears late", "onboarding seed"], "a mailbox is proved by reading its settings"),
+    ("the account created blocked", [("accountEnabled = $true; displayName", "accountEnabled = $false; displayName")], ["creates the user"], "a new user can sign in"),
+    ("the usage location not sent", [("usageLocation = $location; passwordProfile", "passwordProfile")], ["creates the user"], "a licence needs a usage location"),
+    ("WhatIf writes", [("if (-not $PSCmdlet.ShouldProcess($UserPrincipalName, \"onboard as $Role ($($plan.Count) steps)\")) {", "if ($false) {")], ["-WhatIf reads, plans and writes nothing"], "-WhatIf writes nothing"),
+])
+mutations("offboarding", [
+    ("a protected user not refused", [("if (@($rules.offboarding.protectedUsers) -contains $UserPrincipalName) { return & $refuse 'protected-user' }", "")], ["a protected user and changes nothing"], "an emergency account is never offboarded"),
+    ("a protected user named by id not refused", [("if (@($rules.offboarding.protectedUsers) -contains $state.UserPrincipalName) { return & $refuse 'protected-user' }", "")], ["protected user named by id"], "an id names the same account"),
+    ("an unknown user not refused", [("if (-not $state.Found) { return & $refuse 'not-found' }", "")], ["a user that does not exist"], "an unknown user is refused"),
+    ("an offboarded user offboarded again", [("if (-not $state.Enabled -and $state.DirectLicenses.Count -eq 0 -and $state.InheritedLicenses.Count -eq 0 -and $removable.Count -eq 0) {", "if ($false) {")], ["already offboarded"], "an offboarded user needs nothing"),
+    ("licences removed when there are none", [("Run = ($state.DirectLicenses.Count -gt 0); Why = 'no-direct-licences'", "Run = $true; Why = 'no-direct-licences'")], ["offboarding seed"], "no licence to remove is no step"),
+    ("sign in blocked again", [("Run = [bool]$state.Enabled; Why = 'already-blocked'", "Run = $true; Why = 'already-blocked'")], ["offboarding seed"], "a blocked account is not blocked twice"),
+    ("a kept group removed", [("$removable = @($state.Groups | Where-Object { $keep -notcontains $_.Id })", "$removable = @($state.Groups)")], ["blocks, revokes"], "a legal hold group stays"),
+    ("a dynamic group removal attempted", [("Run = (-not $g.Dynamic); Why = 'dynamic-membership'", "Run = $true; Why = 'dynamic-membership'")], ["dynamic group alone"], "a dynamic group cannot lose a member"),
+    ("the snapshot not saved", [("    if ($SnapshotPath) {\n        $folder", "    if ($false) {\n        $folder")], ["saves the snapshot before changing anything"], "an undo needs the snapshot"),
+    ("sessions not read back", [("-and $a -gt $b", "-and $true")], ["valid-from time did not move"], "a revoke is proved by the time moving"),
+    ("every inherited licence expected gone", [("$inheritedGone = @($state.InheritedLicenses | Where-Object { $removedGroups -contains $_.GroupId } | ForEach-Object { $_.SkuId })", "$inheritedGone = @($state.InheritedLicenses | ForEach-Object { $_.SkuId })")], ["offboarding seed"], "a licence from a kept group stays"),
+    ("WhatIf writes", [("if (-not $PSCmdlet.ShouldProcess($state.UserPrincipalName, \"offboard ($($runnable.Count) steps)\")) {", "if ($false) {")], ["reads and plans and writes nothing"], "-WhatIf writes nothing"),
+])
+mutations("undo_onboarding", [
+    ("nothing to undo undone anyway", [("if (-not $userId -or @($changes | Where-Object { $_.Kind -eq 'user' }).Count -eq 0) {", "if ($false) {")], ["nothing to undo for a refused onboarding"], "a refused onboarding changed nothing"),
+    ("groups removed in the order they were added", [("[array]::Reverse($groupIds)", "")], ["removes what the onboarding added"], "an undo goes backwards"),
+    ("licences removed when none were added", [("if ($skuIds.Count -gt 0) { $plan.Add('remove-licenses') }", "$plan.Add('remove-licenses')")], ["onboarding seed"], "no licence added is none to remove"),
+    ("the manager said to be cleared", [("if (@($changes | Where-Object { $_.Kind -eq 'manager' }).Count -gt 0) { $info += 'manager-not-removable' }", "")], ["removes what the onboarding added"], "the saved pages have no call that clears a manager"),
+    ("WhatIf writes", [("if (-not $PSCmdlet.ShouldProcess($upn, \"undo the onboarding ($($plan.Count) steps)\")) {", "if ($false) {")], ["under -WhatIf changes nothing"], "-WhatIf writes nothing"),
+])
+mutations("undo_offboarding", [
+    ("a snapshot of another version accepted", [("if ((Get-MspProperty -InputObject $Snapshot -Name 'Version' -Default 0) -ne 1 -or", "if ($false -or")], ["not version 1"], "a snapshot the module does not know is not restored"),
+    ("a missing user not refused", [("if (-not $now.Found) { return & $refuse 'not-found' }", "")], ["no longer exists"], "a deleted user cannot be restored"),
+    ("licences already held added again", [("Where-Object { $heldNow -notcontains [string]$_.skuId }", "Where-Object { $true }")], ["offboarding seed"], "a licence held is not assigned twice"),
+    ("a dynamic group added back", [("Where-Object { -not [bool]$_.dynamic -and $memberNow -notcontains [string]$_.id }", "Where-Object { $memberNow -notcontains [string]$_.id }")], ["offboarding seed"], "a dynamic group takes no manual member"),
+    ("the account enabled when it was never blocked", [("if ($wasEnabled -and -not $now.Enabled) { $plan.Add('enable-account') }", "if ($wasEnabled) { $plan.Add('enable-account') }")], ["offboarding seed"], "an enabled account is not enabled again"),
+    ("WhatIf writes", [("if (-not $PSCmdlet.ShouldProcess($upn, \"undo the offboarding ($($plan.Count) steps)\")) {", "if ($false) {")], ["under -WhatIf changes nothing"], "-WhatIf writes nothing"),
+])
+
+
+# every check of the rules file loader (data/*.json), each broken one at a time: the guard is the line with its condition made true
+def _datafile_guards() -> list[tuple]:
+    path = MOD / "Private" / "DataFiles.ps1"
+    if not path.exists():
+        return []
+    rows = []
+    kinds = {"onboarding": [TESTS + "Lifecycle.Tests.ps1"], "patch": [TESTS + "Patch.Tests.ps1"], "inventory": [TESTS + "Inventory.Tests.ps1"], "slo": [TESTS + "Observability.Tests.ps1"],
+             "timesaved": [TESTS + "Observability.Tests.ps1"]}
+    current = "patch"      # the helper functions above the loader belong to the patch policy
+    for line in path.read_text(encoding="utf-8").replace("\r\n", "\n").splitlines():
+        text = line.strip()
+        for kind in kinds:
+            if text == "'%s' {" % kind:
+                current = kind
+        if "Assert-MspCondition (" not in text or text.startswith("function") or text.startswith("param"):
+            continue
+        message = text.rsplit(") ", 1)[-1].strip("'\" ")[:48]
+        suites = TESTS_ALL_RULES if "-Name 'version'" in text else kinds[current]
+        rows.append(("a rules file check is off: " + message, [(text, text.replace("Assert-MspCondition (", "Assert-MspCondition ($true -or ", 1))],
+                     ["when it loads", "loads a good file", "refuses"], "a bad edit of a rules file must be found when it loads", "", suites))
+    return rows
+
+
+mutations("datafiles", _datafile_guards())
+
+
 # ---------------------------------------------------------------------- runner
 def pwsh() -> str:
     for candidate in (os.environ.get("MSP_PWSH"), shutil.which("pwsh")):
@@ -275,14 +590,15 @@ def pwsh() -> str:
     raise SystemExit("pwsh (PowerShell 7) was not found; set MSP_PWSH")
 
 
-def suites_of(target: str) -> list[str]:
-    return [s for s in TARGETS[target][1] if (ROOT / s).exists()]
+def suites_of(target: str, only: list[str] | None = None) -> list[str]:
+    return [s for s in (only or TARGETS[target][1]) if (ROOT / s).exists()]
 
 
-def run_suite(target: str, timeout: int = MUTANT_TIMEOUT_SECONDS):
-    """Returns (all_green, failed test names), or (None, []) when the run hung. The Pester files run one after another."""
+def run_suite(target: str, timeout: int = MUTANT_TIMEOUT_SECONDS, only: list[str] | None = None, stop_at_first_red: bool = False):
+    """Returns (all_green, failed test names), or (None, []) when the run hung. The Pester files run one after another; `only` narrows them to the files a guard belongs to, and
+    `stop_at_first_red` leaves the rest alone once one file has failed (a guard is killed when the test it names fails, and the later files cannot change that)."""
     failed: list[str] = []
-    for suite in suites_of(target):
+    for suite in suites_of(target, only):
         cmd = [pwsh(), "-NoProfile", "-File", str(ROOT / TESTS / "Invoke-Tests.ps1"), "-Path", str(ROOT / suite)]
         try:
             r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
@@ -291,6 +607,8 @@ def run_suite(target: str, timeout: int = MUTANT_TIMEOUT_SECONDS):
         failed += [line[len("FAILED "):] for line in r.stdout.splitlines() if line.startswith("FAILED ")]
         if r.returncode != 0 and not failed:
             failed.append("(the test run itself failed: exit %d)" % r.returncode)
+        if failed and stop_at_first_red:
+            break
     return not failed, failed
 
 
@@ -348,14 +666,15 @@ def main(argv: list[str] | None = None) -> int:
 
     killed = survived = wrong_test = skipped = 0
     try:
-        for target in used:
-            green, failed = run_suite(target, BASELINE_TIMEOUT_SECONDS)
+        every_suite = sorted({suite for target in used for suite in suites_of(target)})
+        for suite in every_suite:          # each Pester file once, however many targets share it
+            green, failed = run_suite(used[0], BASELINE_TIMEOUT_SECONDS, only=[suite])
             if green is not True:
-                print(f"baseline suite for {TARGETS[target][0].name} is RED or hung, fix that before mutating: {failed[:3]}")
+                print(f"baseline suite {suite} is RED or hung, fix that before mutating: {failed[:3]}")
                 return 1
-        print("baseline: green")
+        print("baseline: green (%d Pester files)" % len(every_suite))
         ran = 0
-        for target, name, edits, expected, why, flags in chosen:
+        for target, name, edits, expected, why, flags, suites in chosen:
             if match and not any(word in name for word in match):
                 continue
             if flags == LINUX_ONLY and os.name == "nt":
@@ -375,7 +694,7 @@ def main(argv: list[str] | None = None) -> int:
                 mutated = mutated.replace("\n", "\r\n")
             try:
                 path.write_bytes(mutated.encode("utf-8"))
-                green, failed = run_suite(target)
+                green, failed = run_suite(target, only=suites, stop_at_first_red=True)
             finally:
                 path.write_bytes(original)
             if green is None:
@@ -392,8 +711,8 @@ def main(argv: list[str] | None = None) -> int:
                 wrong_test += 1
 
         print()
-        for target in used:
-            green, _ = run_suite(target, BASELINE_TIMEOUT_SECONDS)
+        for suite in every_suite:
+            green, _ = run_suite(used[0], BASELINE_TIMEOUT_SECONDS, only=[suite])
             if green is not True:
                 print("suite is RED or hung after restoring, a mutation leaked")
                 return 1

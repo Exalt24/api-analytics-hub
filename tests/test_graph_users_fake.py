@@ -164,6 +164,17 @@ def test_revoke_sign_in_sessions_moves_the_valid_from_time_and_returns_true(worl
     assert after > before
 
 
+def test_a_lossy_revoke_answers_200_and_leaves_the_valid_from_time_alone(world):
+    srv, tenant = world
+    before = tenant.users[ALICE]["signInSessionsValidFromDateTime"]
+    tenant.lossy_revoke = True
+    assert call(srv, "POST", "/users/" + ALICE + "/revokeSignInSessions").status_code == 200
+    assert tenant.users[ALICE]["signInSessionsValidFromDateTime"] == before
+    tenant.lossy_revoke = False
+    call(srv, "POST", "/users/" + ALICE + "/revokeSignInSessions")                                  # positive control: an ordinary revoke moves it
+    assert tenant.users[ALICE]["signInSessionsValidFromDateTime"] > before
+
+
 def test_manager_is_set_with_a_reference_and_read_back(world):
     srv, _ = world
     assert call(srv, "GET", "/users/" + ALICE + "/manager").status_code == 404

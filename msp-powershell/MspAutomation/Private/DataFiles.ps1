@@ -115,8 +115,8 @@ function Get-MspDataFile {
             Assert-MspCondition (@(@($data.offboarding.keepGroups) + @($data.offboarding.protectedUsers) | Where-Object { $_ -isnot [string] }).Count -eq 0) 'keepGroups and protectedUsers are lists of text.'
         }
         'patch' {
-            Assert-MspCondition (Test-MspWholeNumber -Value $data.verifyAttempts -Minimum 1 -Maximum 10) 'verifyAttempts must be a whole number from 1 to 10.'
-            Assert-MspCondition (Test-MspWholeNumber -Value $data.verifyDelaySeconds -Minimum 0 -Maximum 600) 'verifyDelaySeconds must be a whole number from 0 to 600.'
+            Assert-MspCondition (Test-MspWholeNumber -Value $data.verifyAttempts -Minimum 1 -Maximum 10) 'verifyAttempts must be a whole number from 1 to 10 (patch policy).'
+            Assert-MspCondition (Test-MspWholeNumber -Value $data.verifyDelaySeconds -Minimum 0 -Maximum 600) 'verifyDelaySeconds must be a whole number from 0 to 600 (patch policy).'
             Assert-MspCondition ($data.setMaintenanceMode -is [bool]) 'setMaintenanceMode must be true or false.'
             Assert-MspCondition (@($data.pendingStatuses).Count -gt 0) 'pendingStatuses must not be empty.'
             $tiers = @($data.tiers.PSObject.Properties)

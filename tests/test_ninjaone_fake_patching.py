@@ -70,6 +70,11 @@ def test_apply_modes_fail_noop_delay_and_install_all(ninja):
     call(ninja, "POST", "/v2/device/1/patch/os/apply")
     reads = [("p-1" in {p["id"] for p in call(ninja, "GET", "/v2/device/1/os-patches").json()}) for _ in range(4)]
     assert reads == [True, True, False, False]   # two more reads still show it, the third finds it installed
+    ninja.patches[(1, "os")].insert(0, {"id": "p-9", "name": "n", "severity": "LOW", "status": "APPROVED", "type": "DRIVERS", "kbNumber": None, "installedAt": None})
+    ninja.apply_mode[1] = "vanish"
+    call(ninja, "POST", "/v2/device/1/patch/os/apply")
+    assert "p-9" not in {p["id"] for p in call(ninja, "GET", "/v2/device/1/os-patches").json()}                  # it left the list ...
+    assert "p-9" not in {p["id"] for p in call(ninja, "GET", "/v2/device/1/os-patch-installs").json()}           # ... and the history never recorded it
     ninja.apply_mode[1] = "install-all"
     call(ninja, "POST", "/v2/device/1/patch/os/apply")
     assert {p["id"] for p in call(ninja, "GET", "/v2/device/1/os-patches").json()} == {"p-3"}   # the PENDING p-2 went too: install-all installs what the module did not expect

@@ -153,7 +153,7 @@ mutations("defender", [
     ("a missing setting not noticed", [("        if not values:\n            out.append", "        if False:\n            out.append")], ["antivirus_setting_that_is_missing", "oracle"], "a setting the policy does not carry is not set"),
     ("a duplicated setting not noticed", [("        elif len(values) > 1:", "        elif False:")], ["antivirus_setting_that_is_missing", "oracle"], "two answers for one setting are ambiguous"),
     ("a number read as a boolean", [("        return isinstance(value, bool) and value == expected", "        return value == expected")], ["oracle"], "1 is not true"),
-    ("a boolean read as a number", [("return isinstance(value, int) and not isinstance(value, bool) and value == expected", "return isinstance(value, int) and value == expected")], ["antivirus_setting_that_is_missing", "oracle"], "True is not 50"),
+    ("a boolean read as a number", [("return isinstance(value, int) and not isinstance(value, bool) and value == expected", "return isinstance(value, int) and value == expected")], ["a_boolean_is_not_the_whole_number_one"], "True is not 1"),
     ("the closest candidate is the first listed", [('best = min(rows, key=lambda r: (len(r[1]), r[0]["id"]))', "best = rows[0]")], ["antivirus_policy_that_is_not_assigned", "oracle"], "the report must name the policy nearest the baseline"),
     ("an unreadable profile judged weak", [("    if all(all(name not in c or c[name] is None for name in expected) for c in candidates):", "    if False:")], ["legacy_defender_profile", "oracle"], "no properties returned is not the same as wrong properties"),
     ("a profile of another type counts", [('candidates = [c for c in configurations if c.get("@odata.type") == LEGACY_TYPE]', "candidates = list(configurations)")], ["legacy_defender_profile", "oracle"], "a general profile is not a Defender for Endpoint profile"),
@@ -175,7 +175,7 @@ mutations("graph", [
 ])
 mutations("report", [
     ("a defender refusal fails the tenant", [("            except (GraphRefused, GraphNotFound) as exc:\n                result.defender_skipped = str(exc)", "            except ZeroDivisionError as exc:\n                result.defender_skipped = str(exc)")], ["not_answer_the_settings_catalog"], "a tenant that cannot be read for Defender is still reported for the rest"),
-    ("defender read without a defender section", [("        if baseline.defender:\n            try:", "        if True:\n            try:")], ["makes_no_defender_call"], "a baseline without the section makes no Defender call"),
+    # not a guard: "read Defender data without a defender section" is an equivalent mutant, because defender_data({}) reads nothing and the section is empty, so the `if baseline.defender` only saves a call
     ("the table drops the defender skip", [("        if r.defender_skipped:\n            rows.append", "        if False:\n            rows.append")], ["skipped_row_for_defender"], "a skipped item must be visible"),
 ])
 

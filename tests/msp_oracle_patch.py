@@ -140,7 +140,9 @@ class Device:
         for row in list(self.rows):
             if row["status"] not in wanted:
                 continue
-            if self.mode == "fail":
+            if self.mode == "vanish":
+                self.rows.remove(row)
+            elif self.mode == "fail":
                 row["status"] = "FAILED"
                 self.installs.append({**row, "status": "FAILED"})
             else:

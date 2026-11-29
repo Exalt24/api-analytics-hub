@@ -71,6 +71,8 @@ class GraphTenant:
         self.writes: list[tuple[str, str, Any]] = []
         #: Group ids whose "add member" is answered 204 and then does not take effect (the pages say a new group can lag): the knob that proves a completion report trusts a read back, not an answer.
         self.lossy_groups: set[str] = set()
+        #: Answer a revokeSignInSessions 200 without moving signInSessionsValidFromDateTime (the page says tokens are revoked "after a small delay of a few minutes"): proves the report reads the time back.
+        self.lossy_revoke = False
 
     # ------------------------------------------------------------------ derived
 
@@ -121,6 +123,7 @@ class GraphTenant:
 
     def seed(self, spec: dict[str, Any]) -> None:
         self.lossy_groups |= set(spec.get("lossyGroups", []))
+        self.lossy_revoke = bool(spec.get("lossyRevoke", self.lossy_revoke))
         for s in spec.get("skus", []):
             self.skus[s["skuId"]] = {"skuId": s["skuId"], "skuPartNumber": s["partNumber"], "enabled": int(s.get("enabled", 10)), "appliesTo": s.get("appliesTo", "User"),
                                      "capabilityStatus": s.get("capabilityStatus", "Enabled"), "grantsMailbox": bool(s.get("grantsMailbox", False))}
@@ -296,7 +299,8 @@ class FakeGraphUsers(FakeHTTP):
             denied = self._need(t, REVOKE)
             if denied:
                 return denied
-            user["signInSessionsValidFromDateTime"] = self.now()
+            if not t.lossy_revoke:
+                user["signInSessionsValidFromDateTime"] = self.now()
             t.writes.append(("POST", "/users/%s/revokeSignInSessions" % user["id"], None))
             return 200, {}, {"@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Edm.Boolean", "value": True}
         if tail in ("memberOf", "memberOf/microsoft.graph.group") and m == "GET":

@@ -274,6 +274,23 @@ Describe 'Invoke-MspUserOffboarding' {
         Get-WriteCount | Should -Be 0
         (Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example').Outcome | Should -Be 'Complete'
     }
+    It 'refuses a protected user named by id as well as by name' {
+        Open-Tenant (Get-LeaverSpec)
+        $r = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'c0000000-0000-4000-8000-000000000009'
+        $r.Outcome | Should -Be 'Refused'
+        $r.Reason | Should -Be 'protected-user'
+        Get-WriteCount | Should -Be 0
+    }
+    It 'does not report sessions revoked when Graph answered 200 and the valid-from time did not move' {
+        Open-Tenant (Get-LeaverSpec @{ lossyRevoke = $true })
+        $r = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example'
+        ($r.Steps | Where-Object Name -EQ 'revoke-sessions').Status | Should -Be 'Done'
+        ($r.Facts | Where-Object Name -EQ 'sessions-revoked').Status | Should -Be 'Mismatch'
+        $r.Outcome | Should -Be 'Incomplete'
+        $r.Reason | Should -Be 'facts:sessions-revoked'
+        Open-Tenant (Get-LeaverSpec)
+        (Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example').Outcome | Should -Be 'Complete'      # positive control
+    }
     It 'under -WhatIf reads and plans and writes nothing' {
         Open-Tenant (Get-LeaverSpec)
         $r = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example' -WhatIf
@@ -353,6 +370,16 @@ Describe 'Undo-MspUserOffboarding' {
             (Undo-MspUserOffboarding -Session $script:graph -Snapshot $bad).Reason | Should -Be 'bad-snapshot'
         }
         finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+    }
+    It 'refuses a snapshot of a user that no longer exists' {
+        Open-Tenant (Get-TenantSpec @{ users = @(@{ id = $script:BOSS; upn = 'boss@acme.example'; usageLocation = 'US' }, @{ id = $script:TARGET; upn = 'target@acme.example'; usageLocation = 'US'; licenses = @(@{ skuId = $script:SKU_A }) }) })
+        $off = Invoke-MspUserOffboarding -Session $script:graph -UserPrincipalName 'target@acme.example'
+        (Undo-MspUserOffboarding -Session $script:graph -Snapshot $off.Snapshot).Outcome | Should -Be 'Complete'                      # positive control
+        Open-Tenant (Get-TenantSpec)
+        $gone = Undo-MspUserOffboarding -Session $script:graph -Snapshot $off.Snapshot
+        $gone.Outcome | Should -Be 'Refused'
+        $gone.Reason | Should -Be 'not-found'
+        Get-WriteCount | Should -Be 0
     }
     It 'under -WhatIf changes nothing' {
         Open-Tenant (Get-TenantSpec @{ users = @(@{ id = $script:BOSS; upn = 'boss@acme.example'; usageLocation = 'US' }, @{ id = $script:TARGET; upn = 'target@acme.example'; usageLocation = 'US'; licenses = @(@{ skuId = $script:SKU_A }) }) })
@@ -499,5 +526,59 @@ Describe 'Seeded random tenants against the Python oracle' {
         $needed = 'off:Complete', 'off:Incomplete', 'off:Refused', 'off-reason:dynamic-membership', 'off-reason:already-offboarded', 'off-reason:protected-user', 'off-reason:not-found', 'undo:Complete'
         $missing = @($needed | Where-Object { -not $script:seen.Contains($_) })
         $missing | Should -HaveCount 0 -Because "these were never produced: $($missing -join ', ')"
+    }
+}
+
+Describe 'The onboarding rules file' {
+    BeforeAll {
+        $script:rulesFile = Join-Path $PSScriptRoot '../MspAutomation/data/onboarding_rules.json'
+        function Test-RulesLoad([scriptblock]$Edit) {
+            $p = Get-Content -LiteralPath $script:rulesFile -Raw | ConvertFrom-Json -Depth 20
+            & $Edit $p
+            $f = Join-Path ([System.IO.Path]::GetTempPath()) "msp-rules-$([guid]::NewGuid().ToString('N')).json"
+            try {
+                Set-Content -LiteralPath $f -Value (ConvertTo-Json -InputObject $p -Depth 20) -Encoding utf8
+                InModuleScope MspAutomation -Parameters @{ f = $f } { param($f) Get-MspDataFile -Name onboarding -Path $f }
+            }
+            finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    It 'loads the module file, and refuses <why> when it loads' -ForEach @(
+        @{ why = 'a version other than 1'; edit = { param($p) $p.version = 2 }; message = '*version 1*' }
+        @{ why = 'a usage location of three letters'; edit = { param($p) $p.defaultUsageLocation = 'USA' }; message = '*two letter*' }
+        @{ why = 'no verify attempts'; edit = { param($p) $p.verifyAttempts = 0 }; message = '*verifyAttempts*' }
+        @{ why = 'a delay over 600 seconds'; edit = { param($p) $p.verifyDelaySeconds = 601 }; message = '*verifyDelaySeconds*' }
+        @{ why = 'no roles'; edit = { param($p) $p.roles = [pscustomobject]@{} }; message = '*no roles*' }
+        @{ why = 'a licence listed twice in a role'; edit = { param($p) $p.roles.sales.licenses = @('POWER_BI_PRO', 'POWER_BI_PRO') }; message = '*lists a licence twice*' }
+        @{ why = 'a licence that is blank'; edit = { param($p) $p.roles.sales.licenses = @('') }; message = '*not a skuPartNumber*' }
+        @{ why = 'a mailbox flag that is not a boolean'; edit = { param($p) $p.roles.sales.mailbox = 'yes' }; message = '*mailbox true or false*' }
+        @{ why = 'a group listed twice in a role'; edit = { param($p) $p.roles.technician.groups = @($p.roles.technician.groups[0], $p.roles.technician.groups[0]) }; message = '*lists a group twice*' }
+        @{ why = 'a group with no id'; edit = { param($p) $p.roles.technician.groups[0].id = '' }; message = '*no id*' }
+        @{ why = 'an offboarding step that does not exist'; edit = { param($p) $p.offboarding.steps = @('block-sign-in', 'nuke') }; message = '*is not one of*' }
+        @{ why = 'an offboarding step twice'; edit = { param($p) $p.offboarding.steps = @('block-sign-in', 'block-sign-in') }; message = '*no step twice*' }
+        @{ why = 'no offboarding steps'; edit = { param($p) $p.offboarding.steps = @() }; message = '*non-empty list*' }
+        @{ why = 'a protected user that is not text'; edit = { param($p) $p.offboarding.protectedUsers = @(5) }; message = '*lists of text*' }
+    ) {
+        { Test-RulesLoad { param($p) $null = $p } } | Should -Not -Throw
+        { Test-RulesLoad $edit } | Should -Throw $message
+    }
+}
+
+Describe 'The run log of a lifecycle run' {
+    BeforeEach { Mock -ModuleName MspAutomation Wait-MspInterval {} }
+    It 'records an Incomplete run as a failure with its reason, a Complete run as a success, a refusal as refused, and a WhatIf run not at all' {
+        $log = Join-Path ([System.IO.Path]::GetTempPath()) "msp-lifecycle-$([guid]::NewGuid().ToString('N')).jsonl"
+        try {
+            Open-Tenant (Get-TenantSpec @{ lossyGroups = @($script:G.Help) })
+            $null = Add-Technician @{ RunLog = $log }
+            $null = Add-Technician @{ RunLog = $log; Role = 'wizard'; UserPrincipalName = 'zed@acme.example' }
+            $null = Add-Technician @{ RunLog = $log; WhatIf = $true; UserPrincipalName = 'wi@acme.example' }
+            Open-Tenant (Get-TenantSpec)
+            $null = Add-Technician @{ RunLog = $log; UserPrincipalName = 'fine@acme.example' }
+            $rows = @(Get-Content -LiteralPath $log | ForEach-Object { $_ | ConvertFrom-Json })
+            @($rows | ForEach-Object { '{0}:{1}:{2}' -f $_.kind, $_.result, ($_.reason -replace ':.*$', '') }) | Should -Be @('onboarding:failure:facts', 'onboarding:refused:unknown-role', 'onboarding:success:verified')
+            @($rows | ForEach-Object { $_.action } | Select-Object -Unique) | Should -Be @('onboard-user')
+        }
+        finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
     }
 }

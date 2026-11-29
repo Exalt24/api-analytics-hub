@@ -116,6 +116,19 @@ Describe 'The patch policy file' {
         @{ why = 'a rule with a list of something else'; edit = { param($p) $p.approval.os.auto[0] | Add-Member -NotePropertyName names -NotePropertyValue @('x') }; message = '*types and severities only*' }
         @{ why = 'a default tier that is not a tier'; edit = { param($p) $p.defaultTier = 'diamond' }; message = '*defaultTier*' }
         @{ why = 'a bad verify count'; edit = { param($p) $p.verifyAttempts = 0 }; message = '*verifyAttempts*' }
+        @{ why = 'a version other than 1'; edit = { param($p) $p.version = 2 }; message = '*version 1*' }
+        @{ why = 'a delay over 600 seconds'; edit = { param($p) $p.verifyDelaySeconds = 601 }; message = '*verifyDelaySeconds*' }
+        @{ why = 'a maintenance flag that is not a boolean'; edit = { param($p) $p.setMaintenanceMode = 'yes' }; message = '*setMaintenanceMode*' }
+        @{ why = 'no pending statuses'; edit = { param($p) $p.pendingStatuses = @() }; message = '*pendingStatuses*' }
+        @{ why = 'a tier with no window'; edit = { param($p) $p.tiers.gold.windows = @() }; message = '*no maintenance window*' }
+        @{ why = 'a window offset over 14 hours'; edit = { param($p) $p.tiers.gold.windows[0].utcOffsetMinutes = 900 }; message = '*utcOffsetMinutes*' }
+        @{ why = 'a window time that is not HH:mm'; edit = { param($p) $p.tiers.gold.windows[0].start = '25:00' }; message = '*time span*' }
+        @{ why = 'a blackout date that does not exist'; edit = { param($p) $p.blackouts[0].from = '2026-13-01' }; message = '*from and to*' }
+        @{ why = 'a blackout for a tier that does not exist'; edit = { param($p) $p.blackouts[0].tiers = @('diamond') }; message = '*tier that does not exist*' }
+        @{ why = 'a blackout with a bad offset'; edit = { param($p) $p.blackouts[0].utcOffsetMinutes = 'x' }; message = '*utcOffsetMinutes*' }
+        @{ why = 'a ticket marker that is not capital letters'; edit = { param($p) $p.ticket.marker = 'njp1' }; message = '*marker*' }
+        @{ why = 'a ticket priority that is not a whole number'; edit = { param($p) $p.ticket.priorityId = 0 }; message = '*priorityId*' }
+        @{ why = 'a rule with a list that holds a blank'; edit = { param($p) $p.approval.os.hold[0].types = @('') }; message = '*empty or non-text*' }
     ) {
         { Test-PolicyLoad { param($policy) $null = $policy } } | Should -Not -Throw
         { Test-PolicyLoad $edit } | Should -Throw $message
@@ -318,6 +331,15 @@ Describe 'Invoke-MspPatchOrchestration' {
         $r.Reason | Should -Be 'still-pending'
         $r.TicketAction | Should -Be 'Created'
     }
+    It 'does not call a patch installed because it left the pending list: the history has to show it too (not-confirmed)' {
+        Open-Fleet @{ patches = @((Get-PatchSpec 'p1')); applyModes = @{ '1' = 'vanish' } }
+        $r = Invoke-Patch
+        $r.Outcome | Should -Be 'PatchFailed'
+        $r.Reason | Should -Be 'not-confirmed'
+        $r.Checks | Should -Be 3
+        $r.TicketAction | Should -Be 'Created'
+        @((Get-Fleet).installs.PSObject.Properties) | Should -HaveCount 0
+    }
     It 'calls an install of something the policy did not allow a failure, not a success' {
         Open-Fleet @{ patches = @((Get-PatchSpec 'p1'), (Get-PatchSpec 'p2' -Status PENDING -Type FEATURE_PACKS)); applyModes = @{ '1' = 'install-all' } }
         $r = Invoke-Patch
@@ -435,14 +457,14 @@ Describe 'Seeded random fleets against the Python oracle' {
                 }
             }
             $modes = @{}
-            foreach ($d in $devices) { $modes["$($d.id)"] = Pick @('install', 'install', 'install', 'fail', 'noop', 'install-all', 'delay:1', 'delay:2', 'delay:4') }
+            foreach ($d in $devices) { $modes["$($d.id)"] = Pick @('install', 'install', 'install', 'fail', 'noop', 'install-all', 'vanish', 'delay:1', 'delay:2', 'delay:4') }
             $now = if ($rnd.Next(0, 100) -lt 80) { [datetimeoffset]'2026-12-05T00:00:00Z' + [timespan]::FromDays(7 * $rnd.Next(0, 3)) + [timespan]::FromMinutes($rnd.Next(0, 12 * 60)) } else { [datetimeoffset]'2026-11-30T00:00:00Z' + [timespan]::FromMinutes($rnd.Next(0, 60 * 24 * 45)) }
             $tickets = [System.Collections.Generic.List[object]]::new()
             foreach ($d in $devices) { if ($rnd.Next(0, 100) -lt 25) { $tickets.Add(@{ id = $tickets.Count + 1; summary = "[NJP $($d.id)] earlier patch failure"; priorityId = 2; closed = ($rnd.Next(0, 3) -eq 0) }) } }
             $tickets.Add(@{ id = $tickets.Count + 1; summary = 'Printer is offline'; priorityId = 3; closed = $false })
             if ($Seed -le 36) {      # the first 36 fleets are planted ones (the other 24 are purely random): every device is a bronze client (device 1 is offline in the last of every six), with one approved patch the policy allows and one pending patch it holds, in the bronze window
                 $kind = 'os'
-                $plantMode = @('fail', 'install-all', 'fail', 'noop', 'install', 'install')[$Seed % 6]
+                $plantMode = @('fail', 'install-all', $(if ($Seed -gt 12) { 'vanish' } else { 'fail' }), 'noop', 'install', 'install')[$Seed % 6]
                 $devices = @($devices | ForEach-Object { @{ id = $_.id; name = $_.name; org = 9; offline = ($Seed % 6 -eq 5 -and $_.id -eq 1) } })
                 $patches = @($patches | Where-Object { $_.kind -eq 'os' }) + @($devices | ForEach-Object {
                         @{ deviceId = $_.id; id = "plant-a-$($_.id)"; kind = 'os'; status = 'APPROVED'; type = 'SECURITY_UPDATES'; severity = 'CRITICAL'; name = 'planted allowed' }
@@ -504,7 +526,7 @@ Describe 'Seeded random fleets against the Python oracle' {
     }
     It 'the 60 fleets reached every outcome, every reason and both ticket actions (so the comparison is not vacuous)' {
         $needed = 'outcome:Verified', 'outcome:PatchFailed', 'outcome:HoldPolicy', 'outcome:NothingToApply', 'outcome:OutsideWindow', 'outcome:Blackout', 'outcome:Skipped', 'outcome:Refused',
-        'reason:install-failed', 'reason:still-pending', 'reason:unexpected-install', 'reason:approved-against-policy', 'reason:awaiting-approval', 'reason:no-approved-patch', 'reason:device-offline', 'ticket:Created', 'ticket:Updated'
+        'reason:install-failed', 'reason:still-pending', 'reason:unexpected-install', 'reason:not-confirmed', 'reason:approved-against-policy', 'reason:awaiting-approval', 'reason:no-approved-patch', 'reason:device-offline', 'ticket:Created', 'ticket:Updated'
         $missing = @($needed | Where-Object { -not $script:seen.Contains($_) })
         $missing | Should -HaveCount 0 -Because "these were never produced: $($missing -join ', ')"
     }

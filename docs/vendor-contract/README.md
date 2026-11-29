@@ -141,4 +141,4 @@ The onboarding and offboarding functions of the PowerShell module are written fr
 
 ## Microsoft Graph policy pages
 
-The Conditional Access and Intune baseline checker is written from 14 Microsoft pages saved in [graph-policy/](graph-policy/README.md), which lists each page, what the checker takes from it and what the pages leave unstated. Nothing was run against a Microsoft tenant.
+The Conditional Access, Intune and Defender for Endpoint baseline checker is written from 26 Microsoft pages saved in [graph-policy/](graph-policy/README.md), which lists each page, what the checker takes from it and what the pages leave unstated. Nothing was run against a Microsoft tenant.

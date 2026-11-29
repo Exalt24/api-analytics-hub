@@ -1,0 +1,10 @@
+The Python tests added with the second version of the MSP module, run on 2026-11-29 on Windows (Python 3.13): the stand-in servers (ConnectWise configurations, NinjaOne patching, Microsoft Graph users), the policy baseline with its Defender for Endpoint checks (400 seeded tenants against a brute force oracle), and the two repository hygiene tests (links and machine paths).
+
+python -m pytest tests/test_connectwise_fake_writes.py tests/test_connectwise_fake_configurations.py tests/test_ninjaone_fake_patching.py tests/test_graph_users_fake.py -q
+60 passed, 1 warning in 45.35s
+
+python -m pytest tests/test_policy_baseline.py tests/test_policy_graph_client.py tests/test_policy_baseline_cli.py tests/test_policy_defender.py -q
+149 passed, 1 warning in 13.80s
+
+python -m pytest tests/test_doc_links.py tests/test_no_secrets_in_repo.py -q
+6 passed, 1 warning in 2.41s

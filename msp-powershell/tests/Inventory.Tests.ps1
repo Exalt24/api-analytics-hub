@@ -281,3 +281,32 @@ Describe 'Seeded random estates against the Python oracle' {
         $missing | Should -HaveCount 0 -Because "these were never produced: $($missing -join ', ')"
     }
 }
+
+Describe 'The inventory mapping file' {
+    BeforeAll {
+        $script:mappingFile = Join-Path $PSScriptRoot '../MspAutomation/data/inventory_mapping.json'
+        function Test-MappingLoad([scriptblock]$Edit) {
+            $p = Get-Content -LiteralPath $script:mappingFile -Raw | ConvertFrom-Json -Depth 20
+            & $Edit $p
+            $f = Join-Path ([System.IO.Path]::GetTempPath()) "msp-mapping-$([guid]::NewGuid().ToString('N')).json"
+            try {
+                Set-Content -LiteralPath $f -Value (ConvertTo-Json -InputObject $p -Depth 20) -Encoding utf8
+                InModuleScope MspAutomation -Parameters @{ f = $f } { param($f) Get-MspDataFile -Name inventory -Path $f }
+            }
+            finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    It 'loads the module file, and refuses <why> when it loads' -ForEach @(
+        @{ why = 'another match key'; edit = { param($p) $p.matchKey.ninja = 'id' }; message = '*matchKey*' }
+        @{ why = 'a ConnectWise field the module cannot write'; edit = { param($p) $p.fields[0].cw = 'company' }; message = '*cannot write*' }
+        @{ why = 'a NinjaOne field the list does not carry'; edit = { param($p) $p.fields[0].ninja = 'serialNumber' }; message = '*does not take*' }
+        @{ why = 'a field name twice'; edit = { param($p) $p.fields[1].name = 'name' }; message = '*twice*' }
+        @{ why = 'no fields'; edit = { param($p) $p.fields = @() }; message = '*no fields*' }
+        @{ why = 'no companies'; edit = { param($p) $p.companies = [pscustomobject]@{} }; message = '*no companies*' }
+        @{ why = 'no managed type ids'; edit = { param($p) $p.managedConfigurationTypeIds = @() }; message = '*managedConfigurationTypeIds*' }
+        @{ why = 'no default type'; edit = { param($p) $p.configurationTypes.default = 'x' }; message = '*default type id*' }
+    ) {
+        { Test-MappingLoad { param($p) $null = $p } } | Should -Not -Throw
+        { Test-MappingLoad $edit } | Should -Throw $message
+    }
+}

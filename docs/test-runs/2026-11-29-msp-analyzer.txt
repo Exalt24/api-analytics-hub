@@ -1,0 +1,4 @@
+PSScriptAnalyzer over the MspAutomation module and its Pester files with the repo settings, run on 2026-11-29 on Windows (PowerShell 7.7.0, PSScriptAnalyzer 1.25.0).
+
+pwsh -NoProfile -File msp-powershell/Invoke-Analysis.ps1
+PSScriptAnalyzer 1.25.0: 0 finding(s) over 58 file(s), 0 analyzer retry(ies)

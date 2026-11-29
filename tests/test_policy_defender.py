@@ -123,6 +123,18 @@ def test_an_antivirus_setting_that_is_missing_wrong_of_another_kind_twice_or_a_c
     assert f.status == "weak" and f.detail == "closest policy has: " + defect, f.detail
 
 
+def test_a_boolean_is_not_the_whole_number_one_and_one_is_not_true():
+    policy = catalog_policy("av-1", AV_FAMILY)
+    policy["settings"] = [simple_row("r1", "some_count", True)]
+    world = {"policies": [policy], "configurations": []}
+    f = findings(world, section={"antivirus": {"some_count": 1}})["defender.antivirus"]
+    assert f.status == "weak" and "some_count:True" in f.detail                                 # True == 1 in Python, and the item must not pass on it
+    policy["settings"] = [simple_row("r1", "some_count", 1)]
+    assert findings(world, section={"antivirus": {"some_count": 1}})["defender.antivirus"].status == "ok"      # positive control
+    policy["settings"] = [simple_row("r1", "some_flag", 1)]
+    assert findings(world, section={"antivirus": {"some_flag": True}})["defender.antivirus"].status == "weak"
+
+
 def test_an_antivirus_policy_that_is_not_assigned_is_weak_and_the_closest_candidate_is_named():
     world = defender_good_world()
     worse = catalog_policy("av-0", AV_FAMILY, assigned=False, name="Old AV")

@@ -320,3 +320,26 @@ Describe 'Seeded random logs against the Python oracle' {
         $missing | Should -HaveCount 0 -Because "these were never produced: $($missing -join ', ')"
     }
 }
+
+Describe 'The service level and minutes files' {
+    BeforeAll {
+        function Test-FileLoad([string]$Name, [string]$Json) {
+            $f = Join-Path $script:dir "$([guid]::NewGuid().ToString('N')).json"
+            Set-Content -LiteralPath $f -Value $Json -Encoding utf8
+            InModuleScope MspAutomation -Parameters @{ f = $f; n = $Name } { param($f, $n) Get-MspDataFile -Name $n -Path $f }
+        }
+    }
+    It 'loads a good file, and refuses <why>' -ForEach @(
+        @{ why = 'a version other than 1'; name = 'slo'; json = '{"version":2,"successRateTarget":95,"minAttempts":10,"rollbackSuccessTarget":100,"autoResolveTarget":40}'; message = '*version 1*' }
+        @{ why = 'a target over 100'; name = 'slo'; json = '{"version":1,"successRateTarget":101,"minAttempts":10,"rollbackSuccessTarget":100,"autoResolveTarget":40}'; message = '*successRateTarget*' }
+        @{ why = 'a negative target'; name = 'slo'; json = '{"version":1,"successRateTarget":95,"minAttempts":10,"rollbackSuccessTarget":-1,"autoResolveTarget":40}'; message = '*rollbackSuccessTarget*' }
+        @{ why = 'a target that is a decimal'; name = 'slo'; json = '{"version":1,"successRateTarget":95,"minAttempts":10,"rollbackSuccessTarget":100,"autoResolveTarget":40.5}'; message = '*autoResolveTarget*' }
+        @{ why = 'no minimum number of attempts'; name = 'slo'; json = '{"version":1,"successRateTarget":95,"minAttempts":0,"rollbackSuccessTarget":100,"autoResolveTarget":40}'; message = '*minAttempts*' }
+        @{ why = 'a minutes figure that is negative'; name = 'timesaved'; json = '{"version":1,"assumption":"ASSUMPTION: x","minutesPerAction":{"reset-dns":-1}}'; message = '*minutes for*' }
+        @{ why = 'a minutes figure over a day'; name = 'timesaved'; json = '{"version":1,"assumption":"ASSUMPTION: x","minutesPerAction":{"reset-dns":1441}}'; message = '*minutes for*' }
+    ) {
+        $good = if ($name -eq 'slo') { '{"version":1,"successRateTarget":95,"minAttempts":10,"rollbackSuccessTarget":100,"autoResolveTarget":40}' } else { '{"version":1,"assumption":"ASSUMPTION: x","minutesPerAction":{"reset-dns":3}}' }
+        { Test-FileLoad $name $good } | Should -Not -Throw
+        { Test-FileLoad $name $json } | Should -Throw $message
+    }
+}

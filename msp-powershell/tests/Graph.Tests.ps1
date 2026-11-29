@@ -37,6 +37,10 @@ Describe 'Connect-MspGraph' {
         { Connect-MspGraph -BaseUrl $good -Token $token } | Should -Not -Throw
         { Connect-MspGraph -BaseUrl $url -Token $token } | Should -Throw
     }
+    It 'refuses an empty token' {
+        { Connect-MspGraph -Token (Get-MspTestSecureString -Text 'x') } | Should -Not -Throw
+        { Connect-MspGraph -Token ([securestring]::new()) } | Should -Throw '*empty*'
+    }
     It 'accepts a national cloud host only when it is named, and http to a loopback stand-in' {
         $token = Get-MspTestSecureString -Text 'placeholder-token'
         { Connect-MspGraph -BaseUrl 'https://graph.microsoft.us' -Token $token } | Should -Throw '*AllowedHost*'
@@ -118,5 +122,51 @@ Describe 'Throttling and errors' {
         $message = try { Get-MspGraphUser -Session $script:graph -UserPrincipalName 'user1@acme.example'; '' } catch { $_.Exception.Message }
         $message | Should -BeLike '*403*'
         $message | Should -Not -Match 'insufficient|Authorization_RequestDenied|Bearer'
+    }
+}
+
+Describe 'Paging guards that no stand-in server can trigger' {
+    It 'refuses a next link that is given twice even when every page holds new users' {
+        InModuleScope MspAutomation {
+            $script:calls = 0
+            Mock Invoke-MspGraphRequest {
+                $script:calls++
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = (ConvertTo-Json @{ value = @(@{ id = "u$($script:calls)" }); '@odata.nextLink' = 'http://127.0.0.1:1/v1.0/users?page=same' }) }
+            }
+            { Get-MspGraphCollection -Session ([pscustomobject]@{ BaseUrl = 'http://127.0.0.1:1' }) -Path '/users' } | Should -Throw '*already given*'
+            $script:calls | Should -Be 2
+        }
+    }
+    It 'stops after 1000 pages however many links keep coming' {
+        InModuleScope MspAutomation {
+            $script:calls = 0
+            Mock Invoke-MspGraphRequest {
+                $script:calls++
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = (ConvertTo-Json @{ value = @(@{ id = "u$($script:calls)" }); '@odata.nextLink' = "http://127.0.0.1:1/v1.0/users?page=$($script:calls)" }) }
+            }
+            { Get-MspGraphCollection -Session ([pscustomobject]@{ BaseUrl = 'http://127.0.0.1:1' }) -Path '/users' } | Should -Throw '*after 1000 pages*'
+            $script:calls | Should -Be 1000
+        }
+    }
+    It 'refuses an answer that is not a list and a next link that is not an address' {
+        InModuleScope MspAutomation {
+            Mock Invoke-MspGraphRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{"value": "no"}' } }
+            { Get-MspGraphCollection -Session ([pscustomobject]@{ BaseUrl = 'http://127.0.0.1:1' }) -Path '/users' } | Should -Throw '*not a list*'
+            Mock Invoke-MspGraphRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{"value": [], "@odata.nextLink": 5}' } }
+            { Get-MspGraphCollection -Session ([pscustomobject]@{ BaseUrl = 'http://127.0.0.1:1' }) -Path '/users' } | Should -Throw '*not an address*'
+            Mock Invoke-MspGraphRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{"value": []}' } } -ParameterFilter { $Url }
+            Mock Invoke-MspGraphRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{"value": [{"id": "a"}], "@odata.nextLink": "http://127.0.0.1:1/v1.0/users?x=1"}' } } -ParameterFilter { -not $Url }
+            @(Get-MspGraphCollection -Session ([pscustomobject]@{ BaseUrl = 'http://127.0.0.1:1' }) -Path '/users').Count | Should -Be 1          # positive control
+        }
+    }
+    It 'refuses a query option name that is not letters, so a name from outside cannot add a parameter' {
+        InModuleScope MspAutomation {
+            $token = [securestring]::new()
+            'placeholder'.ToCharArray() | ForEach-Object { $token.AppendChar($_) }
+            $session = [pscustomobject]@{ BaseUrl = 'http://127.0.0.1:1'; Token = $token }
+            Mock Invoke-MspHttp { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{}' } }
+            { Invoke-MspGraphRequest -Session $session -Method GET -Path '/users' -Query @{ '$select' = 'id' } } | Should -Not -Throw
+            { Invoke-MspGraphRequest -Session $session -Method GET -Path '/users' -Query @{ 'a&b' = 'id' } } | Should -Throw '*query option name*'
+        }
     }
 }

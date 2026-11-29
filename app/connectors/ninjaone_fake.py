@@ -60,7 +60,8 @@ class FakeNinjaOne(FakeHTTP):
         self.installs: dict[tuple[int, str], list[dict[str, Any]]] = {}
         self.software: dict[int, list[dict[str, Any]]] = {}
         #: device id -> how an apply job behaves: "install" (installs the APPROVED rows, the default), "fail" (the APPROVED rows end FAILED), "noop" (nothing happens), "install-all" (installs every
-        #: PENDING and APPROVED row, the knob for a job that installs more than the module expected), or "delay:N" (installs the APPROVED rows once N more list reads have been answered).
+        #: PENDING and APPROVED row, the knob for a job that installs more than the module expected), "vanish" (the APPROVED rows leave the pending list and the history never records them) or "delay:N" (installs
+        #: the APPROVED rows once N more list reads have been answered).
         self.apply_mode: dict[int, str] = {}
         self._delayed: dict[tuple[int, str], int] = {}
         #: Every job submitted, as (device id, "os-apply" | "os-scan" | "software-apply" | "software-scan").
@@ -124,7 +125,9 @@ class FakeNinjaOne(FakeHTTP):
         for row in list(rows):
             if row["status"] not in wanted:
                 continue
-            if mode == "fail":
+            if mode == "vanish":
+                rows.remove(row)
+            elif mode == "fail":
                 row["status"], row["installedAt"] = "FAILED", now
                 self.installs.setdefault((did, kind), []).append({**row, "status": "FAILED"})
             else:
