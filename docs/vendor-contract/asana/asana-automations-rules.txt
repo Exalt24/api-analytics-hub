@@ -1,0 +1,65 @@
+URL: https://asana.com/guide/help/premium/rules
+STATUS: 200
+FETCHED: 2026-12-01 (real Chromium, node webread.cjs; the site navigation is cut; kept: the plan lines and the limits)
+
+Custom automation builder
+Editing an automation
+Pausing an automation
+Deleting an automation
+Automation settings
+Transfer ownership of an automation
+Section-based automations
+Trigger combinations and multiple actions
+Updates on misconfigured automations
+Pricing
+Frequently asked questions
+Who can use this feature?
+Starter
+Advanced
+Enterprise
+Enterprise+
+Premium
+Business
+Legacy Enterprise
+
+Visit our pricing page for more information.
+
+Portfolio automations are available on Asana Advanced, Enterprise, and Enterprise+ tiers.
+
+Automations allow you to streamline routine tasks and establish workflows with ease. For an automation to work, you need a trigger that activates the automation and an action that is performed automatically. For example, an automation can be created to automatically assign a task (action) when a due date is set (trigger).
+
+Explore automations for free. Start a free Asana trial today.
+
+Related articles:
+
+
+
+Each automation in Asana has its own unique URL that can be accessed directly through the browser. These URLs are automatically generated when automations are created and remain consistent throughout the automation's lifetime.
+
+Custom automation builder
+
+The custom automation builder is available on Asana Starter, Advanced, Enterprise, and Enterprise+ tiers, as well as legacy tiers Business, and Legacy Enterprise. 
+
+
+You can use the act performed by one automation to trigger another.
+
+The maximum number of automations per project is set at 50, regardless of plan size or tier.
+
+
+Once you update the automation to a correct configuration and save the updates, those warnings will go away.
+
+Pricing
+
+Automations are available across every paid tier in Asana. The custom automation builder is available on Asana Starter, Advanced, Enterprise, and Enterprise+ tiers, as well as legacy tiers Business, and Legacy Enterprise.
+
+A subset of automations are available to customers on the legacy tier Premium:
+
+Move to column/section > Mark complete
+
+
+Asana emails the automation owner the first time a misconfigured automation fails to fire (such as when a referenced column is deleted), and all users with read access can see the automation's status until it's corrected.
+
+How many automations can I add to a single project?
+
+You can add up to 50 automations per project regardless of your plan size or tier, and you can add up to 20 triggers and 20 actions per custom automation.
+

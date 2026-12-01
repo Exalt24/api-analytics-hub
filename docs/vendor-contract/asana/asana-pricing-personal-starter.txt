@@ -1,0 +1,38 @@
+URL: https://asana.com/pricing
+STATUS: 200
+FETCHED: 2026-12-01 (real Chromium, node webread.cjs; the site navigation is cut; kept: the Personal and Starter columns)
+
+Yearly
+Save up to 18%
+Personal
+For one or two people managing personal projects.
+US$0
+Free forever
+Sign up
+Manage tasks and personal to-dos:
+2 users
+Unlimited tasks and projects
+List, board, and calendar views
+Unlimited storage, 100MB max per file
+Status updates
+Time tracking with integrations
+100+ free integrations
+Starter
+For small teams and professionals that need to track their projects progress and hit deadlines.
+US$10.99
+Per user, per month billed annually
+Sign up
+Purchase now
+Asana AI included:
+AI Teammates and Asana Dash
+AI Studio
+Everything in Personal, plus:
+No user seat limits
+Timeline and Gantt views
+Reporting dashboards
+Unlimited automations
+Forms
+Custom templates
+Custom fields
+Unlimited free guests
+Advanced

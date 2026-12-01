@@ -1,0 +1,18 @@
+Asana Rule run, 2026-12-01. The Rule was built by hand in Asana's own builder (Customize, Automations, Add, Start from scratch); Asana has no create endpoint for Rules.
+Rule: "Failure tickets: set Priority High". Trigger: Task is added to this project (all tasks). Action: Change Priority to High (a single select custom field of the project). Published, shown Active.
+Screenshots: 2026-12-01-asana-rule-builder.png (the two steps before publishing), 2026-12-01-asana-rule-created.png ("Rule created", "Active, Automation hasn't run yet"),
+2026-12-01-asana-rule-last-run.png ("Active, Last run just now" after the script below), 2026-12-01-asana-rule-run-history.png (the rule's Activity tab: Workflow runs 1, Automated actions 1,
+AI credits used 0, Completion rate 100%, one Completed run named after the new failure ticket, 1 s, 1 action).
+The script is scripts/asana_rule_check.py (steps below, as it printed them).
+
+1. new failure filed: created, task 1221057514743477; Priority right after the create call: None
+2. read back every second: Priority is 'High' after 2 s; the Rule fired
+   story: added_to_project | Daniel Alexis Cruz | Daniel Alexis Cruz added this task to Daniel's first project
+   story: enum_custom_field_changed | Daniel Alexis Cruz | Asana changed Priority to High
+3. Priority set to Low through the API, then the same failure filed again: commented, task 1221057514743477 (same task: True); read every second for 20 s, Priority ends as 'Low' (the Rule is only for a task added, so it must stay Low)
+result: every step behaved as written
+
+What the Asana pages say about plans (saved in docs/vendor-contract/asana, read 2026-12-01): the custom automation builder "is available on Asana Starter, Advanced, Enterprise, and Enterprise+ tiers" and
+the Personal plan column of the pricing page does not list automations ("Unlimited automations" is under Starter). This account is on the 14 day Advanced trial that started 2026-12-01, which is why
+the builder was open. Whether this Rule keeps running after the trial ends on the free Personal plan was not tested (the trial has 14 days left).
+Seen along the way: the task's activity carried the line "Asana changed Priority to High" (resource subtype enum_custom_field_changed) a moment after the line that the task was added to the project.
