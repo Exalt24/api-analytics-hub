@@ -115,8 +115,8 @@ class AsanaWebhookReceiver:
         return Reply(500 if retry_later else 200)
 
 
-def serve(receiver: AsanaWebhookReceiver, host: str = "127.0.0.1", port: int = 8765):  # pragma: no cover - exercised by the real run and tests/test_orch_webhook_http.py
-    """A threaded standard library HTTP server: POST /hooks/asana/<hook_id>. Returns the server; call serve_forever() and shutdown()."""
+def serve(receiver: Any, host: str = "127.0.0.1", port: int = 8765, prefix: str = "asana"):  # pragma: no cover - exercised by the real run and tests/test_orch_webhook_http.py
+    """A threaded standard library HTTP server: POST /hooks/<prefix>/<hook_id> (prefix asana, or linear for the Linear receiver). Returns the server; call serve_forever() and shutdown()."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     class H(BaseHTTPRequestHandler):
@@ -127,7 +127,7 @@ def serve(receiver: AsanaWebhookReceiver, host: str = "127.0.0.1", port: int = 8
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(min(length, MAX_BODY + 1)) if length else b""
             parts = self.path.split("?")[0].strip("/").split("/")
-            if len(parts) != 3 or parts[:2] != ["hooks", "asana"]:
+            if len(parts) != 3 or parts[:2] != ["hooks", prefix]:
                 reply = Reply(404)
             else:
                 reply = receiver.handle(parts[2], dict(self.headers.items()), body)

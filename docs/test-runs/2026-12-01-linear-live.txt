@@ -1,0 +1,28 @@
+Linear live run, 2026-12-01, scripts/linear_live_check.py against a free Linear workspace of my own (created for this run with a free sign up, no card; the team key is ORC). The workspace is not
+any client's: the run printed its url key in step 1 and it is the lab workspace's. A personal API key with full access (the API settings page offers full access or chosen permissions) was used; it is
+not in this record, and neither is the webhook's signing secret. The receiver ran on this PC behind a Cloudflare quick tunnel for the length of the run; the webhook was deleted at the end (step 10).
+Screenshot of the team's issues afterwards: 2026-12-01-linear-live-issues.png (the one issue the run made, with its fp- label, and Linear's four welcome issues).
+
+The record below is the second full run. The first run created issue ORC-5 and stopped at step 8 because this PC's resolver did not yet know the new tunnel name (it deleted the webhook as it
+exited); ORC-5 was deleted by hand so that step 3 of this run starts from nothing. Linear's own delivery of the signed events was not affected: it reached the receiver in step 5 in both runs.
+
+1. authenticated; workspace url key 'dac-orchestration-lab', team ORC found: True
+   rate limit headers after the first calls: complexity remaining 2999990, requests remaining 2493
+2. webhook created in 0.3 s (no handshake: the signing secret of 32 characters was chosen here and given to webhookCreate)
+3. first failure: created, issue ORC-6, state 'Backlog', issues carrying the fingerprint label: 1
+4. same failure again: commented, occurrences 2, issues carrying the label: 1
+5. the issue was moved to 'Done' through the API; the signed webhook event reached the receiver and the ledger recorded it closed after 1 s (events handled 2, dead 0)
+6. the failure came back: reopened, issue ORC-6 is now in 'Todo' (unstarted)
+7. ledger lost: commented, ref is the same issue: True, issues carrying the label: 1
+8. to the public address: wrong signature answered 401, a correctly signed body ten minutes old answered 401, a correctly signed fresh body answered 200 and the same delivery id again 200
+9. audit chain of the receiver's ledger: intact (12 rows; refused bad signature 1, refused stale 1, duplicate 1)
+10. webhook 78a3e37f-83f3-4eb5-84a9-ad6d212f5b46 deleted
+result: every step behaved as written
+
+What the three real deliveries looked like (read back from the receiver's ledger after the run; none was edited): each carried `action`, `type` "Issue", `actor`, `data` (with `stateId` and a `state`
+object holding `id`, `name`, `type`), `url`, `createdAt`, `organizationId`, `webhookId` and `webhookTimestamp`; an `update` also carried `updatedFrom` (here `completedAt`, `sortOrder`, `stateId`,
+`updatedAt`). Linear's `create` event (state type backlog) was verified and handled (and ignored by the handler, which acts on updates and removals); the update that closed the issue (state type
+completed) and the update that reopened it (state type unstarted) each reached the receiver about a tenth of a second after their `webhookTimestamp`. No delivery needed a retry (attempts 0, dead 0), so
+Linear's 1 minute, 1 hour and 6 hour retry schedule was not seen. The check posts in step 8 are the fourth and later rows: the wrong signature never reached the handler, the old body was refused as stale
+(its signature was right), and the repeated delivery id was answered 200 and handled once.
+Rate limit headers were read on every answer; 2,493 of the 2,500 requests an hour were left after step 1, and the limit was not approached.

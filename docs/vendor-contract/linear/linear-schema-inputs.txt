@@ -1,0 +1,116 @@
+URL: https://api.linear.app/graphql (introspection; Linear's getting started page says it "supports introspection so you can query the whole schema")
+FETCHED: 2026-12-01 (a personal API key, query __type; only the inputs the orchestration code uses; descriptions cut to 140 characters)
+
+## IssueCreateInput
+  id: String | The identifier in UUID v4 format. If none is provided, the backend will generate one.
+  title: String | The title shown in issue lists and at the top of the issue. Required unless templateId is provided; when supplied with a template, it replac
+  description: String | The issue’s description in Markdown. Use it for the context, requirements, and links that do not belong in the title. When creating from a t
+  assigneeId: String | The UUID of the user responsible for the issue. Omit it to use the template’s assignee, if any, or pass null to leave that default unset. Te
+  delegateId: String | The UUID of an agent user to delegate work to. Delegation can start an agent session on the issue and requires permission to invoke that age
+  parentId: String | The UUID or identifier of an existing parent issue, such as ENG-123. Setting this makes the new issue a sub-issue; the parent can belong to 
+  priority: Int | The priority of the issue. 0 = No priority, 1 = Urgent, 2 = High, 3 = Medium, 4 = Low.
+  estimate: Int | The numeric estimate, from 0 to 64. Linear maps it to the nearest value in the team’s configured scale; use numeric values even for T-shirt 
+  subscriberIds: [String!] | The UUIDs of users to subscribe to issue updates. Linear may also subscribe people involved in the issue, such as its assignee and users men
+  labelIds: [String!] | The UUIDs of labels to apply. Labels must be available to the issue’s team, and a single-select group can contribute at most one label. When
+  teamId: String! | UUID of the team that will own the issue.
+  cycleId: String | The UUID of a cycle in the issue’s team. When a cycle is supplied without a status, the issue starts in the team’s default unstarted status.
+  projectId: String | UUID or identifier of the project, such as P-LIN-123. The project must include the issue’s team. If omitted for a sub-issue, the parent’s pr
+  projectMilestoneId: String | The UUID of a milestone in the project supplied in projectId. A milestone cannot be assigned without its project.
+  lastAppliedTemplateId: String | UUID of the template to record as last applied. Use templateId to apply its values.
+  stateId: String | UUID of a status in the issue’s team. Defaults to the team’s initial status, or an unstarted status when cycleId is set.
+  referenceCommentId: String | The UUID of a comment whose issue should be linked to the new issue. If the comment belongs to an issue, Linear creates a related-issue rela
+  sourceCommentId: String | The UUID of the comment from which this issue was created. Records the source comment on the issue; use referenceCommentId to also link to t
+  sortOrder: Float | Position in manually sorted lists. Lower values appear first. Set preserveSortOrderOnCreate to keep this position.
+  prioritySortOrder: Float | Position among issues with the same priority. Lower values appear first.
+  subIssueSortOrder: Float | The position among the parent’s direct sub-issues, with lower values first. Requires parentId. If omitted, the new sub-issue is placed last;
+  dueDate: TimelessDate | Due date in YYYY-MM-DD format, without a time or time zone.
+  createAsUser: String | Display name credited with creating the issue. Available only to OAuth applications using actor=app.
+  displayIconUrl: String | Avatar URL for createAsUser. Requires createAsUser and an OAuth application using actor=app.
+  preserveSortOrderOnCreate: Boolean | Keep the supplied sortOrder instead of placing the issue first in its status. Defaults to false.
+  createdAt: DateTime | Creation time for imported issues. Must be in the past. Defaults to the current time.
+  templateId: String | The UUID of an issue template to use. Linear applies its defaults and creates any sub-issues it defines, returning the root issue. Supplied 
+  completedAt: DateTime | Completion time for an imported issue. Requires createdAt and a completed status; must be in the past and not before createdAt.
+  slaType: SLADayCountType | The SLA day count type for the issue. Whether SLA should be business days only or calendar days (default).
+  useDefaultTemplate: Boolean | Whether to apply the team’s default template. Linear selects the member or non-member default based on your team membership; if no matching 
+  releaseIds: [String!] | The UUIDs of releases to associate with the new issue. Requires release management to be available in the workspace; the releases must exist
+
+## IssueUpdateInput
+  title: String | The replacement issue title. Omit to keep the current title; an empty string or null is not accepted.
+  description: String | The replacement issue description in Markdown. Send an empty string to clear it, or omit this field to keep the current description. Null al
+  assigneeId: String | UUID of the new assignee. Null unassigns the issue.
+  delegateId: String | The UUID of the agent to delegate work to. Changing the delegate can start an agent session; pass null to remove the delegate, or omit this 
+  parentId: String | The UUID or identifier of the new parent issue, such as ENG-123. Pass null to make this a top-level issue, or omit it to keep the current pa
+  priority: Int | The priority of the issue. 0 = No priority, 1 = Urgent, 2 = High, 3 = Medium, 4 = Low.
+  estimate: Int | The numeric estimate, from 0 to 64, mapped to the nearest value in the team’s configured scale. Zero is accepted only when the team allows i
+  subscriberIds: [String!] | The complete replacement list of subscriber UUIDs. An empty list removes the current subscribers; omitting the field keeps them. Assignee, d
+  labelIds: [String!] | Replacement list of label UUIDs. An empty list removes all labels. Cannot be combined with addedLabelIds or removedLabelIds.
+  addedLabelIds: [String!] | Label UUIDs to add without replacing the full list. Cannot be combined with labelIds.
+  removedLabelIds: [String!] | Label UUIDs to remove without replacing the full list. Cannot be combined with labelIds.
+  releaseIds: [String!] | Replacement list of release UUIDs. An empty list removes all release links. Cannot be combined with addedReleaseIds or removedReleaseIds.
+  addedReleaseIds: [String!] | Release UUIDs to add without replacing the full list. Cannot be combined with releaseIds.
+  removedReleaseIds: [String!] | Release UUIDs to remove without replacing the full list. Cannot be combined with releaseIds.
+  teamId: String | The UUID of the destination team. Moving an issue gives it a new team identifier and maps team-specific values, such as status and labels, t
+  cycleId: String | UUID of a cycle in the issue’s team. Null removes the cycle, subject to the team’s automatic cycle assignment settings.
+  projectId: String | UUID or identifier of a project that includes the issue’s team. Null removes the project and milestone.
+  projectMilestoneId: String | UUID of a milestone in the issue’s project. Null removes the milestone.
+  lastAppliedTemplateId: String | UUID of the template to record as last applied. Does not apply template values. Pass null to clear the recorded template, or omit to keep it
+  stateId: String | UUID of a status in the issue’s team. A status change updates lifecycle times and may change cycle membership. Moving to the reserved duplic
+  sortOrder: Float | Position in manually sorted lists. Lower values appear first.
+  prioritySortOrder: Float | Position among issues with the same priority. Lower values appear first.
+  subIssueSortOrder: Float | Position among the parent’s sub-issues. Lower values appear first.
+  dueDate: TimelessDate | Due date in YYYY-MM-DD format, without a time or time zone. Null clears it.
+  inheritsSharedAccess: Boolean | Whether people with shared access to the parent also receive access to this issue. Setting true requires a parent issue. Omit this field to 
+  trashed: Boolean | The trash marker for an already archived issue. Set true to mark it as trashed, or null to remove that marker while keeping it archived. Use
+  snoozedUntilAt: DateTime | The time until which to hide the issue from triage. Pass null to clear the snooze. Linear records the acting user as snoozedBy when a snooze
+  snoozedById: String | The UUID of the user recorded as snoozing the issue. For API requests, Linear sets this from the acting user when snoozedUntilAt changes; yo
+  slaType: SLADayCountType | How to count time for the issue’s SLA: all for calendar days, or onlyBusinessDays for the team’s working days. Omit it to keep the current s
+  autoClosedByParentClosing: Boolean | Record that this status change was caused by closing the parent issue. Requires stateId.
+
+## CommentCreateInput
+  id: String | The identifier in UUID v4 format. If none is provided, the backend will generate one.
+  body: String | The comment’s message in Markdown. Required for public API creation. User mentions are processed when the comment is saved and can notify or
+  issueId: String | The issue to associate the comment with. Can be a UUID or issue identifier (e.g., 'LIN-123').
+  projectUpdateId: String | The UUID of the project update to discuss. An update has one root discussion thread; use its root comment as parentId when adding a reply to
+  initiativeUpdateId: String | The UUID of the initiative update to discuss. An update has one root discussion thread; use its root comment as parentId when adding a reply
+  postId: String | The UUID of the post to discuss. A post has one root discussion thread; use its root comment as parentId when adding a reply.
+  documentContentId: String | The UUID of the DocumentContent to discuss, such as a document’s content or an issue description. Supply this instead of another parent reso
+  projectId: String | The project to associate the comment with. Can be a UUID or project identifier (e.g., 'P-LIN-123').
+  initiativeId: String | The initiative to associate the comment with. Can be a UUID or initiative identifier (e.g., 'I-12').
+  parentId: String | The UUID of the thread’s root comment when creating a reply. Use the root even when replying to another reply, and supply the same parent re
+  createAsUser: String | Display name credited with creating the comment. Available only to OAuth applications using actor=app.
+  displayIconUrl: String | Avatar URL for createAsUser. Requires createAsUser and an OAuth application using actor=app.
+  createdAt: DateTime | Creation time for imported comments. Must be in the past. Defaults to the current time.
+  doNotSubscribeToIssue: Boolean | Skip automatically subscribing the author to the issue. Defaults to false.
+  createOnSyncedSlackThread: Boolean | Whether to add the comment as a reply to the issue’s oldest synced Slack thread, so the reply participates in that sync. Requires an issue w
+  quotedText: String | The text that this comment references. Only defined for inline comments.
+
+## IssueLabelCreateInput
+  id: String | The identifier in UUID v4 format. If none is provided, the backend will generate one.
+  name: String! | Label name, from 1 to 80 characters. Emoji are not allowed.
+  description: String | Description of the label’s purpose, up to 255 characters.
+  color: String | Hex color, such as #EB5757. Defaults to the parent group's color, or #4EA7FC without a parent. Null is not accepted.
+  parentId: String | UUID of an existing label group. Groups cannot be nested inside other groups.
+  isGroup: Boolean | Create a group to hold child labels. Groups cannot be applied directly. Defaults to false.
+  retiredAt: DateTime | Retirement time. Set to create a retired label; omit or pass null for an active label.
+  groupType: LabelGroupType | The selection mode of the label group. Defaults to singleSelect for groups and null for regular labels.
+  teamId: String | UUID of the team whose issues can use the label. Omit for a workspace label.
+
+## WebhookCreateInput
+  label: String | Display label, up to 64 characters. Must not contain a URL.
+  id: String | The identifier in UUID v4 format. If none is provided, the backend will generate one.
+  enabled: Boolean | Whether matching events are delivered. Defaults to true on create.
+  secret: String | Signing secret, up to 256 characters. A secret is generated when omitted on create.
+  url: String! | Public HTTPS endpoint that receives webhook POST requests, up to 1,000 characters.
+  resourceTypes: [String!]! | Event streams to subscribe to. Accepted values are Attachment, AuditEntry, Comment, Customer, CustomerNeed, Cycle, Document, Initiative, Ini
+  teamId: String | UUID of the team whose events to deliver. Required unless allPublicTeams is true.
+  allPublicTeams: Boolean | Receive events from every public team, including teams created later. If true, teamId is ignored.
+
+## workflow states of a new team (name, type)
+  Todo (unstarted)
+  Backlog (backlog)
+  Duplicate (duplicate)
+  Canceled (canceled)
+  Done (completed)
+  In Progress (started)
+
+## mutations present: commentCreate, issueArchive, issueCreate, issueDelete, issueLabelCreate, issueUpdate, webhookCreate, webhookDelete, webhookRotateSecret

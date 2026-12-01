@@ -46,9 +46,14 @@ def error_messages(response: httpx.Response) -> list[str]:
 
 
 def send(client: httpx.Client, method: str, url: str, *, sleep: Callable[[float], None] = time.sleep, max_retries: int = 4, max_wait: float = 60.0,
-         default_wait: float = 1.0, backoff: float = 0.5, **kwargs: Any) -> httpx.Response:
-    """The first answer worth keeping (any 2xx, or a 3xx the caller handles). Raises a typed error for anything else."""
+         default_wait: float = 1.0, backoff: float = 0.5, idempotent: bool = False, rate_limited: Callable[[httpx.Response], bool] | None = None, **kwargs: Any) -> httpx.Response:
+    """The first answer worth keeping (any 2xx, or a 3xx the caller handles). Raises a typed error for anything else.
+
+    `idempotent=True` says this POST is safe to send twice (a GraphQL query, which Linear sends over POST): it is then retried like a GET. `rate_limited` lets a vendor that signals its limit in
+    the body (Linear's RATELIMITED error code) be treated like a 429, whatever the status.
+    """
     method = method.upper()
+    allowed = IDEMPOTENT | {method} if idempotent else IDEMPOTENT
     attempt = 0
     while True:
         attempt += 1
@@ -56,16 +61,17 @@ def send(client: httpx.Client, method: str, url: str, *, sleep: Callable[[float]
         try:
             response = client.request(method, url, **kwargs)
         except httpx.TransportError as exc:
-            if method not in IDEMPOTENT:
+            if method not in allowed:
                 raise OutcomeUnknown("%s %s got no answer (%s); it may have been applied" % (method, url, type(exc).__name__)) from exc
             if last:
                 raise ApiError(0, ["transport failure: %s" % type(exc).__name__], retryable=True) from exc
             sleep(backoff * 2 ** (attempt - 1))
             continue
         status = response.status_code
-        if 200 <= status < 300:
+        limited = status == 429 or (rate_limited is not None and rate_limited(response))
+        if 200 <= status < 300 and not limited:
             return response
-        if status == 429:
+        if limited:
             wait = parse_retry_after(response.headers.get("Retry-After"), default_wait)
             if wait > max_wait or last:
                 raise RateLimitedError(wait, error_messages(response))
@@ -74,10 +80,10 @@ def send(client: httpx.Client, method: str, url: str, *, sleep: Callable[[float]
         if status in (401, 403):
             raise AuthError(status, error_messages(response))
         if status >= 500:
-            if method not in IDEMPOTENT:
+            if method not in allowed:
                 raise OutcomeUnknown("%s %s answered %d; it may have been applied" % (method, url, status))
             if last:
                 raise ApiError(status, error_messages(response), retryable=True)
             sleep(backoff * 2 ** (attempt - 1))
             continue
-        raise ApiError(status, error_messages(response))
+        raise ApiError(status, error_messages(response), body=response.text[:2000])

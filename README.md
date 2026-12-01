@@ -25,6 +25,7 @@ There are sixteen connectors. **Shopify Admin GraphQL** is verified against a re
 | A fulfilment partner's order API (outbound) | a stand-in server ([contract](docs/fulfillment.md)) |
 | n8n | a real n8n 2.44.6 container, seven runs read node by node |
 | Asana (tasks, comments, webhooks) | a real free Asana account for the client, the webhook handshake and the failure to ticket flow ([orchestration](docs/orchestration.md)) |
+| Linear (issues, comments, labels, webhooks) | a real free Linear workspace for the client, the failure to ticket flow and signed webhook deliveries ([orchestration](docs/orchestration.md#the-linear-integration)) |
 | Azure DevOps (Boards work items, approvals, build timeline) | a stand-in server only: written from Microsoft's saved pages, no organization was made ([orchestration](docs/orchestration.md#what-ran-for-real-and-what-did-not)) |
 
 The dashboard front end is on Vercel (https://analytics-hub-pi.vercel.app).
@@ -113,11 +114,11 @@ Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](
 
 ---
 
-## Orchestration: Asana, Azure DevOps, approval gates and a spend throttle
+## Orchestration: Asana, Linear, Azure DevOps, approval gates and a spend throttle
 
-`app/orchestration/` turns a pipeline failure log into one deduplicated Asana task or Azure DevOps Boards work item (a repeat comments, a closed ticket is reopened, a lost answer never becomes a second ticket), receives Asana webhooks (the `X-Hook-Secret` handshake, `X-Hook-Signature` checked over the raw body, one claim per event, a dead letter and a hash chained audit trail), holds a release behind an Azure DevOps Environment approval and audits that the requester cannot approve their own run, blocks a run whose measured numbers drifted, and decides allow, cap or pause for an agent budget from an Azure Cost Management style export.
+`app/orchestration/` turns a pipeline failure log into one deduplicated Asana task, Linear issue or Azure DevOps Boards work item (a repeat comments, a closed ticket is reopened, a lost answer never becomes a second ticket), receives Asana webhooks (the `X-Hook-Secret` handshake, `X-Hook-Signature` checked over the raw body, one claim per event, a dead letter and a hash chained audit trail) and Linear webhooks (`Linear-Signature` over the raw body and a one minute timestamp window), holds a release behind an Azure DevOps Environment approval and audits that the requester cannot approve their own run, blocks a run whose measured numbers drifted, and decides allow, cap or pause for an agent budget from an Azure Cost Management style export.
 
-**What was real:** the Asana client, a real webhook handshake and signed event, and the whole failure to ticket flow ran against a free Asana account ([run](docs/test-runs/2026-12-01-asana-live.txt)). **What was not:** a free Azure DevOps organization could not be made because the sign up asks for an Azure subscription, so the Azure DevOps client and `devops/azure-pipelines.yml` ran only against a stand-in server and a schema check; the spend throttle read a generated export, and no Azure subscription is held. 1,313 tests and 97 deliberate breakages, each caught: [docs/orchestration.md](docs/orchestration.md), [sources](docs/ORCHESTRATION_SOURCES.md), [Not tested](docs/orchestration.md#not-tested).
+**What was real:** the Asana client, a real webhook handshake and signed event, and the whole failure to ticket flow ran against a free Asana account ([run](docs/test-runs/2026-12-01-asana-live.txt)), an Asana Rule fired on a ticket the flow added ([run](docs/test-runs/2026-12-01-asana-rule.txt)), and the Linear client, three signed webhook deliveries and the same flow ran against a free Linear workspace ([run](docs/test-runs/2026-12-01-linear-live.txt)). **What was not:** a free Azure DevOps organization could not be made because the sign up asks for an Azure subscription, so the Azure DevOps client and `devops/azure-pipelines.yml` ran only against a stand-in server and a schema check; the spend throttle read a generated export, and no Azure subscription is held. 1,650 tests and 143 deliberate breakages, each caught: [docs/orchestration.md](docs/orchestration.md), [sources](docs/ORCHESTRATION_SOURCES.md), [Not tested](docs/orchestration.md#not-tested).
 
 ---
 

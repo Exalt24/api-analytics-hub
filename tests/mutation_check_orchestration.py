@@ -28,8 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 O = ROOT / "app" / "orchestration"
 HTTP, ASANA, ADO, LEDGER, WEBHOOK = O / "http.py", O / "asana.py", O / "ado.py", O / "ledger.py", O / "webhook.py"
 FLOW, SPEND, GATES, REPORT, RESOLUTION = O / "failure_ticket.py", O / "spend.py", O / "gates.py", O / "pipeline_report.py", O / "resolution.py"
+LINEAR, LWEB = O / "linear.py", O / "linear_webhook.py"
 T = "tests/test_orch_"
 CLIENT, HOOK, TICKET, SPENDT, ADOT, SCRIPTS = (T + "asana_client.py", T + "webhook.py", T + "failure_ticket.py", T + "spend.py", T + "ado_client.py", T + "scripts.py")
+LCLIENT, LHOOK, LFLOW = T + "linear_client.py", T + "linear_webhook.py", T + "linear_flow.py"
 BASELINE_TIMEOUT_SECONDS = 400
 MUTANT_TIMEOUT_SECONDS = 300
 
@@ -49,9 +51,9 @@ MUTATIONS = [
     ("no default wait when Retry-After is missing", HTTP, "default_wait: float = 1.0", "default_wait: float = 0.0", [CLIENT], ["documented_default"], "an unannounced 429 would be hammered"),
     ("a wait past the cap is slept", HTTP, "if wait > max_wait or last:", "if last:", [CLIENT], ["longer_than_the_cap"], "one caller could hold a worker for minutes"),
     ("retry budget ignored", HTTP, "last = attempt > max_retries", "last = False", [CLIENT], ["retries_run_out", "never_exceeds_its_budget"], "a dead vendor would be retried for ever"),
-    ("create resent after a 5xx", HTTP, 'if method not in IDEMPOTENT:\n                raise OutcomeUnknown("%s %s answered', 'if False:\n                raise OutcomeUnknown("%s %s answered', [CLIENT],
+    ("create resent after a 5xx", HTTP, 'if method not in allowed:\n                raise OutcomeUnknown("%s %s answered', 'if False:\n                raise OutcomeUnknown("%s %s answered', [CLIENT],
      ["not_resent_after_a_5xx", "never_resends_a_post"], "a lost answer would become two tickets"),
-    ("create resent after a dropped connection", HTTP, 'if method not in IDEMPOTENT:\n                raise OutcomeUnknown("%s %s got no answer', 'if False:\n                raise OutcomeUnknown("%s %s got no answer', [CLIENT],
+    ("create resent after a dropped connection", HTTP, 'if method not in allowed:\n                raise OutcomeUnknown("%s %s got no answer', 'if False:\n                raise OutcomeUnknown("%s %s got no answer', [CLIENT],
      ["answer_was_lost", "never_resends_a_post"], "a lost answer would become two tickets"),
     ("401 is not an auth error", HTTP, "if status in (401, 403):", "if status in (403,):", [CLIENT], ["wrong_token_is_an_auth_error"], "a revoked token would look like a bad request"),
     ("read backoff is not doubled", HTTP, "sleep(backoff * 2 ** (attempt - 1))", "sleep(backoff)", [CLIENT], ["dropped_read_is_retried"], "a struggling vendor would be hit at a steady rate"),
@@ -152,6 +154,55 @@ MUTATIONS = [
     ("self approval allowed when unset", GATES, 'if settings.get("requesterCannotBeApprover") is not True:', 'if settings.get("requesterCannotBeApprover") is False:', [ADOT], ["each_thing_a_human_gate_needs"], "an unset flag would pass"),
     ("no timeout passes", GATES, 'if not isinstance(c.get("timeout"), int) or c["timeout"] <= 0:', "if False:", [ADOT], ["each_thing_a_human_gate_needs"], "an unanswered request would wait for ever"),
     ("no approvers passes", GATES, 'if not settings.get("approvers"):', "if False:", [ADOT], ["each_thing_a_human_gate_needs"], "a gate nobody can open"),
+    # -- the shared request loop, as the Linear client uses it
+    ("a query is not retried like a read", HTTP, "allowed = IDEMPOTENT | {method} if idempotent else IDEMPOTENT", "allowed = IDEMPOTENT", [LCLIENT], ["5xx_on_a_create", "dropped_query"], "a dropped GraphQL query would not be retried"),
+    ("a body that says rate limited is not one", HTTP, "limited = status == 429 or (rate_limited is not None and rate_limited(response))", "limited = status == 429", [LCLIENT], ["ratelimited_code_in_the_body"], "Linear's RATELIMITED code would be an error, not a wait"),
+    ("a limited 2xx is returned as an answer", HTTP, "if 200 <= status < 300 and not limited:", "if 200 <= status < 300:", [LCLIENT], ["ratelimited_code_in_the_body"], "a RATELIMITED body with status 200 would be read as data"),
+    ("the answer's body is dropped from an error", HTTP, "raise ApiError(status, error_messages(response), body=response.text[:2000])", "raise ApiError(status, error_messages(response))", [LCLIENT], ["schema_error_carries"], "the error codes of a 400 would be lost"),
+    # -- the Linear client and sink
+    ("key sent as a bearer", LINEAR, 'headers={"Authorization": api_key,', 'headers={"Authorization": "Bearer " + api_key,', [LCLIENT], ["key_is_sent_as_it_is"], "Linear answers a Bearer personal key with a 400"),
+    ("a bearer key is accepted", LINEAR, 'if api_key.lower().startswith("bearer "):', "if False:", [LCLIENT], ["already_says_bearer"], "the mistake would reach the API instead of the caller"),
+    ("errors in a 200 body are ignored", LINEAR, "        if messages:\n            if any(c in", "        if False:\n            if any(c in", [LCLIENT], ["does_not_exist_is_an_error"], "a missing issue answers 200 with errors"),
+    ("not found is not recognised", LINEAR, 'm.startswith("Entity not found")', 'm.startswith("Entity gone")', [LCLIENT], ["does_not_exist_is_an_error"], "a deleted issue could not be told from another failure"),
+    ("4xx error codes dropped", LINEAR, "if 400 <= exc.status < 500 and codes:", "if False:", [LCLIENT], ["schema_error_carries"], "the vendor's error code would be lost"),
+    ("success flag not read", LINEAR, 'result.get("success") is not True', 'result.get("success") is None', [LCLIENT], ["does_not_report_success"], "a refused mutation would look done"),
+    ("RATELIMITED not recognised", LINEAR, 'return "RATELIMITED" in codes', "return False", [LCLIENT], ["ratelimited_code_in_the_body"], "the limit would be an error, not a wait"),
+    ("a query is not marked safe to resend", LINEAR, "return self.gql(VIEWER, idempotent=True)[\"viewer\"]", "return self.gql(VIEWER)[\"viewer\"]", [LCLIENT], ["5xx_on_a_create_is_outcome_unknown_and_on_a_query"], "a query hit by a 5xx would fail instead of retrying"),
+    ("a state change is not resent after a dropped answer", LINEAR, '{"id": issue_id, "input": fields}, idempotent=True)', '{"id": issue_id, "input": fields})', [LCLIENT], ["dropped_query_is_retried"], "a reopen would fail on a blip"),
+    ("an issue create is resent", LINEAR, 'self.gql(CREATE_ISSUE, {"input": issue_input})', 'self.gql(CREATE_ISSUE, {"input": issue_input}, idempotent=True)', [LCLIENT], ["create_whose_answer_was_lost"], "a lost answer would become two issues"),
+    ("a comment is resent", LINEAR, 'self.gql(CREATE_COMMENT, {"input": {"issueId": issue_id, "body": body}})', 'self.gql(CREATE_COMMENT, {"input": {"issueId": issue_id, "body": body}}, idempotent=True)', [LCLIENT], ["comment_whose_answer_was_lost"], "a lost answer would become two comments"),
+    ("a spent budget is not waited for", LINEAR, "            if remaining > 0:\n                continue", "            if True:\n                continue", [LCLIENT], ["spent_budget_in_the_headers"], "the client would run into the 429 it was warned about"),
+    ("a reset past the cap is slept", LINEAR, "if wait > self._max_wait:", "if False:", [LCLIENT], ["later_than_the_cap"], "one caller could hold a worker for an hour"),
+    ("a reset in the past is waited for", LINEAR, "            if wait <= 0:", "            if False:", [LCLIENT], ["reset_in_the_past"], "a negative sleep or a pointless wait"),
+    ("the reset header is not read", LINEAR, '"x-ratelimit-requests-reset"', '"x-ratelimit-requests-resets"', [LCLIENT], ["spent_budget_in_the_headers", "later_than_the_cap"], "the budget would never be known"),
+    ("a page of 250 issues is asked for", LINEAR, "issues(first: 50, after: $after,", "issues(first: 250, after: $after,", [LCLIENT], ["documented_default"], "the complexity of the query would multiply by five"),
+    ("the cursor is not passed back", LINEAR, 'after = info["endCursor"]', "after = None", [LCLIENT], ["label_search_is_paged", "never_ends"], "the first page would be read again and again"),
+    ("the page guard is removed", LINEAR, "for _ in range(MAX_PAGES):\n            page = self.gql(FIND_ISSUES", "while True:\n            page = self.gql(FIND_ISSUES", [LCLIENT], ["never_ends"], "a cursor that never ends would loop for ever"),
+    ("closed means completed only", LINEAR, 'CLOSED_TYPES = ("completed", "canceled")', 'CLOSED_TYPES = ("completed",)', [LFLOW, LCLIENT], ["closed_or_canceled_issue", "finds_a_ticket_by_its_label"], "a canceled issue would be left canceled"),
+    ("reopen goes to backlog first", LINEAR, 'REOPEN_TYPES = ("unstarted", "started", "backlog")', 'REOPEN_TYPES = ("backlog", "started", "unstarted")', [LCLIENT], ["first_unstarted_status"], "a reopened failure would sit in the backlog"),
+    ("the states are read every time", LINEAR, "if self._reopen_state is None:", "if True:", [LCLIENT], ["states_are_read_once"], "every reopen would cost a query"),
+    ("a label is made on every create", LINEAR, "return found if found is not None else self.client.create_label(self.team_id, tag, self.label_color)", "return self.client.create_label(self.team_id, tag, self.label_color)", [LCLIENT], ["label_is_made_once"], "the second failure would be refused as a duplicate label"),
+    ("the label is not the fingerprint tag", LINEAR, 'return "fp-" + fingerprint', 'return "x-" + fingerprint', [LFLOW], ["fingerprint_label"], "the issue could not be found again by its fingerprint"),
+    ("the webhook secret is not sent", LINEAR, '"teamId": team_id, "secret": secret,', '"teamId": team_id,', [LCLIENT], ["secret_we_chose"], "Linear would generate a secret the receiver does not know"),
+    # -- the Linear webhook receiver
+    ("signature not checked", LWEB, "if not signature or not hmac.compare_digest(sign(secret, body), signature.lower()):", "if False:", [LHOOK], ["no_signature_or_a_wrong_one", "seeded_worlds"], "a forged delivery would reach the handler"),
+    ("signature over a reserialised body", LWEB, "hmac.compare_digest(sign(secret, body), signature.lower())", 'hmac.compare_digest(sign(secret, json.dumps(json.loads(body.decode("utf-8"))).encode("utf-8")), signature.lower())', [LHOOK], ["raw_bytes"], "a real delivery's bytes would not verify"),
+    ("an upper case hex signature is refused", LWEB, "hmac.compare_digest(sign(secret, body), signature.lower())", "hmac.compare_digest(sign(secret, body), signature)", [LHOOK], ["upper_case_hex"], "hex has two spellings"),
+    ("the minute edge is outside", LWEB, "if skew > self.max_skew_ms:", "if skew >= self.max_skew_ms:", [LHOOK], ["timestamp_window"], "a delivery exactly a minute old is inside it"),
+    ("no freshness window", LWEB, "if skew > self.max_skew_ms:", "if False:", [LHOOK], ["timestamp_window", "seeded_worlds"], "a recorded delivery could be replayed for ever"),
+    ("only an old body is stale", LWEB, "skew = abs(self.clock() * 1000.0 - stamp)", "skew = self.clock() * 1000.0 - stamp", [LHOOK], ["timestamp_window", "seeded_worlds"], "a body dated in the future would pass"),
+    ("a bool counts as a timestamp", LWEB, "if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):", "if not isinstance(stamp, (int, float)):", [LHOOK], ["no_numeric_timestamp"], "True would be read as 1"),
+    ("a delivery with no id is keyed by nothing", LWEB, '"linear:" + (delivery_id.strip() if delivery_id and delivery_id.strip() else hashlib.sha256(body).hexdigest())', '"linear:" + (delivery_id.strip() if delivery_id else "none")', [LHOOK], ["keyed_by_its_body"], "two different bodies would be one delivery"),
+    ("a repeated delivery is handled again", LWEB, 'if claim == "duplicate":', "if False:", [LHOOK], ["sent_again_with_the_same_id", "seeded_worlds"], "Linear retries and the effect would be repeated"),
+    ("a failed handler is answered 200", LWEB, 'return Reply(500 if status == "failed" else 200)', "return Reply(200)", [LHOOK], ["failing_handler_is_answered_500", "keeps_failing"], "Linear would not retry an event that failed"),
+    ("a dead letter is answered 500", LWEB, 'return Reply(500 if status == "failed" else 200)', "return Reply(500)", [LHOOK], ["keeps_failing"], "Linear would retry a dead event"),
+    ("a retired hook is not answered 410", LWEB, 'if hook["state"] == "retired":', "if False:", [LHOOK], ["unknown_hook_a_retired"], "a retired webhook would stay alive"),
+    ("the body size cap is removed", LWEB, "if len(body) > MAX_BODY:", "if False:", [LHOOK], ["unknown_hook_a_retired"], "an unbounded body would be read and hashed"),
+    ("closed means completed only, for events", LWEB, 'closed_types: tuple[str, ...] = ("completed", "canceled")', 'closed_types: tuple[str, ...] = ("completed",)', [LHOOK], ["marks_the_ledger_closed_or_open"], "a canceled issue would stay open in the ledger"),
+    ("a removed issue is not forgotten", LWEB, 'if event["action"] == "remove":', "if False:", [LHOOK], ["removed_issue_is_forgotten"], "the next failure would find no issue and make none"),
+    ("other event types are handled", LWEB, 'if event.get("type") != "Issue" or event.get("action") not in ("update", "remove"):', 'if event.get("action") not in ("update", "remove"):', [LHOOK], ["other_issues_other_types"], "a comment event would change a ticket's state"),
+    ("a vanished issue is not forgotten", LWEB, 'if getattr(exc, "not_found", False):', "if False:", [LHOOK], ["vanished_is_forgotten"], "the handler would fail for ever on a deleted issue"),
+    ("the receiver serves the wrong path", WEBHOOK, 'parts[:2] != ["hooks", prefix]', 'parts[:2] != ["hooks", "asana"]', [LHOOK], ["over_real_http"], "Linear's deliveries would be answered 404"),
 ]
 
 

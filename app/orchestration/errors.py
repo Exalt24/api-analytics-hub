@@ -12,10 +12,12 @@ class OrchestrationError(Exception):
 
 
 class ApiError(OrchestrationError):
-    def __init__(self, status: int, messages: list[str] | None = None, *, retryable: bool = False):
+    def __init__(self, status: int, messages: list[str] | None = None, *, retryable: bool = False, body: str = ""):
         self.status = status
         self.messages = list(messages or [])
         self.retryable = retryable
+        #: The start of the answer's body, for a caller that needs more than the messages (Linear's error codes live in it).
+        self.body = body
         super().__init__("HTTP %d: %s" % (status, "; ".join(self.messages) or "no message"))
 
 
