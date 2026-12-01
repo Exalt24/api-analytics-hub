@@ -1,0 +1,10 @@
+Linux CI result of commit f61b6a0 (the Active Directory migration and its fix), 2026-12-01.
+MSP automation run 46628220612, job powershell, ubuntu-latest: https://github.com/Exalt24/api-analytics-hub/actions/runs/46628220612
+Mutation step ran 10:39:05Z to 12:00:14Z (81 minutes); the whole job succeeded; the step 'The mutation check left the source as it found it' (git diff --exit-code) succeeded.
+Same commit: CI run 46628220648 and CI more folders run 46628220579 (see gh run list).
+
+PSScriptAnalyzer 1.25.0: 0 finding(s) over 83 file(s), 0 analyzer retry(ies)
+Pester 5.7.1: passed 922, failed 0, skipped 1, not run 0
+baseline: green (11 Pester files)
+mutants run 446: killed 446, survived 0, killed by the wrong test 0, skipped on this platform 0
+mutation control: PASS

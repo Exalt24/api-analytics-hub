@@ -134,4 +134,4 @@ The Linux job runs the pure parts: reading and refusing `lab.json` and the users
 | `msp-powershell/lab/data/` | `lab.json`, `lab_users.csv`, `lab_migration.yaml` (the mapping) and `lab_migration_seed.json` (what the migration phase seeds) |
 | `msp-powershell/lab/tests/` | the VM tests (local only) |
 | `docs/test-runs/2026-11-29-windows-lab-*.txt` | the dated run logs |
-| `docs/test-runs/2026-12-01-windows-lab-migration.txt` | the migration phase and its VM tests |
+| `docs/test-runs/2026-12-01-windows-lab-migration.txt`, `...-migration-ci.txt` | the migration phase and its VM tests, and the Linux CI result of the commit that fixed its undo ([run 46628220612](https://github.com/Exalt24/api-analytics-hub/actions/runs/46628220612): 922 Pester tests passed, 446 of 446 guards killed) |
