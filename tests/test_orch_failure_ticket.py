@@ -28,7 +28,7 @@ from app.orchestration.ledger import Ledger  # noqa: E402
 LOGS = {
     "tests": "##[section]Starting: Run tests\n2026-12-01T10:{m:02d}:{s:02d}.1234567Z collected {n} items\n2026-12-01T10:{m:02d}:{s:02d}Z FAILED tests/test_x.py::test_a - AssertionError: expected 3 got {n}\n"
              "2026-12-01T10:{m:02d}:{s:02d}Z Error: Process completed with exit code 1.\n##[error]Bash exited with code '1'. run C:\\agent\\_work\\{n}\\s\\tests",
-    "deploy": "2026-12-01T11:{m:02d}:{s:02d}Z Deploying build {n} to prod\n2026-12-01T11:{m:02d}:{s:02d}Z ERROR connection timeout after {n} ms to 10.0.0.{n}\nTraceback (most recent call last):\n  File \"/home/vsts/work/{n}/deploy.py\", line 9\nTimeoutError",
+    "deploy": "2026-12-01T11:{m:02d}:{s:02d}Z Deploying build {n} to prod\n2026-12-01T11:{m:02d}:{s:02d}Z ERROR connection timeout after {n} ms to 10.0.0.{n}\nTraceback (most recent call last):\n  File \"/agent/_work/{n}/deploy.py\", line 9\nTimeoutError",
     "lint": "lint started {n}\nfatal: ruff found {n} problems in module src/{n}.py\n",
 }
 
