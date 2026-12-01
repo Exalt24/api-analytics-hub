@@ -278,8 +278,11 @@ def test_a_label_search_is_paged_with_the_cursor_passed_back():
 
 def test_a_cursor_that_never_ends_is_stopped():
     class Endless(FakeLinear):
+        """Says there is another page for 3 times the guard, then stops, so a client with no guard reads too many pages and fails the count instead of looping for ever."""
+
         def op_FindIssues(self, v):
-            return 200, {"issues": {"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}}
+            self.pages = getattr(self, "pages", 0) + 1
+            return 200, {"issues": {"nodes": [], "pageInfo": {"hasNextPage": self.pages < 3 * MAX_PAGES, "endCursor": "c1"}}}
 
     with Endless() as server:
         client, _ = make(server)

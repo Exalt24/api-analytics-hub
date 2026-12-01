@@ -1,0 +1,41 @@
+pytest of app/orchestration with the Linear files added, run 2026-12-01 on Windows (Python 3.13), no database and no network beyond 127.0.0.1 stand-in servers.
+Command: python -m pytest tests/test_orch_asana_client.py tests/test_orch_webhook.py tests/test_orch_ado_client.py tests/test_orch_failure_ticket.py tests/test_orch_spend.py tests/test_orch_scripts.py tests/test_orch_pipeline_yaml.py tests/test_orch_linear_client.py tests/test_orch_linear_webhook.py tests/test_orch_linear_flow.py tests/test_orch_linear_script.py -q
+The Linear files hold 337 of the 1,650: client and sink 32, webhook receiver and handler 206, flow 95, the live run script replayed against the stand-in 4.
+
+<site-packages>\pytest_asyncio\plugin.py:247: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  4%]
+........................................................................ [  8%]
+........................................................................ [ 13%]
+........................................................................ [ 17%]
+........................................................................ [ 21%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 39%]
+........................................................................ [ 43%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 56%]
+........................................................................ [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 69%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 96%]
+..................................................................       [100%]
+============================== warnings summary ===============================
+<site-packages>\anyio\pytest_plugin.py:14
+  <site-packages>\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1650 passed, 1 warning in 119.78s (0:01:59)
