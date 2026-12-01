@@ -1,0 +1,633 @@
+URL: https://learn.microsoft.com/en-us/rest/api/azure/devops/build/timeline/get?view=azure-devops-rest-7.1
+STATUS: 200
+FETCHED: 2026-12-01 (real Chromium, node webread.cjs; the site navigation is cut)
+
+Timeline - Get
+Service:
+Build
+API Version:
+7.1
+
+Gets details for a build
+
+HTTP
+Copy
+GET https://dev.azure.com/{organization}/{project}/_apis/build/builds/{buildId}/timeline/{timelineId}?api-version=7.1
+With optional parameters:
+HTTP
+Copy
+GET https://dev.azure.com/{organization}/{project}/_apis/build/builds/{buildId}/timeline/{timelineId}?changeId={changeId}&planId={planId}&api-version=7.1
+URI Parameters
+Expand table
+Name	In	Required	Type	Description
+buildId	path	True	
+
+integer (int32)
+
+	
+organization	path	True	
+
+string
+
+	
+
+The name of the Azure DevOps organization.
+
+project	path	True	
+
+string
+
+	
+
+Project ID or project name
+
+timelineId	path		
+
+string (uuid)
+
+	
+api-version	query	True	
+
+string
+
+	
+
+Version of the API to use. This should be set to '7.1' to use this version of the api.
+
+changeId	query		
+
+integer (int32)
+
+	
+planId	query		
+
+string (uuid)
+
+	
+Responses
+Expand table
+Name	Type	Description
+200 OK	
+
+Timeline
+
+	
+
+successful operation
+
+Security
+oauth2
+
+Type: oauth2
+Flow: accessCode
+Authorization URL: https://app.vssps.visualstudio.com/oauth2/authorize&response_type=Assertion
+Token URL: https://app.vssps.visualstudio.com/oauth2/token?client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer&grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+
+Scopes
+Expand table
+Name	Description
+vso.build	Grants the ability to access build artifacts, including build results, definitions, and requests, and the ability to receive notifications about build events via service hooks.
+Definitions
+Expand table
+Name	Description
+BuildLogReference	
+
+Represents a reference to a build log.
+
+Issue	
+
+Represents an issue (error, warning) associated with a build.
+
+IssueType	
+
+The type (error, warning) of the issue.
+
+ReferenceLinks	
+
+The class to represent a collection of REST reference links.
+
+TaskReference	
+
+Represents a reference to a task.
+
+TaskResult	
+
+The result.
+
+Timeline	
+
+Represents the timeline of a build.
+
+TimelineAttempt	
+TimelineRecord	
+
+Represents an entry in a build's timeline.
+
+TimelineRecordState	
+
+The state of the record.
+
+TimelineReference	
+
+Represents a reference to a timeline.
+
+BuildLogReference
+Object
+
+Represents a reference to a build log.
+
+Expand table
+Name	Type	Description
+id	
+
+integer (int32)
+
+	
+
+The ID of the log.
+
+type	
+
+string
+
+	
+
+The type of the log location.
+
+url	
+
+string
+
+	
+
+A full link to the log resource.
+
+Issue
+Object
+
+Represents an issue (error, warning) associated with a build.
+
+Expand table
+Name	Type	Description
+category	
+
+string
+
+	
+
+The category.
+
+data	
+
+object
+
+	
+message	
+
+string
+
+	
+
+A description of the issue.
+
+type	
+
+IssueType
+
+	
+
+The type (error, warning) of the issue.
+
+IssueType
+Enumeration
+
+The type (error, warning) of the issue.
+
+Expand table
+Value	Description
+error	
+warning	
+ReferenceLinks
+Object
+
+The class to represent a collection of REST reference links.
+
+Expand table
+Name	Type	Description
+links	
+
+object
+
+	
+
+The readonly view of the links. Because Reference links are readonly, we only want to expose them as read only.
+
+TaskReference
+Object
+
+Represents a reference to a task.
+
+Expand table
+Name	Type	Description
+id	
+
+string (uuid)
+
+	
+
+The ID of the task definition.
+
+name	
+
+string
+
+	
+
+The name of the task definition.
+
+version	
+
+string
+
+	
+
+The version of the task definition.
+
+TaskResult
+Enumeration
+
+The result.
+
+Expand table
+Value	Description
+succeeded	
+succeededWithIssues	
+failed	
+canceled	
+skipped	
+abandoned	
+Timeline
+Object
+
+Represents the timeline of a build.
+
+Expand table
+Name	Type	Description
+changeId	
+
+integer (int32)
+
+	
+
+The change ID.
+
+id	
+
+string (uuid)
+
+	
+
+The ID of the timeline.
+
+lastChangedBy	
+
+string (uuid)
+
+	
+
+The process or person that last changed the timeline.
+
+lastChangedOn	
+
+string (date-time)
+
+	
+
+The time the timeline was last changed.
+
+records	
+
+TimelineRecord[]
+
+	
+
+Represents an entry in a build's timeline.
+
+url	
+
+string
+
+	
+
+The REST URL of the timeline.
+
+TimelineAttempt
+Object
+Expand table
+Name	Type	Description
+attempt	
+
+integer (int32)
+
+	
+
+Gets or sets the attempt of the record.
+
+recordId	
+
+string (uuid)
+
+	
+
+Gets or sets the record identifier located within the specified timeline.
+
+timelineId	
+
+string (uuid)
+
+	
+
+Gets or sets the timeline identifier which owns the record representing this attempt.
+
+TimelineRecord
+Object
+
+Represents an entry in a build's timeline.
+
+Expand table
+Name	Type	Description
+_links	
+
+ReferenceLinks
+
+	
+
+The class to represent a collection of REST reference links.
+
+attempt	
+
+integer (int32)
+
+	
+
+Attempt number of record.
+
+changeId	
+
+integer (int32)
+
+	
+
+The change ID.
+
+currentOperation	
+
+string
+
+	
+
+A string that indicates the current operation.
+
+details	
+
+TimelineReference
+
+	
+
+A reference to a sub-timeline.
+
+errorCount	
+
+integer (int32)
+
+	
+
+The number of errors produced by this operation.
+
+finishTime	
+
+string (date-time)
+
+	
+
+The finish time.
+
+id	
+
+string (uuid)
+
+	
+
+The ID of the record.
+
+identifier	
+
+string
+
+	
+
+String identifier that is consistent across attempts.
+
+issues	
+
+Issue[]
+
+	
+
+Represents an issue (error, warning) associated with a build.
+
+lastModified	
+
+string (date-time)
+
+	
+
+The time the record was last modified.
+
+log	
+
+BuildLogReference
+
+	
+
+A reference to the log produced by this operation.
+
+name	
+
+string
+
+	
+
+The name.
+
+order	
+
+integer (int32)
+
+	
+
+An ordinal value relative to other records.
+
+parentId	
+
+string (uuid)
+
+	
+
+The ID of the record's parent.
+
+percentComplete	
+
+integer (int32)
+
+	
+
+The current completion percentage.
+
+previousAttempts	
+
+TimelineAttempt[]
+
+	
+queueId	
+
+integer (int32)
+
+	
+
+The queue ID of the queue that the operation ran on.
+
+result	
+
+TaskResult
+
+	
+
+The result.
+
+resultCode	
+
+string
+
+	
+
+The result code.
+
+startTime	
+
+string (date-time)
+
+	
+
+The start time.
+
+state	
+
+TimelineRecordState
+
+	
+
+The state of the record.
+
+task	
+
+TaskReference
+
+	
+
+A reference to the task represented by this timeline record.
+
+type	
+
+string
+
+	
+
+The type of the record.
+
+url	
+
+string
+
+	
+
+The REST URL of the timeline record.
+
+warningCount	
+
+integer (int32)
+
+	
+
+The number of warnings produced by this operation.
+
+workerName	
+
+string
+
+	
+
+The name of the agent running the operation.
+
+TimelineRecordState
+Enumeration
+
+The state of the record.
+
+Expand table
+Value	Description
+pending	
+inProgress	
+completed	
+TimelineReference
+Object
+
+Represents a reference to a timeline.
+
+Expand table
+Name	Type	Description
+changeId	
+
+integer (int32)
+
+	
+
+The change ID.
+
+id	
+
+string (uuid)
+
+	
+
+The ID of the timeline.
+
+url	
+
+string
+
+	
+
+The REST URL of the timeline.
+
+Reading mode disabled
+In this article
+URI Parameters
+Responses
+Security
+Definitions
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

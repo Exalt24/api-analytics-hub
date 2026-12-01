@@ -1,0 +1,24 @@
+Spend throttle over a GENERATED cost export (scripts/generate_cost_export.py --days 40 --runaway-day 40), run 2026-12-01. No Azure subscription was used.
+Command: python scripts/spend_throttle.py docs/orchestration-sample/cost-export.csv --monthly-cap 400000 --out throttle.json
+
+160 rows, 40 days, currency USD, month to date 77361
+anomaly: 2026-12-10 cost 17916 baseline 6693 (2.7x)
+  from Azure OpenAI: cost 12600 against baseline 1673
+decision: cap (daily cap 10039)
+  because day cost 17916 is 2.7 times its baseline 6693
+exit code: 10
+throttle.json:
+{
+  "action": "cap",
+  "daily_cap": 10039,
+  "reasons": [
+    "day cost 17916 is 2.7 times its baseline 6693"
+  ],
+  "day": "2026-12-10",
+  "month_to_date": 77361
+}
+
+--- the same export without the runaway day
+160 rows, 40 days, currency USD, month to date 66306
+decision: allow
+exit code: 0

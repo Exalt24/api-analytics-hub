@@ -1,0 +1,746 @@
+URL: https://developers.asana.com/reference/createstoryfortask
+STATUS: 200
+FETCHED: 2026-12-01 (real Chromium, node webread.cjs; the site navigation is cut)
+
+Copy Page
+Create a story on a task
+POST
+https://app.asana.com/api/1.0/tasks/{task_gid}/stories
+
+Required scope: stories:write
+
+Adds a story to a task. This endpoint currently only allows for comment
+stories to be created. The comment will be authored by the currently
+authenticated user, and timestamped when the server receives the request.
+
+Omit parent_comment to create a top-level comment. To create a threaded
+reply, pass the top-level comment's comment_gid, not its story gid.
+Retrieve it with GET /stories/{story_gid}?opt_fields=comment_gid or
+GET /tasks/{task_gid}/stories?opt_fields=comment_gid,text,anchor_gid.
+The parent must belong to this task and must not itself be a reply.
+A top-level comment's anchor_gid is the task GID; a reply's anchor_gid
+is its parent comment's envelope GID.
+
+Returns the full record for the new story added to the task.
+
+Path Params
+task_gid
+string
+required
+
+The task to operate on.
+
+Query Params
+opt_fields
+array of strings
+
+This endpoint returns a resource which excludes some properties by default. To include those optional properties, set this query parameter to a comma-separated list of the properties you wish to include. Properties can include nested fields. To learn more, see the input/output options guide.
+
+Show 146 enum values
+ADD STRING
+opt_pretty
+boolean
+
+Provides “pretty” output.
+Provides the response in a “pretty” format. In the case of JSON this means doing proper line breaking and indentation to make it readable. This will take extra time and increase the response size so it is advisable only to use this during debugging.
+
+true
+true
+false
+Body Params
+
+The story to create.
+
+data
+object
+
+A story represents an activity associated with an object in the Asana system.
+
+DATA OBJECT
+Responses
+201
+
+Successfully created a new story.
+
+RESPONSE BODY
+object
+data
+object
+
+A story represents an activity associated with an object in the Asana system.
+
+gid
+string
+
+Globally unique identifier of the resource, as a string.
+
+resource_type
+string
+
+The base type of this resource.
+
+created_at
+date-time
+
+The time at which this resource was created.
+
+resource_subtype
+string
+
+The subtype of this resource. Different subtypes retain many of the same fields and behavior, but may render differently in Asana or represent resources with different semantic meaning.
+
+text
+string
+
+The plain text of the comment to add. Cannot be used with html_text.
+
+html_text
+string
+
+Opt In. HTML formatted text for a comment. This will not include the name of the creator. See rich text.
+
+is_pinned
+boolean
+
+Conditional. Whether the story should be pinned on the resource.
+
+sticker_name
+string
+enum
+
+The name of the sticker in this story. null if there is no sticker.
+
+green_checkmark people_dancing dancing_unicorn heart party_popper people_waving_flags splashing_narwhal trophy yeti_riding_unicorn celebrating_people determined_climbers phoenix_spreading_love
+
+comment_gid
+string | null
+
+Conditional. The GID of this comment's envelope, distinct from the story gid. Request with opt_fields=comment_gid on story reads. For a top-level task comment, pass this value as parent_comment when creating a threaded reply. Null for a legacy comment without an envelope; absent on non-comment stories.
+
+anchor_gid
+string | null
+
+Conditional. The GID of the object this comment is anchored to. For a top-level task comment this is the task GID; for a threaded reply this is the parent comment's envelope GID (comment_gid). Also present on sticker stories. Request with opt_fields=anchor_gid on story reads.
+
+created_by
+object
+
+A user object represents an account in Asana that can be given access to various workspaces, projects, and tasks.
+
+CREATED_BY OBJECT
+type
+string
+enum
+
+comment system
+
+is_editable
+boolean
+
+Conditional. Whether the text of the story can be edited after creation.
+
+is_edited
+boolean
+
+Conditional. Whether the text of the story has been edited after creation.
+
+hearted
+boolean
+
+Deprecated - please use likes instead
+Conditional. True if the story is hearted by the authorized user, false if not.
+
+hearts
+array of objects
+
+Deprecated - please use likes instead
+
+Conditional. Array of likes for users who have hearted this story.
+
+object
+
+An object to represent a user's like.
+
+gid
+string
+
+Globally unique identifier of the object, as a string.
+
+user
+object
+
+A user object represents an account in Asana that can be given access to various workspaces, projects, and tasks.
+
+USER OBJECT
+num_hearts
+integer
+
+Deprecated - please use likes instead
+
+Conditional. The number of users who have hearted this story.
+
+liked
+boolean
+
+Conditional. True if the story is liked by the authorized user, false if not.
+
+likes
+array of objects
+
+Conditional. Array of likes for users who have liked this story.
+
+object
+
+An object to represent a user's like.
+
+gid
+string
+
+Globally unique identifier of the object, as a string.
+
+user
+object
+
+A user object represents an account in Asana that can be given access to various workspaces, projects, and tasks.
+
+USER OBJECT
+num_likes
+integer
+
+Conditional. The number of users who have liked this story.
+
+reaction_summary
+array of objects
+
+Summary of emoji reactions on this story.
+
+object
+
+A summary of an emoji reaction on an object.
+
+emoji_base
+string
+
+The emoji base character used in the reaction.
+
+variant
+string
+
+The full emoji string used in the reaction.
+
+count
+number
+
+The number of reactions with the emoji variant on the object.
+
+reacted
+boolean
+
+Whether the current user has reacted with the emoji variant on the object.
+
+previews
+array of objects
+
+Full object requires scope: attachments:read
+
+Conditional. A collection of previews to be displayed in the story.
+
+Note: This property only exists for comment stories.
+
+object
+
+A collection of rich text that will be displayed as a preview to another app.
+
+This is read-only except for a small group of whitelisted apps.
+
+fallback
+string
+
+Some fallback text to display if unable to display the full preview.
+
+footer
+string
+
+Text to display in the footer.
+
+header
+string
+
+Text to display in the header.
+
+header_link
+string
+
+Where the header will link to.
+
+html_text
+string
+
+HTML formatted text for the body of the preview. See rich text.
+
+text
+string
+
+Text for the body of the preview.
+
+title
+string
+
+Text to display as the title.
+
+title_link
+string
+
+Where to title will link to.
+
+old_name
+string
+
+Conditional The previous name of the task before a name change.
+
+new_name
+string | null
+
+Conditional The updated name of the task after a name change.
+
+old_dates
+object
+
+Conditional
+
+OLD_DATES OBJECT
+new_dates
+object
+
+Conditional
+
+NEW_DATES OBJECT
+old_resource_subtype
+string
+
+Conditional
+
+new_resource_subtype
+string
+
+Conditional
+
+story
+object
+
+Conditional
+
+STORY OBJECT
+assignee
+object
+
+Conditional
+
+ASSIGNEE OBJECT
+follower
+object
+
+Conditional
+
+FOLLOWER OBJECT
+old_section
+object
+
+Conditional
+
+OLD_SECTION OBJECT
+new_section
+object
+
+Conditional
+
+NEW_SECTION OBJECT
+task
+object
+
+Conditional
+
+TASK OBJECT
+project
+object
+
+Conditional
+
+PROJECT OBJECT
+tag
+object
+
+Conditional
+
+TAG OBJECT
+custom_field
+object
+
+Conditional
+
+CUSTOM_FIELD OBJECT
+old_text_value
+string
+
+Conditional The previous value of a text-type field before it was updated.
+
+new_text_value
+string
+
+Conditional The new value of a text-type field after it was updated.
+
+old_number_value
+integer | null
+
+Conditional The previous value of a number-type custom field before the update.
+
+new_number_value
+integer
+
+Conditional The new value of a number-type custom field after the update.
+
+old_enum_value
+object
+
+Conditional
+
+OLD_ENUM_VALUE OBJECT
+new_enum_value
+object
+
+Conditional
+
+NEW_ENUM_VALUE OBJECT
+old_date_value
+object
+
+Conditional. The old value of a date custom field story.
+
+OLD_DATE_VALUE OBJECT
+new_date_value
+object
+
+Conditional The new value of a date custom field story.
+
+NEW_DATE_VALUE OBJECT
+old_people_value
+array of objects
+
+Conditional. The old value of a people custom field story.
+
+object
+
+A user object represents an account in Asana that can be given access to various workspaces, projects, and tasks.
+
+gid
+string
+
+Globally unique identifier of the resource, as a string.
+
+resource_type
+string
+
+The base type of this resource.
+
+name
+string
+
+Read-only except when same user as requester. The user's name.
+
+new_people_value
+array of objects
+
+Conditional. The new value of a people custom field story.
+
+object
+
+A user object represents an account in Asana that can be given access to various workspaces, projects, and tasks.
+
+gid
+string
+
+Globally unique identifier of the resource, as a string.
+
+resource_type
+string
+
+The base type of this resource.
+
+name
+string
+
+Read-only except when same user as requester. The user's name.
+
+old_multi_enum_values
+array of objects
+
+Conditional. The old value of a multi-enum custom field story.
+
+object
+
+Enum options are the possible values which an enum custom field can adopt. An enum custom field must contain at least 1 enum option but no more than 500.
+
+You can add enum options to a custom field by using the POST /custom_fields/custom_field_gid/enum_options endpoint.
+
+It is not possible to remove or delete an enum option. Instead, enum options can be disabled by updating the enabled field to false with the PUT /enum_options/enum_option_gid endpoint. Other attributes can be updated similarly.
+
+On creation of an enum option, enabled is always set to true, meaning the enum option is a selectable value for the custom field. Setting enabled=false is equivalent to “trashing” the enum option in the Asana web app within the “Edit Fields” dialog. The enum option will no longer be selectable but, if the enum option value was previously set within a task, the task will retain the value.
+
+Enum options are an ordered list and by default new enum options are inserted at the end. Ordering in relation to existing enum options can be specified on creation by using insert_before or insert_after to reference an existing enum option. Only one of insert_before and insert_after can be provided when creating a new enum option.
+
+An enum options list can be reordered with the POST /custom_fields/custom_field_gid/enum_options/insert endpoint.
+
+gid
+string
+
+Globally unique identifier of the resource, as a string.
+
+resource_type
+string
+
+The base type of this resource.
+
+name
+string
+
+The name of the enum option.
+
+enabled
+boolean
+
+Whether or not the enum option is a selectable value for the custom field.
+
+color
+string
+
+The color of the enum option. Defaults to none.
+
+new_multi_enum_values
+array of objects
+
+Conditional. The new value of a multi-enum custom field story.
+
+object
+
+Enum options are the possible values which an enum custom field can adopt. An enum custom field must contain at least 1 enum option but no more than 500.
+
+You can add enum options to a custom field by using the POST /custom_fields/custom_field_gid/enum_options endpoint.
+
+It is not possible to remove or delete an enum option. Instead, enum options can be disabled by updating the enabled field to false with the PUT /enum_options/enum_option_gid endpoint. Other attributes can be updated similarly.
+
+On creation of an enum option, enabled is always set to true, meaning the enum option is a selectable value for the custom field. Setting enabled=false is equivalent to “trashing” the enum option in the Asana web app within the “Edit Fields” dialog. The enum option will no longer be selectable but, if the enum option value was previously set within a task, the task will retain the value.
+
+Enum options are an ordered list and by default new enum options are inserted at the end. Ordering in relation to existing enum options can be specified on creation by using insert_before or insert_after to reference an existing enum option. Only one of insert_before and insert_after can be provided when creating a new enum option.
+
+An enum options list can be reordered with the POST /custom_fields/custom_field_gid/enum_options/insert endpoint.
+
+gid
+string
+
+Globally unique identifier of the resource, as a string.
+
+resource_type
+string
+
+The base type of this resource.
+
+name
+string
+
+The name of the enum option.
+
+enabled
+boolean
+
+Whether or not the enum option is a selectable value for the custom field.
+
+color
+string
+
+The color of the enum option. Defaults to none.
+
+new_approval_status
+string
+
+Conditional. The new value of approval status.
+
+old_approval_status
+string
+
+Conditional. The old value of approval status.
+
+duplicate_of
+object
+
+Conditional
+
+DUPLICATE_OF OBJECT
+duplicated_from
+object
+
+Conditional
+
+DUPLICATED_FROM OBJECT
+dependency
+object
+
+Conditional
+
+DEPENDENCY OBJECT
+source
+string
+enum
+
+The component of the Asana product the user used to trigger the story.
+
+web email mobile api unknown
+
+target
+object
+
+The object this story is associated with. Currently may only be a task.
+
+TARGET OBJECT
+400
+
+This usually occurs because of a missing or malformed parameter. Check the documentation and the syntax of your request and try again.
+
+401
+
+A valid authentication token was not provided with the request, so the API could not associate a user with the request.
+
+403
+
+The authentication and request syntax was valid but the server is refusing to complete the request. This can happen if you try to read or write to objects or properties that the user does not have access to.
+
+404
+
+Either the request method and path supplied do not specify a known action in the API, or the object specified by the request does not exist.
+
+500
+
+There was a problem on Asana’s end. In the event of a server error the response body should contain an error phrase. These phrases can be used by Asana support to quickly look up the incident that caused the server error. Some errors are due to server load, and will not supply an error phrase.
+
+Updated 6 months ago
+
+Get stories from a task
+Get stories from a goal
+Did this page help you?
+Yes
+No
+LANGUAGE
+Shell
+Node
+Ruby
+PHP
+Python
+CREDENTIALS
+Bearer
+REQUEST
+Examples
+1
+curl --request POST \
+2
+     --url https://app.asana.com/api/1.0/tasks/task_gid/stories \
+3
+     --header 'accept: application/json' \
+4
+     --header 'content-type: application/json' \
+5
+     --data '{}'
+Try It!
+201
+1
+{
+2
+  "data": {
+3
+    "gid": "12345",
+4
+    "resource_type": "story",
+5
+    "created_at": "2012-02-22T02:06:58.147Z",
+6
+    "resource_subtype": "comment_added",
+7
+    "text": "This is a comment.",
+8
+    "html_text": "<body>This is a comment.</body>",
+9
+    "is_pinned": false,
+10
+    "sticker_name": "dancing_unicorn",
+11
+    "comment_gid": "12345",
+12
+    "anchor_gid": "12345",
+13
+    "created_by": {
+14
+      "gid": "12345",
+15
+      "resource_type": "user",
+16
+      "name": "Greg Sanchez"
+17
+    },
+18
+    "type": "comment",
+19
+    "is_editable": false,
+20
+    "is_edited": false,
+21
+    "hearted": false,
+22
+    "hearts": [
+23
+      {
+24
+        "gid": "12345",
+25
+        "user": {
+26
+          "gid": "12345",
+27
+          "resource_type": "user",
+28
+          "name": "Greg Sanchez"
+29
+        }
+30
+      }
+31
+    ],
+32
+    "num_hearts": 5,
+33
+    "liked": false,
+34
+    "likes": [
+35
+      {
+36
+        "gid": "12345",
+37
+        "user": {
+38
+          "gid": "12345",
+39
+          "resource_type": "user",
+40
+          "name": "Greg Sanchez"
+41
+        }
+42
+      }
+43
+    ],
+44
+    "num_likes": 5,
+45
+    "reaction_summary": [
+46
+      {
+47
+        "emoji_base": "👎",

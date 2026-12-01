@@ -1,0 +1,74 @@
+name: Orchestration
+
+# app/orchestration/ (the Asana and Azure DevOps clients, the webhook receiver, failure to ticket, the spend throttle and the gates), its stand-in servers, its scripts and devops/azure-pipelines.yml.
+# Two Linux jobs, only when those files change, never on a schedule; a newer run of the same branch cancels the old one. Nothing here talks to Asana or Azure DevOps: every server is a stand-in
+# on 127.0.0.1 written from the vendors' saved documentation (docs/ORCHESTRATION_SOURCES.md). The mutation job breaks each guard one at a time and demands that a named test turn red.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/orchestration/**"
+      - "app/connectors/asana_fake.py"
+      - "app/connectors/ado_fake.py"
+      - "app/connectors/fake_http.py"
+      - "scripts/ado_report_failure.py"
+      - "scripts/asana_webhook_server.py"
+      - "scripts/asana_live_check.py"
+      - "scripts/audit_approval_gate.py"
+      - "scripts/failure_to_ticket.py"
+      - "scripts/measure_orchestration.py"
+      - "scripts/regression_gate.py"
+      - "scripts/spend_throttle.py"
+      - "scripts/generate_cost_export.py"
+      - "tests/test_orch_*.py"
+      - "tests/mutation_check_orchestration.py"
+      - "devops/**"
+      - ".github/workflows/orchestration.yml"
+  pull_request:
+    paths:
+      - "app/orchestration/**"
+      - "app/connectors/asana_fake.py"
+      - "app/connectors/ado_fake.py"
+      - "scripts/*.py"
+      - "tests/test_orch_*.py"
+      - "tests/mutation_check_orchestration.py"
+      - "devops/**"
+      - ".github/workflows/orchestration.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orchestration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - run: pip install httpx==0.28.1 pytest==9.2.0 pyyaml==6.0.3 jsonschema==4.26.0
+      - name: Orchestration tests (clients, receiver, flow, spend, gates, scripts, pipeline schema)
+        run: python -m pytest tests/test_orch_*.py -q
+      - name: The regression gate passes on a normal run and fails on a simulated regression
+        run: |
+          python scripts/measure_orchestration.py --out current.json
+          python scripts/regression_gate.py --baseline devops/baseline.json --current current.json
+          python scripts/measure_orchestration.py --out bad.json --simulate-regression
+          if python scripts/regression_gate.py --baseline devops/baseline.json --current bad.json; then echo "the simulated regression was NOT caught"; exit 1; fi
+
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - run: pip install httpx==0.28.1 pytest==9.2.0 pyyaml==6.0.3 jsonschema==4.26.0
+      - name: Mutation check, every guard broken one at a time (the runner's checkout is a throwaway copy)
+        run: python -u tests/mutation_check_orchestration.py

@@ -1,0 +1,244 @@
+# LIFESPAN: permanent (the repo's own mutation check for app/orchestration: the Asana and Azure DevOps clients, the webhook receiver, failure to ticket, the spend throttle and the gates)
+"""Mutation control for app/orchestration/.
+
+It follows tests/mutation_check_fulfillment.py: break one guard at a time and require a test it NAMES to go red, so a guard is not "covered" by an unrelated test that happens to break.
+It needs no database and no network beyond loopback (the stand-in servers). It runs the suite(s) listed for each guard with `-x`, so a killed mutant stops at its first red test.
+
+THIS EDITS app/orchestration/*.py IN PLACE. It writes each mutation into the real file, runs the tests, and writes the original bytes back. Run it in a COPY of the repository, never in a
+tree a sync might commit: a killed process can leave a weakened guard in the source, and `git diff` is how to check. A normal exit, Ctrl-C and SIGTERM all restore the files first.
+
+    python tests/mutation_check_orchestration.py --check-targets      only confirm every guard finds its text
+    python tests/mutation_check_orchestration.py --match spend,gate   only the guards whose name holds a word
+    python tests/mutation_check_orchestration.py                      every guard
+
+An argument it does not know is refused with exit 2, and nothing is edited. NOT mutated, because the change is invisible to any test (an equivalent mutant): the constant time compare of the
+signature (`hmac.compare_digest` against `==` gives the same answers, only the timing differs) the key order of an event's canonical JSON (the tests only build events in one order) and the Azure DevOps closed state read when a ticket is adopted (`is_closed` reads the same fact again on the repeat path, so the answer cannot differ).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+O = ROOT / "app" / "orchestration"
+HTTP, ASANA, ADO, LEDGER, WEBHOOK = O / "http.py", O / "asana.py", O / "ado.py", O / "ledger.py", O / "webhook.py"
+FLOW, SPEND, GATES, REPORT, RESOLUTION = O / "failure_ticket.py", O / "spend.py", O / "gates.py", O / "pipeline_report.py", O / "resolution.py"
+T = "tests/test_orch_"
+CLIENT, HOOK, TICKET, SPENDT, ADOT, SCRIPTS = (T + "asana_client.py", T + "webhook.py", T + "failure_ticket.py", T + "spend.py", T + "ado_client.py", T + "scripts.py")
+BASELINE_TIMEOUT_SECONDS = 400
+MUTANT_TIMEOUT_SECONDS = 300
+
+
+def venv_python() -> Path:
+    rel = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+    candidate = ROOT.joinpath(".venv", *rel)
+    return candidate if candidate.exists() else Path(sys.executable)
+
+
+PY = venv_python()
+
+# (name, file, old text, new text, suites, test-name fragments of which at least one must fail, why it matters)
+MUTATIONS = [
+    # -- the request loop and the Asana client
+    ("retry wait is a guess, not Retry-After", HTTP, 'wait = parse_retry_after(response.headers.get("Retry-After"), default_wait)', "wait = default_wait", [CLIENT], ["429_waits_exactly"], "a client that retries early is punished by the vendor"),
+    ("no default wait when Retry-After is missing", HTTP, "default_wait: float = 1.0", "default_wait: float = 0.0", [CLIENT], ["documented_default"], "an unannounced 429 would be hammered"),
+    ("a wait past the cap is slept", HTTP, "if wait > max_wait or last:", "if last:", [CLIENT], ["longer_than_the_cap"], "one caller could hold a worker for minutes"),
+    ("retry budget ignored", HTTP, "last = attempt > max_retries", "last = False", [CLIENT], ["retries_run_out", "never_exceeds_its_budget"], "a dead vendor would be retried for ever"),
+    ("create resent after a 5xx", HTTP, 'if method not in IDEMPOTENT:\n                raise OutcomeUnknown("%s %s answered', 'if False:\n                raise OutcomeUnknown("%s %s answered', [CLIENT],
+     ["not_resent_after_a_5xx", "never_resends_a_post"], "a lost answer would become two tickets"),
+    ("create resent after a dropped connection", HTTP, 'if method not in IDEMPOTENT:\n                raise OutcomeUnknown("%s %s got no answer', 'if False:\n                raise OutcomeUnknown("%s %s got no answer', [CLIENT],
+     ["answer_was_lost", "never_resends_a_post"], "a lost answer would become two tickets"),
+    ("401 is not an auth error", HTTP, "if status in (401, 403):", "if status in (403,):", [CLIENT], ["wrong_token_is_an_auth_error"], "a revoked token would look like a bad request"),
+    ("read backoff is not doubled", HTTP, "sleep(backoff * 2 ** (attempt - 1))", "sleep(backoff)", [CLIENT], ["dropped_read_is_retried"], "a struggling vendor would be hit at a steady rate"),
+    ("page size not clamped", ASANA, 'max(1, min(int(limit), MAX_PAGE))', "int(limit)", [CLIENT], ["clamped_to_100"], "a big limit is a 400 from the vendor"),
+    ("offset not passed back", ASANA, 'params = {**params, "offset": nxt["offset"]}', "params = {**params}", [CLIENT], ["listing_pages", "never_ends"], "the first page would be read again and again"),
+    ("page guard removed", ASANA, "for _ in range(MAX_PAGES):", "while True:", [CLIENT], ["never_ends"], "a next_page that never ends would loop for ever"),
+    ("listing asks for every field", ASANA, '"opt_fields": opt_fields, "limit"', '"opt_fields": "name,completed,notes,custom_fields,followers", "limit"', [CLIENT], ["only_for_the_fields"], "the cost limiter charges for every field"),
+    ("token not sent as a bearer", ASANA, '"Authorization": "Bearer " + token', '"Authorization": token', [CLIENT], ["create_comment_set_field", "wrong_token"], "every call would be refused"),
+    ("a task with no home is sent", ASANA, "if not project_gid and not workspace_gid:", "if False:", [CLIENT], ["needs_a_project_or_a_workspace"], "the vendor would answer 400 after a round trip"),
+    ("body not wrapped in data", ASANA, 'kwargs["json"] = {"data": data}', 'kwargs["json"] = data', [CLIENT], ["create_comment_set_field", "bad_request"], "the vendor reads only the data key"),
+    # -- the webhook receiver and the ledger
+    ("signature not checked", WEBHOOK, "if not signature or not hmac.compare_digest(sign(secret, body), signature.strip()):", "if False:", [HOOK], ["not_signed_correctly", "seeded_worlds"], "a forged delivery would reach the handler"),
+    ("signature over a reserialised body", WEBHOOK, "hmac.compare_digest(sign(secret, body), signature.strip())",
+     'hmac.compare_digest(sign(secret, json.dumps(json.loads(body.decode("utf-8"))).encode("utf-8")), signature.strip())', [HOOK], ["raw_bytes"], "a real delivery's bytes would not verify"),
+    ("handshake accepts another secret", WEBHOOK, "if hmac.compare_digest(stored, offered):", "if True:", [HOOK], ["another_secret_cannot_replace"], "a stranger could swap the shared secret"),
+    ("handshake overwrites an established secret", WEBHOOK, "if stored is None:", "if True:", [HOOK], ["another_secret_cannot_replace"], "a stranger could swap the shared secret"),
+    ("handshake does not echo the secret", WEBHOOK, 'return Reply(200, {"X-Hook-Secret": offered})', "return Reply(200)", [HOOK], ["handshake_echoes", "real_http_handshake"], "Asana would not create the webhook"),
+    ("handshake for an unknown hook", WEBHOOK, 'if hook is None:\n            self.ledger.audit("receiver", "refused_unknown_hook"', 'if hook is None and "x-hook-secret" not in h:\n            self.ledger.audit("receiver", "refused_unknown_hook"', [HOOK],
+     ["unknown_hook"], "anyone could register a secret for any path"),
+    ("delivery accepted before the handshake", WEBHOOK, "if secret is None:\n            self.ledger.audit(\"receiver\", \"refused_before_handshake\"", "if False:\n            self.ledger.audit(\"receiver\", \"refused_before_handshake\"", [HOOK],
+     ["before_the_handshake"], "an unsigned delivery would be judged against no secret"),
+    ("redelivered event handled again", LEDGER, 'if row["status"] == "failed" or (row["status"] == "running" and (row["lease_until"] or 0) <= now):', "if True:", [HOOK], ["redelivered_event", "seeded_worlds"], "Asana resends, and the effect would be repeated"),
+    ("event lease ignored", LEDGER, '(row["status"] == "running" and (row["lease_until"] or 0) <= now)', '(row["status"] == "running")', [HOOK], ["same_moment", "worker_died"], "two copies at once, or a dead worker's event stuck for ever"),
+    ("dead letter never reached", LEDGER, "MAX_ATTEMPTS = 5", "MAX_ATTEMPTS = 5000", [HOOK], ["five_tries", "seeded_worlds"], "an event that can never apply would be retried for ever"),
+    ("dead letter answered 500", WEBHOOK, 'retry_later = retry_later or status == "failed"', "retry_later = True", [HOOK], ["five_tries"], "Asana would resend a dead event for 24 hours"),
+    ("failed handler answered 200", WEBHOOK, 'retry_later = retry_later or status == "failed"', "retry_later = False", [HOOK], ["five_tries", "neighbours"], "Asana would not resend an event that failed"),
+    ("one bad event stops the others", WEBHOOK, 'retry_later = retry_later or status == "failed"\n                continue', 'retry_later = retry_later or status == "failed"\n                break', [HOOK], ["neighbours"], "one poisoned event would block its neighbours"),
+    ("malformed body accepted", WEBHOOK, "if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):", "if False:", [HOOK], ["malformed_body"], "text would be handled as events"),
+    ("heartbeat not recognised", WEBHOOK, "        if not events:\n", "        if False:\n", [HOOK], ["heartbeat"], "the 24 hour webhook deletion would go unnoticed"),
+    ("body size cap removed", WEBHOOK, "if len(body) > MAX_BODY:", "if False:", [HOOK], ["over_the_cap"], "an unbounded body would be read and hashed"),
+    ("retired hook not answered 410", WEBHOOK, 'if hook["state"] == "retired":', "if False:", [HOOK], ["retired_hook"], "Asana would keep a retired webhook alive"),
+    ("audit rows can be updated", LEDGER, "create trigger if not exists audit_no_update before update on audit begin select raise(abort, 'the audit trail is append only'); end;\n", "", [HOOK], ["cannot_be_updated"], "the trail would be rewritable"),
+    ("audit rows can be deleted", LEDGER, "create trigger if not exists audit_no_delete before delete on audit begin select raise(abort, 'the audit trail is append only'); end;\n", "", [HOOK], ["cannot_be_updated"], "the trail would be rewritable"),
+    ("audit rows do not chain", LEDGER, 'prev = last["hash"] if last else GENESIS', "prev = GENESIS", [HOOK], ["seeded_worlds", "genesis", "stand_in_asana_creates", "cannot_be_updated"], "a removed row would leave no mark"),
+    ("audit edit not detected", LEDGER, 'if row["hash"] != row_hash(row["prev_hash"], row["ts"], row["actor"], row["action"], row["subject"], row["detail"]):', "if False:", [HOOK], ["cannot_be_updated"], "an edited row would pass"),
+    ("audit gap not detected", LEDGER, 'if row["id"] != expected_id:', "if False:", [HOOK], ["removing_or_reordering"], "a removed row would pass"),
+    # -- failure to ticket
+    ("fingerprint ignores the stage", FLOW, "report.stage.strip().lower()", '""', [TICKET], ["another_stage_or_pipeline"], "two stages failing alike would share one ticket"),
+    ("fingerprint ignores the pipeline", FLOW, "report.pipeline.strip().lower()", '""', [TICKET], ["another_stage_or_pipeline"], "two pipelines failing alike would share one ticket"),
+    ("numbers are not normalised", FLOW, '(re.compile(r"\\d+"), "<n>"),', '(re.compile(r"\\d{9,}"), "<n>"),', [TICKET], ["noisy_variants"], "every run would be a new ticket"),
+    ("hashes are not normalised", FLOW, '(re.compile(r"\\b[0-9a-fA-F]{7,}\\b"), "<hex>"),\n', "", [TICKET], ["removes_what_changes"], "every commit would be a new ticket"),
+    ("every line counts, not the error lines", FLOW, "return (hits or lines)[-limit:]", "return lines[-limit:]", [TICKET], ["only_the_error_lines"], "chatter after the error would change the fingerprint"),
+    ("log not redacted", FLOW, "log = redact(report.log_text)", "log = report.log_text", [TICKET], ["redacted_cut_log"], "a token in a log would be posted into a ticket"),
+    ("log not cut", FLOW, "if len(log) > self.max_log_chars:", "if False:", [TICKET], ["redacted_cut_log"], "a huge log would be posted whole"),
+    ("repeat not recognised", FLOW, 'row["state"] in ("open", "closed")', 'row["state"] in ("closed",)', [TICKET], ["comments_once_per_gap", "comment_spacing"], "every repeat would stall as deferred"),
+    ("no look by tag before a create", FLOW, "found = self.sink.find(fp)", "found = None", [TICKET], ["lost_answer", "wiped_ledger"], "a lost answer or a lost ledger would become a second ticket"),
+    ("closed ticket not reopened", FLOW, 'if row["state"] == "closed" or self.sink.is_closed(ref):', "if False:", [TICKET], ["reopened_when", "seeded_worlds"], "a returned failure would sit in a closed ticket"),
+    ("comment gap ignored", FLOW, 'due = reopened or row["last_comment_at"] is None or now - row["last_comment_at"] >= self.comment_gap', "due = True", [TICKET], ["comment_spacing", "once_per_gap"], "a pipeline failing every minute would flood the ticket"),
+    ("repeat never commented", FLOW, 'due = reopened or row["last_comment_at"] is None or now - row["last_comment_at"] >= self.comment_gap', "due = reopened", [TICKET], ["comments_once_per_gap", "comment_spacing"], "a recurring failure would leave no trace in the ticket"),
+    ("lease kept after a refusal", FLOW, "self.ledger.release_ticket(fp)", "pass", [TICKET], ["lets_go_of_the_lease"], "a bad token would block the next failure for 30 seconds"),
+    ("lease ignored", LEDGER, 'if row["state"] == "creating" and (row["lease_until"] or 0) <= now:', 'if row["state"] == "creating":', [TICKET], ["lost_answer"], "two workers could both create"),
+    ("Asana tag lookup finds nothing", FLOW, 'if tag in (task.get("name") or ""):', "if False:", [TICKET], ["lost_answer", "wiped_ledger"], "a lost ledger would make duplicates"),
+    ("Asana closed state not read", FLOW, 'return bool(self.client.get_task(ref, "completed").get("completed"))', "return False", [TICKET], ["reopened_when", "seeded_worlds"], "a ticket closed in Asana would not be reopened"),
+    ("Asana reopen does nothing", FLOW, "self.client.update_task(ref, completed=False)", "pass", [TICKET], ["reopened_when"], "a returned failure would sit in a closed task"),
+    ("Azure DevOps reopen does nothing", FLOW, "self.client.set_state(int(ref), self.open_state)", "pass", [TICKET], ["reopened_when"], "a returned failure would sit in a closed work item"),
+    ("occurrence count not written", FLOW, "counter(ref, count)", "pass", [TICKET], ["occurrence_count"], "the custom field would stay at one"),
+    ("title carries no fingerprint tag", FLOW, 'return "[%s] %s failed in %s [%s]" % (tag_for(fp),', 'return "%s %s failed in %s [%s]" % ("x",', [TICKET], ["lost_answer", "wiped_ledger", "first_failure_creates_one_ticket"], "the ticket could not be found again"),
+    ("timeline reports every task", REPORT, 'str(r.get("result", "")).lower() != "failed"', 'str(r.get("result", "")).lower() != "nothing"', [SCRIPTS], ["only_failed_tasks", "never_files_a_ticket_about_itself"], "passing tasks would become tickets"),
+    ("stage not found", REPORT, 'if node.get("type") == "Stage":', 'if node.get("type") == "Phase":', [SCRIPTS], ["only_failed_tasks", "no_stage"], "the ticket would not say which stage failed"),
+    ("log head kept, not the tail", REPORT, "fetch_log(int(log_id))[-MAX_LOG_CHARS:]", "fetch_log(int(log_id))[:MAX_LOG_CHARS]", [SCRIPTS], ["only_failed_tasks"], "the error is at the end of a log"),
+    ("closing in Asana not recorded", RESOLUTION, 'state = "closed" if task.get("completed") else "open"', 'state = "open"', [SCRIPTS], ["completing_a_ticket"], "a closed ticket would never be reopened"),
+    ("deleted ticket not forgotten", RESOLUTION, "self.ledger.forget_ticket(fp)", "pass", [SCRIPTS], ["deleted_in_asana", "vanished"], "the next failure would find no ticket and make none"),
+    # -- the Azure DevOps client
+    ("PAT sent with a user name", ADO, 'base64.b64encode((":" + pat).encode("utf-8"))', 'base64.b64encode(("user:" + pat).encode("utf-8"))', [ADOT], ["empty_user_name"], "Azure DevOps expects the empty user name"),
+    ("wrong patch media type", ADO, 'PATCH_CT = {"Content-Type": "application/json-patch+json"}', 'PATCH_CT = {"Content-Type": "application/json"}', [ADOT], ["json_patch_body", "comment_is_a_history", "empty_user_name"], "work item writes are refused without it"),
+    ("tag lookup not quoted", ADO, 'safe = tag.replace("\'", "\'\'")', "safe = tag", [ADOT], ["cannot_break_out"], "a quote would end the WIQL string"),
+    ("tags joined with a comma", ADO, '"; ".join(tags)', '", ".join(tags)', [ADOT], ["json_patch_body"], "tags are separated by a semicolon"),
+    ("HTML sign in page accepted", ADO, 'if "text/html" in response.headers.get("content-type", ""):', "if False:", [ADOT], ["sign_in_page"], "a refused token would parse as an empty answer"),
+    ("Retry-After on a 200 ignored", ADO, "if advised is not None:", "if False:", [ADOT], ["ordinary_200"], "Azure DevOps delays a caller that does not slow down"),
+    # -- the spend detector and the throttle
+    ("baseline is the mean, not the median", SPEND, "baseline = median_int(history)", "baseline = sum(history) // len(history)", [SPENDT], ["median", "agrees_with_the_reference", "spike_at_twice"], "one earlier spike would hide the next"),
+    ("floor ignored", SPEND, "if cost >= baseline * ratio and cost - baseline >= floor and cost > baseline:", "if cost >= baseline * ratio and cost > baseline:", [SPENDT], ["floor_stops"], "a 3 cent day would be a spike"),
+    ("ratio boundary excluded", SPEND, "if cost >= baseline * ratio and", "if cost > baseline * ratio and", [SPENDT], ["twice_the_baseline", "agrees_with_the_reference"], "exactly twice the baseline is a spike"),
+    ("history minimum ignored", SPEND, "if len(history) < min_history:", "if False:", [SPENDT], ["enough_history", "agrees_with_the_reference", "spike_at_twice"], "the first days would be judged with no baseline"),
+    ("empty days skipped", SPEND, "return [(first + timedelta(days=i), daily.get(first + timedelta(days=i), 0)) for i in range((last - first).days + 1)]", "return sorted(daily.items())", [SPENDT], ["zero_spend"], "a quiet stretch would not lower the baseline"),
+    ("window ignored", SPEND, "history = [c for _, c in series[max(0, i - window):i]]", "history = [c for _, c in series[:i]]", [SPENDT], ["window_looks_back", "agrees_with_the_reference", "zero_spend"], "an old level would hold the baseline"),
+    ("pause ratio boundary excluded", SPEND, "flag.ratio >= budget.pause_ratio", "flag.ratio > budget.pause_ratio", [SPENDT], ["runaway_at_five"], "a day at exactly the pause ratio would only be capped"),
+    ("zero baseline can pause", SPEND, "if flag.baseline > 0 and flag.ratio >= budget.pause_ratio:", "if flag.ratio >= budget.pause_ratio:", [SPENDT], ["zero_baseline"], "a new service's first day would stop the agent"),
+    ("monthly cap boundary excluded", SPEND, "if mtd >= budget.monthly_cap:", "if mtd > budget.monthly_cap:", [SPENDT], ["exactly_at_the_cap"], "a budget spent to the cent would not stop the agent"),
+    ("projection ignored", SPEND, "if projected > budget.monthly_cap:", "if False:", [SPENDT], ["projects_past_the_cap", "stricter_cap"], "a month on course to overspend would not be capped"),
+    ("the stricter cap not taken", SPEND, "daily_cap = allowed if daily_cap is None else min(daily_cap, allowed)", "daily_cap = allowed", [SPENDT], ["stricter_cap", "roomier_budget"], "the looser cap would win"),
+    ("cap ratio ignored", SPEND, "daily_cap = max(int(flag.baseline * budget.cap_ratio), floor)", "daily_cap = max(int(flag.baseline), floor)", [SPENDT], ["capped_at_a_multiple"], "the cap would ignore the budget's own ratio"),
+    ("month to date spans months", SPEND, "if (d.year, d.month) == (today.year, today.month))", "if True)", [SPENDT], ["month_of_the_latest_day"], "last month's spend would count against this month"),
+    ("two currencies accepted", SPEND, "if len(currencies) > 1:", "if False:", [SPENDT], ["a_reason"], "euros would be added to dollars"),
+    ("money rounded half even", SPEND, "rounding=ROUND_HALF_UP", "rounding=ROUND_HALF_EVEN", [SPENDT], ["half_up", "both_date_formats"], "this hub rounds half up everywhere"),
+    ("US date format dropped", SPEND, '"%m/%d/%Y", ', "", [SPENDT], ["both_date_formats"], "an Enterprise Agreement export would not read"),
+    ("pause has the cap's exit code", SPEND, '{"allow": 0, "cap": 10, "pause": 20}', '{"allow": 0, "cap": 10, "pause": 10}', [SPENDT], ["exit_with_the_decision", "runaway"], "a pipeline could not tell pause from cap"),
+    ("group names not sorted by size", SPEND, "return sorted(out, key=lambda item: item[1].cost - item[1].baseline, reverse=True)", "return out", [SPENDT], ["name_the_service"], "the biggest cause would not come first"),
+    # -- the gates
+    ("missing metric passes", GATES, 'if name not in current:\n            failures.append', 'if False:\n            failures.append', [ADOT], ["not_reported", "reference"], "a measurement that stopped would pass"),
+    ("direction swapped", GATES, 'limit = base * (1 + tol / 100) if better == "lower" else base * (1 - tol / 100)', 'limit = base * (1 - tol / 100) if better == "lower" else base * (1 + tol / 100)', [ADOT], ["inside_tolerance", "reference"], "a gain would be a regression"),
+    ("tolerance boundary excluded", GATES, 'worse = value > limit if better == "lower" else value < limit', 'worse = value >= limit if better == "lower" else value <= limit', [ADOT], ["reference", "inside_tolerance"], "a run exactly at the limit is inside it"),
+    ("NaN passes", GATES, " or not math.isfinite(value)", "", [ADOT], ["fails_closed"], "a broken measurement would pass"),
+    ("a bool counts as a number", GATES, "if isinstance(value, bool) or not isinstance(value, (int, float))", "if not isinstance(value, (int, float))", [ADOT], ["fails_closed"], "True would be read as 1"),
+    ("a malformed baseline passes", GATES, 'failures.append("%s: the baseline entry is malformed" % name)', "pass", [ADOT], ["malformed_baseline"], "a typo in the baseline would disable the gate"),
+    ("approval type compared case sensitively", GATES, '(c.get("type") or {}).get("id") or "").lower()', '(c.get("type") or {}).get("id") or "")', [ADOT], ["without_regard_to_case"], "the API's spelling of the id could change"),
+    ("a disabled approval counts", GATES, 'and not c.get("isDisabled")]', "]", [ADOT], ["each_thing_a_human_gate_needs"], "a switched off gate would pass the audit"),
+    ("self approval allowed when unset", GATES, 'if settings.get("requesterCannotBeApprover") is not True:', 'if settings.get("requesterCannotBeApprover") is False:', [ADOT], ["each_thing_a_human_gate_needs"], "an unset flag would pass"),
+    ("no timeout passes", GATES, 'if not isinstance(c.get("timeout"), int) or c["timeout"] <= 0:', "if False:", [ADOT], ["each_thing_a_human_gate_needs"], "an unanswered request would wait for ever"),
+    ("no approvers passes", GATES, 'if not settings.get("approvers"):', "if False:", [ADOT], ["each_thing_a_human_gate_needs"], "a gate nobody can open"),
+]
+
+
+def run_suites(suites: list[str], timeout: int = MUTANT_TIMEOUT_SECONDS):
+    """(True when green, False when red, None when hung), and the names of the failed tests. A run that skipped tests is red: a mutant must not hide behind a missing piece."""
+    try:
+        proc = subprocess.run([str(PY), "-m", "pytest", *suites, "-q", "-x", "-p", "no:cacheprovider", "--tb=no", "-rfEs"], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, []
+    out = proc.stdout + proc.stderr
+    failed = [line.split(" ", 1)[1].split(" - ")[0] for line in out.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+    last = out.strip().splitlines()[-1] if out.strip() else ""
+    return (proc.returncode == 0 and " skipped" not in last), failed
+
+
+def normalised(path: Path) -> str:
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+def missing_targets() -> list[str]:
+    return ["%s: not found in %s" % (name, path.name) for name, path, old, _new, _suites, _exp, _why in MUTATIONS if old not in normalised(path)]
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--check-targets", action="store_true", help="only confirm every guard finds its text")
+    parser.add_argument("--match", default="", help="comma separated words; run only the guards whose name holds one")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    problems = missing_targets()
+    if problems:
+        print("update this file before mutating:\n  " + "\n  ".join(problems))
+        return 2
+    if args.check_targets:
+        print("all %d guards find their text" % len(MUTATIONS))
+        return 0
+    words = [w.strip().lower() for w in args.match.split(",") if w.strip()]
+    chosen = [m for m in MUTATIONS if not words or any(w in m[0].lower() for w in words)]
+    originals = {path: path.read_bytes() for path in {m[1] for m in MUTATIONS}}
+
+    def restore(*_a) -> None:
+        for path, data in originals.items():
+            path.write_bytes(data)
+
+    def die(signum, _frame) -> None:
+        restore()
+        sys.exit(130)
+
+    signal.signal(signal.SIGTERM, die)
+    survivors, wrong, killed, hung = [], [], 0, []
+    try:
+        suites_all = sorted({s for m in chosen for s in m[4]})
+        green, failed = run_suites(suites_all, BASELINE_TIMEOUT_SECONDS)
+        print("baseline: %s" % ("green" if green else "RED %s" % failed[:3]))
+        if not green:
+            return 2
+        for name, path, old, new, suites, expected, why in chosen:
+            text = normalised(path)
+            crlf = b"\r\n" in originals[path]
+            mutated = text.replace(old, new)
+            path.write_bytes((mutated.replace("\n", "\r\n") if crlf else mutated).encode("utf-8"))
+            ok, failed = run_suites(suites)
+            path.write_bytes(originals[path])
+            if ok is None:
+                hung.append(name)
+                print("[HUNG] %s" % name)
+            elif ok:
+                survivors.append(name)
+                print("[SURVIVED] %s: no test went red (%s)" % (name, why))
+            elif not any(frag in f for f in failed for frag in expected):
+                wrong.append(name)
+                print("[WRONG TEST] %s: red in %s, expected one of %s" % (name, [f.split("::")[-1][:60] for f in failed[:2]], expected))
+            else:
+                killed += 1
+                hit = next(f for f in failed if any(frag in f for frag in expected))
+                print("[ok]   %s: went red in the expected test (%s)" % (name, hit.split("::")[-1][:60]))
+    finally:
+        restore()
+    green, _ = run_suites(sorted({s for m in chosen for s in m[4]}), BASELINE_TIMEOUT_SECONDS)
+    print("source restored, suite %s" % ("green again" if green else "NOT GREEN"))
+    print("mutants run %d: killed %d, survived %d, killed by the wrong test %d, hung %d" % (len(chosen), killed, len(survivors), len(wrong), len(hung)))
+    passed = not survivors and not wrong and not hung and bool(green)
+    print("mutation control: %s" % ("PASS" if passed else "FAIL"))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,636 @@
+URL: https://learn.microsoft.com/en-us/azure/devops/pipelines/agents/windows-agent?view=azure-devops
+STATUS: 200
+FETCHED: 2026-12-01 (real Chromium, node webread.cjs; the site navigation is cut)
+
+Self-hosted Windows agents
+Summarize this article for me
+
+Azure DevOps Services | Azure DevOps Server
+
+To build and deploy Windows, Azure, and other Visual Studio solutions you'll need at least one Windows agent. Windows agents can also build Java and Android apps.
+
+This article provides guidance for using the 4.x agent software with Azure DevOps Services and Azure DevOps Server.
+
+ Note
+
+The Windows ARM64 agent is generally available for Windows 11. For more information, see the v4 agent supported operating systems.
+
+Learn about agents
+
+If you already know what an agent is and how it works, feel free to jump right in to the following sections. But if you'd like some more background about what they do and how they work, see Azure Pipelines agents.
+
+ Tip
+
+You can use AI to help with this task later in this article, or see Enable AI assistance with Azure DevOps MCP Server to get started.
+
+Check prerequisites
+
+Make sure your machine has these prerequisites:
+
+Operating system version
+x64
+Client OS
+Windows 10
+21H2, 1809, 1607
+Windows 11
+23H2, 22H2, 21H2
+Server OS
+Windows Server 2012 or higher
+ARM64
+Client OS
+Windows 11
+26H1, 25H2, 24H2
+The agent software installs its own version of .NET so there's no .NET prerequisite.
+PowerShell 3.0 or higher
+Subversion - If you're building from a Subversion repo, you must install the Subversion client on the machine.
+Recommended - Visual Studio build tools (2015 or higher)
+
+You should run agent setup manually the first time. After you get a feel for how agents work, or if you want to automate setting up many agents, consider using unattended config.
+
+Hardware specifications
+
+Your agent hardware specifications depend on your needs, team size, and other factors. It's not possible to make a general recommendation that will apply to everyone. As a point of reference, the Azure DevOps team builds the hosted agents code using pipelines that utilize hosted agents. On the other hand, the bulk of the Azure DevOps code is built by 24-core server class machines running four self-hosted agents apiece.
+
+Prepare permissions
+Information security for self-hosted agents
+
+The user configuring the agent needs pool admin permissions, but the user running the agent does not.
+
+The folders controlled by the agent should be restricted to as few users as possible because they contain secrets that could be decrypted or exfiltrated.
+
+The Azure Pipelines agent is a software product designed to execute code it downloads from external sources. It inherently could be a target for Remote Code Execution (RCE) attacks.
+
+Therefore, it is important to consider the threat model surrounding each individual usage of Pipelines Agents to perform work, and decide what are the minimum permissions that could be granted to the user running the agent, to the machine where the agent runs, to the users who have write access to the Pipeline definition, the git repos where the yaml is stored, or the group of users who control access to the pool for new pipelines.
+
+It is a best practice to have the identity running the agent be different from the identity with permissions to connect the agent to the pool. The user generating the credentials (and other agent-related files) is different than the user that needs to read them. Therefore, it is safer to carefully consider access granted to the agent machine itself, and the agent folders which contain sensitive files, such as logs and artifacts.
+
+It makes sense to grant access to the agent folder only for DevOps administrators and the user identity running the agent process. Administrators may need to investigate the file system to understand build failures or get log files to be able to report Azure DevOps failures.
+
+Decide which user you'll use
+
+As a one-time step, you must register the agent. Someone with permission to administer the agent queue must complete these steps. The agent will not use this person's credentials in everyday operation, but they're required to complete registration. Learn more about how agents communicate.
+
+Confirm the user has permission
+
+Make sure the user account that you're going to use has permission to register the agent.
+
+Is the user an Azure DevOps organization owner or TFS or Azure DevOps Server administrator? Stop here, you have permission.
+
+Otherwise:
+
+Open a browser and navigate to the Agent pools tab for your Azure Pipelines organization or Azure DevOps Server or TFS server:
+
+Sign in to your organization (https://dev.azure.com/{yourorganization}).
+
+Select Azure DevOps > Organization settings.
+
+Select Agent pools.
+
+Select the pool on the right side of the page and then click Security.
+
+If the user account you're going to use is not shown, then get an administrator to add it. The administrator can be an agent pool administrator, an Azure DevOps organization owner, or a TFS or Azure DevOps Server administrator.
+
+If it's a deployment group agent, the administrator can be a deployment group administrator, an Azure DevOps organization owner, or a TFS or Azure DevOps Server administrator.
+
+You can add a user to the deployment group administrator role in the Security tab on the Deployment Groups page in Azure Pipelines.
+
+ Note
+
+If you see a message like this: Cannot modify the role for self identity. Please try with a different identity., you probably followed the above steps for an organization owner or TFS or Azure DevOps Server administrator. You don't need to do anything; you already have permission to administer the agent queue.
+
+Download and configure the agent
+Azure Pipelines
+
+Log on to the machine using the account for which you've prepared permissions as explained above.
+
+In your web browser, sign in to Azure Pipelines, and navigate to the Agent pools tab:
+
+Sign in to your organization (https://dev.azure.com/{yourorganization}).
+
+Select Azure DevOps > Organization settings.
+
+Select Agent pools.
+
+Select the Default pool, select the Agents tab, and choose New agent.
+
+On the Get the agent dialog box, choose Windows.
+
+On the left pane, select the processor architecture of the installed Windows OS version on your machine. The x64 agent version is intended for 64-bit Windows, whereas the x86 version is intended for 32-bit Windows. If you aren't sure which version of Windows is installed, follow these instructions to find out.
+
+On the right pane, click the Download button.
+
+Follow the instructions on the page to download the agent.
+
+Unpack the agent into the directory of your choice. Make sure that the path to the directory contains no spaces because tools and scripts don't always properly escape spaces. A recommended folder is C:\agents. Extracting in the download folder or other user folders may cause permission issues.
+
+ Important
+
+We strongly recommend you configure the agent from an elevated PowerShell window. If you want to configure as a service, this is required.
+
+You must not use Windows PowerShell ISE to configure the agent.
+
+ Important
+
+For security reasons we strongly recommend making sure the agents folder (C:\agents) is only editable by admins.
+
+ Note
+
+Please avoid using mintty based shells, such as git-bash, for agent configuration. Mintty is not fully compatible with native Input/Output Windows API (here is some info about it) and we can't guarantee the setup script will work correctly in this case.
+
+Install the agent
+
+Start an elevated PowerShell window and set the location to where you unpacked the agent.
+
+ps
+Copy
+cd C:\agents 
+
+Run config.cmd. This will ask you a series of questions to configure the agent.
+
+ps
+Copy
+.\config.cmd
+
+Server URL
+
+When setup asks for your server URL, for Azure DevOps Services, answer https://dev.azure.com/{your-organization}.
+
+Agent setup authentication type
+
+When you register an agent, choose from the following authentication types, and setup will prompt you for the specific additional information required for each authentication type. For more information, see Self-hosted agent authentication options.
+
+Personal access token
+Device code flow
+Service principal
+
+The authentication method used for registering the agent is used only during agent registration. To learn more about how agents communicate with Azure Pipelines after registration, see Communication with Azure Pipelines or TFS.
+
+Choose interactive or service mode
+
+For guidance on whether to run the agent in interactive mode or as a service, see Agents: Interactive vs. service.
+
+If you choose to run as a service (which we recommend), the username you run as should be 20 characters or fewer.
+
+Run the agent
+Run interactively
+
+If you configured the agent to run interactively, run the following command to start the agent.
+
+ps
+Copy
+.\run.cmd
+
+To restart the agent, press Ctrl+C to stop the agent, and then run run.cmd to restart it.
+
+ Note
+
+If you are running the agent from PowerShell Core to execute Windows PowerShell tasks, your pipeline may fail with an error such as Error in TypeData "System.Security.AccessControl.ObjectSecurity": The member is already present. This is because Windows PowerShell inherits the PSModulePath environment variable, which includes PowerShell Core module locations, from its parent process.
+
+As a workaround, you can set the agent's knob AZP_AGENT_CLEANUP_PSMODULES_IN_POWERSHELL to true in the pipeline. This will allow the agent to reset PSModulePath before executing tasks.
+
+yml
+Copy
+variables:
+ AZP_AGENT_CLEANUP_PSMODULES_IN_POWERSHELL: "true"
+
+If this workaround does not resolve your issue, or if you need to use custom module locations, you can set the $Env:PSModulePath variable as needed in your PowerShell Core window before running the agent.
+
+Run once
+
+You can also choose to have the agent accept only one job and then exit. To run in this configuration, use the following command.
+
+ps
+Copy
+.\run.cmd --once
+
+Agents in this mode will accept only one job and then spin down gracefully (useful for running in Docker on a service like Azure Container Instances).
+
+Run as a service
+
+If you configured the agent to run as a service, it starts automatically. You can view and control the agent running status from the services snap-in. Run services.msc and look for one of:
+
+"Azure Pipelines Agent (name of your agent)"
+"VSTS Agent (name of your agent)"
+"vstsagent.(organization name).(name of your agent)"
+
+ Note
+
+To allow more flexibility with access control of an agent running as a service it is possible to set up the agent service SID type as [SERVICE_SID_TYPE_UNRESTRICTED] via flag or prompt during interactive configuration flow. By default, the agent service is configured with SERVICE_SID_TYPE_NONE.
+
+For more details about SID types please check this documentation.
+
+To restart the agent, right-click the entry and choose Restart.
+
+ Note
+
+If you need to change the agent's logon account, don't do it from the Services snap-in. Instead, see the information below to reconfigure the agent.
+
+To use your agent, run a job using the agent's pool. If you didn't choose a different pool, your agent will be in the Default pool.
+
+Replace an agent
+
+To replace an agent, follow the Download and configure the agent steps again.
+
+When you configure an agent using the same name as an agent that already exists, you're asked if you want to replace the existing agent. If you answer Y, then make sure you remove the agent (see below) that you're replacing. Otherwise, after a few minutes of conflicts, one of the agents will shut down.
+
+Remove and reconfigure an agent
+
+To remove the agent:
+
+ps
+Copy
+.\config remove
+
+After you've removed the agent, you can configure it again.
+
+Unattended config
+
+The agent can be set up from a script with no human intervention. You must pass --unattended and the answers to all questions.
+
+To configure an agent, it must know the URL to your organization or collection and credentials of someone authorized to set up agents. All other responses are optional. Any command-line parameter can be specified using an environment variable instead: put its name in upper case and prepend VSTS_AGENT_INPUT_. For example, VSTS_AGENT_INPUT_PASSWORD instead of specifying --password.
+
+Required options
+--unattended - agent setup will not prompt for information, and all settings must be provided on the command line
+--url <url> - URL of the server. For example: https://dev.azure.com/myorganization or http://my-azure-devops-server:8080/tfs
+--auth <type> - authentication type. Valid values are:
+pat (Personal access token)
+SP (Service Principal) (Requires agent version 3.227.1 or newer)
+negotiate (Kerberos or NTLM)
+alt (Basic authentication)
+integrated (Windows default credentials)
+Authentication options
+If you chose --auth pat:
+--token <token> - specifies your personal access token
+You can also pass an OAuth 2.0 token as the --token parameter.
+If you chose --auth negotiate or --auth alt:
+--userName <userName> - specifies a Windows username in the format domain\userName or userName@domain.com
+--password <password> - specifies a password
+If you chose --auth SP:
+--clientID <clientID> - specifies the Client ID of the Service Principal with access to register agents
+--tenantId <tenantID> - specifies the Tenant ID which the Service Principal is registered in
+--clientSecret <clientSecret> - specifies the Client Secret of the Service Principal
+See Register an agent using a service principal for more information
+Pool and agent names
+--pool <pool> - pool name for the agent to join
+--agent <agent> - agent name
+--replace - replace the agent in a pool. If another agent is listening by the same name, it will start failing with a conflict
+Agent setup
+--work <workDirectory> - work directory where job data is stored. Defaults to _work under the root of the agent directory. The work directory is owned by a given agent and should not be shared between multiple agents.
+--acceptTeeEula - accept the Team Explorer Everywhere End User License Agreement (macOS and Linux only)
+--disableloguploads - don't stream or send console log output to the server. Instead, you may retrieve them from the agent host's filesystem after the job completes.
+Windows-only startup
+--runAsService - configure the agent to run as a Windows service (requires administrator permission)
+--runAsAutoLogon - configure auto-logon and run the agent on startup (requires administrator permission)
+--windowsLogonAccount <account> - used with --runAsService or --runAsAutoLogon to specify the Windows user name in the format domain\userName or userName@domain.com
+--windowsLogonPassword <password> - used with --runAsService or --runAsAutoLogon to specify Windows logon password (not required for Group Managed Service Accounts and Windows built in accounts such as 'NT AUTHORITY\NETWORK SERVICE')
+--enableservicesidtypeunrestricted - used with --runAsService to configure the agent with service SID type as SERVICE_SID_TYPE_UNRESTRICTED (requires administrator permission)
+--overwriteAutoLogon - used with --runAsAutoLogon to overwrite the existing auto logon on the machine
+--noRestart - used with --runAsAutoLogon to stop the host from restarting after agent configuration completes
+Troubleshooting configuring the agent with the runAsAutoLogon option
+
+Configuring the agent with the runAsAutoLogon option runs the agent each time after restarting the machine. Perform next steps if the agent is not run after restarting the machine.
+
+If the agent was already configured on the machine
+
+Before reconfiguring the agent, it is necessary to remove the old agent configuration, so try to run this command from the agent folder:
+
+Copy
+.\config.cmd remove --auth 'PAT' --token '<token>'
+
+Check if the agent was removed from your agent pool after executing the command:
+
+Copy
+<Azure DevOps organization> / <Project> / Settings / Agent pools / <Agent Pool> / Agents
+
+Remove the agent from your agent pool manually if it was not removed by running the command.
+
+Then try to reconfigure the agent by running this command from the agent folder:
+
+Copy
+.\config.cmd --unattended --agent '<agent-name>' --pool '<agent-pool-name>' --url '<azure-dev-ops-organization-url>' --auth 'PAT' --token '<token>' --runAsAutoLogon --windowsLogonAccount '<domain\user-name>' --windowsLogonPassword '<windows-password>'
+
+Specify the agent name (any specific unique name) and check if this agent appeared in your agent pool after reconfiguring.
+
+It will be much better to unpack an agent archive (which can be downloaded here) and run this command from the new unpacked agent folder.
+
+Check if the Windows registry key is recorded and saved correctly
+
+Run the whoami /user command to get the <sid>. Open Registry Editor and follow the path:
+
+Copy
+Computer\HKEY_USERS\<sid>\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+
+Check if there is the VSTSAgent key. Delete this key if it exists, then close Registry Editor and configure the agent by running the .\config.cmd command (without args) from the agent folder. Before answering the question Enter Restart the machine at a later time?, open Registry Editor again and check if the VSTSAgent key has appeared. Press Enter to answer the question, and check if the VSTSAgent key remains in its place after restarting the machine.
+
+Check if Windows registry keys work fine on your machine
+
+Create a autorun.cmd file that contains the following line: echo "Hello from AutoRun!". Open Registry Editor and create in the path above a new key-value pair with the key AutoRun and the value
+
+Copy
+C:\windows\system32\cmd.exe /D /S /C start "AutoRun" "D:\path\to\autorun.cmd"
+
+Restart your machine. You have an issue with Windows registry keys if you do not see a console window with the Hello from AutoRun! message.
+
+Deployment group only
+--deploymentGroup - configure the agent as a deployment group agent
+--deploymentGroupName <name> - used with --deploymentGroup to specify the deployment group for the agent to join
+--projectName <name> - used with --deploymentGroup to set the project name
+--addDeploymentGroupTags - used with --deploymentGroup to indicate that deployment group tags should be added
+--deploymentGroupTags <tags> - used with --addDeploymentGroupTags to specify the comma separated list of tags for the deployment group agent - for example "web, db"
+Environments only
+--addvirtualmachineresourcetags - used to indicate that environment resource tags should be added
+--virtualmachineresourcetags <tags> - used with --addvirtualmachineresourcetags to specify the comma separated list of tags for the environment resource agent - for example "web, db"
+
+.\config --help always lists the latest required and optional responses.
+
+Diagnostics
+
+If you're having trouble with your self-hosted agent, you can try running diagnostics. After configuring the agent:
+
+ps
+Copy
+.\run --diagnostics
+
+This will run through a diagnostic suite that may help you troubleshoot the problem. The diagnostics feature is available starting with agent version 2.165.0.
+
+Network diagnostics for self-hosted agents
+
+Set the value of Agent.Diagnostic to true to collect additional logs that can be used for troubleshooting network issues for self-hosted agents. For more information, see Network diagnostics for self-hosted agents
+
+Help on other options
+
+To learn about other options:
+
+ps
+Copy
+.\config --help
+
+The help provides information on authentication alternatives and unattended configuration.
+
+Capabilities
+
+Your agent's capabilities are cataloged and advertised in the pool so that only the builds and releases it can handle are assigned to it. See Build and release agent capabilities.
+
+In many cases, after you deploy an agent, you'll need to install software or utilities. Generally you should install on your agents whatever software and tools you use on your development machine.
+
+For example, if your build includes the npm task, then the build won't run unless there's a build agent in the pool that has npm installed.
+
+ Important
+
+Capabilities include all environment variables and the values that are set when the agent runs. If any of these values change while the agent is running, the agent must be restarted to pick up the new values. After you install new software on an agent, you must restart the agent for the new capability to show up in the pool, so that the build can run.
+
+If you want to exclude environment variables as capabilities, you can designate them by setting an environment variable VSO_AGENT_IGNORE with a comma-delimited list of variables to ignore.
+
+Use AI to plan, configure, and operate Windows agents
+
+The following example prompts for Copilot Chat help you plan agent setup, configure and validate your environment, and troubleshoot issues when needed. Copy and paste these prompts into Copilot Chat, and replace placeholders with your environment details.
+
+Expand table
+Task	Example prompt
+Plan agent deployment	Given these pipelines and workloads, help me decide how many Windows self-hosted agents to run, where to host them, and whether to use interactive or service mode.
+Build a setup checklist	Create a step-by-step checklist for installing and configuring a Windows self-hosted agent with service mode, including permissions and security hardening.
+Validate readiness before first run	Review my agent configuration and confirm whether this machine is ready to run builds, including required tools, capabilities, and folder permissions.
+Review capability and demand fit	This pipeline says no suitable agent found. Compare this job's demands with my Windows agent capabilities and tell me what to fix.
+Troubleshoot registration failures	Help me troubleshoot why this Windows self-hosted agent registration failed. Here is the config.cmd output: <paste output>.
+Resolve runtime module path issues	I see this error on a Windows agent: Error in TypeData System.Security.AccessControl.ObjectSecurity. Explain the root cause and how to fix it safely.
+
+Copilot is powered by AI, so surprises and mistakes are possible. For more information, see Copilot general use FAQs.
+
+FAQ
+What version of Git does my agent run?
+
+By default, the Windows agent uses the version of Git that is bundled with the agent software. Microsoft recommends using the version of Git that is bundled with the agent, but you have several options to override this default behavior and use the version of Git that the agent machine has installed in the path.
+
+Set a pipeline variable named System.PreferGitFromPath to true in your pipelines.
+On self-hosted agents, you can create a file named .env in the agent root directory and add a System.PreferGitFromPath=true line to the file. For more information, see How do I set different environment variables for each individual agent?
+
+To see the version of Git used by a pipeline, you can look at the logs for a checkout step in your pipeline, as shown in the following example.
+
+Copy
+Syncing repository: PathFilter (Git)
+Prepending Path environment variable with directory containing 'git.exe'.
+git version
+git version 2.26.2.windows.1
+
+How do I make sure I have the latest agent version?
+
+Navigate to the Agent pools tab:
+
+Sign in to your organization (https://dev.azure.com/{yourorganization}).
+
+Select Azure DevOps > Organization settings.
+
+Select Agent pools.
+
+Click the pool that contains the agent.
+
+Make sure the agent is enabled.
+
+Navigate to the capabilities tab:
+
+From the Agent pools tab, select the desired agent pool.
+
+Select Agents and choose the desired agent.
+
+Choose the Capabilities tab.
+
+ Note
+
+Microsoft-hosted agents don't display system capabilities. For a list of software installed on Microsoft-hosted agents, see Use a Microsoft-hosted agent.
+
+Look for the Agent.Version capability. You can check this value against the latest published agent version. See Azure Pipelines Agent and check the page for the highest version number listed.
+
+Each agent automatically updates itself when it runs a task that requires a newer version of the agent. If you want to manually update some agents, right-click the pool, and select Update all agents.
+
+I'm running a firewall and my code is in Azure Repos. What URLs does the agent need to communicate with?
+
+If you're running an agent in a secure network behind a firewall, make sure the agent can initiate communication with the following URLs and IP addresses.
+
+Expand table
+Domain URL	Description
+https://{organization_name}.pkgs.visualstudio.com	Azure DevOps Packaging API for organizations using the {organization_name}.visualstudio.com domain
+https://{organization_name}.visualstudio.com	For organizations using the {organization_name}.visualstudio.com domain
+https://{organization_name}.vsblob.visualstudio.com	Azure DevOps Telemetry for organizations using the {organization_name}.visualstudio.com domain
+https://{organization_name}.vsrm.visualstudio.com	Release Management Services for organizations using the {organization_name}.visualstudio.com domain
+https://{organization_name}.vssps.visualstudio.com	Azure DevOps Platform Services for organizations using the {organization_name}.visualstudio.com domain
+https://{organization_name}.vstmr.visualstudio.com	Azure DevOps Test Management Services for organizations using the {organization_name}.visualstudio.com domain
+https://*.blob.core.windows.net	Azure Artifacts
+https://*.dev.azure.com	For organizations using the dev.azure.com domain
+https://*.vsassets.io	Azure Artifacts via CDN
+https://*.vsblob.visualstudio.com	Azure DevOps Telemetry for organizations using the dev.azure.com domain
+https://*.vssps.visualstudio.com	Azure DevOps Platform Services for organizations using the dev.azure.com domain
+https://*.vstmr.visualstudio.com	Azure DevOps Test Management Services for organizations using the dev.azure.com domain
+https://app.vssps.visualstudio.com	For organizations using the {organization_name}.visualstudio.com domain
+https://dev.azure.com	For organizations using the dev.azure.com domain
+https://login.microsoftonline.com	Microsoft Entra sign-in
+https://management.core.windows.net	Azure Management APIs
+https://download.agent.dev.azure.com	Agent package
+
+ Important
+
+Edgio CDN for Azure DevOps was retired, which requires a new domain URL to be allow-listed in firewall rules for agent software download. The new domain to allow-list for agent download is https://*.dev.azure.com. If your firewall rules don't allow wildcards, use https://download.agent.dev.azure.com.
+
+The Azure DevOps team recommends to make this change by the following date:
+
+May 1, 2025 for Azure DevOps Services
+May 15, 2025 for Azure DevOps Server
+
+For more information, see CDN Domain URL change for Agents in Pipelines.
+
+To ensure your organization works with any existing firewall or IP restrictions, ensure that dev.azure.com and *dev.azure.com are open and update your allow-listed IPs to include the following IP addresses, based on your IP version. If you're currently allow-listing the 13.107.6.183 and 13.107.9.183 IP addresses, leave them in place, as you don't need to remove them.
+
+IP V4 ranges
+IP V6 ranges
+IP
+Copy
+
+13.107.6.0/24
+13.107.9.0/24
+13.107.42.0/24
+13.107.43.0/24
+150.171.22.0/24 
+150.171.23.0/24 
+150.171.73.0/24 
+150.171.74.0/24 
+150.171.75.0/24 
+150.171.76.0/24
+
+ Note
+
+For more information about allowed addresses, see Allowed address lists and network connections.
+
+How do I run the agent with self-signed certificate?
+
+ Note
+
+Running the agent with a self-signed certificate only applies to Azure DevOps Server.
+
+Run the agent with self-signed certificate
+
+How do I run the agent behind a web proxy?
+
+Run the agent behind a web proxy
+
+How do I restart the agent
+
+If you're running the agent interactively, see the restart instructions in Run interactively. If you're running the agent as a service, restart the agent by following the steps in Run as a service.
+
+How do I set different environment variables for each individual agent?
+
+Create a .env file under agent's root directory and put the environment variables you want to set into the file in the following format, and then restart the agent.
+
+Copy
+MyEnv0=MyEnvValue0
+MyEnv1=MyEnvValue1
+MyEnv2=MyEnvValue2
+MyEnv3=MyEnvValue3
+MyEnv4=MyEnvValue4
+
+How do I configure the agent to bypass a web proxy and connect to Azure Pipelines?
+
+If you want the agent to bypass your proxy and connect to Azure Pipelines directly, then you should configure your web proxy to enable the agent to access the following URLs.
+
+For organizations using the *.visualstudio.com domain:
+Copy
+https://login.microsoftonline.com
+https://app.vssps.visualstudio.com 
+https://{organization_name}.visualstudio.com
+https://{organization_name}.vsrm.visualstudio.com
+https://{organization_name}.vstmr.visualstudio.com
+https://{organization_name}.pkgs.visualstudio.com
+https://{organization_name}.vssps.visualstudio.com
+
+For organizations using the dev.azure.com domain:
+Copy
+https://dev.azure.com
+https://*.dev.azure.com
+https://login.microsoftonline.com
+https://management.core.windows.net
+https://download.agent.dev.azure.com
+https://vssps.dev.azure.com
+
+To ensure your organization works with any existing firewall or IP restrictions, ensure that dev.azure.com and *dev.azure.com are open and update your allow-listed IPs to include the following IP addresses, based on your IP version. If you're currently allow-listing the 13.107.6.183 and 13.107.9.183 IP addresses, leave them in place, as you don't need to remove them.
+
+IP V4 ranges
+IP V6 ranges
+IP
+Copy
+
+13.107.6.0/24
+13.107.9.0/24
+13.107.42.0/24
+13.107.43.0/24
+150.171.22.0/24 
+150.171.23.0/24 
+150.171.73.0/24 
+150.171.74.0/24 
+150.171.75.0/24 
+150.171.76.0/24
+
+ Note
+
+This procedure enables the agent to bypass a web proxy. Your build pipeline and scripts must still handle bypassing your web proxy for each task and tool you run in your build.
+
+For example, if you are using a NuGet task, you must configure your web proxy to support bypassing the URL for the server that hosts the NuGet feed you're using.
+
+I'm using TFS and the URLs in the sections above don't work for me. Where can I get help?
+
+Web site settings and security
+
+What is enable SERVICE_SID_TYPE_UNRESTRICTED for agent service?
+
+When configuring the agent software on Windows Server, you can specify the service security identifier from the following prompt.
+
+Copy
+Enter enable SERVICE_SID_TYPE_UNRESTRICTED for agent service (Y/N) (press enter for N)
+
+Previous versions of the agent software set the service security identifier type to SERVICE_SID_TYPE_NONE, which is the default value for the current agent versions. To configure the security service identifier type to SERVICE_SID_TYPE_UNRESTRICTED, press Y.
+
+For more information, see SERVICE_SID_INFO structure and Security identifiers.
+
+Note: The author created this article with assistance from AI. Learn more
+Reading mode disabled
+Additional resources
+
+Documentation
+
+Azure Pipelines Agents - Azure Pipelines
+
+Learn how you can build code and deploy software by using agents in Azure Pipelines.
+
+Self-hosted agent authentication options - Azure Pipelines
+
+Learn about authentication options for registering a self-hosted agent
+
+Register an agent using a personal access token (PAT) - Azure Pipelines
+
+Learn how to register a self-hosted agent using a personal access token (PAT)
+
+Show 4 more
+Last updated on 07/07/2026
+In this article
+Learn about agents
+Check prerequisites
+Prepare permissions
+Download and configure the agent
+Install the agent
+Run the agent
+Replace an agent
+Remove and reconfigure an agent
+Unattended config
+Show 6 more
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

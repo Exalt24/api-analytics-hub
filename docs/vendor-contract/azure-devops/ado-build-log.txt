@@ -1,0 +1,123 @@
+URL: https://learn.microsoft.com/en-us/rest/api/azure/devops/build/builds/get-build-log?view=azure-devops-rest-7.1
+STATUS: 200
+FETCHED: 2026-12-01 (real Chromium, node webread.cjs; the site navigation is cut)
+
+Builds - Get Build Log
+Service:
+Build
+API Version:
+7.1
+
+Gets an individual log file for a build.
+
+HTTP
+Copy
+GET https://dev.azure.com/{organization}/{project}/_apis/build/builds/{buildId}/logs/{logId}?api-version=7.1
+With optional parameters:
+HTTP
+Copy
+GET https://dev.azure.com/{organization}/{project}/_apis/build/builds/{buildId}/logs/{logId}?startLine={startLine}&endLine={endLine}&api-version=7.1
+URI Parameters
+Expand table
+Name	In	Required	Type	Description
+buildId	path	True	
+
+integer (int32)
+
+	
+
+The ID of the build.
+
+logId	path	True	
+
+integer (int32)
+
+	
+
+The ID of the log file.
+
+organization	path	True	
+
+string
+
+	
+
+The name of the Azure DevOps organization.
+
+project	path	True	
+
+string
+
+	
+
+Project ID or project name
+
+api-version	query	True	
+
+string
+
+	
+
+Version of the API to use. This should be set to '7.1' to use this version of the api.
+
+endLine	query		
+
+integer (int64)
+
+	
+
+The end line.
+
+startLine	query		
+
+integer (int64)
+
+	
+
+The start line.
+
+Responses
+Expand table
+Name	Type	Description
+200 OK	
+
+string
+
+	
+
+successful operation
+
+Media Types: "application/zip", "application/json", "text/plain"
+
+Security
+oauth2
+
+Type: oauth2
+Flow: accessCode
+Authorization URL: https://app.vssps.visualstudio.com/oauth2/authorize&response_type=Assertion
+Token URL: https://app.vssps.visualstudio.com/oauth2/token?client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer&grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+
+Scopes
+Expand table
+Name	Description
+vso.build	Grants the ability to access build artifacts, including build results, definitions, and requests, and the ability to receive notifications about build events via service hooks.
+Reading mode disabled
+In this article
+URI Parameters
+Responses
+Security
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

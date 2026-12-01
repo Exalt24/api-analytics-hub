@@ -1,0 +1,19 @@
+Regression gate over measured numbers, run 2026-12-01 on this PC (scripts/measure_orchestration.py, scripts/regression_gate.py, devops/baseline.json).
+
+== a normal run
+{"detector_ms_per_100k_rows": 1130.0, "fingerprint_stability_pct": 100.0, "distinct_failures_found": 4}
+detector_ms_per_100k_rows: 1130.0 (baseline 650.0)
+distinct_failures_found: 4 (baseline 4)
+fingerprint_stability_pct: 100.0 (baseline 100.0)
+regression gate: PASS
+exit code: 0
+
+== the same run with --simulate-regression
+{"detector_ms_per_100k_rows": 5146.4, "fingerprint_stability_pct": 70.5, "distinct_failures_found": 4}
+detector_ms_per_100k_rows: 5146.4 (baseline 650.0)
+distinct_failures_found: 4 (baseline 4)
+fingerprint_stability_pct: 70.5 (baseline 100.0)
+REGRESSION: detector_ms_per_100k_rows: 5146.4 is past the limit 2600.0 (baseline 650.0, lower is better, tolerance 300%)
+REGRESSION: fingerprint_stability_pct: 70.5 is past the limit 98.0 (baseline 100.0, higher is better, tolerance 2%)
+regression gate: FAIL
+exit code: 1

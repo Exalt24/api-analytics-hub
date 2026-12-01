@@ -24,6 +24,8 @@ There are sixteen connectors. **Shopify Admin GraphQL** is verified against a re
 | ConnectWise Manage (PSA: tickets, technician time) | a stand-in server only: written from third party descriptions of the API (not ConnectWise's own pages: its documentation needs a login that refuses a free email address) and tested against a stand-in server, never a live tenant ([sources](docs/MSP_SOURCES.md#connectwise-manage-psa)) |
 | A fulfilment partner's order API (outbound) | a stand-in server ([contract](docs/fulfillment.md)) |
 | n8n | a real n8n 2.44.6 container, seven runs read node by node |
+| Asana (tasks, comments, webhooks) | a real free Asana account for the client, the webhook handshake and the failure to ticket flow ([orchestration](docs/orchestration.md)) |
+| Azure DevOps (Boards work items, approvals, build timeline) | a stand-in server only: written from Microsoft's saved pages, no organization was made ([orchestration](docs/orchestration.md#what-ran-for-real-and-what-did-not)) |
 
 The dashboard front end is on Vercel (https://analytics-hub-pi.vercel.app).
 
@@ -108,6 +110,14 @@ Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](
 - **Ordering portal.** Python, FastAPI, asyncpg and Postgres row level security: Stripe bank debit (ACH) and invoices run against stripe-mock, a partner fulfilment connector with signed status events and a hash chained audit log run against a stand-in partner, and a four role access matrix enforced in the API and in the database. 368 tests, 182 breakages each caught: [bank debit and invoices](docs/billing.md#bank-debit-ach-invoices-and-commissions), [fulfilment](docs/fulfillment.md), [roles](docs/access-matrix.md).
 
 - **Stripe webhooks: refunds, disputes and cancellations.** `POST /api/billing/webhooks/stripe` checks the `Stripe-Signature` header (the timestamp window and the v1 HMAC over the raw body) before it reads anything, claims each event id once in the same Postgres transaction that applies it, and handles `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed` and `customer.subscription.deleted`: a refund reverses only the newly refunded part, a dispute holds the disputed credit out of the wallet and a win returns it or a loss writes it off, and a cancellation ends the subscription for good. An event that arrives before the payment it depends on is held and applied when the payment is, one that can never apply is dead-lettered with a notice, and every attempt leaves an append-only audit row. Run against stripe-mock and against events built from Stripe's documented shapes and signed with its scheme, never against a Stripe account. 42 new tests (25 of them seeded worlds of late, repeated and reordered events) and 21 deliberate breakages each caught: [receiver](docs/billing.md#the-webhook-receiver), [guards](docs/test-runs/2026-12-01-stripe-webhook-mutation.txt).
+
+---
+
+## Orchestration: Asana, Azure DevOps, approval gates and a spend throttle
+
+`app/orchestration/` turns a pipeline failure log into one deduplicated Asana task or Azure DevOps Boards work item (a repeat comments, a closed ticket is reopened, a lost answer never becomes a second ticket), receives Asana webhooks (the `X-Hook-Secret` handshake, `X-Hook-Signature` checked over the raw body, one claim per event, a dead letter and a hash chained audit trail), holds a release behind an Azure DevOps Environment approval and audits that the requester cannot approve their own run, blocks a run whose measured numbers drifted, and decides allow, cap or pause for an agent budget from an Azure Cost Management style export.
+
+**What was real:** the Asana client, a real webhook handshake and signed event, and the whole failure to ticket flow ran against a free Asana account ([run](docs/test-runs/2026-12-01-asana-live.txt)). **What was not:** a free Azure DevOps organization could not be made because the sign up asks for an Azure subscription, so the Azure DevOps client and `devops/azure-pipelines.yml` ran only against a stand-in server and a schema check; the spend throttle read a generated export, and no Azure subscription is held. 1,313 tests and 97 deliberate breakages, each caught: [docs/orchestration.md](docs/orchestration.md), [sources](docs/ORCHESTRATION_SOURCES.md), [Not tested](docs/orchestration.md#not-tested).
 
 ---
 

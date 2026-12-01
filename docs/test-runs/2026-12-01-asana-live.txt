@@ -1,0 +1,13 @@
+1. authenticated as gid 1221056238598645 (a personal access token, free plan)
+2. webhook 1221053969684611 created after the real handshake in 1.5 s; active=True; a secret of 32 characters is stored
+3. first failure: created, task 1221053969683139, name '[fp-53a90cf125a9] web-ci failed in RegressionGate [20261201.1]', completed=False
+4. same failure again: commented, occurrences 2, tasks in the project carrying the fingerprint: 1
+5. the task was completed through the API; waiting for Asana's webhook event to reach the receiver
+   ledger state after the event: closed (waited 2 s); events handled 1, dead 0
+6. the failure came back: reopened, task 1221053969683139 completed=False
+7. ledger lost: commented, ref 1221053969683139 (same task: True), tasks carrying the fingerprint: 1
+8. rate limit probe: 260 requests sent, 0 answered 429, Retry-After values []
+   after waiting the advised time the client's next call: answered
+9. audit chain of the receiver's ledger: intact (10 rows)
+10. webhook 1221053969684611 deleted
+result: every step behaved as written

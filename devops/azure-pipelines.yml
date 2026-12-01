@@ -1,0 +1,101 @@
+# A release pipeline with a regression gate, a human approval gate and a failure to Boards ticket flow. See docs/orchestration.md for what ran for real and what did not.
+#
+# Stages: Test -> RegressionGate -> GateAudit -> Deploy (an Environment with an approval check) -> ReportFailure (only when something failed).
+#   * Test runs the unit and seeded-world tests of app/orchestration.
+#   * RegressionGate measures the orchestration code and compares the numbers with devops/baseline.json (scripts/regression_gate.py). `simulateRegression` degrades the numbers on purpose.
+#   * GateAudit reads the approval check configured on the `production-gate` Environment and fails the run when it is weakened: no approver, or the requester allowed to approve their own run.
+#   * Deploy is a deployment job on the Environment, so it WAITS for the approval; the deploy itself is a stand-in that writes a release record.
+#   * ReportFailure runs with condition failed(): it reads this run's timeline, takes the log of each failed task and files one deduplicated Boards work item per distinct failure
+#     (scripts/ado_report_failure.py). The ledger lives on the self-hosted agent, and the work item is also found again by its fingerprint tag if the ledger is lost.
+#
+# Pool: a self-hosted agent pool named Default, because a new organization has no Microsoft-hosted parallelism until a grant is requested.
+trigger: none
+pr: none
+
+parameters:
+  - name: simulateRegression
+    displayName: Make the measured numbers worse on purpose (shows the failure path)
+    type: boolean
+    default: false
+  - name: environmentId
+    displayName: Id of the production-gate Environment (for the gate audit)
+    type: number
+    default: 1
+
+pool:
+  name: Default
+
+variables:
+  PYTHONUTF8: "1"
+
+stages:
+  - stage: Test
+    displayName: Test
+    jobs:
+      - job: Pytest
+        timeoutInMinutes: 20
+        steps:
+          - checkout: self
+          - script: python -m venv .venv-ci && .venv-ci\Scripts\python -m pip install --quiet -r devops/requirements.txt
+            displayName: Install the pinned test dependencies
+          - script: .venv-ci\Scripts\python -m pytest tests -q -p no:cacheprovider
+            displayName: Run the tests
+
+  - stage: RegressionGate
+    displayName: Regression gate
+    dependsOn: Test
+    jobs:
+      - job: Gate
+        timeoutInMinutes: 15
+        steps:
+          - checkout: self
+          - script: python scripts/measure_orchestration.py --out current.json ${{ if eq(parameters.simulateRegression, true) }}--simulate-regression${{ endif }}
+            displayName: Measure
+          - script: python scripts/regression_gate.py --baseline devops/baseline.json --current current.json
+            displayName: Compare with the baseline
+
+  - stage: GateAudit
+    displayName: Approval gate audit
+    dependsOn: RegressionGate
+    jobs:
+      - job: Audit
+        timeoutInMinutes: 5
+        steps:
+          - checkout: self
+          - script: python scripts/audit_approval_gate.py --org-url "$(System.CollectionUri)" --project "$(System.TeamProject)" --environment-id ${{ parameters.environmentId }}
+            displayName: Audit the approval check on the production-gate Environment
+            env:
+              ADO_PAT: $(System.AccessToken)
+
+  - stage: Deploy
+    displayName: Deploy (waits for approval)
+    dependsOn: GateAudit
+    jobs:
+      - deployment: Release
+        environment: production-gate
+        timeoutInMinutes: 10
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - script: echo release for build $(Build.BuildNumber) approved and started > release-record.txt && type release-record.txt
+                  displayName: Stand-in deploy (writes a release record)
+
+  - stage: ReportFailure
+    displayName: File a ticket for each failure
+    dependsOn:
+      - Test
+      - RegressionGate
+      - GateAudit
+      - Deploy
+    condition: failed()
+    jobs:
+      - job: Tickets
+        timeoutInMinutes: 5
+        steps:
+          - checkout: self
+          - script: python scripts/ado_report_failure.py --ledger-dir "$(Agent.HomeDirectory)\ticket-ledger"
+            displayName: Read the timeline and file the Boards work items
+            env:
+              ADO_PAT: $(System.AccessToken)

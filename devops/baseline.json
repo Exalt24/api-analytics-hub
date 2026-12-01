@@ -1,0 +1,5 @@
+{
+  "detector_ms_per_100k_rows": {"value": 650.0, "better": "lower", "tolerance_pct": 300},
+  "fingerprint_stability_pct": {"value": 100.0, "better": "higher", "tolerance_pct": 2},
+  "distinct_failures_found": {"value": 4, "better": "higher", "tolerance_pct": 0}
+}

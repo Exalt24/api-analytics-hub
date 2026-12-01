@@ -1,0 +1,423 @@
+URL: https://learn.microsoft.com/en-us/rest/api/azure/devops/distributedtask/environments/add?view=azure-devops-rest-7.1
+STATUS: 200
+FETCHED: 2026-12-01 (real Chromium, node webread.cjs; the site navigation is cut)
+
+Environments - Add
+Service:
+Distributed Task
+API Version:
+7.1
+
+Create an environment.
+
+HTTP
+Copy
+POST https://dev.azure.com/{organization}/{project}/_apis/distributedtask/environments?api-version=7.1
+URI Parameters
+Expand table
+Name	In	Required	Type	Description
+organization	path	True	
+
+string
+
+	
+
+The name of the Azure DevOps organization.
+
+project	path	True	
+
+string
+
+	
+
+Project ID or project name
+
+api-version	query	True	
+
+string
+
+	
+
+Version of the API to use. This should be set to '7.1' to use this version of the api.
+
+Request Body
+Expand table
+Name	Type	Description
+description	
+
+string
+
+	
+
+Description of the environment.
+
+name	
+
+string
+
+	
+
+Name of the environment.
+
+Responses
+Expand table
+Name	Type	Description
+200 OK	
+
+EnvironmentInstance
+
+	
+
+successful operation
+
+Security
+oauth2
+
+Type: oauth2
+Flow: accessCode
+Authorization URL: https://app.vssps.visualstudio.com/oauth2/authorize&response_type=Assertion
+Token URL: https://app.vssps.visualstudio.com/oauth2/token?client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer&grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+
+Scopes
+Expand table
+Name	Description
+vso.environment_manage	Provides ability to manage environment
+Definitions
+Expand table
+Name	Description
+EnvironmentCreateParameter	
+
+Properties to create Environment.
+
+EnvironmentInstance	
+
+Environment.
+
+EnvironmentResourceReference	
+
+EnvironmentResourceReference.
+
+EnvironmentResourceType	
+
+Type of the resource.
+
+IdentityRef	
+ProjectReference	
+ReferenceLinks	
+
+The class to represent a collection of REST reference links.
+
+EnvironmentCreateParameter
+Object
+
+Properties to create Environment.
+
+Expand table
+Name	Type	Description
+description	
+
+string
+
+	
+
+Description of the environment.
+
+name	
+
+string
+
+	
+
+Name of the environment.
+
+EnvironmentInstance
+Object
+
+Environment.
+
+Expand table
+Name	Type	Description
+createdBy	
+
+IdentityRef
+
+	
+
+Identity reference of the user who created the Environment.
+
+createdOn	
+
+string (date-time)
+
+	
+
+Creation time of the Environment
+
+description	
+
+string
+
+	
+
+Description of the Environment.
+
+id	
+
+integer (int32)
+
+	
+
+Id of the Environment
+
+lastModifiedBy	
+
+IdentityRef
+
+	
+
+Identity reference of the user who last modified the Environment.
+
+lastModifiedOn	
+
+string (date-time)
+
+	
+
+Last modified time of the Environment
+
+name	
+
+string
+
+	
+
+Name of the Environment.
+
+project	
+
+ProjectReference
+
+	
+
+Project information for environment.
+
+resources	
+
+EnvironmentResourceReference[]
+
+	
+
+EnvironmentResourceReference.
+
+EnvironmentResourceReference
+Object
+
+EnvironmentResourceReference.
+
+Expand table
+Name	Type	Description
+id	
+
+integer (int32)
+
+	
+
+Id of the resource.
+
+name	
+
+string
+
+	
+
+Name of the resource.
+
+tags	
+
+string[]
+
+	
+
+Tags of the Environment Resource Reference.
+
+type	
+
+EnvironmentResourceType
+
+	
+
+Type of the resource.
+
+EnvironmentResourceType
+Enumeration
+
+Type of the resource.
+
+Expand table
+Value	Description
+undefined	
+generic	
+
+Unknown resource type
+
+virtualMachine	
+
+Virtual machine resource type
+
+kubernetes	
+
+Kubernetes resource type
+
+IdentityRef
+Object
+Expand table
+Name	Type	Description
+_links	
+
+ReferenceLinks
+
+	
+
+This field contains zero or more interesting links about the graph subject. These links may be invoked to obtain additional relationships or more detailed information about this graph subject.
+
+descriptor	
+
+string
+
+	
+
+The descriptor is the primary way to reference the graph subject while the system is running. This field will uniquely identify the same graph subject across both Accounts and Organizations.
+
+directoryAlias	
+
+string
+
+	
+
+Deprecated - Can be retrieved by querying the Graph user referenced in the "self" entry of the IdentityRef "_links" dictionary
+
+displayName	
+
+string
+
+	
+
+This is the non-unique display name of the graph subject. To change this field, you must alter its value in the source provider.
+
+id	
+
+string
+
+	
+imageUrl	
+
+string
+
+	
+
+Deprecated - Available in the "avatar" entry of the IdentityRef "_links" dictionary
+
+inactive	
+
+boolean
+
+	
+
+Deprecated - Can be retrieved by querying the Graph membership state referenced in the "membershipState" entry of the GraphUser "_links" dictionary
+
+isAadIdentity	
+
+boolean
+
+	
+
+Deprecated - Can be inferred from the subject type of the descriptor (Descriptor.IsAadUserType/Descriptor.IsAadGroupType)
+
+isContainer	
+
+boolean
+
+	
+
+Deprecated - Can be inferred from the subject type of the descriptor (Descriptor.IsGroupType)
+
+isDeletedInOrigin	
+
+boolean
+
+	
+profileUrl	
+
+string
+
+	
+
+Deprecated - not in use in most preexisting implementations of ToIdentityRef
+
+uniqueName	
+
+string
+
+	
+
+Deprecated - use Domain+PrincipalName instead
+
+url	
+
+string
+
+	
+
+This url is the full route to the source resource of this graph subject.
+
+ProjectReference
+Object
+Expand table
+Name	Type	Description
+id	
+
+string (uuid)
+
+	
+name	
+
+string
+
+	
+ReferenceLinks
+Object
+
+The class to represent a collection of REST reference links.
+
+Expand table
+Name	Type	Description
+links	
+
+object
+
+	
+
+The readonly view of the links. Because Reference links are readonly, we only want to expose them as read only.
+
+Reading mode disabled
+In this article
+URI Parameters
+Request Body
+Responses
+Security
+Definitions
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026
