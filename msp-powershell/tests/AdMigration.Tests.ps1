@@ -613,10 +613,10 @@ Describe 'Invoke-LabMigrationUndo' {
         $fake = Build-SeededDirectory -Defect @{ RenameLosesManager = $true }
         $path = Get-JournalPath
         $null = Invoke-Migration $fake $path
-        $fake.State.Defect.RenameLosesManager = $false
         $undo = Invoke-LabMigrationUndo -Directory $fake.Directory -JournalPath $path
         $undo.Restored | Should -Be 7
         (& $fake.Directory.GetUser 'old.jnavarro').ManagerSam | Should -Be 'old.mramos'
+        (& $fake.Directory.GetUser 'old.lsoriano').ManagerSam | Should -Be 'old.pdizon'
     }
     It 'undoes a half-done account from the steps the journal recorded, and a second undo changes nothing' {
         $fake = Build-SeededDirectory

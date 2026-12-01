@@ -583,9 +583,9 @@ function Invoke-LabMigrationUndo {
         if ($PSCmdlet.ShouldProcess($name, 'undo the migration of this account')) {
             foreach ($group in @($entry.GroupsRemoved)) { if (& $Directory.GroupExists $group) { & $Directory.AddMember $group $name } }
             foreach ($group in @($entry.GroupsAdded)) { if (@($b.Groups) -notcontains $group) { & $Directory.RemoveMember $group $name } }
-            if ($entry.ManagerRepointed) { & $Directory.SetManager $name (Get-LabMigrationCurrentName -Entry $entries -Sam ([string]$b.ManagerSam)) }
             if ($entry.Renamed) { & $Directory.SetIdentity $name ([string]$b.Sam) ([string]$b.Upn); $name = [string]$b.Sam }
             if ($entry.Moved) { & $Directory.MoveUser $name ([string]$b.Ou) }
+            if ($entry.ManagerRepointed) { & $Directory.SetManager $name (Get-LabMigrationCurrentName -Entry $entries -Sam ([string]$b.ManagerSam)) }
         }
         $back = & $Directory.GetUser ([string]$b.Sam)
         $problems = New-Object System.Collections.Generic.List[string]
