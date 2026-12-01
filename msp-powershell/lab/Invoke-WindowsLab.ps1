@@ -15,10 +15,12 @@
       Dhcp       the DHCP role, its authorization in Active Directory, a scope with options, an exclusion and a reservation.
       Gpo        the OU tree, the password and lockout policy, the GPOs and their links.
       Users      the seed users and groups from data/lab_users.csv, a drift check and the completion report.
+      Migration  seeds a legacy OU tree (staff, groups, two accounts that clash with a move), plans the move into a new OU tree from data/lab_migration.yaml (the dry run), applies it with a journal and
+                 reads every moved account back. Starts from a clean seed, so it is safe to run again. Leaves the accounts migrated; the VM tests undo and remove them.
       Executor   copies the MspAutomation module into the guest with PowerShell 7 and runs Invoke-MspWindowsAction's four actions (five scenarios) for real, with readings before and after, then the remediation runbook against stand-in NinjaOne and ConnectWise servers.
       Verify     runs the Pester tests in lab/tests against the running guest.
       Stop       shuts the guest down.
-      All        Download, Install, Domain, Dns, Dhcp, Gpo, Users, Executor, Verify.
+      All        Download, Install, Domain, Dns, Dhcp, Gpo, Users, Migration, Executor, Verify.
 .PARAMETER Phase
     One or more phases.
 .PARAMETER LabRoot
@@ -34,7 +36,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)][ValidateSet('Download', 'Install', 'Start', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Executor', 'Verify', 'Stop', 'All')][string[]]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Download', 'Install', 'Start', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Executor', 'Verify', 'Stop', 'All')][string[]]$Phase,
     [string]$LabRoot = $(if ($env:WINDOWS_LAB_ROOT) { $env:WINDOWS_LAB_ROOT } else { Join-Path $HOME 'windows-lab' }),
     [string]$SecretFile = $(if ($env:WINDOWS_LAB_SECRET_FILE) { $env:WINDOWS_LAB_SECRET_FILE } else { Join-Path $PSScriptRoot '../../.secrets/windows_lab_admin.txt' }),
     [ValidateSet('whpx', 'tcg')][string]$Accelerator = 'whpx',
@@ -349,6 +351,27 @@ function Invoke-LabPhaseUser {
     Save-LabResult -Name 'users' -Result $result
 }
 
+function Invoke-LabPhaseMigration {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $common = @{ SeedPath = 'C:\LabKit\data\lab_migration_seed.json'; MapPath = 'C:\LabKit\data\lab_migration.yaml' }
+    $reset = Invoke-LabGuestScript -Script 'Migration.ps1' -Arguments ($common + @{ Mode = 'Unseed' })
+    if ($WhatIfPreference) { return }
+    Write-LabStatus "Migration, clean start: $($reset.Summary)"
+    $seeded = Invoke-LabGuestScript -Script 'Migration.ps1' -Arguments ($common + @{ Mode = 'Seed' })
+    Write-LabStatus "Migration: $($seeded.Summary)"
+    $plan = Invoke-LabGuestScript -Script 'Migration.ps1' -Arguments ($common + @{ Mode = 'Plan' })
+    Write-LabStatus "Migration: $($plan.Summary)"
+    foreach ($row in @($plan.Rows | Where-Object { $_.Status -eq 'Conflict' })) { Write-LabStatus "  conflict $($row.Source): $(@($row.Conflicts) -join ' | ')" }
+    $applied = Invoke-LabGuestScript -Script 'Migration.ps1' -Arguments ($common + @{ Mode = 'Apply' })
+    Write-LabStatus "Migration: $($applied.Summary)"
+    $result = [pscustomobject]@{
+        Phase = 'Migration'; Reset = $reset.Summary; Seed = $seeded.Summary; PlanSummary = $plan.Summary; Plan = $plan.Rows
+        ApplySummary = $applied.Summary; Outcome = $applied.Outcome; Report = ($applied.Report | Select-Object -Property * -ExcludeProperty Rows); ReportRows = $applied.Report.Rows
+    }
+    Save-LabResult -Name 'migration' -Result $result
+}
+
 function Invoke-LabPhaseExecutor {
     [CmdletBinding(SupportsShouldProcess)]
     param()
@@ -380,7 +403,7 @@ function Invoke-LabPhaseVerify {
     if ($run.FailedCount -gt 0) { throw "$($run.FailedCount) VM test(s) failed." }
 }
 
-$order = if ($Phase -contains 'All') { @('Download', 'Install', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Executor', 'Verify') } else { @($Phase) }
+$order = if ($Phase -contains 'All') { @('Download', 'Install', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Executor', 'Verify') } else { @($Phase) }
 foreach ($name in $order) {
     Write-LabStatus "Phase $name"
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
@@ -393,6 +416,7 @@ foreach ($name in $order) {
         'Dhcp' { Invoke-LabPhaseSimple -Name 'Dhcp' -Script 'Dhcp.ps1' }
         'Gpo' { Invoke-LabPhaseSimple -Name 'Gpo' -Script 'Gpo.ps1' }
         'Users' { Invoke-LabPhaseUser }
+        'Migration' { Invoke-LabPhaseMigration }
         'Executor' { Invoke-LabPhaseExecutor }
         'Verify' { Invoke-LabPhaseVerify }
         'Stop' { Invoke-LabPhaseStop }

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "_about": "What the lab seeds before the migration phase: a legacy OU tree with six groups and ten staff, a new OU tree with five of the six target groups (NEW-Finance is missing on purpose) and two accounts that clash with a mapped move. Everything carries the tag in its description so the Unseed mode removes all of it and nothing else. The OUs sit outside LabCorp so the users phase's counts are not touched.",
+  "tag": "lab-migration-seed",
+  "upnSuffix": "lab.test",
+  "ous": [
+    { "name": "LegacyCorp", "path": "" },
+    { "name": "Staff", "path": "LegacyCorp" },
+    { "name": "Groups", "path": "LegacyCorp" },
+    { "name": "NewCorp", "path": "" },
+    { "name": "Staff", "path": "NewCorp" },
+    { "name": "Groups", "path": "NewCorp" }
+  ],
+  "groups": [
+    { "name": "LEG-Ops", "scope": "Global", "ou": "LegacyCorp/Groups" },
+    { "name": "LEG-Support", "scope": "Global", "ou": "LegacyCorp/Groups" },
+    { "name": "LEG-Sales", "scope": "Global", "ou": "LegacyCorp/Groups" },
+    { "name": "LEG-Finance", "scope": "Global", "ou": "LegacyCorp/Groups" },
+    { "name": "LEG-Staff", "scope": "Global", "ou": "LegacyCorp/Groups" },
+    { "name": "LEG-Extra", "scope": "Global", "ou": "LegacyCorp/Groups" },
+    { "name": "NEW-Ops", "scope": "Global", "ou": "NewCorp/Groups" },
+    { "name": "NEW-Support", "scope": "Global", "ou": "NewCorp/Groups" },
+    { "name": "NEW-Sales", "scope": "Global", "ou": "NewCorp/Groups" },
+    { "name": "NEW-Staff", "scope": "Global", "ou": "NewCorp/Groups" }
+  ],
+  "users": [
+    { "sam": "old.mramos", "givenName": "Maria", "surname": "Ramos", "title": "Operations Lead", "department": "Operations", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Ops", "LEG-Staff"], "managerSam": "", "role": "legacy" },
+    { "sam": "old.jnavarro", "givenName": "Jose", "surname": "Navarro", "title": "Operations Analyst", "department": "Operations", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Ops", "LEG-Staff"], "managerSam": "old.mramos", "role": "legacy" },
+    { "sam": "old.kcastillo", "givenName": "Kim", "surname": "Castillo", "title": "Support Agent", "department": "Support", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Support", "LEG-Staff"], "managerSam": "old.mramos", "role": "legacy" },
+    { "sam": "old.rflores", "givenName": "Ramon", "surname": "Flores", "title": "Support Agent", "department": "Support", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Support", "LEG-Staff"], "managerSam": "old.mramos", "role": "legacy" },
+    { "sam": "old.lsoriano", "givenName": "Lea", "surname": "Soriano", "title": "Sales Representative", "department": "Sales", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Sales", "LEG-Staff"], "managerSam": "old.pdizon", "role": "legacy" },
+    { "sam": "old.pdizon", "givenName": "Paolo", "surname": "Dizon", "title": "Sales Manager", "department": "Sales", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Sales", "LEG-Staff", "LEG-Extra"], "managerSam": "", "role": "legacy" },
+    { "sam": "old.tabad", "givenName": "Tess", "surname": "Abad", "title": "Former Intern", "department": "Operations", "ou": "LegacyCorp/Staff", "enabled": false, "groups": ["LEG-Staff"], "managerSam": "old.mramos", "role": "legacy" },
+    { "sam": "old.vmanalo", "givenName": "Vic", "surname": "Manalo", "title": "Warehouse Lead", "department": "Operations", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Ops", "LEG-Staff"], "managerSam": "old.mramos", "role": "legacy" },
+    { "sam": "old.nespino", "givenName": "Nina", "surname": "Espino", "title": "Finance Clerk", "department": "Finance", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Finance", "LEG-Staff"], "managerSam": "", "role": "legacy" },
+    { "sam": "old.rquiambao", "givenName": "Rey", "surname": "Quiambao", "title": "Support Agent", "department": "Support", "ou": "LegacyCorp/Staff", "enabled": true, "groups": ["LEG-Support", "LEG-Staff"], "managerSam": "old.mramos", "role": "legacy" },
+    { "sam": "vmanalo", "givenName": "Vincent", "surname": "Manalo", "title": "Driver", "department": "Operations", "ou": "NewCorp/Staff", "enabled": true, "groups": [], "managerSam": "", "role": "planted: another account already has the target account name vmanalo" },
+    { "sam": "rey.q", "givenName": "Rey", "surname": "Quiambao", "title": "Contractor", "department": "Support", "ou": "NewCorp/Staff", "enabled": true, "groups": [], "managerSam": "", "role": "planted: an account named Rey Quiambao already sits in the target OU" }
+  ]
+}

@@ -1,0 +1,33 @@
+# The migration the lab runs: accounts in LegacyCorp/Staff move to NewCorp/Staff, get a new account name and principal name, and their memberships move from the legacy groups to the new ones.
+# A row with no targetOu or targetUpn takes the default OU and the new account name with the domain suffix the account already had.
+sourceOu: LegacyCorp/Staff
+targetOu: NewCorp/Staff
+removeSourceGroups: true
+groups:
+  LEG-Ops: NEW-Ops
+  LEG-Support: NEW-Support
+  LEG-Sales: NEW-Sales
+  LEG-Finance: NEW-Finance
+  LEG-Staff: NEW-Staff
+users:
+  - source: old.mramos
+    target: mramos
+  - source: old.jnavarro
+    target: jnavarro
+  - source: old.kcastillo
+    target: kcastillo
+  - source: old.rflores
+    target: rflores
+  - source: old.lsoriano
+    target: lsoriano
+  - source: old.pdizon
+    target: pdizon
+  - source: old.tabad
+    target: tabad
+  - source: old.vmanalo
+    target: vmanalo
+  - source: old.nespino
+    target: nespino
+  - source: old.rquiambao
+    target: rquiambao
+    targetUpn: rquiambao@lab.test

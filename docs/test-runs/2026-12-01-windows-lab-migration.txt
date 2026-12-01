@@ -1,0 +1,86 @@
+Windows lab, Active Directory migration phase and VM tests, 2026-12-01, on Windows Server 2022 Standard Evaluation (build 20348), one domain controller of lab.test, QEMU with the Windows Hypervisor Platform.
+Host: Windows 11 Pro, no administrator rights. The guest was started with: Invoke-WindowsLab.ps1 -Phase Start (1.0 minute, from the disk built on 2026-11-29).
+
+=== Invoke-WindowsLab.ps1 -Phase Migration (console) ===
+[18:07:15] Phase Migration
+[18:07:18] Migration, clean start: unseed: removed 0 object(s); read back 0 seeded account(s) and 0 seeded OU(s) remaining
+[18:07:21] Migration: seed: 48 change(s); read back 12 of 12 accounts and 10 of 10 groups
+[18:07:24] Migration: plan (nothing changed): 7 Ready, 0 AlreadyMigrated, 3 Conflict of 10 mapped account(s); map sha256 2a53e5720f55
+[18:07:24]   conflict old.vmanalo: SamClash: the account name vmanalo belongs to another account in NewCorp/Staff | UpnClash: the principal name vmanalo@lab.test belongs to vmanalo
+[18:07:24]   conflict old.nespino: TargetGroupMissing: the group NEW-Finance (for LEG-Finance) does not exist
+[18:07:24]   conflict old.rquiambao: NameClash: NewCorp/Staff already holds an account named 'Rey Quiambao' (rey.q)
+[18:07:26] Migration: apply Incomplete: 7 Verified, 0 Mismatch, 0 Missing, 3 Conflict (skipped, not touched), 0 AlreadyMigrated; 7 moved this run, 0 manager link(s) re-pointed, 0 failed
+[18:07:26] migration result saved to C:\lab\logs\migration-20261201-180715.json
+[18:07:26] Phase Migration took 0.2 minutes
+
+=== the saved phase result: the plan (the dry run, nothing changed) and the read-back report ===
+plan: plan (nothing changed): 7 Ready, 0 AlreadyMigrated, 3 Conflict of 10 mapped account(s); map sha256 2a53e5720f55
+  old.mramos     -> mramos     Ready    adds=NEW-Ops,NEW-Staff removes=LEG-Ops,LEG-Staff 
+  old.jnavarro   -> jnavarro   Ready    adds=NEW-Ops,NEW-Staff removes=LEG-Ops,LEG-Staff 
+  old.kcastillo  -> kcastillo  Ready    adds=NEW-Staff,NEW-Support removes=LEG-Staff,LEG-Support 
+  old.rflores    -> rflores    Ready    adds=NEW-Staff,NEW-Support removes=LEG-Staff,LEG-Support 
+  old.lsoriano   -> lsoriano   Ready    adds=NEW-Sales,NEW-Staff removes=LEG-Sales,LEG-Staff 
+  old.pdizon     -> pdizon     Ready    adds=NEW-Sales,NEW-Staff removes=LEG-Sales,LEG-Staff 
+  old.tabad      -> tabad      Ready    adds=NEW-Staff removes=LEG-Staff 
+  old.vmanalo    -> vmanalo    Conflict adds=NEW-Ops,NEW-Staff removes=LEG-Ops,LEG-Staff SamClash: the account name vmanalo belongs to another account in NewCorp/Staff | UpnClash: the principal name vmanalo@lab.test belongs to vmanalo
+  old.nespino    -> nespino    Conflict adds=NEW-Staff removes=LEG-Staff TargetGroupMissing: the group NEW-Finance (for LEG-Finance) does not exist
+  old.rquiambao  -> rquiambao  Conflict adds=NEW-Staff,NEW-Support removes=LEG-Staff,LEG-Support NameClash: NewCorp/Staff already holds an account named 'Rey Quiambao' (rey.q)
+apply: apply Incomplete: 7 Verified, 0 Mismatch, 0 Missing, 3 Conflict (skipped, not touched), 0 AlreadyMigrated; 7 moved this run, 0 manager link(s) re-pointed, 0 failed
+  read back old.mramos     -> mramos     Verified []
+  read back old.jnavarro   -> jnavarro   Verified []
+  read back old.kcastillo  -> kcastillo  Verified []
+  read back old.rflores    -> rflores    Verified []
+  read back old.lsoriano   -> lsoriano   Verified []
+  read back old.pdizon     -> pdizon     Verified []
+  read back old.tabad      -> tabad      Verified []
+report counts: {'Outcome': 'Incomplete', 'Verified': 7, 'Mismatch': 0, 'Missing': 0, 'Conflict': 3, 'AlreadyMigrated': 0, 'Unproven': 0}
+
+=== Invoke-WindowsLab.ps1 -Phase Verify, the migration VM tests and the totals (console, the Migration.Vm.Tests.ps1 part) ===
+Running tests from 'msp-powershell\lab\tests\Migration.Vm.Tests.ps1'
+Describing the seeded legacy directory
+  [+] has ten legacy accounts, two planted accounts in the target OU, five of the six target groups and the manager links 74ms (74ms|1ms)
+
+Describing the dry run
+  [+] lists seven moves and three conflicts, each by its kind, and changes nothing 455ms (454ms|1ms)
+
+Describing the first apply
+  [+] reports seven Verified, three Conflict left untouched, nothing Mismatch or Missing, and the run Incomplete 6ms (5ms|1ms)
+  [+] has moved seven accounts into NewCorp/Staff under their new names and principal names, read from Active Directory 80ms (79ms|0ms)
+  [+] has re-created the memberships in the target groups and removed the legacy ones, and kept the group the mapping does not know 52ms (51ms|0ms)
+  [+] kept the attributes, the disabled flag and the manager link through the move and the rename 64ms (64ms|0ms)
+  [+] left the three conflicting accounts and the two planted ones exactly where they were 219ms (218ms|0ms)
+  [+] does nothing when it is run again while the conflicts remain 226ms (226ms|0ms)
+
+Describing the conflicts resolved and the second apply
+  [+] migrates the other three once the group exists and the clashing accounts are gone, and reports ten Verified and the run Complete 778ms (777ms|1ms)
+
+Describing drift after the migration
+  [+] names an account whose title was changed by hand as Mismatch, and a deleted one as Missing 486ms (485ms|1ms)
+
+Describing the undo
+  [+] returns only the accounts the journal names: an account made by hand in the target OU stays, and one moved since is skipped 858ms (857ms|1ms)
+  [+] puts the nine restored accounts back exactly as Active Directory had them before the migration 54ms (54ms|0ms)
+  [+] removes everything the seed made, and nothing the lab built before 447ms (447ms|0ms)
+
+Running tests from 'msp-powershell\lab\tests\Users.Vm.Tests.ps1'
+Describing the seed users, read back from Active Directory
+  [+] reports every one of the ten users Verified and the run Complete 463ms (462ms|1ms)
+  [+] has the users in the right OU, with title and department, and the contractor disabled 55ms (55ms|0ms)
+  [+] has the four groups with the right members 136ms (136ms|0ms)
+  [+] makes every enabled user change the password at the first sign-in 41ms (41ms|0ms)
+
+Describing the apply run again
+  [+] creates nothing and reports unchanged 677ms (676ms|1ms)
+
+Describing drift
+  [+] names a user deleted by hand as Missing, and Apply puts the user back 1.44s (1.44s|1ms)
+  [+] names a user in the wrong group list as Mismatch, and Apply adds the membership back 1.37s (1.37s|0ms)
+  [+] names a user moved to another OU as Mismatch, and Apply moves the user back 1.32s (1.32s|0ms)
+  [+] names an account the seed made but the CSV no longer lists as Extra, and does not touch accounts the seed never made 1.13s (1.13s|0ms)
+
+Describing undo
+  [+] removes what the seed made, leaves nothing tagged behind, and a later apply rebuilds all of it 1.63s (1.63s|1ms)
+Tests completed in 45.64s
+Tests Passed: 119, Failed: 0, Skipped: 0, Inconclusive: 0, NotRun: 0
+[18:08:16] VM tests: passed 119, failed 0, skipped 0
+[18:08:16] Phase Verify took 0.8 minutes
