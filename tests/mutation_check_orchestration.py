@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import os
 import signal
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -156,8 +157,13 @@ MUTATIONS = [
 
 def run_suites(suites: list[str], timeout: int = MUTANT_TIMEOUT_SECONDS):
     """(True when green, False when red, None when hung), and the names of the failed tests. A run that skipped tests is red: a mutant must not hide behind a missing piece."""
+    # A compiled copy is reused when the source file's size and its modification time (to the second) are unchanged, and a fast machine writes one mutant over the previous one inside a second:
+    # without this the tests can run the PREVIOUS mutant's code (seen on the Linux runner, which named an unexpected test). So no compiled copy of the code under test is ever kept.
+    for cache in (ROOT / "app").rglob("__pycache__"):
+        shutil.rmtree(cache, ignore_errors=True)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        proc = subprocess.run([str(PY), "-m", "pytest", *suites, "-q", "-x", "-p", "no:cacheprovider", "--tb=no", "-rfEs"], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
+        proc = subprocess.run([str(PY), "-m", "pytest", *suites, "-q", "-x", "-p", "no:cacheprovider", "--tb=no", "-rfEs"], cwd=ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return None, []
     out = proc.stdout + proc.stderr
