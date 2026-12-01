@@ -185,7 +185,7 @@ MUTATIONS = [
     ("the label is not the fingerprint tag", LINEAR, 'return "fp-" + fingerprint', 'return "x-" + fingerprint', [LFLOW], ["fingerprint_label"], "the issue could not be found again by its fingerprint"),
     ("the webhook secret is not sent", LINEAR, '"teamId": team_id, "secret": secret,', '"teamId": team_id,', [LCLIENT], ["secret_we_chose"], "Linear would generate a secret the receiver does not know"),
     # -- the Linear webhook receiver
-    ("signature not checked", LWEB, "if not signature or not hmac.compare_digest(sign(secret, body), signature.lower()):", "if False:", [LHOOK], ["no_signature_or_a_wrong_one", "seeded_worlds"], "a forged delivery would reach the handler"),
+    ("signature not checked", LWEB, "if not signature or not hmac.compare_digest(sign(secret, body), signature.lower()):", "if False:", [LHOOK], ["no_signature_or_a_wrong_one", "raw_bytes", "seeded_worlds"], "a forged delivery would reach the handler"),
     ("signature over a reserialised body", LWEB, "hmac.compare_digest(sign(secret, body), signature.lower())", 'hmac.compare_digest(sign(secret, json.dumps(json.loads(body.decode("utf-8"))).encode("utf-8")), signature.lower())', [LHOOK], ["raw_bytes"], "a real delivery's bytes would not verify"),
     ("an upper case hex signature is refused", LWEB, "hmac.compare_digest(sign(secret, body), signature.lower())", "hmac.compare_digest(sign(secret, body), signature)", [LHOOK], ["upper_case_hex"], "hex has two spellings"),
     ("the minute edge is outside", LWEB, "if skew > self.max_skew_ms:", "if skew >= self.max_skew_ms:", [LHOOK], ["timestamp_window"], "a delivery exactly a minute old is inside it"),
