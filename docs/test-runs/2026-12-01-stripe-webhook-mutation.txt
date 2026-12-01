@@ -1,0 +1,39 @@
+Mutation control for the Stripe webhook receiver (disputes, dead letters, audit trail), run 2026-12-01 in a copy of the repository against Postgres 17 and stripe-mock 0.206.0 in Docker.
+Command: python tests/mutation_check_stripe_webhooks.py (run in two chunks with --match, 10 and 11 guards; each chunk starts with a green baseline of tests/test_billing_disputes_db.py and tests/test_billing_webhooks_db.py and ends with the source restored and the suite green again).
+
+== chunk 1 ==
+baseline: green
+[ok]   skipped signature check: went red in the expected test (test_a_tampered_stale_or_wrongly_signed_dispute_is_refused_and_writes_)
+[ok]   replayed event id applied twice: went red in the expected test (test_a_replayed_event_id_a_second_event_object_and_ten_concurrent_copi)
+[ok]   second event object for one dispute applied again: went red in the expected test (test_a_replayed_event_id_a_second_event_object_and_ten_concurrent_copi)
+[ok]   dispute applied before its payment was credited: went red in the expected test (test_a_dispute_that_beats_its_payment_is_held_and_applied_when_the_pay)
+[ok]   refund applied before its payment: went red in the expected test (test_a_refund_that_beats_its_payment_is_held_and_applied_when_the_paym)
+[ok]   fault between claim and apply is absorbed: went red in the expected test (test_a_fault_after_the_claim_does_not_lose_the_dispute_because_the_cla)
+[ok]   hold ignores what the wallet holds: went red in the expected test (test_a_customer_who_already_spent_the_credit_is_a_shortfall_on_the_row)
+[ok]   winning gives nothing back: went red in the expected test (test_a_dispute_holds_the_credit_and_winning_it_gives_it_back_and_the_b)
+[ok]   losing gives the credit back: went red in the expected test (test_a_lost_dispute_writes_the_held_credit_off_and_it_never_comes_back)
+[ok]   closed before created is ignored: went red in the expected test (test_a_closed_that_beats_its_created_is_held_and_applied_when_the_crea)
+
+source restored, suite green again
+mutants run 10: killed 10, survived 0, killed by the wrong test 0
+mutation control: PASS
+
+== chunk 2 ==
+baseline: green
+[ok]   warning inquiry moves money: went red in the expected test (test_a_warning_inquiry_moves_no_money_and_its_closing_is_recorded)
+[ok]   held events not retried when a dispute opens: went red in the expected test (test_a_closed_that_beats_its_created_is_held_and_applied_when_the_crea)
+[ok]   closed twice applied twice: went red in the expected test (test_a_second_closed_event_object_for_a_dispute_that_is_already_closed)
+[ok]   tries are not counted: went red in the expected test (test_an_event_that_stays_held_is_dead_lettered_after_five_tries_and_re)
+[ok]   malformed event held instead of dead: went red in the expected test (test_a_malformed_dispute_is_dead_lettered_with_a_notice_and_a_replay_d)
+[ok]   no notice for a dead event: went red in the expected test (test_a_malformed_dispute_is_dead_lettered_with_a_notice_and_a_replay_d)
+[ok]   requeue keeps the old attempts: went red in the expected test (test_an_event_that_stays_held_is_dead_lettered_after_five_tries_and_re)
+[ok]   no audit row: went red in the expected test (test_a_malformed_dispute_is_dead_lettered_with_a_notice_and_a_replay_d)
+[ok]   audit trail can be edited: went red in the expected test (test_every_attempt_leaves_an_audit_row_for_a_dispute_a_refund_and_a_ca)
+[ok]   disputes visible to every tenant: went red in the expected test (test_every_attempt_leaves_an_audit_row_for_a_dispute_a_refund_and_a_ca)
+[ok]   audit rows visible to every tenant: went red in the expected test (test_every_attempt_leaves_an_audit_row_for_a_dispute_a_refund_and_a_ca)
+
+source restored, suite green again
+mutants run 11: killed 11, survived 0, killed by the wrong test 0
+mutation control: PASS
+
+TOTAL: 21 guards, 21 killed, 0 survived, 0 killed by the wrong test

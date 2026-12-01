@@ -1,0 +1,10 @@
+pytest of the billing suites after the dispute work, run 2026-12-01 against Postgres 17 and stripe-mock 0.206.0 in Docker (BILLING_REQUIRE_DB=1, STRIPE_MOCK_REQUIRE=1). 42 of the 366 tests are new: tests/test_billing_disputes_db.py (39) and tests/test_billing_stripe_webhook_http_db.py (3).
+
+........................................................................ [ 59%]
+........................................................................ [ 78%]
+........................................................................ [ 98%]
+......                                                                   [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\anyio\pytest_plugin.py:14
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+366 passed, 153 warnings in 144.56s (0:02:24)

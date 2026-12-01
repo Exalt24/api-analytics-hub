@@ -269,6 +269,14 @@ class Events:
                   "payment_intent": payment_intent_id, "refunded": amount_refunded >= amount, "status": "succeeded"}
         return self.event("charge.refunded", charge, **kw)
 
+    def dispute(self, event_type: str, payment_intent_id: str, amount: int, *, dispute_id: str = "dp_fake000001", status: str = "needs_response", currency: str = "aud",
+                reason: str = "fraudulent", **kw: Any) -> dict[str, Any]:
+        """charge.dispute.created or charge.dispute.closed. data.object is a dispute: its id (dp_...), the amount at issue, the charge and payment intent it is about, and its status
+        (needs_response or a warning_* status when it opens; won, lost or warning_closed when it closes), as the saved events page says."""
+        obj = {"id": dispute_id, "object": "dispute", "amount": amount, "currency": currency.lower(), "charge": "ch_fake_for_" + payment_intent_id,
+               "payment_intent": payment_intent_id, "reason": reason, "status": status, "livemode": False, "metadata": {}}
+        return self.event(event_type, obj, **kw)
+
     def invoice(self, event_type: str, customer: str, amount_paid: int, currency: str = "aud", invoice_id: str = "in_fake000001", **kw: Any) -> dict[str, Any]:
         inv = {"id": invoice_id, "object": "invoice", "customer": customer, "amount_paid": amount_paid, "currency": currency.lower(),
                "status": "paid" if event_type == "invoice.paid" else "open", "period_start": 0, "period_end": 0}

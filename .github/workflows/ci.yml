@@ -105,7 +105,7 @@ jobs:
         env:
           BILLING_REQUIRE_DB: "1"
           STRIPE_MOCK_REQUIRE: "1"
-        run: python -m pytest tests/test_billing_signature.py tests/test_billing_proration.py tests/test_billing_provider.py tests/test_billing_stripe_sdk.py tests/test_billing_ledger_db.py tests/test_billing_payments_db.py tests/test_billing_webhooks_db.py tests/test_billing_stripe_sdk_db.py tests/test_billing_reports_db.py tests/test_billing_simulation.py tests/test_billing_demo_cli.py -q -rs
+        run: python -m pytest tests/test_billing_signature.py tests/test_billing_proration.py tests/test_billing_provider.py tests/test_billing_stripe_sdk.py tests/test_billing_ledger_db.py tests/test_billing_payments_db.py tests/test_billing_webhooks_db.py tests/test_billing_stripe_sdk_db.py tests/test_billing_reports_db.py tests/test_billing_simulation.py tests/test_billing_demo_cli.py tests/test_billing_disputes_db.py tests/test_billing_stripe_webhook_http_db.py -q -rs
       # The ordering portal (bank debit and invoices through the provider interface against the stand-in and stripe-mock, commissions, the four role access matrix in the API and in row level
       # security generated from its one table, partner fulfilment against a stand-in partner server, and the mutation harness's own tests), named so a skipped suite shows in the log.
       # BILLING_REQUIRE_DB and STRIPE_MOCK_REQUIRE make a service that did not start FAIL here instead of skipping, and -rs prints any skip reason.

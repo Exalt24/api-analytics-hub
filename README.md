@@ -63,7 +63,7 @@ npm start -- -p 3100
 
 ## Layout
 
-`app/` holds the connectors, sync runner, API, change detection, monthly report and `sms.py` and `messaging_inbound.py`, the signed Twilio STOP and Resend bounce receiver ([docs/sms.md](docs/sms.md)). `migrations/` holds the SQL in order. Backups: [docs/backups.md](docs/backups.md); metrics: [docs/observability.md](docs/observability.md). File by file: [docs/layout.md](docs/layout.md).
+`app/` holds the connectors, sync runner, API, change detection, monthly report and `sms.py` and `messaging_inbound.py`, the signed Twilio STOP and Resend bounce receiver ([docs/sms.md](docs/sms.md)). `migrations/` holds the SQL in order. Backups: [docs/backups.md](docs/backups.md); metrics: [docs/observability.md](docs/observability.md). `deploy/` holds a Caddyfile and four systemd units; `deploy/run_units_on_systemd.sh` boots a real systemd as PID 1 in a Debian container, installs the units with stand-in executables and checks that the timer fires the service on its own schedule, that it runs as its own user and that a failed backup starts the alert check ([docs/deploy.md](docs/deploy.md); nothing has run on a rented server). File by file: [docs/layout.md](docs/layout.md).
 
 ---
 
@@ -106,6 +106,8 @@ Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](
 `app/billing/` is a prepaid wallet with a double-entry ledger in integer minor units under forced row level security: an unbalanced transaction cannot commit and a wallet cannot go below zero. Top-ups, refunds, subscriptions and a signed webhook receiver run through a Stripe provider interface (the official SDK against stripe-mock), with an idempotency key on every money command: [docs/billing.md](docs/billing.md).
 
 - **Ordering portal.** Python, FastAPI, asyncpg and Postgres row level security: Stripe bank debit (ACH) and invoices run against stripe-mock, a partner fulfilment connector with signed status events and a hash chained audit log run against a stand-in partner, and a four role access matrix enforced in the API and in the database. 368 tests, 182 breakages each caught: [bank debit and invoices](docs/billing.md#bank-debit-ach-invoices-and-commissions), [fulfilment](docs/fulfillment.md), [roles](docs/access-matrix.md).
+
+- **Stripe webhooks: refunds, disputes and cancellations.** `POST /api/billing/webhooks/stripe` checks the `Stripe-Signature` header (the timestamp window and the v1 HMAC over the raw body) before it reads anything, claims each event id once in the same Postgres transaction that applies it, and handles `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed` and `customer.subscription.deleted`: a refund reverses only the newly refunded part, a dispute holds the disputed credit out of the wallet and a win returns it or a loss writes it off, and a cancellation ends the subscription for good. An event that arrives before the payment it depends on is held and applied when the payment is, one that can never apply is dead-lettered with a notice, and every attempt leaves an append-only audit row. Run against stripe-mock and against events built from Stripe's documented shapes and signed with its scheme, never against a Stripe account. 42 new tests (25 of them seeded worlds of late, repeated and reordered events) and 21 deliberate breakages each caught: [receiver](docs/billing.md#the-webhook-receiver), [guards](docs/test-runs/2026-12-01-stripe-webhook-mutation.txt).
 
 ---
 

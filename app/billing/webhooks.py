@@ -26,8 +26,11 @@ WHAT THE SAVED PAGES SAY (docs/vendor-contract/stripe/webhooks-signatures.txt, b
   "In live mode, if your webhook endpoint doesn't respond properly, Stripe continues retrying the webhook notification for up to 3 days with an
   exponential back off." which is why a fault here is a 5xx and a held event is not.
 
-THE FIVE ANSWERS (handle_http): 200 processed, duplicate, ignored or held; 400 a rejected event (the reason is logged by the caller, never sent); 503
-unroutable, so the provider retries. A held event is a 200: it is stored and will be applied, and a retry would only repeat the wait.
+THE FIVE ANSWERS (handle_http): 200 processed, duplicate, ignored, held or dead; 400 a rejected event (the reason is logged by the caller, never sent); 503
+unroutable, so the provider retries. A held event is a 200: it is stored and will be applied, and a retry would only repeat the wait. A dead event is a 200 too: it
+is stored with its reason, will never apply by trying again, and waits for a person (dead_letters, requeue_dead).
+
+DISPUTES (charge.dispute.created and closed) are applied by disputes.py. EVERY ATTEMPT leaves one append-only row in billing_webhook_audit (_record).
 """
 from __future__ import annotations
 
@@ -43,20 +46,23 @@ import asyncpg
 
 from app.db import Database
 
-from . import payments, signature, subscriptions
+from . import disputes, payments, signature, subscriptions
 from .errors import NoSubscription, UnknownPlan, WebhookRejected, WebhookUnroutable
 
 log = logging.getLogger("billing.webhooks")
 
 #: the event types this module acts on. Any other verified event is stored as ignored.
-HANDLED = ("payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "invoice.paid", "invoice.payment_failed",
-           "customer.subscription.updated", "customer.subscription.deleted")
+HANDLED = ("payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "charge.dispute.created", "charge.dispute.closed",
+           "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted")
+
+#: a held event that has been tried this many times is dead-lettered: it stays stored, is never retried by itself, and `requeue_dead` puts it back
+MAX_ATTEMPTS = 5
 
 
 @dataclass(frozen=True)
 class Received:
-    """`status`: processed (applied now), duplicate (this event id was seen; nothing written), ignored (a type or an older state we do not act on) or
-    held (stored; waiting for something and retried by reprocess_held)."""
+    """`status`: processed (applied now), duplicate (this event id was seen; nothing written), ignored (a type or an older state we do not act on),
+    held (stored; waiting for something and retried by reprocess_held) or dead (stored and set aside: it cannot be applied, see dead_letters)."""
     status: str
     event_id: str
     event_type: str
@@ -125,6 +131,10 @@ async def _dispatch(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str
         return ("processed", "recorded the failure, credited nothing") if result == "failed" else ("ignored", "the payment had already succeeded or failed")
     if et == "charge.refunded":
         return await payments.apply_refund(conn, tenant_id, obj, at=at)
+    if et == "charge.dispute.created":
+        return await disputes.apply_created(conn, tenant_id, obj, at=at)
+    if et == "charge.dispute.closed":
+        return await disputes.apply_closed(conn, tenant_id, obj, at=at)
     if et == "invoice.paid":
         return await subscriptions.on_invoice_paid(conn, tenant_id, obj, created, at=at)
     if et == "invoice.payment_failed":
@@ -137,15 +147,36 @@ async def _dispatch(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str
 
 
 async def _apply(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str, Any]) -> tuple[str, str]:
-    """_dispatch inside a savepoint. A known refusal (a payment that does not match what we asked for, a subscription we do not hold, a body missing a
-    field) becomes a HELD event with its reason; anything else (a database fault, a ledger invariant) propagates and rolls the whole delivery back."""
+    """_dispatch inside a savepoint. A known refusal (a payment that does not match what we asked for, a subscription we do not hold) becomes a HELD event
+    with its reason. A body missing a field it needs can never be applied by trying again, so it is DEAD at once. Anything else (a database fault, a ledger
+    invariant) propagates and rolls the whole delivery back, claim included."""
     try:
         async with conn.transaction():
             return await _dispatch(conn, tenant_id, event)
     except (payments.PaymentMismatch, NoSubscription, UnknownPlan) as exc:
         return "held", str(exc)[:300]
     except (KeyError, TypeError, ValueError) as exc:
-        return "held", ("malformed %s: %s" % (event["type"], exc))[:300]
+        return "dead", ("malformed %s: %s" % (event["type"], exc))[:300]
+
+
+async def _record(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str, Any], status: str, detail: str, *, count_attempt: bool = True) -> tuple[str, str]:
+    """Write the outcome of one attempt on the claimed event row, and one audit row for it. A held event that has now been tried MAX_ATTEMPTS times becomes dead
+    and a notice is queued. `count_attempt` is False for the automatic retry that runs when something the event waited for lands: that retry is not the
+    event's fault if it is still waiting, so it neither counts nor writes an audit row unless the event moved."""
+    row = await conn.fetchrow("select attempts from billing_webhook_event where tenant_id = $1::uuid and provider_event_id = $2 for update", tenant_id, event["id"])
+    attempts = int(row["attempts"]) + (1 if count_attempt else 0)
+    if status == "held" and attempts >= MAX_ATTEMPTS:
+        status, detail = "dead", ("gave up after %d attempts: %s" % (attempts, detail))[:300]
+    await conn.execute(
+        "update billing_webhook_event set status = $3, detail = $4, attempts = $5, processed_at = case when $3 = 'held' then null else now() end "
+        "where tenant_id = $1::uuid and provider_event_id = $2", tenant_id, event["id"], status, detail, attempts)
+    if count_attempt or status != "held":
+        await conn.execute(
+            "insert into billing_webhook_audit (tenant_id, provider_event_id, event_type, subject_ref, status, detail, attempt) values ($1::uuid, $2, $3, $4, $5, $6, $7)",
+            tenant_id, event["id"], event["type"], str(event["data"]["object"].get("id") or "")[:255] or None, status, detail, max(attempts, 1))
+    if status == "dead":
+        await payments.notify(conn, tenant_id, "dead_letter", event["id"], "Provider event %s (%s) could not be applied and was set aside: %s" % (event["id"], event["type"], detail))
+    return status, detail
 
 
 async def process(db: Database, tenant_id: str, event: Mapping[str, Any]) -> Received:
@@ -162,33 +193,50 @@ async def process(db: Database, tenant_id: str, event: Mapping[str, Any]) -> Rec
                 return Received("duplicate", event["id"], event["type"], tenant_id, "already %s: %s" % (seen["status"], seen["detail"] or ""))
             event = json.loads(seen["payload"]) if isinstance(seen["payload"], str) else dict(seen["payload"])
         status, detail = await _apply(conn, tenant_id, event)
-        await conn.execute(
-            "update billing_webhook_event set status = $3, detail = $4, processed_at = case when $3 = 'held' then null else now() end "
-            "where tenant_id = $1::uuid and provider_event_id = $2", tenant_id, event["id"], status, detail)
-        if status == "processed" and event["type"] in ("payment_intent.succeeded", "invoice.paid"):
-            await _reprocess_held(conn, tenant_id, skip=event["id"])
+        status, detail = await _record(conn, tenant_id, event, status, detail)
+        if status == "processed" and event["type"] in ("payment_intent.succeeded", "invoice.paid", "charge.dispute.created"):
+            await _reprocess_held(conn, tenant_id, skip=event["id"], count_attempt=False)
         return Received(status, event["id"], event["type"], tenant_id, detail)
 
 
-async def _reprocess_held(conn: asyncpg.Connection, tenant_id: str, skip: str | None = None) -> list[Received]:
+async def _reprocess_held(conn: asyncpg.Connection, tenant_id: str, skip: str | None = None, *, count_attempt: bool = True) -> list[Received]:
     rows = await conn.fetch("select provider_event_id, payload from billing_webhook_event where tenant_id = $1::uuid and status = 'held' and provider_event_id <> $2 "
                             "order by id for update", tenant_id, skip or "")
     done: list[Received] = []
     for row in rows:
         event = json.loads(row["payload"]) if isinstance(row["payload"], str) else dict(row["payload"])
         status, detail = await _apply(conn, tenant_id, event)
+        status, detail = await _record(conn, tenant_id, event, status, detail, count_attempt=count_attempt)
         if status != "held":
-            await conn.execute("update billing_webhook_event set status = $3, detail = $4, processed_at = now() where tenant_id = $1::uuid and provider_event_id = $2",
-                               tenant_id, row["provider_event_id"], status, detail)
             done.append(Received(status, row["provider_event_id"], event["type"], tenant_id, detail))
     return done
 
 
 async def reprocess_held(db: Database, tenant_id: str) -> list[Received]:
-    """Try every held event of the tenant again, oldest first (a refund that waited for its payment, a refund the wallet could not yet cover). Returns the
-    ones that moved."""
+    """Try every held event of the tenant again, oldest first (a refund that waited for its payment, a refund the wallet could not yet cover). Each try counts
+    toward MAX_ATTEMPTS. Returns the ones that moved (applied, ignored or dead)."""
     async with db.tenant(tenant_id) as conn:
         return await _reprocess_held(conn, tenant_id)
+
+
+async def dead_letters(db: Database, tenant_id: str) -> list[dict[str, Any]]:
+    """The tenant's dead events, oldest first: what they were and why they were set aside."""
+    async with db.tenant(tenant_id) as conn:
+        rows = await conn.fetch("select provider_event_id, event_type, detail, attempts, received_at from billing_webhook_event where tenant_id = $1::uuid and status = 'dead' order by id", tenant_id)
+    return [dict(r) for r in rows]
+
+
+async def requeue_dead(db: Database, tenant_id: str, provider_event_id: str) -> Received | None:
+    """Put one dead event back to held with its attempts cleared and try it once (after the cause was fixed). None when there is no such dead event."""
+    async with db.tenant(tenant_id) as conn:
+        row = await conn.fetchrow("select payload from billing_webhook_event where tenant_id = $1::uuid and provider_event_id = $2 and status = 'dead' for update", tenant_id, provider_event_id)
+        if row is None:
+            return None
+        event = json.loads(row["payload"]) if isinstance(row["payload"], str) else dict(row["payload"])
+        await conn.execute("update billing_webhook_event set status = 'held', detail = 'requeued', attempts = 0 where tenant_id = $1::uuid and provider_event_id = $2", tenant_id, provider_event_id)
+        status, detail = await _apply(conn, tenant_id, event)
+        status, detail = await _record(conn, tenant_id, event, status, detail)
+        return Received(status, provider_event_id, event["type"], tenant_id, detail)
 
 
 #: A verifier takes (payload, header, secrets, now=, tolerance=) and raises WebhookRejected for an event that is not authentic or not recent.
