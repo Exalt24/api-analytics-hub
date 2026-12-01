@@ -75,3 +75,14 @@ The stand-in has switches for: a 201 then `delivered`, a 201 then `undelivered` 
 ## Not covered
 
 TLS and certificate handling against the real host, real error texts, real delivery timing, the status callback webhook (this polls instead), MMS and media, scheduled messages, and Twilio's own SDK. Sources: Twilio's Message resource page (`twilio.com/docs/messaging/api/message-resource`) and its Response page (`twilio.com/docs/usage/twilios-response`).
+
+## Inbound STOP and bounce handling
+
+`app/messaging_inbound.py` (standard library only, `tests/test_messaging_inbound.py`, 72 tests, no network and no database) is the receiving side of the two senders. It was written from Twilio's request-validation page and Resend's webhook page and never run against a live Twilio or Resend account.
+
+- **Twilio inbound.** The `X-Twilio-Signature` is checked before any field is read (HMAC-SHA1 over the URL plus each form field in name order, constant time compare). The signature function gives the same value as the official `twilio` SDK's `RequestValidator` for Twilio's worked example, and the Resend one is accepted by the official `svix` verifier; both were compared once in a separate folder, so neither SDK is a dependency. A forged request answers 403 and touches nothing.
+- **Keywords.** STOP, STOPALL, UNSUBSCRIBE, CANCEL, END and QUIT opt out; START, YES and UNSTOP opt back in; HELP and INFO answer with how to stop. The whole message has to be the word in any case, so "please stop texting me" is ordinary text.
+- **Once per message.** The opt-out list keeps the provider's message id as a primary key, so a redelivered webhook writes nothing, and a replayed old START cannot undo a later STOP (a seeded test replays 40 worlds against a plain model).
+- **Sending.** `GuardedSmsSender` reads the list before it makes a request. When Twilio itself refuses a message with error 21610 (the number replied STOP and the webhook was missed) the number is recorded, so the next try never reaches the vendor.
+- **Resend.** A Svix signature over `id.timestamp.body` on the raw bytes, a five minute window in both directions and every `v1` value compared, so a rotated secret still works. `email.bounced` and `email.complained` suppress each address once per event; other events are acknowledged and ignored.
+- **Not covered.** No HTTP route is mounted (the functions take the form and headers), the store is SQLite rather than the hub's Postgres, carriers' own STOP handling on the Twilio side is not exercised, and there is no mutation harness file: 12 guards were broken by hand in a copy and each turned the tests red.

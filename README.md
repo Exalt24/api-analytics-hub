@@ -63,7 +63,7 @@ npm start -- -p 3100
 
 ## Layout
 
-`app/` holds the connectors, sync runner, API, change detection, monthly report and `sms.py` ([docs/sms.md](docs/sms.md)). `migrations/` holds the SQL in order. Backups: [docs/backups.md](docs/backups.md); metrics: [docs/observability.md](docs/observability.md). File by file: [docs/layout.md](docs/layout.md).
+`app/` holds the connectors, sync runner, API, change detection, monthly report and `sms.py` and `messaging_inbound.py`, the signed Twilio STOP and Resend bounce receiver ([docs/sms.md](docs/sms.md)). `migrations/` holds the SQL in order. Backups: [docs/backups.md](docs/backups.md); metrics: [docs/observability.md](docs/observability.md). File by file: [docs/layout.md](docs/layout.md).
 
 ---
 
