@@ -162,6 +162,7 @@ def run_suites(suites: list[str], timeout: int = MUTANT_TIMEOUT_SECONDS):
         return None, []
     out = proc.stdout + proc.stderr
     failed = [line.split(" ", 1)[1].split(" - ")[0] for line in out.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+    run_suites.last_lines = [line[:300] for line in out.splitlines() if line.startswith(("FAILED ", "ERROR "))]
     last = out.strip().splitlines()[-1] if out.strip() else ""
     return (proc.returncode == 0 and " skipped" not in last), failed
 
@@ -226,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             elif not any(frag in f for f in failed for frag in expected):
                 wrong.append(name)
                 print("[WRONG TEST] %s: red in %s, expected one of %s" % (name, [f.split("::")[-1][:60] for f in failed[:2]], expected))
+                print("             %s" % run_suites.last_lines[:2])
             else:
                 killed += 1
                 hit = next(f for f in failed if any(frag in f for frag in expected))
