@@ -13,7 +13,7 @@ check of nothing.
 
     python tests/mutation_check_creatives.py --check-targets       only confirm every guard finds its text, run nothing
     python tests/mutation_check_creatives.py --match page,batch    only the guards whose name holds a word
-    python tests/mutation_check_creatives.py --jobs 4              workers (default 3, each with its own copy)
+    python tests/mutation_check_creatives.py --jobs 4              workers (default 8, each with its own copy)
     python tests/mutation_check_creatives.py                       every guard
 """
 from __future__ import annotations
@@ -380,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     parser.add_argument("--check-targets", action="store_true", help="only check that every guard finds its target text, edit nothing")
     parser.add_argument("--match", help="comma separated words; only guards whose name holds one run")
-    parser.add_argument("--jobs", type=int, default=3, help="workers, each with its own copy of the repository")
+    parser.add_argument("--jobs", type=int, default=8, help="workers, each with its own copy of the repository")
     parser.add_argument("--no-control", action="store_true", help="skip the unmutated control (a chunk of a longer run only)")
     args = parser.parse_args(argv)
     words = args.match.split(",") if args.match else None
