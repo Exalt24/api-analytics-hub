@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.connectors.shopify_seed import ORDER_CREATE_PACING_SECONDS, SeedRefused, ShopifySeeder  # noqa: E402
 from app.secret_files import DEV_TOKEN  # noqa: E402
 
-DEFAULT_STATE = Path(__file__).resolve().parents[1] / ".secrets" / "inventory_dev_store_state.json"
+DEFAULT_STATE = Path(__file__).resolve().parents[1] / ".secrets" / "inventory_dev_store_state.json"  # dead-ref-ok: a runtime state file written on the first run
 
 # product title, option name, [(option value, sku, price, unit cost, stock, [(days before today, units)])]
 SCENE = [
