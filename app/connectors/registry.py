@@ -206,6 +206,8 @@ def _register_builtin() -> None:
     from .harvest import HarvestConnector
     from .ninjaone import NinjaOneConnector
     from .msgraph import MicrosoftGraphConnector
+    from .amazon_sp_api import AmazonSpApiConnector
+    from .odoo import OdooConnector
     from .quickbooks import QuickBooksConnector
     from .salesforce import SalesforceConnector
     from .shopify import ShopifyConnector
@@ -560,6 +562,50 @@ def _register_builtin() -> None:
             notes=(
                 "Invoices by invoice date from the query endpoint: count, total and open balance (restated by each sync). 500 requests a minute "
                 "per realm, 10 a second; a 429 means wait 60 seconds, which is handed to the runner. Never run against a live company: none is held."
+            ),
+        )
+    )
+    registry.register(
+        ConnectorSpec(
+            platform="amazon_sp_api",
+            label="Amazon Selling Partner API",
+            auth_kind=AuthKind.OAUTH_REFRESH,
+            rate_limit_style=RateLimitStyle.REQUEST_COUNT,
+            supported_metrics=AmazonSpApiConnector.supported_metrics,
+            credential_fields=(
+                CredentialField("marketplace_ids", "Marketplace ids", secret=False, hint="comma separated, such as ATVPDKIKX0DER for amazon.com"),
+                CredentialField("client_id", "LWA client id", secret=False, hint="Developer Console, the application's Login with Amazon credentials"),
+                CredentialField("client_secret", "LWA client secret", hint="shown with the client id in the Developer Console"),
+                CredentialField("refresh_token", "Seller refresh token", hint="given when the seller authorizes the application, or self authorized by a private developer"),
+            ),
+            factory=AmazonSpApiConnector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes=(
+                "Orders per UTC day from getOrders (Orders API v0): how many, cancelled ones left out, and their total. An access token is asked "
+                "from Login with Amazon and kept for its hour. getOrders allows one request a minute once its burst of 20 is spent, so a 429 is "
+                "handed to the runner. Never run against a live seller account: none is held."
+            ),
+        )
+    )
+    registry.register(
+        ConnectorSpec(
+            platform="odoo",
+            label="Odoo",
+            auth_kind=AuthKind.STATIC_TOKEN,
+            rate_limit_style=RateLimitStyle.REQUEST_COUNT,
+            supported_metrics=OdooConnector.supported_metrics,
+            credential_fields=(
+                CredentialField("base_url", "Server address", secret=False, hint="such as https://mycompany.example.com; the External JSON-2 API needs Odoo 19"),
+                CredentialField("database", "Database", secret=False, hint="needed when the server hosts several databases"),
+                CredentialField("api_key", "API key", hint="Preferences, Account Security, New API Key (or a dedicated bot user's); it lasts three months at most"),
+            ),
+            factory=OdooConnector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes=(
+                "Confirmed sales orders per UTC order day from sale.order search_read through the External JSON-2 API: how many and their total. "
+                "Run against a stand-in and against a real Odoo 19 Community server in Docker. Odoo names no rate limit on the page read, so 429 and 5xx are retried with a bound."
             ),
         )
     )

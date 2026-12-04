@@ -120,6 +120,8 @@ MONEY_METRICS = frozenset({
     "sf_won_amount",
     # Added with migration 018: the billable value of the Harvest time entries (rounded hours x billable rate).
     "harvest_billable_amount",
+    # Added with migration 029: the OrderTotal of the Amazon orders placed that day and the amount_total of the Odoo sales orders dated that day.
+    "amazon_order_revenue", "odoo_order_amount",
 })
 
 

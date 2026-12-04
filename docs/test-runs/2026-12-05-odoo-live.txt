@@ -1,0 +1,20 @@
+Odoo connector against a real Odoo server, 2026-12-05
+server: Odoo Server 19.0-20261203 (Docker image odoo:19.0, Community, demo data off, module sale_management) with postgres:17; database proof; run on a throwaway local container
+command: ODOO_BASE_URL=http://127.0.0.1:18069 ODOO_DATABASE=proof ODOO_API_KEY=<a key made in odoo shell> python scripts/odoo_live_check.py
+
+seeded 8 orders; Odoo's own figures for the whole database: {'2026-10-01': (4, 6994), '2026-10-02': (3, 118485), '2026-10-03': (2, 18390)}
+OK   | page size 1000 | api calls 1 | Odoo proof: 13 confirmed sales orders
+OK   | page size 2 | api calls 5 | Odoo proof: 13 confirmed sales orders
+OK   | a wrong key is AuthExpired
+odoo live check: PASS
+
+The second run of the script found the database already holding the first run's orders (13 confirmed in all), and the connector's totals still matched Odoo's own for the whole database. The first run of the script failed because a quotation made by a manual probe was in the database and the script's own list did not include it: the connector was right and the script's expected figures were wrong, so the script now reads every order in the database.
+
+What the real server did that the saved page did not say (each is now in the connector or the stand-in and has a test):
+- a bad domain (unknown field or unreadable date) is HTTP 500 with name builtins.ValueError, not a 4xx
+- an unknown database is HTTP 404 with an HTML page, not a JSON error
+- a request without a JSON content type is HTTP 415 with an HTML page
+- an unknown model or method is HTTP 404 with name werkzeug.exceptions.NotFound; a wrong or missing key is 401 werkzeug.exceptions.Unauthorized
+- Odoo 19 has no done state on a sales order: a locked order stays in state sale with locked true (the connector still asks for sale and done, so an older server works)
+- a confirmation stamps date_order with the time it happens, so a test sets date_order with a write afterwards
+- amount_total is a JSON number (34.85), currency_id is [1, 'USD'], date_order is 'YYYY-MM-DD HH:MM:SS' in UTC

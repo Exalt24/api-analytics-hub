@@ -1,0 +1,1002 @@
+{
+ "swagger": "2.0",
+ "info": {
+  "description": "Use the Orders Selling Partner API to programmatically retrieve order information. With this API, you can develop fast, flexible, and custom applications to manage order synchronization, perform order research, and create demand-based decision support tools. \n\n_Note:_ For the JP, AU, and SG marketplaces, the Orders API supports orders from 2016 onward. For all other marketplaces, the Orders API supports orders for the last two years (orders older than this don't show up in the response).",
+  "version": "v0",
+  "title": "Selling Partner API for Orders",
+  "contact": {
+   "name": "Selling Partner API Developer Support",
+   "url": "https://sellercentral.amazon.com/gp/mws/contactus.html"
+  },
+  "license": {
+   "name": "Apache License 2.0",
+   "url": "http://www.apache.org/licenses/LICENSE-2.0"
+  }
+ },
+ "host": "sellingpartnerapi-na.amazon.com",
+ "paths": {
+  "/orders/v0/orders": {
+   "get": {
+    "tags": [
+     "ordersV0"
+    ],
+    "description": "Returns orders that are created or updated during the specified time period. If you want to return specific types of orders, you can apply filters to your request. `NextToken` doesn't affect any filters that you include in your request; it only impacts the pagination for the filtered orders response. \n\n**Usage Plan:**\n\n| Rate (requests per second) | Burst |\n| ---- | ---- |\n| 0.0167 | 20 |\n\nThe `x-amzn-RateLimit-Limit` response header contains the usage plan rate limits for the operation, when available. The preceding table contains the default rate and burst values for this operation. Selling partners whose business demands require higher throughput might have higher rate and burst values than those shown here. For more information, refer to [Usage Plans and Rate Limits](https://developer-docs.amazon.com/sp-api/docs/usage-plans-and-rate-limits-in-the-sp-api).",
+    "operationId": "getOrders",
+    "deprecated": true,
+    "parameters": [
+     {
+      "name": "CreatedAfter",
+      "in": "query",
+      "description": "Use this date to select orders created after (or at) a specified time. Only orders placed after the specified time are returned. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.\n\n**Note**: Either the `CreatedAfter` parameter or the `LastUpdatedAfter` parameter is required. Both cannot be empty. `LastUpdatedAfter` and `LastUpdatedBefore` cannot be set when `CreatedAfter` is set.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "CreatedBefore",
+      "in": "query",
+      "description": "Use this date to select orders created before (or at) a specified time. Only orders placed before the specified time are returned. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.\n\n**Note**: `CreatedBefore` is optional when `CreatedAfter` is set. If specified, `CreatedBefore` must be equal to or after the `CreatedAfter` date and at least two minutes before current time.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "LastUpdatedAfter",
+      "in": "query",
+      "description": "Use this date to select orders that were last updated after (or at) a specified time. An update is defined as any change in order status, including the creation of a new order. Includes updates made by Amazon and by the seller. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.\n\n**Note**: Either the `CreatedAfter` parameter or the `LastUpdatedAfter` parameter is required. Both cannot be empty. `CreatedAfter` or `CreatedBefore` cannot be set when `LastUpdatedAfter` is set.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "LastUpdatedBefore",
+      "in": "query",
+      "description": "Use this date to select orders that were last updated before (or at) a specified time. An update is defined as any change in order status, including the creation of a new order. Includes updates made by Amazon and by the seller. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.\n\n**Note**: `LastUpdatedBefore` is optional when `LastUpdatedAfter` is set. But if specified, `LastUpdatedBefore` must be equal to or after the `LastUpdatedAfter` date and at least two minutes before current time.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "OrderStatuses",
+      "in": "query",
+      "description": "A list of `OrderStatus` values used to filter the results.\n\n**Possible values:**\n- `PendingAvailability` (This status is available for pre-orders only. The order has been placed, payment has not been authorized, and the release date of the item is in the future.)\n- `Pending` (The order has been placed but payment has not been authorized.)\n- `Unshipped` (Payment has been authorized and the order is ready for shipment, but no items in the order have been shipped.)\n- `PartiallyShipped` (One or more, but not all, items in the order have been shipped.)\n- `Shipped` (All items in the order have been shipped.)\n- `InvoiceUnconfirmed` (All items in the order have been shipped. The seller has not yet given confirmation to Amazon that the invoice has been shipped to the buyer.)\n- `Canceled` (The order has been canceled.)\n- `Unfulfillable` (The order cannot be fulfilled. This state applies only to Multi-Channel Fulfillment orders.)",
+      "required": false,
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "MarketplaceIds",
+      "in": "query",
+      "description": "A list of `MarketplaceId` values. Used to select orders that were placed in the specified marketplaces.\n\nRefer to [Marketplace IDs](https://developer-docs.amazon.com/sp-api/docs/marketplace-ids) for a complete list of `marketplaceId` values.",
+      "required": true,
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50
+     },
+     {
+      "name": "FulfillmentChannels",
+      "in": "query",
+      "description": "A list that indicates how an order was fulfilled. Filters the results by fulfillment channel. \n\n**Possible values**: `AFN` (fulfilled by Amazon), `MFN` (fulfilled by seller).",
+      "required": false,
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "PaymentMethods",
+      "in": "query",
+      "description": "A list of payment method values. Use this field to select orders that were paid with the specified payment methods.\n\n**Possible values**: `COD` (cash on delivery), `CVS` (convenience store), `Other` (Any payment method other than COD or CVS).",
+      "required": false,
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "BuyerEmail",
+      "in": "query",
+      "description": "The email address of a buyer. Used to select orders that contain the specified email address.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "SellerOrderId",
+      "in": "query",
+      "description": "An order identifier that is specified by the seller. Used to select only the orders that match the order identifier. If `SellerOrderId` is specified, then `FulfillmentChannels`, `OrderStatuses`, `PaymentMethod`, `LastUpdatedAfter`, `LastUpdatedBefore`, and `BuyerEmail` cannot be specified.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "MaxResultsPerPage",
+      "in": "query",
+      "description": "A number that indicates the maximum number of orders that can be returned per page. Value must be 1 - 100. Default 100.",
+      "required": false,
+      "type": "integer"
+     },
+     {
+      "name": "EasyShipShipmentStatuses",
+      "in": "query",
+      "description": "A list of `EasyShipShipmentStatus` values. Used to select Easy Ship orders with statuses that match the specified values. If `EasyShipShipmentStatus` is specified, only Amazon Easy Ship orders are returned.\n\n**Possible values:**\n- `PendingSchedule` (The package is awaiting the schedule for pick-up.)\n- `PendingPickUp` (Amazon has not yet picked up the package from the seller.)\n- `PendingDropOff` (The seller will deliver the package to the carrier.)\n- `LabelCanceled` (The seller canceled the pickup.)\n- `PickedUp` (Amazon has picked up the package from the seller.)\n- `DroppedOff` (The package is delivered to the carrier by the seller.)\n- `AtOriginFC` (The packaged is at the origin fulfillment center.)\n- `AtDestinationFC` (The package is at the destination fulfillment center.)\n- `Delivered` (The package has been delivered.)\n- `RejectedByBuyer` (The package has been rejected by the buyer.)\n- `Undeliverable` (The package cannot be delivered.)\n- `ReturningToSeller` (The package was not delivered and is being returned to the seller.)\n- `ReturnedToSeller` (The package was not delivered and was returned to the seller.)\n- `Lost` (The package is lost.)\n- `OutForDelivery` (The package is out for delivery.)\n- `Damaged` (The package was damaged by the carrier.)",
+      "required": false,
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "ElectronicInvoiceStatuses",
+      "in": "query",
+      "description": "A list of `ElectronicInvoiceStatus` values. Used to select orders with electronic invoice statuses that match the specified values.\n\n**Possible values:**\n- `NotRequired` (Electronic invoice submission is not required for this order.)\n- `NotFound` (The electronic invoice was not submitted for this order.)\n- `Processing` (The electronic invoice is being processed for this order.)\n- `Errored` (The last submitted electronic invoice was rejected for this order.)\n- `Accepted` (The last submitted electronic invoice was submitted and accepted.)",
+      "required": false,
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "NextToken",
+      "in": "query",
+      "description": "A string token returned in the response of your previous request.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "AmazonOrderIds",
+      "in": "query",
+      "description": "A list of `AmazonOrderId` values. An `AmazonOrderId` is an Amazon-defined order identifier, in 3-7-7 format.",
+      "required": false,
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50
+     },
+     {
+      "name": "ActualFulfillmentSupplySourceId",
+      "in": "query",
+      "description": "The `sourceId` of the location from where you want the order fulfilled.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "IsISPU",
+      "in": "query",
+      "description": "When true, this order is marked to be picked up from a store rather than delivered.",
+      "required": false,
+      "type": "boolean"
+     },
+     {
+      "name": "StoreChainStoreId",
+      "in": "query",
+      "description": "The store chain store identifier. Linked to a specific store in a store chain.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "EarliestDeliveryDateBefore",
+      "in": "query",
+      "description": "Use this date to select orders with an earliest delivery date before (or at) a specified time. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "EarliestDeliveryDateAfter",
+      "in": "query",
+      "description": "Use this date to select orders with an earliest delivery date after (or at) a specified time. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "LatestDeliveryDateBefore",
+      "in": "query",
+      "description": "Use this date to select orders with a latest delivery date before (or at) a specified time. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.",
+      "required": false,
+      "type": "string"
+     },
+     {
+      "name": "LatestDeliveryDateAfter",
+      "in": "query",
+      "description": "Use this date to select orders with a latest delivery date after (or at) a specified time. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format.",
+      "required": false,
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success.",
+      "schema": {
+       "$ref": "#/definitions/GetOrdersResponse"
+      },
+      "examples": {
+       "application/json": {
+        "payload": {
+         "NextToken": "2YgYW55IGNhcm5hbCBwbGVhc3VyZS4",
+         "Orders": [
+          {
+           "AmazonOrderId": "902-3159896-1390916",
+           "PurchaseDate": "2017-01-20T19:49:35Z",
+           "LastUpdateDate": "2017-01-20T19:49:35Z",
+           "OrderStatus": "Pending",
+           "FulfillmentChannel": "MFN",
+           "NumberOfItemsShipped": 0,
+           "NumberOfItemsUnshipped": 0,
+           "PaymentMethod": "Other",
+           "PaymentMethodDetails": [
+            "CreditCard",
+            "GiftCertificate"
+           ],
+           "MarketplaceId": "ATVPDKIKX0DER",
+           "ShipmentServiceLevelCategory": "Standard",
+           "OrderType": "StandardOrder",
+           "EarliestShipDate": "2017-01-20T19:51:16Z",
+           "LatestShipDate": "2017-01-25T19:49:35Z",
+           "IsBusinessOrder": false,
+           "IsPrime": false,
+           "IsAccessPointOrder": false,
+           "IsGlobalExpressEnabled": false,
+           "IsPremiumOrder": false,
+           "IsSoldByAB": false,
+           "IsIBA": false,
+           "ShippingAddress": {
+            "Name": "Michigan address",
+            "AddressLine1": "1 Cross St.",
+            "City": "Canton",
+            "StateOrRegion": "MI",
+            "PostalCode": "48817",
+            "CountryCode": "US"
+           },
+           "BuyerInfo": {
+            "BuyerEmail": "user@example.com",
+            "BuyerName": "John Doe",
+            "BuyerTaxInfo": {
+             "CompanyLegalName": "A Company Name"
+            },
+            "PurchaseOrderNumber": "1234567890123"
+           }
+          }
+         ]
+        }
+       }
+      },
+      "headers": {
+       "x-amzn-RateLimit-Limit": {
+        "type": "string",
+        "description": "Your rate limit (requests per second) for this operation."
+       },
+       "x-amzn-RequestId": {
+        "type": "string",
+        "description": "Unique request reference identifier."
+       }
+      },
+      "x-amzn-api-sandbox": {
+       "static": [
+        {
+         "request": {
+          "parameters": {
+           "CreatedAfter": {
+            "value": "TEST_CASE_200"
+           },
+           "MarketplaceIds": {
+            "value": [
+             "ATVPDKIKX0DER"
+            ]
+           }
+          }
+         },
+         "response": {
+          "payload": {
+           "CreatedBefore": "1.569521782042E9",
+           "Orders": [
+            {
+             "AmazonOrderId": "902-1845936-5435065",
+             "PurchaseDate": "1970-01-19T03:58:30Z",
+             "LastUpdateDate": "1970-01-19T03:58:32Z",
+             "OrderStatus": "Unshipped",
+             "FulfillmentChannel": "MFN",
+             "SalesChannel": "Amazon.com",
+             "ShipServiceLevel": "Std US D2D Dom",
+             "OrderTotal": {
+              "CurrencyCode": "USD",
+              "Amount": "11.01"
+             },
+             "NumberOfItemsShipped": 0,
+             "NumberOfItemsUnshipped": 1,
+             "PaymentMethod": "Other",
+             "PaymentMethodDetails": [
+              "Standard"
+             ],
+             "IsReplacementOrder": false,
+             "MarketplaceId": "ATVPDKIKX0DER",
+             "ShipmentServiceLevelCategory": "Standard",
+             "OrderType": "StandardOrder",
+             "EarliestShipDate": "1970-01-19T03:59:27Z",
+             "LatestShipDate": "1970-01-19T04:05:13Z",
+             "EarliestDeliveryDate": "1970-01-19T04:06:39Z",
+             "LatestDeliveryDate": "1970-01-19T04:15:17Z",
+             "IsBusinessOrder": false,
+             "IsPrime": false,
+             "IsGlobalExpressEnabled": false,
+             "IsPremiumOrder": false,
+             "IsSoldByAB": false,
+             "IsIBA": false,
+             "DefaultShipFromLocationAddress": {
+              "Name": "MFNIntegrationTestMerchant",
+              "AddressLine1": "2201 WESTLAKE AVE",
+              "City": "SEATTLE",
+              "StateOrRegion": "WA",
+              "PostalCode": "98121-2778",
+              "CountryCode": "US",
+              "Phone": "+1 480-386-0930 ext. 73824",
+              "AddressType": "Commercial"
+             },
+             "FulfillmentInstruction": {
+              "FulfillmentSupplySourceId": "sampleSupplySourceId"
+             },
+             "IsISPU": false,
+             "IsAccessPointOrder": false,
+             "AutomatedShippingSettings": {
+              "HasAutomatedShippingSettings": false
+             },
+             "EasyShipShipmentStatus": "PendingPickUp",
+             "ElectronicInvoiceStatus": "NotRequired"
+            },
+            {
+             "AmazonOrderId": "902-8745147-1934268",
+             "PurchaseDate": "1970-01-19T03:58:30Z",
+             "LastUpdateDate": "1970-01-19T03:58:32Z",
+             "OrderStatus": "Unshipped",
+             "FulfillmentChannel": "MFN",
+             "SalesChannel": "Amazon.com",
+             "ShipServiceLevel": "Std US D2D Dom",
+             "OrderTotal": {
+              "CurrencyCode": "USD",
+              "Amount": "11.01"
+             },
+             "NumberOfItemsShipped": 0,
+             "NumberOfItemsUnshipped": 1,
+             "PaymentMethod": "Other",
+             "PaymentMethodDetails": [
+              "Standard"
+             ],
+             "IsReplacementOrder": false,
+             "MarketplaceId": "ATVPDKIKX0DER",
+             "ShipmentServiceLevelCategory": "Standard",
+             "OrderType": "StandardOrder",
+             "EarliestShipDate": "1970-01-19T03:59:27Z",
+             "LatestShipDate": "1970-01-19T04:05:13Z",
+             "EarliestDeliveryDate": "1970-01-19T04:06:39Z",
+             "LatestDeliveryDate": "1970-01-19T04:15:17Z",
+             "IsBusinessOrder": false,
+             "IsPrime": false,
+             "IsAccessPointOrder": false,
+             "IsGlobalExpressEnabled": false,
+             "IsPremiumOrder": false,
+             "IsSoldByAB": false,
+             "IsIBA": false,
+             "EasyShipShipmentStatus": "PendingPickUp",
+             "ElectronicInvoiceStatus": "NotRequired"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "request": {
+          "parameters": {
+           "CreatedAfter": {
+            "value": "TEST_CASE_200_NEXT_TOKEN"
+           },
+           "MarketplaceIds": {
+            "value": [
+             "ATVPDKIKX0DER"
+            ]
+           }
+          }
+         },
+         "response": {
+          "payload": {
+           "NextToken": "2YgYW55IGNhcm5hbCBwbGVhc3VyZS4",
+           "Orders": [
+            {
+             "AmazonOrderId": "902-3159896-1390916",
+             "PurchaseDate": "2017-01-20T19:49:35Z",
+             "LastUpdateDate": "2017-01-20T19:49:35Z",
+             "OrderStatus": "Pending",
+             "FulfillmentChannel": "MFN",
+             "NumberOfItemsShipped": 0,
+             "NumberOfItemsUnshipped": 0,
+             "PaymentMethod": "Other",
+             "PaymentMethodDetails": [
+              "CreditCard",
+              "GiftCertificate"
+             ],
+             "MarketplaceId": "ATVPDKIKX0DER",
+             "ShipmentServiceLevelCategory": "Standard",
+             "OrderType": "StandardOrder",
+             "EasyShipShipmentStatus": "PendingPickUp",
+             "ElectronicInvoiceStatus": "NotRequired",
+             "EarliestShipDate": "2017-01-20T19:51:16Z",
+             "LatestShipDate": "2017-01-25T19:49:35Z",
+             "IsBusinessOrder": false,
+             "IsPrime": false,
+             "IsAccessPointOrder": false,
+             "IsGlobalExpressEnabled": false,
+             "IsPremiumOrder": false,
+             "IsSoldByAB": false,
+             "IsIBA": false
+            }
+           ]
+          }
+         }
+        },
+        {
+         "request": {
+          "parameters": {
+           "CreatedAfter": {
+            "value": "TEST_CASE_200_NEXT_TOKEN"
+           },
+           "MarketplaceIds": {
+            "value": [
+             "ATVPDKIKX0DER"
+            ]
+           },
+           "NextToken": {
+            "value": "2YgYW55IGNhcm5hbCBwbGVhc3VyZS4"
+           }
+          }
+         },
+         "response": {
+          "payload": {
+           "Orders": [
+            {
+             "AmazonOrderId": "902-3159896-1390916",
+             "PurchaseDate": "2017-01-20T19:49:35Z",
+             "LastUpdateDate": "2017-01-20T19:49:35Z",
+             "OrderStatus": "Pending",
+             "FulfillmentChannel": "MFN",
+             "NumberOfItemsShipped": 0,
+             "NumberOfItemsUnshipped": 0,
+             "PaymentMethod": "Other",
+             "PaymentMethodDetails": [
+              "CreditCard",
+              "GiftCertificate"
+             ],
+             "MarketplaceId": "ATVPDKIKX0DER",
+             "ShipmentServiceLevelCategory": "Standard",
+             "OrderType": "StandardOrder",
+             "EasyShipShipmentStatus": "PendingPickUp",
+             "ElectronicInvoiceStatus": "NotRequired",
+             "EarliestShipDate": "2017-01-20T19:51:16Z",
+             "LatestShipDate": "2017-01-25T19:49:35Z",
+             "IsBusinessOrder": false,
+             "IsPrime": false,
+             "IsAccessPointOrder": false,
+             "IsGlobalExpressEnabled": false,
+             "IsPremiumOrder": false,
+             "IsSoldByAB": false,
+             "IsIBA": false
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     "400": {
+      "description": "Request has missing or invalid parameters and cannot be parsed.",
+      "schema": {
+       "$ref": "#/definitions/GetOrdersResponse"
+      },
+      "headers": {
+       "x-amzn-RateLimit-Limit": {
+        "type": "string",
+        "description": "Your rate limit (requests per second) for this operation."
+       },
+       "x-amzn-RequestId": {
+        "type": "string",
+        "description": "Unique request reference identifier."
+       }
+      },
+      "x-amzn-api-sandbox": {
+       "static": [
+        {
+         "request": {
+          "parameters": {
+           "CreatedAfter": {
+            "value": "TEST_CASE_400"
+           }
+          }
+         },
+         "response": {
+          "errors": [
+           {
+            "code": "InvalidInput",
+            "message": "Invalid Input"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     },
+     "403": {
+      "description": "Indicates access to the resource is forbidden. Possible reasons include Access Denied, Unauthorized, Expired Token, or Invalid Signature.",
+      "schema": {
+       "$ref": "#/definitions/GetOrdersResponse"
+      },
+      "headers": {
+       "x-amzn-RequestId": {
+        "type": "string",
+        "description": "Unique request reference identifier."
+       }
+      }
+     },
+     "404": {
+      "description": "The resource specified does not exist.",
+      "schema": {
+       "$ref": "#/definitions/GetOrdersResponse"
+      },
+      "headers": {
+       "x-amzn-RateLimit-Limit": {
+        "type": "string",
+        "description": "Your rate limit (requests per second) for this operation."
+       },
+       "x-amzn-RequestId": {
+        "type": "string",
+        "description": "Unique request reference identifier."
+       }
+      }
+     },
+     "429": {
+      "description": "The frequency of requests was greater than allowed.",
+      "schema": {
+       "$ref": "#/definitions/GetOrdersResponse"
+      },
+      "headers": {
+       "x-amzn-RequestId": {
+        "type": "string",
+        "description": "Unique request reference identifier."
+       }
+      }
+     },
+     "500": {
+      "description": "An unexpected condition occurred that prevented the server from fulfilling the request.",
+      "schema": {
+       "$ref": "#/definitions/GetOrdersResponse"
+      },
+      "headers": {
+       "x-amzn-RequestId": {
+        "type": "string",
+        "description": "Unique request reference identifier."
+       }
+      }
+     },
+     "503": {
+      "description": "Temporary overloading or maintenance of the server.",
+      "schema": {
+       "$ref": "#/definitions/GetOrdersResponse"
+      },
+      "headers": {
+       "x-amzn-RequestId": {
+        "type": "string",
+        "description": "Unique request reference identifier."
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "definitions": {
+  "GetOrdersResponse": {
+   "type": "object",
+   "properties": {
+    "payload": {
+     "description": "The payload for the `getOrders` operation.",
+     "$ref": "#/definitions/OrdersList"
+    },
+    "errors": {
+     "description": "One or more unexpected errors occurred during the `getOrders` operation.",
+     "$ref": "#/definitions/ErrorList"
+    }
+   },
+   "description": "The response schema for the `getOrders` operation."
+  },
+  "OrdersList": {
+   "type": "object",
+   "required": [
+    "Orders"
+   ],
+   "properties": {
+    "Orders": {
+     "$ref": "#/definitions/OrderList"
+    },
+    "NextToken": {
+     "type": "string",
+     "description": "When present and not empty, pass this string token in the next request to return the next response page."
+    },
+    "LastUpdatedBefore": {
+     "type": "string",
+     "description": "Use this date to select orders that were last updated before (or at) a specified time. An update is defined as any change in order status, including the creation of a new order. Includes updates made by Amazon and by the seller. Use [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format for all dates."
+    },
+    "CreatedBefore": {
+     "type": "string",
+     "description": "Use this date to select orders created before (or at) a specified time. Only orders placed before the specified time are returned. The date must be in [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) format."
+    }
+   },
+   "description": "A list of orders along with additional information to make subsequent API calls."
+  },
+  "OrderList": {
+   "type": "array",
+   "description": "A list of orders.",
+   "items": {
+    "$ref": "#/definitions/Order"
+   }
+  },
+  "Order": {
+   "type": "object",
+   "required": [
+    "AmazonOrderId",
+    "LastUpdateDate",
+    "OrderStatus",
+    "PurchaseDate"
+   ],
+   "properties": {
+    "AmazonOrderId": {
+     "type": "string",
+     "description": "An Amazon-defined order identifier, in 3-7-7 format."
+    },
+    "SellerOrderId": {
+     "type": "string",
+     "description": "A seller-defined order identifier."
+    },
+    "PurchaseDate": {
+     "type": "string",
+     "description": "The date when the order was created."
+    },
+    "LastUpdateDate": {
+     "type": "string",
+     "description": "The date when the order was last updated.\n\n__Note__: `LastUpdateDate` is returned with an incorrect date for orders that were last updated before 2009-04-01."
+    },
+    "OrderStatus": {
+     "type": "string",
+     "description": "The current order status.",
+     "enum": [
+      "Pending",
+      "Unshipped",
+      "PartiallyShipped",
+      "Shipped",
+      "Canceled",
+      "Unfulfillable",
+      "InvoiceUnconfirmed",
+      "PendingAvailability"
+     ],
+     "x-docgen-enum-table-extension": [
+      {
+       "value": "Pending",
+       "description": "The order has been placed but payment has not been authorized. The order is not ready for shipment. Note that for orders with `OrderType = Standard`, the initial order status is Pending. For orders with `OrderType = Preorder`, the initial order status is `PendingAvailability`, and the order passes into the Pending status when the payment authorization process begins."
+      },
+      {
+       "value": "Unshipped",
+       "description": "Payment has been authorized and order is ready for shipment, but no items in the order have been shipped."
+      },
+      {
+       "value": "PartiallyShipped",
+       "description": "One or more (but not all) items in the order have been shipped."
+      },
+      {
+       "value": "Shipped",
+       "description": "All items in the order have been shipped."
+      },
+      {
+       "value": "Canceled",
+       "description": "The order was canceled."
+      },
+      {
+       "value": "Unfulfillable",
+       "description": "The order cannot be fulfilled. This state applies only to Amazon-fulfilled orders that were not placed on Amazon's retail web site."
+      },
+      {
+       "value": "InvoiceUnconfirmed",
+       "description": "All items in the order have been shipped. The seller has not yet given confirmation to Amazon that the invoice has been shipped to the buyer."
+      },
+      {
+       "value": "PendingAvailability",
+       "description": "This status is available for pre-orders only. The order has been placed, payment has not been authorized, and the release date for the item is in the future. The order is not ready for shipment."
+      }
+     ]
+    },
+    "FulfillmentChannel": {
+     "type": "string",
+     "description": "Whether the order was fulfilled by Amazon (`AFN`) or by the seller (`MFN`).",
+     "enum": [
+      "MFN",
+      "AFN"
+     ],
+     "x-docgen-enum-table-extension": [
+      {
+       "value": "MFN",
+       "description": "Fulfilled by the seller."
+      },
+      {
+       "value": "AFN",
+       "description": "Fulfilled by Amazon."
+      }
+     ]
+    },
+    "SalesChannel": {
+     "type": "string",
+     "description": "The sales channel for the first item in the order."
+    },
+    "OrderChannel": {
+     "type": "string",
+     "description": "The order channel for the first item in the order."
+    },
+    "ShipServiceLevel": {
+     "type": "string",
+     "description": "The order's shipment service level."
+    },
+    "OrderTotal": {
+     "description": "The total charge for this order.",
+     "$ref": "#/definitions/Money"
+    },
+    "NumberOfItemsShipped": {
+     "type": "integer",
+     "description": "The number of items shipped."
+    },
+    "NumberOfItemsUnshipped": {
+     "type": "integer",
+     "description": "The number of items unshipped."
+    },
+    "PaymentExecutionDetail": {
+     "description": "Information about the sub-payment methods for an order.",
+     "$ref": "#/definitions/PaymentExecutionDetailItemList"
+    },
+    "PaymentMethod": {
+     "type": "string",
+     "description": "The payment method for the order. This property is limited to COD and CVS payment methods. Unless you need the specific COD payment information provided by the `PaymentExecutionDetailItem` object, we recommend using the `PaymentMethodDetails` property to get payment method information.",
+     "enum": [
+      "COD",
+      "CVS",
+      "Other"
+     ],
+     "x-docgen-enum-table-extension": [
+      {
+       "value": "COD",
+       "description": "Cash on delivery."
+      },
+      {
+       "value": "CVS",
+       "description": "Convenience store."
+      },
+      {
+       "value": "Other",
+       "description": "A payment method other than COD and CVS."
+      }
+     ]
+    },
+    "PaymentMethodDetails": {
+     "description": "A list of payment methods for the order.",
+     "$ref": "#/definitions/PaymentMethodDetailItemList"
+    },
+    "MarketplaceId": {
+     "type": "string",
+     "description": "The identifier for the marketplace where the order was placed."
+    },
+    "ShipmentServiceLevelCategory": {
+     "type": "string",
+     "description": "The shipment service level category for the order.\n\n**Possible values**: `Expedited`, `FreeEconomy`, `NextDay`, `Priority`, `SameDay`, `SecondDay`, `Scheduled`, and `Standard`."
+    },
+    "EasyShipShipmentStatus": {
+     "description": "The status of the Amazon Easy Ship order. This property is only included for Amazon Easy Ship orders.",
+     "$ref": "#/definitions/EasyShipShipmentStatus"
+    },
+    "CbaDisplayableShippingLabel": {
+     "type": "string",
+     "description": "Custom ship label for Checkout by Amazon (CBA)."
+    },
+    "OrderType": {
+     "type": "string",
+     "description": "The order's type.",
+     "enum": [
+      "StandardOrder",
+      "LongLeadTimeOrder",
+      "Preorder",
+      "BackOrder",
+      "SourcingOnDemandOrder"
+     ],
+     "x-docgen-enum-table-extension": [
+      {
+       "value": "StandardOrder",
+       "description": "An order that contains items for which the selling partner currently has inventory in stock."
+      },
+      {
+       "value": "LongLeadTimeOrder",
+       "description": "An order that contains items that have a long lead time to ship."
+      },
+      {
+       "value": "Preorder",
+       "description": "An order that contains items with a release date that is in the future."
+      },
+      {
+       "value": "BackOrder",
+       "description": "An order that contains items that already have been released in the market but are currently out of stock and will be available in the future."
+      },
+      {
+       "value": "SourcingOnDemandOrder",
+       "description": "A Sourcing On Demand order."
+      }
+     ]
+    },
+    "EarliestShipDate": {
+     "type": "string",
+     "description": "The start of the time period within which you have committed to ship the order. In [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) date time format. Only returned for seller-fulfilled orders.\n\n__Note__: `EarliestShipDate` might not be returned for orders placed before February 1, 2013."
+    },
+    "LatestShipDate": {
+     "type": "string",
+     "description": "The end of the time period within which you have committed to ship the order. In [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) date time format. Only returned for seller-fulfilled orders.\n\n__Note__: `LatestShipDate` might not be returned for orders placed before February 1, 2013."
+    },
+    "EarliestDeliveryDate": {
+     "type": "string",
+     "description": "The start of the time period within which you have committed to fulfill the order. In [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) date time format. Only returned for seller-fulfilled orders."
+    },
+    "LatestDeliveryDate": {
+     "type": "string",
+     "description": "The end of the time period within which you have committed to fulfill the order. In [ISO 8601](https://developer-docs.amazon.com/sp-api/docs/iso-8601) date time format. Only returned for seller-fulfilled orders that do not have a `PendingAvailability`, `Pending`, or `Canceled` status."
+    },
+    "IsBusinessOrder": {
+     "type": "boolean",
+     "description": "When true, the order is an Amazon Business order. An Amazon Business order is an order where the buyer is a Verified Business Buyer."
+    },
+    "IsPrime": {
+     "type": "boolean",
+     "description": "When true, the order is a seller-fulfilled Amazon Prime order."
+    },
+    "IsPremiumOrder": {
+     "type": "boolean",
+     "description": "When true, the order has a Premium Shipping Service Level Agreement. For more information about Premium Shipping orders, refer to \"Premium Shipping Options\" in the Seller Central Help for your marketplace."
+    },
+    "IsGlobalExpressEnabled": {
+     "type": "boolean",
+     "description": "When true, the order is a `GlobalExpress` order."
+    },
+    "ReplacedOrderId": {
+     "type": "string",
+     "description": "The order ID value for the order that is being replaced. Returned only if IsReplacementOrder = true."
+    },
+    "IsReplacementOrder": {
+     "type": "boolean",
+     "description": "When true, this is a replacement order."
+    },
+    "PromiseResponseDueDate": {
+     "type": "string",
+     "description": "Indicates the date by which the seller must respond to the buyer with an estimated ship date. Only returned for Sourcing on Demand orders."
+    },
+    "IsEstimatedShipDateSet": {
+     "type": "boolean",
+     "description": "When true, the estimated ship date is set for the order. Only returned for Sourcing on Demand orders."
+    },
+    "IsSoldByAB": {
+     "type": "boolean",
+     "description": "When true, the item within this order was bought and re-sold by Amazon Business EU SARL (ABEU). By buying and instantly re-selling your items, ABEU becomes the seller of record, making your inventory available for sale to customers who would not otherwise purchase from a third-party seller."
+    },
+    "IsIBA": {
+     "type": "boolean",
+     "description": "When true, the item within this order was bought and re-sold by Amazon Business EU SARL (ABEU). By buying and instantly re-selling your items, ABEU becomes the seller of record, making your inventory available for sale to customers who would not otherwise purchase from a third-party seller."
+    },
+    "DefaultShipFromLocationAddress": {
+     "description": "The recommended location for the seller to ship the items from. It is calculated at checkout. The seller may or may not choose to ship from this location.",
+     "$ref": "#/definitions/Address"
+    },
+    "BuyerInvoicePreference": {
+     "type": "string",
+     "enum": [
+      "INDIVIDUAL",
+      "BUSINESS"
+     ],
+     "x-docgen-enum-table-extension": [
+      {
+       "value": "INDIVIDUAL",
+       "description": "Issues an individual invoice to the buyer."
+      },
+      {
+       "value": "BUSINESS",
+       "description": "Issues a business invoice to the buyer. Tax information is available in `BuyerTaxInformation`."
+      }
+     ],
+     "description": "The buyer's invoicing preference. Sellers can use this data to issue electronic invoices for orders in Turkey.\n\n**Note**: This attribute is only available in the Turkey marketplace."
+    },
+    "BuyerTaxInformation": {
+     "description": "Contains the business invoice tax information. Sellers could use this data to issue electronic invoices for business orders in Turkey.\n\n**Note**:\n1. This attribute is only available in the Turkey marketplace for the orders that `BuyerInvoicePreference` is BUSINESS.\n2. The `BuyerTaxInformation` is a restricted data. Use the Restricted Data Token (RDT) and restricted SPDS roles to access this restricted data.",
+     "$ref": "#/definitions/BuyerTaxInformation"
+    },
+    "FulfillmentInstruction": {
+     "description": "Contains the instructions about the fulfillment, such as the location from where you want the order filled.",
+     "$ref": "#/definitions/FulfillmentInstruction"
+    },
+    "IsISPU": {
+     "type": "boolean",
+     "description": "When true, this order is marked to be picked up from a store rather than delivered."
+    },
+    "IsAccessPointOrder": {
+     "type": "boolean",
+     "description": "When true, this order is marked to be delivered to an Access Point. The access location is chosen by the customer. Access Points include Amazon Hub Lockers, Amazon Hub Counters, and pickup points operated by carriers."
+    },
+    "MarketplaceTaxInfo": {
+     "description": "Tax information about the marketplace where the sale took place. Sellers can use this data to issue electronic invoices for orders in Brazil.\n\n**Note**: This attribute is only available in the Brazil marketplace for the orders with `Pending` or `Unshipped` status.",
+     "$ref": "#/definitions/MarketplaceTaxInfo"
+    },
+    "SellerDisplayName": {
+     "type": "string",
+     "description": "The seller\u00e2\u20ac\u2122s friendly name registered in the marketplace where the sale took place. Sellers can use this data to issue electronic invoices for orders in Brazil.\n\n**Note**: This attribute is only available in the Brazil marketplace for the orders with `Pending` or `Unshipped` status."
+    },
+    "ShippingAddress": {
+     "description": "The shipping address for the order.\n\n**Note**:\n1. `ShippingAddress` is only available for orders with the following status values: Unshipped, `PartiallyShipped`, Shipped and `InvoiceUnconfirmed`.\n2. The `ShippingAddress` contains restricted data. Use the Restricted Data Token (RDT) and restricted SPDS roles to access the restricted data in `ShippingAddress`. For example, `Name`, `AddressLine1`, `AddressLine2`, `AddressLine3`, `Phone`, `AddressType`, and `ExtendedFields`.",
+     "$ref": "#/definitions/Address"
+    },
+    "BuyerInfo": {
+     "description": "Buyer information.\n\n**Note**: The `BuyerInfo` contains restricted data. Use the Restricted Data Token (RDT) and restricted SPDS roles to access the restricted data in `BuyerInfo`. For example, `BuyerName`, `BuyerTaxInfo`, and `PurchaseOrderNumber`.",
+     "$ref": "#/definitions/BuyerInfo"
+    },
+    "AutomatedShippingSettings": {
+     "description": "Contains information regarding the Shipping Settings Automaton program, such as whether the order's shipping settings were generated automatically, and what those settings are.",
+     "$ref": "#/definitions/AutomatedShippingSettings"
+    },
+    "HasRegulatedItems": {
+     "type": "boolean",
+     "description": "Whether the order contains regulated items which may require additional approval steps before being fulfilled."
+    },
+    "ElectronicInvoiceStatus": {
+     "$ref": "#/definitions/ElectronicInvoiceStatus",
+     "description": "The status of the electronic invoice."
+    }
+   },
+   "description": "Order information."
+  },
+  "Money": {
+   "type": "object",
+   "properties": {
+    "CurrencyCode": {
+     "type": "string",
+     "description": "The three-digit currency code. In ISO 4217 format."
+    },
+    "Amount": {
+     "type": "string",
+     "description": "The currency amount."
+    }
+   },
+   "description": "The monetary value of the order."
+  },
+  "Error": {
+   "type": "object",
+   "required": [
+    "code",
+    "message"
+   ],
+   "properties": {
+    "code": {
+     "type": "string",
+     "description": "An error code that identifies the type of error that occurred."
+    },
+    "message": {
+     "type": "string",
+     "description": "A message that describes the error condition."
+    },
+    "details": {
+     "type": "string",
+     "description": "Additional details that can help the caller understand or fix the issue."
+    }
+   },
+   "description": "Error response returned when the request is unsuccessful."
+  },
+  "ErrorList": {
+   "type": "array",
+   "description": "A list of error responses returned when a request is unsuccessful.",
+   "items": {
+    "$ref": "#/definitions/Error"
+   }
+  }
+ }
+}

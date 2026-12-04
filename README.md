@@ -19,6 +19,7 @@ There are sixteen connectors. **Shopify Admin GraphQL** is verified against a re
 | Search Console | a stand-in server ([sources](docs/GSC_SOURCES.md)) |
 | Google Ads, TikTok Ads, Google Business Profile, Square, QuickBooks Online, Shopmonkey, Salesforce | a stand-in server each ([sources](docs/AD_AND_BUSINESS_SOURCES.md)) |
 | Harvest (time, budgets), Microsoft Graph (SharePoint, Teams, Excel) | a stand-in server each ([how](docs/harvest-graph.md)) |
+| Amazon Selling Partner API (orders), Odoo 19 (confirmed sales orders) | Amazon: a stand-in server only, no seller account is held. Odoo: a stand-in and a real Odoo 19 server in Docker ([sources](docs/COMMERCE_ERP_SOURCES.md), [Odoo run](docs/test-runs/2026-12-05-odoo-live.txt)) |
 | Autotask PSA (tickets, technician time) | a stand-in server only: written from the vendor's public documentation and tested against a stand-in server, never a live database ([sources](docs/MSP_SOURCES.md#autotask-psa)) |
 | NinjaOne (RMM: devices, active alerts) | a stand-in server only: written from the vendor's public documentation and tested against a stand-in server, never a live tenant ([sources](docs/MSP_SOURCES.md#ninjaone-rmm)) |
 | ConnectWise Manage (PSA: tickets, technician time) | a stand-in server only: written from third party descriptions of the API (not ConnectWise's own pages: its documentation needs a login that refuses a free email address) and tested against a stand-in server, never a live tenant ([sources](docs/MSP_SOURCES.md#connectwise-manage-psa)) |
