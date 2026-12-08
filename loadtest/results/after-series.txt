@@ -1,0 +1,143 @@
+machine   : AMD Ryzen 7 9800X3D 8-Core Processor, 8 cores / 16 threads, 61.6 GB RAM, Microsoft Windows 11 Pro build 26300
+docker    : 29.10.1 with 6 CPUs and 16771043328 bytes for the VM
+python    : Python 3.13.14 | uvicorn 0.54.0 fastapi 0.162.0 asyncpg 0.32.0
+k6        : k6.exe v2.4.0 (commit/dd9395906d, go1.26.11, windows/amd64)
+postgres  : 17.12 (Debian 17.12-1.pgdg12+1) | shared_buffers 64MB | work_mem 4MB | max_connections 40
+rows      : metric_snapshot      167900
+rows      : sync_run             73000
+rows      : platform_connection  50
+rows      : tenant               10
+rows      : api_key              10
+size      : metric_snapshot      64 MB (table and indexes)
+size      : sync_run             22 MB (table and indexes)
+index     : metric_snapshot.idx_snapshot_connection
+index     : metric_snapshot.idx_snapshot_read
+index     : metric_snapshot.idx_snapshot_tenant_synced
+index     : metric_snapshot.metric_snapshot_connection_id_metric_key_observed_on_key
+index     : metric_snapshot.metric_snapshot_pkey
+index     : sync_run.idx_run_expired_lease
+index     : sync_run.idx_run_recent
+index     : sync_run.idx_run_tenant_started
+index     : sync_run.sync_run_pkey
+api       : single uvicorn process, pid 61172, pool max 10 (app/db.py default), http://127.0.0.1:8000
+run       : 1, 10, 50 concurrent clients, 30 s each, 3 repeats, no think time, every seeded tenant's viewer key, mix 30% kpis 7d / 30% 30d / 20% 90d / 10% runs / 10% connections
+started   : 2026-12-09 01:49:06 +08:00
+warm-up   : 10 clients for 10 s, not counted
+ram free : 60 percent before repeat 1, 1 clients
+
+--- repeat 1, 1 clients, 30 s ---
+vus=1 duration=30s requests=3138 rps=104.6 error_rate=0.000% checks_failed=0
+  all          avg 9.5  p50 8.8  p95 13.7  p99 16.5  max 98.0 ms
+  kpis_7d      avg 8.2  p50 7.9  p95 9.0  p99 12.6  max 52.3 ms
+  kpis_30d     avg 9.8  p50 9.4  p95 10.6  p99 17.6  max 94.9 ms
+  kpis_90d     avg 13.8  p50 13.1  p95 14.7  p99 24.6  max 98.0 ms
+  runs         avg 6.9  p50 6.8  p95 7.6  p99 10.7  max 22.9 ms
+  connections  avg 6.7  p50 6.6  p95 7.3  p99 7.9  max 24.2 ms
+  cpu seconds over the 31.2 s window: api process 11.7 (of 31.2 for one core), k6 1.2, postgres container 4.5
+total database execution time of every statement since the reset: 1870 ms
+   calls   total_ms   mean_ms  blks/call rows/call  query
+    2489       1761     0.708      212.3       830  select observed_on, metric_key, value_numeric, currency from metric_snapshot where observed_on > current_date - $1::int and ($2::uuid is null or conne
+    2489         31     0.012        4.0         1  select max(synced_at) from metric_snapshot
+    3138         23     0.007        1.0         1  select id, tenant_id, role, revoked_at from api_key where key_hash = $1
+    6276         15     0.002        0.0         1  SELECT pg_advisory_unlock_all()
+ram free : 60 percent before repeat 1, 10 clients
+
+--- repeat 1, 10 clients, 30 s ---
+vus=10 duration=30s requests=7862 rps=261.9 error_rate=0.000% checks_failed=0
+  all          avg 38.1  p50 33.6  p95 68.6  p99 135.9  max 167.2 ms
+  kpis_7d      avg 35.6  p50 31.7  p95 49.8  p99 130.7  max 157.2 ms
+  kpis_30d     avg 39.4  p50 34.6  p95 80.4  p99 134.5  max 166.7 ms
+  kpis_90d     avg 45.6  p50 39.6  p95 125.6  p99 143.2  max 167.2 ms
+  runs         avg 32.9  p50 28.5  p95 54.4  p99 127.6  max 154.0 ms
+  connections  avg 32.1  p50 28.3  p95 43.9  p99 125.2  max 150.4 ms
+  cpu seconds over the 31.2 s window: api process 28.1 (of 31.2 for one core), k6 2.8, postgres container 11.2
+total database execution time of every statement since the reset: 5376 ms
+   calls   total_ms   mean_ms  blks/call rows/call  query
+    6215       5047     0.812      212.7       838  select observed_on, metric_key, value_numeric, currency from metric_snapshot where observed_on > current_date - $1::int and ($2::uuid is null or conne
+    6215         86     0.014        4.0         1  select max(synced_at) from metric_snapshot
+    7862         68     0.009        1.0         1  select id, tenant_id, role, revoked_at from api_key where key_hash = $1
+   15724         45     0.003        0.0         1  SELECT pg_advisory_unlock_all()
+ram free : 60 percent before repeat 1, 50 clients
+
+--- repeat 1, 50 clients, 30 s ---
+vus=50 duration=30s requests=7882 rps=261.8 error_rate=0.000% checks_failed=0
+  all          avg 190.5  p50 173.1  p95 335.1  p99 437.7  max 690.8 ms
+  kpis_7d      avg 188.8  p50 170.4  p95 334.5  p99 440.4  max 607.6 ms
+  kpis_30d     avg 192.3  p50 173.6  p95 335.9  p99 445.3  max 619.1 ms
+  kpis_90d     avg 197.1  p50 180.5  p95 342.1  p99 443.6  max 690.8 ms
+  runs         avg 186.7  p50 168.7  p95 330.5  p99 393.3  max 562.5 ms
+  connections  avg 182.4  p50 168.4  p95 326.2  p99 401.7  max 563.9 ms
+  cpu seconds over the 31.2 s window: api process 27.8 (of 31.2 for one core), k6 2.6, postgres container 10.9
+total database execution time of every statement since the reset: 5155 ms
+   calls   total_ms   mean_ms  blks/call rows/call  query
+    6259       4832     0.772      211.7       819  select observed_on, metric_key, value_numeric, currency from metric_snapshot where observed_on > current_date - $1::int and ($2::uuid is null or conne
+    6259         84     0.013        4.0         1  select max(synced_at) from metric_snapshot
+    7882         67     0.009        1.0         1  select id, tenant_id, role, revoked_at from api_key where key_hash = $1
+   15764         45     0.003        0.0         1  SELECT pg_advisory_unlock_all()
+ram free : 62 percent before repeat 2, 1 clients
+
+--- repeat 2, 1 clients, 30 s ---
+vus=1 duration=30s requests=3147 rps=104.9 error_rate=0.000% checks_failed=0
+  all          avg 9.4  p50 8.8  p95 13.7  p99 16.1  max 143.2 ms
+  kpis_7d      avg 8.2  p50 7.9  p95 10.7  p99 14.3  max 30.7 ms
+  kpis_30d     avg 9.7  p50 9.2  p95 11.7  p99 16.0  max 143.2 ms
+  kpis_90d     avg 13.7  p50 13.0  p95 15.0  p99 19.0  max 108.7 ms
+  runs         avg 6.8  p50 6.7  p95 7.8  p99 11.7  max 23.1 ms
+  connections  avg 6.7  p50 6.3  p95 8.9  p99 12.1  max 16.4 ms
+  cpu seconds over the 31.2 s window: api process 11.7 (of 31.2 for one core), k6 0.9, postgres container 4.4
+ram free : 62 percent before repeat 2, 10 clients
+
+--- repeat 2, 10 clients, 30 s ---
+vus=10 duration=30s requests=8668 rps=288.7 error_rate=0.000% checks_failed=0
+  all          avg 34.5  p50 30.6  p95 58.3  p99 114.9  max 177.6 ms
+  kpis_7d      avg 32.9  p50 29.2  p95 50.1  p99 110.6  max 171.7 ms
+  kpis_30d     avg 35.3  p50 31.5  p95 56.9  p99 110.3  max 171.7 ms
+  kpis_90d     avg 41.6  p50 35.9  p95 104.5  p99 121.6  max 177.6 ms
+  runs         avg 29.1  p50 26.1  p95 41.7  p99 103.2  max 119.6 ms
+  connections  avg 28.6  p50 25.5  p95 37.5  p99 113.8  max 165.3 ms
+  cpu seconds over the 31.2 s window: api process 28 (of 31.2 for one core), k6 3.2, postgres container 11.9
+ram free : 62 percent before repeat 2, 50 clients
+
+--- repeat 2, 50 clients, 30 s ---
+vus=50 duration=30s requests=8328 rps=276.1 error_rate=0.000% checks_failed=0
+  all          avg 180.6  p50 162.2  p95 317.5  p99 464.2  max 1159.8 ms
+  kpis_7d      avg 179.9  p50 160.3  p95 319.0  p99 503.0  max 1159.8 ms
+  kpis_30d     avg 181.3  p50 163.1  p95 320.0  p99 441.9  max 937.3 ms
+  kpis_90d     avg 185.5  p50 167.0  p95 314.9  p99 475.2  max 948.0 ms
+  runs         avg 174.1  p50 158.7  p95 300.2  p99 398.6  max 689.3 ms
+  connections  avg 177.6  p50 157.6  p95 320.0  p99 460.3  max 925.7 ms
+  cpu seconds over the 31.2 s window: api process 28.1 (of 31.2 for one core), k6 3.3, postgres container 11.5
+ram free : 62 percent before repeat 3, 1 clients
+
+--- repeat 3, 1 clients, 30 s ---
+vus=1 duration=30s requests=3356 rps=111.9 error_rate=0.000% checks_failed=0
+  all          avg 8.9  p50 8.3  p95 12.1  p99 13.7  max 145.1 ms
+  kpis_7d      avg 7.7  p50 7.6  p95 8.4  p99 10.5  max 26.2 ms
+  kpis_30d     avg 8.9  p50 8.9  p95 9.5  p99 11.1  max 73.4 ms
+  kpis_90d     avg 12.8  p50 11.6  p95 13.3  p99 36.7  max 145.1 ms
+  runs         avg 6.6  p50 6.4  p95 7.0  p99 7.6  max 31.1 ms
+  connections  avg 6.4  p50 6.3  p95 6.9  p99 8.0  max 8.8 ms
+  cpu seconds over the 31.2 s window: api process 10.9 (of 31.2 for one core), k6 1.1, postgres container 4.7
+ram free : 61 percent before repeat 3, 10 clients
+
+--- repeat 3, 10 clients, 30 s ---
+vus=10 duration=30s requests=9273 rps=308.9 error_rate=0.000% checks_failed=0
+  all          avg 32.3  p50 29.0  p95 44.8  p99 104.0  max 157.5 ms
+  kpis_7d      avg 30.8  p50 27.7  p95 39.6  p99 100.9  max 147.0 ms
+  kpis_30d     avg 33.0  p50 29.9  p95 42.0  p99 103.4  max 148.6 ms
+  kpis_90d     avg 39.0  p50 34.1  p95 99.1  p99 108.9  max 157.5 ms
+  runs         avg 26.8  p50 24.5  p95 34.2  p99 94.2  max 125.7 ms
+  connections  avg 26.8  p50 24.2  p95 34.9  p99 94.5  max 104.4 ms
+  cpu seconds over the 31.2 s window: api process 28.8 (of 31.2 for one core), k6 3.4, postgres container 12.4
+ram free : 62 percent before repeat 3, 50 clients
+
+--- repeat 3, 50 clients, 30 s ---
+vus=50 duration=30s requests=9027 rps=299.0 error_rate=0.000% checks_failed=0
+  all          avg 166.7  p50 154.3  p95 280.6  p99 342.2  max 500.2 ms
+  kpis_7d      avg 166.6  p50 153.6  p95 283.7  p99 343.9  max 450.9 ms
+  kpis_30d     avg 166.6  p50 155.1  p95 277.8  p99 337.4  max 484.0 ms
+  kpis_90d     avg 171.5  p50 159.2  p95 281.1  p99 345.8  max 500.2 ms
+  runs         avg 164.0  p50 151.1  p95 274.2  p99 330.5  max 448.1 ms
+  connections  avg 159.6  p50 146.0  p95 277.5  p99 338.5  max 396.7 ms
+  cpu seconds over the 31.2 s window: api process 29.2 (of 31.2 for one core), k6 3.7, postgres container 12.1
+finished  : 2026-12-09 01:54:01 +08:00

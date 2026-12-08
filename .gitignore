@@ -48,6 +48,10 @@ derby.log
 
 n8n/jobs/node_modules/
 
+# loadtest/: the viewer keys seed_load.py invents for its local database, and the API's logs
+loadtest/keys.json
+loadtest/out/
+
 # msp-powershell/lab/: the Windows Server evaluation ISO, the guest's disk images, the answer file (it holds the lab password) and the lab password file never live in git.
 *.iso
 *.qcow2

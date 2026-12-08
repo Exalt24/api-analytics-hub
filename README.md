@@ -222,6 +222,8 @@ cd web && node scripts/mutation_check.mjs # 158 guards broken one at a time; use
 
 Run dates, outputs, skips and the 2,779 syntax tree mutants: [docs/TESTING.md](docs/TESTING.md).
 
+**Load test.** A k6 run of the dashboard's read paths against the real API and Postgres found that `select max(synced_at)` on every `/api/kpis` call, and the `/api/runs` sync log, each read a tenant's whole history; two indexes ([030](migrations/030_read_path_indexes.sql)) cut the database's execution time of the same load by about three quarters and raised requests per second by 13 to 37 percent, on one machine with generated data. Method, numbers and limits: [docs/load-testing.md](docs/load-testing.md), [runs](docs/test-runs/2026-12-09-load-test-before-after-summary.txt).
+
 ---
 
 Open items, in the order I would do them: [docs/roadmap.md](docs/roadmap.md).

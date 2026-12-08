@@ -1,0 +1,4 @@
+applied migrations/030_read_path_indexes.sql in 0.08 s
+analyze in 0.31 s
+index idx_run_tenant_started 1104 kB
+index idx_snapshot_tenant_synced 2920 kB

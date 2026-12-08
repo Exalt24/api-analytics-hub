@@ -1,0 +1,19 @@
+median of the repeats per concurrency level (each repeat 30 s); rps of each repeat in brackets
+
+clients  series  requests/s                           p50 ms   p95 ms   p99 ms   avg ms   error %
+1        before  76.3 [86.5, 76.3, 74.3]                11.5     19.2     25.7     13.0     0.000
+1        after   104.9 [104.6, 104.9, 111.9]             8.8     13.7     16.1      9.4     0.000
+
+10       before  245.6 [245.6, 199.8, 254.4]            35.5     74.0    135.8     40.6     0.000
+10       after   288.7 [261.9, 288.7, 308.9]            30.6     58.3    114.9     34.5     0.000
+
+50       before  244.3 [251.6, 199.3, 244.3]           183.5    355.7    508.3    203.9     0.000
+50       after   276.1 [261.8, 276.1, 299.0]           162.2    317.5    437.7    180.6     0.000
+
+cpu seconds over each 31 s window, median of the repeats (api = the one uvicorn process, db = the Postgres container)
+1        before  api  10.0   db   8.8
+1        after   api  11.7   db   4.5
+10       before  api  27.5   db  28.3
+10       after   api  28.1   db  11.9
+50       before  api  27.8   db  27.4
+50       after   api  28.1   db  11.5

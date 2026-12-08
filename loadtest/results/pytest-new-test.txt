@@ -1,0 +1,7 @@
+tests/test_load_indexes.py::test_the_two_indexes_exist PASSED            [ 16%]
+tests/test_load_indexes.py::test_freshness_query_uses_its_index_and_reads_almost_nothing PASSED [ 33%]
+tests/test_load_indexes.py::test_sync_log_query_uses_its_index_and_reads_almost_nothing PASSED [ 50%]
+tests/test_load_indexes.py::test_control_without_the_indexes_the_same_queries_read_the_whole_tenant PASSED [ 66%]
+tests/test_load_indexes.py::test_answers_are_unchanged PASSED            [ 83%]
+tests/test_load_indexes.py::test_the_statements_here_are_the_ones_the_api_runs PASSED [100%]
+============================== 6 passed in 0.71s ==============================

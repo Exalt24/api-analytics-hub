@@ -1,0 +1,40 @@
+postgres: 17.12 (Debian 17.12-1.pgdg12+1) | tenant: index 0 of keys.json
+
+== freshness (/api/kpis, every call)
+Result  (cost=0.46..0.47 rows=1 width=8) (actual time=0.008..0.009 rows=1 loops=1)
+  Buffers: shared hit=4
+  InitPlan 1
+    ->  Limit  (cost=0.43..0.46 rows=1 width=8) (actual time=0.007..0.007 rows=1 loops=1)
+          Buffers: shared hit=4
+          ->  Index Only Scan using idx_snapshot_tenant_synced on metric_snapshot  (cost=0.43..438.63 rows=16583 width=8) (actual time=0.007..0.007 rows=1 loops=1)
+                Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                Heap Fetches: 0
+                Buffers: shared hit=4
+Planning Time: 0.069 ms
+Execution Time: 0.018 ms
+
+== sync log (/api/runs)
+Limit  (cost=0.30..8.12 rows=10 width=111) (actual time=0.010..0.015 rows=10 loops=1)
+  Buffers: shared hit=5
+  ->  Index Scan using idx_run_tenant_started on sync_run  (cost=0.30..5772.45 rows=7385 width=111) (actual time=0.010..0.014 rows=10 loops=1)
+        Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+        Buffers: shared hit=5
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.051 ms
+Execution Time: 0.030 ms
+
+== kpi window, 90 days (/api/kpis)
+Sort  (cost=4054.01..4059.12 rows=2044 width=28) (actual time=0.933..0.980 rows=2070 loops=1)
+  Sort Key: observed_on, metric_key
+  Sort Method: quicksort  Memory: 190kB
+  Buffers: shared hit=280
+  ->  Bitmap Heap Scan on metric_snapshot  (cost=794.78..3941.62 rows=2044 width=28) (actual time=0.246..0.410 rows=2070 loops=1)
+        Recheck Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (observed_on > (CURRENT_DATE - 90)))
+        Heap Blocks: exact=120
+        Buffers: shared hit=280
+        ->  Bitmap Index Scan on idx_snapshot_read  (cost=0.00..794.26 rows=2044 width=0) (actual time=0.235..0.235 rows=2070 loops=1)
+              Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (observed_on > (CURRENT_DATE - 90)))
+              Buffers: shared hit=160
+Planning Time: 0.056 ms
+Execution Time: 1.056 ms

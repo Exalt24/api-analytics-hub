@@ -1,0 +1,48 @@
+postgres: 17.12 (Debian 17.12-1.pgdg12+1) | tenant: index 0 of keys.json
+
+== freshness (/api/kpis, every call)
+Aggregate  (cost=4570.13..4570.14 rows=1 width=8) (actual time=2.221..2.222 rows=1 loops=1)
+  Buffers: shared hit=1133
+  ->  Bitmap Heap Scan on metric_snapshot  (cost=751.91..4529.01 rows=16449 width=8) (actual time=0.398..1.413 rows=16790 loops=1)
+        Recheck Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+        Heap Blocks: exact=973
+        Buffers: shared hit=1133
+        ->  Bitmap Index Scan on idx_snapshot_read  (cost=0.00..747.80 rows=16449 width=0) (actual time=0.336..0.336 rows=16790 loops=1)
+              Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+              Buffers: shared hit=160
+Planning Time: 0.071 ms
+Execution Time: 2.250 ms
+
+== sync log (/api/runs)
+Limit  (cost=2151.88..2151.91 rows=10 width=111) (actual time=2.023..2.024 rows=10 loops=1)
+  Buffers: shared hit=1497
+  ->  Sort  (cost=2151.88..2170.18 rows=7317 width=111) (actual time=2.022..2.023 rows=10 loops=1)
+        Sort Key: started_at DESC
+        Sort Method: top-N heapsort  Memory: 26kB
+        Buffers: shared hit=1497
+        ->  Bitmap Heap Scan on sync_run  (cost=425.13..1993.77 rows=7317 width=111) (actual time=0.313..1.210 rows=7300 loops=1)
+              Recheck Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+              Heap Blocks: exact=1403
+              Buffers: shared hit=1497
+              ->  Bitmap Index Scan on idx_run_recent  (cost=0.00..423.31 rows=7317 width=0) (actual time=0.226..0.226 rows=7300 loops=1)
+                    Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                    Buffers: shared hit=94
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.054 ms
+Execution Time: 2.050 ms
+
+== kpi window, 90 days (/api/kpis)
+Sort  (cost=4041.03..4046.11 rows=2033 width=28) (actual time=0.904..0.952 rows=2070 loops=1)
+  Sort Key: observed_on, metric_key
+  Sort Method: quicksort  Memory: 190kB
+  Buffers: shared hit=280
+  ->  Bitmap Heap Scan on metric_snapshot  (cost=789.43..3929.33 rows=2033 width=28) (actual time=0.226..0.366 rows=2070 loops=1)
+        Recheck Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (observed_on > (CURRENT_DATE - 90)))
+        Heap Blocks: exact=120
+        Buffers: shared hit=280
+        ->  Bitmap Index Scan on idx_snapshot_read  (cost=0.00..788.92 rows=2033 width=0) (actual time=0.217..0.217 rows=2070 loops=1)
+              Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (observed_on > (CURRENT_DATE - 90)))
+              Buffers: shared hit=160
+Planning Time: 0.052 ms
+Execution Time: 1.029 ms
