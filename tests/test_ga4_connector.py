@@ -492,7 +492,10 @@ def test_nonsense_settings_are_refused(server, kw):
 def test_ga4_is_registered_next_to_shopify_with_nothing_else_changed():
     spec = registry.get("ga4")
     assert spec.supported_metrics == frozenset({"sessions", "users", "page_views", "key_events"})
-    assert registry.platforms() == sorted(["autotask", "connectwise", "ga4", "gbp", "google_ads", "gsc", "harvest", "meta", "msgraph", "ninjaone", "quickbooks", "salesforce", "shopify", "shopmonkey", "square", "tiktok"])
+    # the platforms that existed when ga4 was added must all still be there, in order, and ga4 beside them; later connectors may join the list without breaking this
+    original = ["autotask", "connectwise", "ga4", "gbp", "google_ads", "gsc", "harvest", "meta", "msgraph", "ninjaone", "quickbooks", "salesforce", "shopify", "shopmonkey", "square", "tiktok"]
+    registered = registry.platforms()
+    assert registered == sorted(registered) and set(original) <= set(registered)
     assert registry.platforms_supporting("sessions") == ["ga4"] and registry.platforms_supporting("orders") == ["shopify"]
     from app.connectors.registry import MetricNotSupported
     with pytest.raises(MetricNotSupported):

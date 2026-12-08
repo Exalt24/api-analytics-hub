@@ -11,6 +11,7 @@ import os
 import sys
 import uuid
 from contextlib import AsyncExitStack
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -98,6 +99,11 @@ def place(client, seeded, order, **body):
     return r.json()
 
 
+def days_ahead(n):
+    """An expected date n days after the day an order is placed here (the order date is the real UTC day, so a fixed calendar date goes stale and breaks the expected-not-before-ordered check)."""
+    return (datetime.now(timezone.utc).date() + timedelta(days=n)).isoformat()
+
+
 # ------------------------------------------------------------------------------------------------ who may do what
 
 def test_the_permissions_a_viewer_reads_and_an_operator_or_admin_writes():
@@ -143,24 +149,24 @@ def test_an_unknown_supplier_is_a_404_and_a_supplier_with_nothing_due_a_409(clie
 
 def test_an_illegal_move_is_409_with_the_reason_and_the_order_is_unchanged(client, seeded):
     order = make_draft(client, seeded)
-    place(client, seeded, order)
+    place(client, seeded, order, on=TODAY.isoformat())
     for to in ("draft", "received", "partly_received", "ordered"):
         r = call(client, "post", "/api/inventory/orders/%s/status" % order["id"], seeded.keys["a_operator"], json={"to": to})
         assert r.status_code == 409, (to, r.text)
     assert "receipt" in call(client, "post", "/api/inventory/orders/%s/status" % order["id"], seeded.keys["a_operator"], json={"to": "received"}).json()["detail"]
     assert call(client, "get", "/api/inventory/orders/%s" % order["id"], seeded.keys["a_viewer"]).json()["status"] == "ordered"
-    ok = call(client, "post", "/api/inventory/orders/%s/status" % order["id"], seeded.keys["a_operator"], json={"to": "confirmed", "expected_on": "2026-12-05", "note": "confirmed by email"})
-    assert ok.status_code == 200 and ok.json()["expected_on"] == "2026-12-05" and ok.json()["next_statuses"] == ["shipped", "cancelled"]
+    ok = call(client, "post", "/api/inventory/orders/%s/status" % order["id"], seeded.keys["a_operator"], json={"to": "confirmed", "expected_on": days_ahead(3), "note": "confirmed by email"})
+    assert ok.status_code == 200 and ok.json()["expected_on"] == days_ahead(3) and ok.json()["next_statuses"] == ["shipped", "cancelled"]
 
 
 def test_the_expected_date_can_be_edited_while_open_and_not_after_the_order_is_cancelled(client, seeded):
     order = make_draft(client, seeded)
     place(client, seeded, order)
     key = seeded.keys["a_operator"]
-    assert call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": "2026-12-20"}).json()["expected_on"] == "2026-12-20"
+    assert call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": days_ahead(20)}).json()["expected_on"] == days_ahead(20)
     assert call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": "not a date"}).status_code == 422
     assert call(client, "post", "/api/inventory/orders/%s/status" % order["id"], key, json={"to": "cancelled"}).status_code == 200
-    assert call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": "2026-12-21"}).status_code == 409
+    assert call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": days_ahead(21)}).status_code == 409
 
 
 def test_a_receipt_moves_the_order_and_more_than_ordered_needs_to_be_accepted(client, seeded):
