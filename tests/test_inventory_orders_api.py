@@ -149,7 +149,7 @@ def test_an_unknown_supplier_is_a_404_and_a_supplier_with_nothing_due_a_409(clie
 
 def test_an_illegal_move_is_409_with_the_reason_and_the_order_is_unchanged(client, seeded):
     order = make_draft(client, seeded)
-    place(client, seeded, order, on=TODAY.isoformat())
+    place(client, seeded, order)
     for to in ("draft", "received", "partly_received", "ordered"):
         r = call(client, "post", "/api/inventory/orders/%s/status" % order["id"], seeded.keys["a_operator"], json={"to": to})
         assert r.status_code == 409, (to, r.text)
