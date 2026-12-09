@@ -22,6 +22,7 @@ The SDK reads its own clock, so `now` is accepted for the verifier interface and
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 import stripe
@@ -31,6 +32,18 @@ from .errors import WebhookRejected
 from .provider import (CardDeclined, OutcomeUnknown, PaymentIntent, ProviderUnavailable, Refund, RequestRejected, _intent, bank_debit_params)
 
 DEFAULT_MAX_NETWORK_RETRIES = 2
+
+
+@dataclass(frozen=True)
+class CheckoutSession:
+    """A Stripe Checkout Session of mode `payment`: where to send the buyer (`url`), and the ids the webhook will name. `payment_status` is unpaid until the buyer pays;
+    `payment_intent` is empty until then, so the payment row is found again by the metadata we put on the session, not by an id we did not have yet."""
+    id: str
+    url: str | None
+    status: str
+    payment_status: str
+    payment_intent: str | None
+    replayed: bool = False
 
 
 def _error_body(exc: stripe.StripeError) -> dict[str, Any]:
@@ -56,6 +69,11 @@ def _replayed(obj: Any) -> bool:
     response = getattr(obj, "last_response", None)
     headers = getattr(response, "headers", None)
     return bool(headers) and headers.get("Idempotent-Replayed") == "true"
+
+
+def _session(obj: Any, *, replayed: bool = False) -> CheckoutSession:
+    pi = obj.payment_intent
+    return CheckoutSession(obj.id, obj.url, obj.status or "open", obj.payment_status or "unpaid", pi if isinstance(pi, str) else (pi.id if pi else None), replayed)
 
 
 class StripeSdkProvider:
@@ -106,6 +124,37 @@ class StripeSdkProvider:
             raise _translate(exc) from exc
         data = found.data or []
         return _intent(data[0].to_dict()) if data else None
+
+    async def create_checkout_session(self, *, amount_minor: int, currency: str, product_name: str, success_url: str, cancel_url: str, metadata: dict[str, str],
+                                      idempotency_key: str, customer_email: str | None = None) -> CheckoutSession:
+        """A hosted Checkout page for one payment. The same metadata goes on the session AND on the payment intent it will create, so the `checkout.session.completed` event and the
+        later `payment_intent.succeeded` both route to the same payment row, and the wallet is credited once because the credit is keyed on the intent id."""
+        if not 0 < len(idempotency_key) <= 255:
+            raise ValueError("an idempotency key is 1 to 255 characters")
+        if not isinstance(amount_minor, int) or isinstance(amount_minor, bool) or amount_minor <= 0:
+            raise ValueError("an amount is a positive integer in minor units, got %r" % (amount_minor,))
+        params: dict[str, Any] = {
+            "mode": "payment", "success_url": success_url, "cancel_url": cancel_url, "metadata": metadata,
+            "client_reference_id": metadata.get("payment_id", ""),
+            "line_items": [{"quantity": 1, "price_data": {"currency": currency.lower(), "unit_amount": amount_minor, "product_data": {"name": product_name}}}],
+            "payment_intent_data": {"metadata": metadata},
+        }
+        if not params["client_reference_id"]:
+            del params["client_reference_id"]
+        if customer_email:
+            params["customer_email"] = customer_email
+        try:
+            session = await self._client.v1.checkout.sessions.create_async(params=params, options={"idempotency_key": idempotency_key})
+        except stripe.StripeError as exc:
+            raise _translate(exc) from exc
+        return _session(session, replayed=_replayed(session))
+
+    async def retrieve_checkout_session(self, session_id: str) -> CheckoutSession:
+        try:
+            session = await self._client.v1.checkout.sessions.retrieve_async(session_id)
+        except stripe.StripeError as exc:
+            raise _translate(exc) from exc
+        return _session(session)
 
     async def _find_by_all_metadata(self, metadata: dict[str, str]) -> PaymentIntent | None:
         try:

@@ -148,6 +148,48 @@ async def start_topup(db: Database, provider: PaymentProvider, tenant_id: str, *
     return _result(updated, replayed=not created_now)
 
 
+@dataclass(frozen=True)
+class CheckoutResult:
+    """`url` is the hosted Checkout page to send the buyer to. The wallet is NOT credited here: only the signed `checkout.session.completed` event (a paid session) or the
+    payment intent's own succeeded event does that, through settle_succeeded."""
+    payment_id: str
+    status: str
+    session_id: str
+    url: str | None
+    replayed: bool
+
+
+async def start_checkout(db: Database, provider: Any, tenant_id: str, *, amount_minor: int, currency: str, key: str, success_url: str, cancel_url: str,
+                         product_name: str = "Wallet top-up") -> CheckoutResult:
+    """Open a hosted Checkout page for a wallet top-up. Same protections as start_topup: our row is committed first with our key and the key sent to the provider, so asking
+    again with the same key returns the SAME session (the provider replays it for the same key) and never a second one; the same key with different content is an
+    IdempotencyConflict. Nothing is credited until the provider's signed event says the session was paid."""
+    if not isinstance(amount_minor, int) or isinstance(amount_minor, bool) or amount_minor <= 0:
+        raise ValueError("an amount is a positive integer in minor units, got %r" % (amount_minor,))
+    req = ledger.request_hash("start_checkout", amount_minor=amount_minor, currency=currency, success_url=success_url, cancel_url=cancel_url, product_name=product_name)
+    async with db.tenant(tenant_id) as conn:
+        row = await conn.fetchrow("select * from billing_payment where tenant_id = $1::uuid and idempotency_key = $2", tenant_id, key)
+        created_now = False
+        if row is None:
+            row = await conn.fetchrow(
+                """insert into billing_payment (tenant_id, idempotency_key, request_hash, provider_idempotency_key, amount_minor, currency)
+                   values ($1::uuid, $2, $3, $4, $5, $6) on conflict (tenant_id, idempotency_key) do nothing returning *""",
+                tenant_id, key, req, "cs-%s" % uuid.uuid4(), amount_minor, currency)
+            created_now = row is not None
+            if row is None:
+                row = await conn.fetchrow("select * from billing_payment where tenant_id = $1::uuid and idempotency_key = $2", tenant_id, key)
+        if row["request_hash"] != req:
+            raise IdempotencyConflict(key)
+    if row["status"] in ("succeeded", "failed"):
+        raise BillingError("this checkout was already %s" % row["status"])
+    session = await provider.create_checkout_session(
+        amount_minor=amount_minor, currency=currency, product_name=product_name, success_url=success_url, cancel_url=cancel_url,
+        metadata={"tenant_id": tenant_id, "payment_id": str(row["id"])}, idempotency_key=row["provider_idempotency_key"])
+    async with db.tenant(tenant_id) as conn:
+        updated = await _set_status(conn, str(row["id"]), "processing")
+    return CheckoutResult(str(updated["id"]), updated["status"], session.id, session.url, replayed=not created_now)
+
+
 def _bank_debit_kwargs(row: asyncpg.Record) -> dict[str, str]:
     """The extra provider arguments of a bank debit, from the stored row; nothing for a card, so a card call is exactly what it always was."""
     if row["payment_method_type"] == "card":

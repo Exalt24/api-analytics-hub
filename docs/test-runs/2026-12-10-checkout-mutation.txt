@@ -1,0 +1,9 @@
+Checkout mutation check, 2026-12-10. Each line is one guard in app/billing broken by hand, then tests/test_billing_checkout_db.py run against Postgres 17 and stripe-mock v0.206.0. KILLED means a test went red.
+BASELINE 0 9 passed in 4.27s
+KILLED | credit an unpaid session | 1 failed, 4 passed in 3.02s
+KILLED | ignore the completed event type | 1 failed, 2 passed in 1.39s
+KILLED | drop the idempotency conflict on start_checkout | 1 failed, 7 passed in 4.07s
+KILLED | a new row on every start_checkout | 1 failed, 2 passed in 1.73s
+KILLED | stop routing a session by its payment id | 1 failed, 2 passed in 1.49s
+KILLED 5 of 5
+RESTORED BASELINE 0 9 passed in 3.96s

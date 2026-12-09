@@ -53,7 +53,8 @@ log = logging.getLogger("billing.webhooks")
 
 #: the event types this module acts on. Any other verified event is stored as ignored.
 HANDLED = ("payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "charge.dispute.created", "charge.dispute.closed",
-           "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted")
+           "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted",
+           "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed")
 
 #: a held event that has been tried this many times is dead-lettered: it stays stored, is never retried by itself, and `requeue_dead` puts it back
 MAX_ATTEMPTS = 5
@@ -98,6 +99,11 @@ async def find_tenant(router: Database, event_type: str, obj: Mapping[str, Any])
             rows = await conn.fetch("select tenant_id from billing_payment where provider_payment_id = $1", obj.get("id"))
             if not rows and _uuid_or_none((obj.get("metadata") or {}).get("payment_id")):
                 rows = await conn.fetch("select tenant_id from billing_payment where id = $1::uuid", _uuid_or_none(obj["metadata"]["payment_id"]))
+        elif event_type.startswith("checkout.session."):
+            # a session names the payment intent only once the buyer has paid, so route by it when it is there and otherwise by the payment id we put on the session
+            rows = await conn.fetch("select tenant_id from billing_payment where provider_payment_id = $1", obj.get("payment_intent")) if obj.get("payment_intent") else []
+            if not rows and _uuid_or_none((obj.get("metadata") or {}).get("payment_id")):
+                rows = await conn.fetch("select tenant_id from billing_payment where id = $1::uuid", _uuid_or_none(obj["metadata"]["payment_id"]))
         elif event_type.startswith("charge."):
             rows = await conn.fetch("select tenant_id from billing_payment where provider_payment_id = $1", obj.get("payment_intent")) if obj.get("payment_intent") else []
         elif event_type.startswith("invoice."):
@@ -128,6 +134,17 @@ async def _dispatch(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str
         return "processed", "credited %d %s (%s)" % (out.amount_minor, out.currency, out.status)
     if et == "payment_intent.payment_failed":
         result = await payments.settle_failed(conn, tenant_id, obj)
+        return ("processed", "recorded the failure, credited nothing") if result == "failed" else ("ignored", "the payment had already succeeded or failed")
+    if et in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        # `completed` also fires for a session whose money has not arrived (a bank debit started through Checkout): credit only on a paid session, the async event follows for the rest
+        if obj.get("payment_status") != "paid" or not obj.get("payment_intent"):
+            return "ignored", "the session is %s, nothing to credit yet" % (obj.get("payment_status") or "not paid")
+        out = await payments.settle_succeeded(conn, tenant_id, {"id": obj["payment_intent"], "amount": obj["amount_total"], "currency": obj["currency"],
+                                                                "metadata": obj.get("metadata") or {}}, at=at)
+        return "processed", "credited %d %s from a paid checkout session (%s)" % (out.amount_minor, out.currency, out.status)
+    if et == "checkout.session.async_payment_failed":
+        result = await payments.settle_failed(conn, tenant_id, {"id": obj.get("payment_intent") or obj["id"], "amount": obj["amount_total"], "currency": obj["currency"],
+                                                                "metadata": obj.get("metadata") or {}, "last_payment_error": {"code": "async_payment_failed", "message": "The delayed payment failed."}})
         return ("processed", "recorded the failure, credited nothing") if result == "failed" else ("ignored", "the payment had already succeeded or failed")
     if et == "charge.refunded":
         return await payments.apply_refund(conn, tenant_id, obj, at=at)
@@ -194,7 +211,7 @@ async def process(db: Database, tenant_id: str, event: Mapping[str, Any]) -> Rec
             event = json.loads(seen["payload"]) if isinstance(seen["payload"], str) else dict(seen["payload"])
         status, detail = await _apply(conn, tenant_id, event)
         status, detail = await _record(conn, tenant_id, event, status, detail)
-        if status == "processed" and event["type"] in ("payment_intent.succeeded", "invoice.paid", "charge.dispute.created"):
+        if status == "processed" and event["type"] in ("payment_intent.succeeded", "invoice.paid", "charge.dispute.created", "checkout.session.completed", "checkout.session.async_payment_succeeded"):
             await _reprocess_held(conn, tenant_id, skip=event["id"], count_attempt=False)
         return Received(status, event["id"], event["type"], tenant_id, detail)
 
