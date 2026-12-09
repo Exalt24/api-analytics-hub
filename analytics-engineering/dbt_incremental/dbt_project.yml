@@ -1,0 +1,14 @@
+name: analytics_hub_incremental
+version: "1.0.0"
+config-version: 2
+profile: ae
+
+model-paths: ["models"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+# A separate small project on purpose: it reads the same raw schema as ../dbt and builds into analytics_incr, so the main project's four marts, its 66 tests and every
+# count written about them stay exactly as they were. Run it with `dbt run --profiles-dir ../dbt` (the same profile and the same throwaway warehouse).
+models:
+  analytics_hub_incremental:
+    +schema: incr

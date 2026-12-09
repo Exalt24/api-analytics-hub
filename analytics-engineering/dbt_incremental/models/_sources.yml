@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: shop
+    description: The invented order rows of the sample store (see ../dbt/models/staging/_sources.yml). Every figure is sample data.
+    schema: "{{ var('raw_schema', 'raw') }}"
+    tables:
+      - name: orders
+        description: One row per order. A changed order (a refund moves financial_status) arrives as the same order_id with a later _loaded_at.

@@ -1,0 +1,20 @@
+pg ready after 3
+products: 12 rows
+customers: 2614 rows
+ads_campaign_daily: 552 rows
+== baseline
+.                                                                        [100%]
+1 passed in 20.66s
+== mutants
+KILLED | no unique key | 1 failed in 10.06s
+KILLED | append instead of replace | 1 failed in 9.20s
+KILLED | watermark moved ahead of the newest row | 1 failed in 10.31s
+KILLED | a filter that reads nothing new | 1 failed in 12.33s
+KILLED 4 of 4
+RESTORED BASELINE 0 1 passed in 19.03s
+== the main dbt project still builds (regression)
+19:52:45  
+19:52:45  Completed successfully
+19:52:45  
+19:52:45  Done. PASS=77 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=77
+done

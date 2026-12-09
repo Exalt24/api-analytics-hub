@@ -106,6 +106,14 @@ Two charts on `fct_orders` in BigQuery, built in the browser one action at a tim
 
 `dbt_alerts.py` runs `dbt source freshness` and `dbt test`, reads `sources.json` and `run_results.json` and posts one Slack message naming each stale source (with its age and limit) and each failing test (with its row count). A clean run posts nothing. An alert that cannot be delivered exits 2 and still prints the failure; the webhook address comes from the environment and is never printed. `fake_slack.py` applies the two payload rules of Slack's webhook that matter here and is not Slack. 10 tests: parsing, a seeded property test (300 random mixes of stale sources and failing tests, each named once under its own heading), and the real scenarios on copies of the raw tables: a planted stale source, a planted failing test, both at once, neither, a webhook that is down and one that answers 500 ([a posted message](../analytics-engineering/runs/alerts_demo.txt)).
 
+## 8. Incremental model (`analytics-engineering/dbt_incremental`)
+
+A small separate dbt project (so the four marts and the 66 tests above stay as they were) with one incremental model, `fct_orders_incremental`, one row per order, on Postgres. Each run reads only the raw orders loaded since the newest row already in the table, less a lookback (`lookback_hours`, 6 by default), and replaces what it finds by `order_id` (`delete+insert` on the unique key). A new order is added, a changed order (the same `order_id` with a later `_loaded_at`, for example a refund moving `financial_status`) replaces its old row, and a row read twice leaves one row.
+
+`test_incremental.py` runs it against the throwaway warehouse: a first build holds every raw order; then a new order, a changed order and an order placed months ago that landed late are written to the raw table; an incremental run adds the two new orders and replaces the changed one without a duplicate; the table is identical to a `--full-refresh` rebuild from every raw row; and a second incremental run changes nothing. The raw table is put back afterwards. Four guards broken by hand (no unique key, append instead of replace, a watermark moved ahead of the newest row, a filter that reads nothing new) were each caught ([the saved output](test-runs/2026-12-10-incremental-mutation.txt)).
+
+What it does not do: a raw row that lands later than the lookback behind the newest row is not picked up until a `--full-refresh`; the delete+insert strategy and the interval syntax are Postgres only (not run on BigQuery); the data is the invented sample store.
+
 ## Tests and CI
 
 | Suite | Count | Needs |
