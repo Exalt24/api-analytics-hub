@@ -1,0 +1,202 @@
+URL: https://developers.facebook.com/docs/marketing-api/insights/
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+Build with us
+Docs
+Blog
+Resources
+Developer centers
+Login
+Ads and Commerce
+Marketing And Commerce
+Ads and Commerce
+Overview
+Marketing API
+Marketing API Overview
+About Marketing API
+Get Started with Marketing API
+Ad Creative
+Bidding Guides
+Ad Rules Engine Guides
+Audience Guides
+Insights API
+Get Started
+Breakdowns
+Feature Settings
+Limits & Best Practices
+Tracking and Conversion Specs
+Marketing Mix Modeling
+Conversion Lift Measurement
+Split Testing
+Ad Volume
+App Events API
+Error Codes
+Ads Webhooks
+Brand Safety and Suitability Guides
+Best Practices & Recommendations
+Troubleshooting
+Version Changelogs
+Conversions API
+Conversions API Gateway and Signals Gateway
+Catalog
+Commerce Platform
+Ads AI Connectors
+Resources
+API Reference
+Changelog
+Error codes
+Docs
+Overview
+Ads Insights API
+Was this helpful?
+Ads Insights API
+Updated: Apr 27, 2026
+Copy for LLM
+View as Markdown
+Ads in WhatsApp Status are available via the Marketing API. Learn more about ads in WhatsApp Status.
+The Ads Insights API provides performance data and statistics for Meta ads. With its flexible reporting options, you can customize your requests and obtain nearly any metric available in Meta Ads Manager.
+Before you begin
+To access the Ads Insights API, you will need:
+An app. (See Meta App Development for more information.)
+The ads_read permission. (See Permissions and Authorization for more information.)
+You should also set up your ads to track the actions you’re interested in. For that, you can use tools like the Conversions API or Meta Pixel.
+Calling the Ads Insights API
+The Ads Insights API is available as an edge off of all ad objects. (See more information about Meta’s ad hierarchy here.)
+Resource	Provides
+
+/{ad-account-id}/insights
+	
+Insights from an ad account
+
+
+/{campaign-id}/insights
+	
+Insights from an ad campaign
+
+
+/{ad-set-id}/insights
+	
+Insights from an ad set
+
+
+/{ad-id}/insights
+	
+Insights from an ad
+By default, GET requests will return basic metrics for the ad object, typically from the past 30 days.
+Example request
+curl -G \
+  -d "access_token=<ACCESS_TOKEN>" \
+"https://graph.facebook.com/v27.0/<CAMPAIGN_ID>/insights"
+Example response:
+{
+  "data": [
+    {
+      "account_id": "<AD_ACCOUNT_ID>",
+      "campaign_id": "<CAMPAIGN_ID>",
+      "date_start": "2025-03-14",
+      "date_stop": "2025-04-12",
+      "impressions": "361324",
+      "spend": "5339.5"
+    }
+  ],
+  "paging": {
+    "cursors": {
+    "before": "MAZDZD",
+    "after": "MAZDZD"
+    }
+  }
+}
+
+Customizing Your Requests
+You can obtain much more specific data by leveraging three main components in your request: parameters (to specify things like time ranges, attribution windows, etc.), fields (i.e., metrics), and breakdowns. For example, to know the number of clicks (all) by gender that happened in the last 7 days of your campaign, you might include:
+Parameters: date_preset=last_7d
+Fields: clicks
+Breakdowns: gender
+Example request
+curl -G \
+  -d "date_preset=last_7d" \
+  -d "fields=clicks" \
+  -d "breakdowns=gender" \
+  -d "access_token=<ACCESS_TOKEN>" \
+"https://graph.facebook.com/v27.0/<CAMPAIGN_ID>/insights"
+Example response
+{
+  "data": [
+    {
+      "clicks": "7346",
+      "date_start": "2025-04-06",
+      "date_stop": "2025-04-12",
+      "gender": "female"
+    },
+    {
+      "clicks": "3788",
+      "date_start": "2025-04-06",
+      "date_stop": "2025-04-12",
+      "gender": "male"
+    },
+    {
+      "clicks": "79",
+      "date_start": "2025-04-06",
+      "date_stop": "2025-04-12",
+      "gender": "unknown"
+    },
+  ],
+  "paging": {
+    "cursors": {
+    "before": "MAZDZD",
+    "after": "MAZDZD"
+    }
+  }
+}
+
+Learn More
+The Ads Insights API can be powerful, so be sure to read on and learn how to master its features:
+Parameters and Fields
+Metrics
+Breakdowns
+Asynchronous Requests
+Limits and Best Practices
+Specific guides for conversions reporting, Product-Level Reporting, and Marketing Mix Modeling
+You can additionally find auto-generated reference documentation for each ad object’s insights edge:
+Ad Account Insights
+Ad Campaign Insights
+Ad Set Insights
+Ad Insights
+If you plan to include data from the Ads Insights API in your solution, please also review the Meta Platform Terms and Developer Policies for Marketing API.
+Did you find this page helpful?
+ON THIS PAGE
+Before you begin
+Calling the Ads Insights API
+Example request
+Example response:
+Customizing Your Requests
+Example request
+Example response
+Learn More
+Build with Meta
+AI
+Meta Horizon
+Social technologies
+Wearables
+News
+Meta for Developers
+Blog
+Success stories
+Support
+Developer Support
+Bug tool
+Platform status
+Developer community forum
+Report an incident
+About us
+About
+Careers
+Terms and policies
+Responsible platform initiatives
+Platform terms
+Developer policies
+Privacy policy
+Cookies
+English (US)

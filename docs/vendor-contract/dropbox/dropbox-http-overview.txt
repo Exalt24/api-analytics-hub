@@ -1,0 +1,385 @@
+URL: https://www.dropbox.com/developers/documentation/http/documentation
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+For AI agents: a documentation index is available at the root level at /llms.txt. Append /llms.txt to any URL for a page-level index, or .md for the markdown version of any page.
+
+Dropbox API
+
+Search
+/
+Ask AI
+Community & Support
+Developer Console
+Dropbox Web
+Login
+Login
+Documentation
+API Reference
+Skip to navigation
+On this page
+Before you start
+Scroll to top
+Dropbox API
+Overview
+Ask a question
+|
+Copy page
+|
+View as Markdown
+|
+More actions
+
+The Dropbox API v2 is a set of HTTP endpoints that help your app integrate with Dropbox. This reference covers everything you can do with the API.
+
+We recommend that you use one of our officially supported SDKs. However, the raw HTTP documentation is helpful if your language of choice isn’t supported, or if you prefer not to use an SDK.
+
+User Endpoints
+
+Endpoints that act on behalf of an individual user — files, sharing, file requests, Paper, and account info
+
+Business Endpoints
+
+Endpoints for managing a Dropbox Business team — membership, groups, team content, and the event log
+
+Looking for a specific endpoint? All Endpoints lists every endpoint, grouped by namespace.
+
+Before you start
+Authorization — get an access token with the /oauth2/authorize and /oauth2/token endpoints
+OAuth guide — choose a flow, and pick the scopes each endpoint requires
+Request and response formats — how the API encodes arguments, responses, and errors
+Was this page helpful?
+Yes
+No
+All Endpoints
+Next
+Built with
+Dropbox API
+Overview
+All Endpoints
+User Endpoints
+Business Endpoints
+Overview
+All Endpoints
+Account
+Delete Profile Photo
+Get Photo
+Set Profile Photo
+Auth
+Token Revoke
+Token From Oauth1
+Check
+App
+User
+Contacts
+Delete Manual Contacts
+Delete Manual Contacts Batch
+File Properties
+Properties Add
+Properties Overwrite
+Properties Remove
+Properties Search
+Properties Search Continue
+Properties Update
+Templates Add For User
+Templates Get For User
+Templates List For User
+Templates Remove For User
+Templates Update For User
+File Requests
+Count
+Create
+Delete
+Delete All Closed
+Get
+List
+List Continue
+List v2
+Update
+Files
+Copy Batch Check v2
+Copy Batch v2
+Copy Reference Get
+Copy Reference Save
+Copy v2
+Create Folder Batch
+Create Folder Batch Check
+Create Folder v2
+Delete Batch
+Delete Batch Check
+Delete v2
+Download
+Download Zip
+Export
+Get File Lock Batch
+Get Metadata
+Get Preview
+Get Temporary Link
+Get Temporary Upload Link
+Get Thumbnail
+Get Thumbnail Batch
+Get Thumbnail v2
+List Folder
+List Folder Continue
+List Folder Get Latest Cursor
+List Folder Longpoll
+List Revisions
+Lock File Batch
+Move Batch Check v2
+Move Batch v2
+Move v2
+Paper Create
+Paper Update
+Permanently Delete
+Restore
+Save Url
+Save Url Check Job Status
+Search Continue v2
+Search v2
+Tags Add
+Tags Get
+Tags Remove
+Unlock File Batch
+Upload
+Upload Session Append Batch
+Upload Session Append v2
+Upload Session Finish
+Upload Session Finish Batch Check
+Upload Session Finish Batch v2
+Upload Session Start
+Upload Session Start Batch
+Alpha Get Metadata
+Alpha Upload
+Copy
+Copy Batch
+Copy Batch Check
+Create Folder
+Delete
+Move
+Move Batch
+Move Batch Check
+Properties Add
+Properties Overwrite
+Properties Update
+Search
+Upload Session Append
+Upload Session Finish Batch
+OpenID
+Userinfo
+Paper
+Docs Get Metadata
+Docs Archive
+Docs Create
+Docs Download
+Docs Folder Users List
+Docs Folder Users List Continue
+Docs Get Folder Info
+Docs List
+Docs List Continue
+Docs Permanently Delete
+Docs Sharing Policy Get
+Docs Sharing Policy Set
+Docs Update
+Docs Users Add
+Docs Users List
+Docs Users List Continue
+Docs Users Remove
+Folders Create
+Sharing
+Add File Member
+Add Folder Member
+Check Job Status
+Check Remove Member Job Status
+Check Share Job Status
+Create Shared Link With Settings
+Get File Metadata
+Get File Metadata Batch
+Get Folder Metadata
+Get Shared Link File
+Get Shared Link Metadata
+List File Members
+List File Members Batch
+List File Members Continue
+List Folder Members
+List Folder Members Continue
+List Folders
+List Folders Continue
+List Mountable Folders
+List Mountable Folders Continue
+List Received Files
+List Received Files Continue
+List Shared Links
+Modify Shared Link Settings
+Mount Folder
+Relinquish Access
+Relinquish File Membership
+Relinquish Folder Membership
+Remove File Member 2
+Remove Folder Member
+Revoke Shared Link
+Set Access Inheritance
+Share Folder
+Transfer Folder
+Unmount Folder
+Unshare File
+Unshare Folder
+Update File Member
+Update File Policy
+Update Folder Member
+Update Folder Policy
+Create Shared Link
+Get Shared Links
+Users
+Features Get Values
+Get Account
+Get Account Batch
+Get Current Account
+Get Space Usage
+Overview
+File Properties
+Templates Add For Team
+Templates Get For Team
+Templates List For Team
+Templates Remove For Team
+Templates Update For Team
+Team
+Devices List Member Devices
+Devices List Members Devices
+Devices Revoke Device Session
+Devices Revoke Device Session Batch
+Features Get Values
+Get Info
+Groups Create
+Groups Delete
+Groups Get Info
+Groups Job Status Get
+Groups List
+Groups List Continue
+Groups Members Add
+Groups Members List
+Groups Members List Continue
+Groups Members Remove
+Groups Members Set Access Type
+Groups Update
+Legal Holds Create Policy
+Legal Holds Get Policy
+Legal Holds List Held Revisions
+Legal Holds List Held Revisions Continue
+Legal Holds List Policies
+Legal Holds Release Policy
+Legal Holds Update Policy
+Linked Apps List Member Linked Apps
+Linked Apps List Members Linked Apps
+Linked Apps Revoke Linked App
+Linked Apps Revoke Linked App Batch
+Member Space Limits Excluded Users Add
+Member Space Limits Excluded Users List
+Member Space Limits Excluded Users List Continue
+Member Space Limits Excluded Users Remove
+Member Space Limits Get Custom Quota
+Member Space Limits Remove Custom Quota
+Member Space Limits Set Custom Quota
+Members Add
+Members Add Job Status Get
+Members Add Job Status Get v2
+Members Add v2
+Members Delete Former Member Files
+Members Delete Profile Photo
+Members Delete Profile Photo v2
+Members Get Available Team Member Roles
+Members Get Info
+Members Get Info v2
+Members List
+Members List Continue
+Members List Continue v2
+Members List v2
+Members Move Former Member Files
+Members Move Former Member Files Job Status Check
+Members Recover
+Members Remove
+Members Remove Job Status Get
+Members Secondary Emails Add
+Members Secondary Emails Delete
+Members Secondary Emails Resend Verification Emails
+Members Send Welcome Email
+Members Set Admin Permissions
+Members Set Admin Permissions v2
+Members Set Profile
+Members Set Profile Photo
+Members Set Profile Photo v2
+Members Set Profile v2
+Members Suspend
+Members Suspend Batch
+Members Suspend Batch Job Status Check
+Members Unsuspend
+Namespaces List
+Namespaces List Continue
+Sharing Allowlist Add
+Sharing Allowlist List
+Sharing Allowlist List Continue
+Sharing Allowlist Remove
+Team Folder Activate
+Team Folder Archive
+Team Folder Archive Check
+Team Folder Create
+Team Folder Get Info
+Team Folder List
+Team Folder List Continue
+Team Folder Permanently Delete
+Team Folder Rename
+Team Folder Restore
+Team Folder Space Limit Get
+Team Folder Space Limit Set
+Team Folder Update Sync Settings
+Token Get Authenticated Admin
+Devices List Team Devices
+Linked Apps List Team Linked Apps
+Properties Template Add
+Properties Template Get
+Reports Get Activity
+Reports Get Devices
+Reports Get Membership
+Reports Get Storage
+Team Log
+Get Events
+Get Events Continue
+Dropbox API
+Object Storage
+Content Processing
+Agent Filesystem
+Dropbox Sign
+Build apps that power content and collaboration.
+Get Started →
+Or visit the Developer Console →
+Dropbox
+Desktop app
+Mobile app
+Integrations
+Features
+Solutions
+Security
+Products
+Plus
+Professional
+Business
+Enterprise
+Dash
+Dropbox Sign
+Plans
+Support
+Help center
+Contact us
+Privacy & terms
+AI principles
+Learning resources
+Resources
+Blog
+Developers
+Community forums
+Referrals
+Reseller partners
+Company
+About us
+Jobs
+Investor relations

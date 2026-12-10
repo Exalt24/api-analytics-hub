@@ -1,0 +1,185 @@
+URL: https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+Skip to main content
+Workspace
+Home
+Google Drive
+All products
+Resources
+/
+Sign in
+Google Drive
+Overview
+Guides
+Reference
+MCP server
+Samples
+Support
+Drive API
+v3
+Resource summary
+REST Resources
+about
+accessproposals
+approvals
+apps
+changes
+channels
+comments
+drives
+files
+Overview
+copy
+create
+delete
+download
+emptyTrash
+export
+generateCseToken
+generateIds
+get
+list
+listLabels
+modifyLabels
+update
+watch
+operations
+permissions
+replies
+revisions
+Types
+Label
+User
+v2
+Client libraries
+Search query terms and operators
+Supported MIME types
+Export MIME types
+Roles and permissions
+Region classifiers
+Shared drive versus My Drive differences
+API and MCP server quotas
+Drive Activity API
+v2
+Client libraries
+Client library downloads
+Drive Labels API
+v2
+v2beta
+Client libraries
+Usage limits
+Google Picker API
+Summary
+Classes
+Enums
+Interfaces
+Type aliases
+Home
+Google Workspace
+Google Drive
+Reference
+Was this helpful?
+Send feedback
+Method: files.export 
+On this page
+HTTP request
+Path parameters
+Query parameters
+Request body
+Response body
+Authorization scopes
+
+Exports a Google Workspace document to the requested MIME type and returns exported byte content. For more information, see Download and export files.
+
+Note that the exported content is limited to 10 MB.
+
+HTTP request
+
+GET https://www.googleapis.com/drive/v3/files/{fileId}/export
+
+The URL uses gRPC Transcoding syntax.
+
+Path parameters
+Parameters
+fileId	
+
+string
+
+The ID of the file.
+
+Query parameters
+Parameters
+mimeType	
+
+string
+
+Required. The MIME type of the format requested for this export. For a list of supported MIME types, see Export MIME types for Google Workspace documents.
+
+Request body
+
+The request body must be empty.
+
+Response body
+
+If successful, this method returns the file content as bytes.
+
+Authorization scopes
+
+Requires one of the following OAuth scopes:
+
+https://www.googleapis.com/auth/drive
+https://www.googleapis.com/auth/drive.file
+https://www.googleapis.com/auth/drive.meet.readonly
+https://www.googleapis.com/auth/drive.readonly
+
+Some scopes are restricted and require a security assessment for your app to use them. For more information, see the Authorization guide.
+
+Was this helpful?
+Send feedback
+
+No recommendations at this time.
+
+Try signing in to your Google account.
+
+Except as otherwise noted, the content of this page is licensed under the Creative Commons Attribution 4.0 License, and code samples are licensed under the Apache 2.0 License. For details, see the Google Developers Site Policies. Java is a registered trademark of Oracle and/or its affiliates.
+
+Last updated 2025-08-26 UTC.
+
+Engage
+Google AI Forum
+Google Developer Program
+Google Developer Groups
+Google Developer Experts
+Accelerators
+Google Cloud & NVIDIA
+Connect
+Blog
+Bluesky
+Instagram
+LinkedIn
+X (Twitter)
+YouTube
+Build
+Android
+Chrome
+Firebase
+Google AI Studio
+Google Antigravity
+Google Cloud
+Google Play
+View all
+Android
+Chrome
+Firebase
+Google Cloud Platform
+Google AI
+All products
+Terms
+Privacy
+Info
+Chat
+API
+Try It!

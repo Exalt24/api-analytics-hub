@@ -1,0 +1,291 @@
+URL: https://shopify.dev/docs/api/admin-graphql/latest/objects/ShopifyPaymentsAccount
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+Skip to main content
+Apps
+Storefronts
+Agents
+References
+Changelog
+Ask assistant
+/
+Search
+Ctrl K
+•
+Log in
+Collapse sidebar
+Back to all APIs
+GraphQL Admin API
+Choose a version:
+unstable
+2027-01 release candidate
+2026-10 latest
+2026-07
+2026-04
+2026-01
+2026-10latest
+Overview
+Client libraries
+Authentication
+Endpoints and queries
+Rate limits
+Status and error codes
+Access
+Analytics
+Apps
+B2B
+Billing
+Bulk operations
+Cart
+Checkout and accounts configurations
+Checkout branding
+Common objects
+Customers
+Discounts and marketing
+Inventory
+Localizations
+Metafields
+Metaobjects
+Online store
+Orders
+Privacy
+Products and collections
+Retail
+Shipping and fulfillment
+Shopify Markets
+Shopify Payments
+Queries
+Mutations
+Objects
+FinanceKycInformation
+FinancialKycShopOwner
+OrderDisputeSummary
+ShopifyPaymentsAccount
+Fields
+Queries
+Interfaces
+ShopifyPaymentsAddressBasic
+ShopifyPaymentsAdjustmentOrder
+ShopifyPaymentsAssociatedOrder
+ShopifyPaymentsBalanceTransaction
+ShopifyPaymentsBalanceTransactionAssociatedPayout
+ShopifyPaymentsBankAccount
+ShopifyPaymentsDefaultChargeStatementDescriptor
+ShopifyPaymentsDispute
+ShopifyPaymentsDisputeEvidence
+ShopifyPaymentsDisputeFileUpload
+ShopifyPaymentsDisputeFulfillment
+ShopifyPaymentsDisputeReasonDetails
+ShopifyPaymentsJpChargeStatementDescriptor
+ShopifyPaymentsMerchantCategoryCode
+ShopifyPaymentsPayout
+ShopifyPaymentsPayoutSchedule
+ShopifyPaymentsPayoutSummary
+ShopifyPaymentsTaxIdentification
+ShopifyPaymentsToolingProviderPayout
+Store properties
+Timeline events
+Webhooks
+GraphQL Types
+Anchor to ShopifyPaymentsAccount
+ShopifyPaymentsAccount
+object
+Install AI Toolkit
+Ask about this page
+Copy MD
+
+Requires the read_shopify_payments or the read_shopify_payments_accounts access scope.
+
+Financial account information for merchants using Shopify Payments. Tracks current balances across all supported currencies, payout schedules, and ShopifyPaymentsBalanceTransaction records.
+
+The account includes configuration details such as ShopifyPaymentsBankAccount objects for receiving ShopifyPaymentsPayout transfers, statement descriptors that appear on customer credit card statements, and the ShopifyPaymentsPayoutSchedule that determines when funds transfer to your bank. Access balance transactions to review individual charges, refunds, and adjustments that affect your account balance. Query payouts to track money movement between your Shopify Payments balance and bank accounts.
+
+Anchor to Fields
+Fields
+Anchor to accountOpenerName
+accountOpenerName
+•
+String
+
+The name of the account opener.
+
+Anchor to activated
+activated
+•
+Boolean!
+non-null
+
+Whether the Shopify Payments setup is completed.
+
+Anchor to balance
+balance
+•
+[MoneyV2!]!
+non-null
+
+Current balances in all currencies for the account.
+
+Show fields
+Anchor to balanceTransactions
+balanceTransactions
+•
+ShopifyPaymentsBalanceTransactionConnection!
+non-null
+
+A list of balance transactions associated with the shop.
+
+Show fields
+Anchor to bankAccounts
+bankAccounts
+•
+ShopifyPaymentsBankAccountConnection!
+non-null
+
+All bank accounts configured for the Shopify Payments account.
+
+Show fields
+Anchor to chargeStatementDescriptors
+chargeStatementDescriptors
+•
+ShopifyPaymentsChargeStatementDescriptor
+
+The statement descriptors used for charges.
+
+These descriptors appear on a customer's credit card or bank statement when they make a purchase.
+
+Show fields
+Anchor to country
+country
+•
+String!
+non-null
+
+The Shopify Payments account country.
+
+Anchor to defaultCurrency
+defaultCurrency
+•
+CurrencyCode!
+non-null
+
+The default payout currency for the Shopify Payments account.
+
+Show enum values
+Anchor to disputes
+disputes
+•
+ShopifyPaymentsDisputeConnection!
+non-null
+
+All disputes that originated from a transaction made with the Shopify Payments account.
+
+Show fields
+Anchor to id
+id
+•
+ID!
+non-null
+
+A globally-unique ID.
+
+Anchor to onboardable
+onboardable
+•
+Boolean!
+non-null
+
+Whether the Shopify Payments account can be onboarded.
+
+Anchor to payouts
+payouts
+•
+ShopifyPaymentsPayoutConnection!
+non-null
+
+All current and previous payouts made between the account and the bank account.
+
+Show fields
+Anchor to payoutSchedule
+payoutSchedule
+•
+ShopifyPaymentsPayoutSchedule!
+non-null
+
+The payout schedule for the account.
+
+Show fields
+Anchor to payoutStatementDescriptor
+payoutStatementDescriptor
+•
+String
+
+The descriptor used for payouts.
+
+The descriptor appears on a merchant's bank statement when they receive a payout.
+
+Anchor to chargeStatementDescriptor
+chargeStatementDescriptor
+•
+String
+deprecated
+Was this section helpful?
+Yes
+No
+Map
+Fields with this object
+{}
+BusinessEntity.shopifyPaymentsAccount
+Anchor to Queries
+Queries
+Anchor to shopifyPaymentsAccount
+shopifyPaymentsAccount
+•
+query
+
+Returns the Shopify Payments account information for the shop. Includes current balances across all currencies, payout schedules, and bank account configurations.
+
+The account includes ShopifyPaymentsBalanceTransaction records showing charges, refunds, and adjustments that affect your balance. Also includes ShopifyPaymentsDispute records and ShopifyPaymentsPayout history between the account and connected ShopifyPaymentsBankAccount configurations.
+
+Show fields
+Was this section helpful?
+Yes
+No
+<?>
+ShopifyPaymentsAccount Queries
+Queried by
+<?>
+shopifyPaymentsAccount
+Anchor to Interfaces
+Interfaces
+Anchor to Node
+Node
+•
+interface
+Was this section helpful?
+Yes
+No
+||-
+ShopifyPaymentsAccount Implements
+Implements
+||-
+Node
+Updates
+Developer changelog
+Shopify Editions
+Business growth
+Shopify Partners Program
+Shopify App Store
+Legal
+Terms of service
+API terms of use
+Privacy policy
+Partners Program Agreement
+Shopify
+About Shopify
+Shopify Plus
+Careers
+Investors
+Press and media
+Assistant

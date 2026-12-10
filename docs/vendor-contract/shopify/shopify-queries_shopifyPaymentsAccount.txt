@@ -1,0 +1,286 @@
+URL: https://shopify.dev/docs/api/admin-graphql/latest/queries/shopifyPaymentsAccount
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+Skip to main content
+Apps
+Storefronts
+Agents
+References
+Changelog
+Ask assistant
+/
+Search
+Ctrl K
+•
+Log in
+Collapse sidebar
+Back to all APIs
+GraphQL Admin API
+Choose a version:
+unstable
+2027-01 release candidate
+2026-10 latest
+2026-07
+2026-04
+2026-01
+2026-10latest
+Overview
+Client libraries
+Authentication
+Endpoints and queries
+Rate limits
+Status and error codes
+Access
+Analytics
+Apps
+B2B
+Billing
+Bulk operations
+Cart
+Checkout and accounts configurations
+Checkout branding
+Common objects
+Customers
+Discounts and marketing
+Inventory
+Localizations
+Metafields
+Metaobjects
+Online store
+Orders
+Privacy
+Products and collections
+Retail
+Shipping and fulfillment
+Shopify Markets
+Shopify Payments
+Queries
+dispute
+disputeEvidence
+disputes
+financeKycInformation
+shopifyPaymentsAccount
+Mutations
+Objects
+Store properties
+Timeline events
+Webhooks
+GraphQL Types
+Anchor to shopifyPaymentsAccount
+shopifyPaymentsAccount
+query
+Install AI Toolkit
+Ask about this page
+Copy MD
+
+Returns the Shopify Payments account information for the shop. Includes current balances across all currencies, payout schedules, and bank account configurations.
+
+The account includes ShopifyPaymentsBalanceTransaction records showing charges, refunds, and adjustments that affect your balance. Also includes ShopifyPaymentsDispute records and ShopifyPaymentsPayout history between the account and connected ShopifyPaymentsBankAccount configurations.
+
+Anchor to Possible returns
+Possible returns
+Anchor to ShopifyPaymentsAccount
+ShopifyPaymentsAccount
+•
+ShopifyPaymentsAccount
+
+Financial account information for merchants using Shopify Payments. Tracks current balances across all supported currencies, payout schedules, and ShopifyPaymentsBalanceTransaction records.
+
+The account includes configuration details such as ShopifyPaymentsBankAccount objects for receiving ShopifyPaymentsPayout transfers, statement descriptors that appear on customer credit card statements, and the ShopifyPaymentsPayoutSchedule that determines when funds transfer to your bank. Access balance transactions to review individual charges, refunds, and adjustments that affect your account balance. Query payouts to track money movement between your Shopify Payments balance and bank accounts.
+
+Show fields
+Was this section helpful?
+Yes
+No
+Examples
+Return a list of all balance transactions
+Hide content
+GQL
+cURL
+React Router
+Node.js
+Ruby
+Shopify CLI
+Direct API Access
+Show description
+Copy
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+⌄
+import { authenticate } from "../shopify.server";
+
+
+export const loader = async ({request}) => {
+  const { admin } = await authenticate.admin(request);
+  const response = await admin.graphql(
+    `#graphql
+  query {
+    shopifyPaymentsAccount {
+      balanceTransactions(first: 10) {
+        nodes {
+          id
+          type
+          test
+          associatedPayout {
+            id
+            status
+          }
+          amount {
+            amount
+            currencyCode
+          }
+          fee {
+            amount
+          }
+          net {
+            amount
+          }
+          sourceId
+          sourceType
+          sourceOrderTransactionId
+          associatedOrder {
+            id
+          }
+          adjustmentsOrders {
+            orderTransactionId
+            amount {
+Hide content
+Response
+JSON
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+⌄
+⌄
+⌄
+⌄
+⌄
+⌄
+⌄
+⌄
+⌄
+⌄
+⌄
+{
+  "shopifyPaymentsAccount": {
+    "balanceTransactions": {
+      "nodes": [
+        {
+          "id": "gid://shopify/ShopifyPaymentsBalanceTransaction/44598600",
+          "type": "TRANSFER",
+          "test": false,
+          "associatedPayout": {
+            "id": "gid://shopify/ShopifyPaymentsPayout/512467833",
+            "status": "FAILED"
+          },
+          "amount": {
+            "amount": "-41.9",
+            "currencyCode": "USD"
+          },
+          "fee": {
+            "amount": "0.0"
+          },
+          "net": {
+            "amount": "-41.9"
+          },
+          "sourceId": "512467833",
+          "sourceType": "TRANSFER",
+          "sourceOrderTransactionId": null,
+          "associatedOrder": null,
+          "adjustmentsOrders": [],
+          "adjustmentReason": null
+        },
+        {
+          "id": "gid://shopify/ShopifyPaymentsBalanceTransaction/374523424",
+          "type": "TRANSFER",
+          "test": false,
+          "associatedPayout": {
+            "id": "gid://shopify/ShopifyPaymentsPayout/917000993",
+            "status": "FAILED"
+Updates
+Developer changelog
+Shopify Editions
+Business growth
+Shopify Partners Program
+Shopify App Store
+Legal
+Terms of service
+API terms of use
+Privacy policy
+Partners Program Agreement
+Shopify
+About Shopify
+Shopify Plus
+Careers
+Investors
+Press and media
+Assistant

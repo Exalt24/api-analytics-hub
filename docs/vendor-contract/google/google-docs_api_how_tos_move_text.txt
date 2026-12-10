@@ -1,0 +1,180 @@
+URL: https://developers.google.com/workspace/docs/api/how-tos/move-text
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+Skip to main content
+Workspace
+Home
+Google Docs
+All products
+Resources
+/
+Sign in
+Google Docs
+Overview
+Guides
+Reference
+MCP server
+Samples
+Support
+Docs API
+Overview
+Get started
+Concepts
+Create and manage documents
+Work with tabs
+Insert, delete, and move text
+Merge text
+Format text
+Insert inline images
+Work with lists
+Work with tables
+Work with named ranges
+Work with comments and suggestions
+Work with dropdown chips
+Use field masks
+Install client libraries
+Configure OAuth consent
+Best practices
+Troubleshoot
+Extend & automate
+Add-ons
+Apps Script
+Home
+Google Workspace
+Google Docs
+Guides
+Was this helpful?
+Send feedback
+Insert, delete, and move text 
+On this page
+Insert text
+Delete text
+Move text
+Related topics
+
+The Google Docs API lets you insert or delete text in a document. Moving text involves both operations, preceded by a get of the content.
+
+You can insert or delete text in any of the tab segments within a document (body, header, footer, or footnote). For more information, see Work with tabs.
+
+Insert text
+
+To insert text into a document, use the documents.batchUpdate method and include an InsertTextRequest with the text and location as the payload.
+
+The following code sample shows how you might insert a series of text strings at specified index locations in the body of a document. The example uses three target offsets (25, 50, and 75) and inserts a ten-character string at each location.
+
+Note: Indexes are measured in UTF-16 code units. For more information, see Start and end indexes.
+Java
+PHP
+Python
+
+List<Request> requests = new ArrayList<>();
+requests.add(new Request().setInsertText(new InsertTextRequest()
+        .setText(text1)
+        .setLocation(new Location().setIndex(25).setTabId(<var>TAB_ID</var>))));
+
+requests.add(new Request().setInsertText(new InsertTextRequest()
+        .setText(text2)
+        .setLocation(new Location().setIndex(50).setTabId(<var>TAB_ID</var>))));
+
+requests.add(new Request().setInsertText(new InsertTextRequest()
+        .setText(text3)
+        .setLocation(new Location().setIndex(75).setTabId(<var>TAB_ID</var>))));
+
+BatchUpdateDocumentRequest body = new BatchUpdateDocumentRequest().setRequests(requests);
+BatchUpdateDocumentResponse response = docsService.documents()
+        .batchUpdate(<var>DOCUMENT_ID</var>, body).execute();
+
+Each insertion increments all the higher-numbered indexes by the size of the inserted text. The example precalculates the result of these index changes so that subsequent insertions happen at the new, corrected offset. Thus to insert at the original target offsets of 25, 50, and 75, the actual insertion indexes are:
+
+First insertion adds 10 characters at offset 25.
+Second insertion adds 10 characters at offset 50+10=60.
+Third insertion adds 10 characters at offset 75+10+10=95.
+Simplify matters by writing backwards. To avoid having to precalculate these offset changes, order your insertions to "write backwards": do the insertion at the highest-numbered index first, working your way towards the beginning with each insertion. This ordering makes sure that each write's offsets are unaffected by the preceding ones.
+Delete text
+
+To delete text from a document, first construct a Range that defines the range of text to delete. Then use the documents.batchUpdate method and include a DeleteContentRangeRequest.
+
+Be sure you understand the rules and behavior associated with deleting text.
+
+The following code sample shows how you might delete the text between index 10 and index 24 in the body of a document.
+
+Java
+PHP
+Python
+
+List<Request> requests = new ArrayList<>();
+requests.add(new Request().setDeleteContentRange(
+        new DeleteContentRangeRequest()
+                .setRange(new Range()
+                        .setStartIndex(10)
+                        .setEndIndex(24)
+                        .setTabId(<var>TAB_ID</var>))
+    ));
+
+BatchUpdateDocumentRequest body = new BatchUpdateDocumentRequest().setRequests(requests);
+BatchUpdateDocumentResponse response = docsService.documents()
+        .batchUpdate(<var>DOCUMENT_ID</var>, body).execute();
+
+As with insertions, deleting text alters the indexes of all the text that follows in the segment. Again, writing backwards can simplify your handling of indexes.
+
+Move text
+
+To move text, you delete it in one location and then insert it elsewhere. Deleting content doesn't give you a copy of it (there's no equivalent concept of a clipboard) so you must extract the contents of the range first so you can use in your insert text request.
+
+Related topics
+Create and manage documents
+Merge text into a document
+Structure of a Google Docs document
+Was this helpful?
+Send feedback
+
+No recommendations at this time.
+
+Try signing in to your Google account.
+
+Except as otherwise noted, the content of this page is licensed under the Creative Commons Attribution 4.0 License, and code samples are licensed under the Apache 2.0 License. For details, see the Google Developers Site Policies. Java is a registered trademark of Oracle and/or its affiliates.
+
+Last updated 2026-09-03 UTC.
+
+Blog
+Read the Google Workspace Developers blog
+Code Samples
+Explore our sample apps or copy them to build your own
+Codelabs
+Try a guided, hands-on coding experience
+Videos
+Subscribe to our YouTube channel
+Google Workspace for Developers
+Platform overview
+Developer products
+Release notes
+Developer Previews
+Developer support
+Terms of Service
+Tools
+Admin console
+Apps Script Dashboard
+Google Cloud console
+APIs Explorer
+Card Builder
+Community & Connect
+Developer community
+Discord
+Developer forums
+Blog
+Newsletter
+X (Twitter)
+YouTube
+Android
+Chrome
+Firebase
+Google Cloud Platform
+Google AI
+All products
+Terms
+Privacy
+Info
+Chat
+API

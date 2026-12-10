@@ -1,0 +1,623 @@
+URL: https://docs.dropboxapi.com/dropbox-api/api-reference/user-endpoints/files/upload-session-append-v-2
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+For AI agents: a documentation index is available at the root level at /llms.txt. Append /llms.txt to any URL for a page-level index, or .md for the markdown version of any page.
+
+Dropbox API
+
+Search
+/
+Ask AI
+Community & Support
+Developer Console
+Dropbox Web
+Login
+Login
+Documentation
+API Reference
+Skip to navigation
+Dropbox API
+User Endpoints
+Files
+Upload Session Append v2
+Ask a question
+|
+Copy page
+|
+View as Markdown
+|
+More actions
+POST
+https://content.dropboxapi.com/2/files/upload_session/append_v2
+POST
+/2/files/upload_session/append_v2
+Python
+import requests
+url = "https://content.dropboxapi.com/2/files/upload_session/append_v2"
+headers = {
+    "Dropbox-API-Arg": "{\"cursor\":{\"offset\":0,\"session_id\":\"pid_upload_session:h-NtwvAdw3XDqqHmb0J2t0XfIaSnQw2Eor59pfZI9D_ZGNJ4Ew\"}}",
+    "Authorization": "Bearer <token>",
+    "Content-Type": "application/octet-stream"
+}
+response = requests.post(url, headers=headers)
+print(response.json())
+Try it
+Response headers
+HTTP/1.1 200 OK
+X-Dropbox-Request-Id: string
+200
+Successful
+{}
+
+Append more data to an upload session. When the parameter close is set, this call will close the session. A single request should not upload more than 150 MiB. The maximum size of a file one can upload to an upload session is 2^41 - 2^22 (2,199,019,061,248) bytes. Calls to this endpoint will count as data transport calls for any Dropbox Business teams with a limit on the number of data transport calls allowed per month. For more information, see the Data transport limit page https://www.dropbox.com/developers/reference/data-transport-limit.
+
+Required scope: files.content.write
+
+Endpoint format: Content-upload
+
+Authentication: User, Dropbox-API-Select-Admin (Team Admin)
+
+Authentication
+Authorization
+Bearer
+
+OAuth 2.0 token issued to a specific user. Use Authorization: Bearer <token>.
+
+Public clients should use the authorization code flow with PKCE (S256).
+
+For background or offline access, send token_access_type=offline during authorization and use the returned refresh token to obtain new access tokens.
+
+You can generate a short-lived access token in the Developer Console; see Testing with a generated token.
+
+Headers
+Dropbox-API-Select-User
+string
+Optional
+
+Acts on behalf of a team member for supported user-auth operations. Pass a team member ID such as dbmid:.... When used with a team token, that token must also include the team_data.member scope.
+
+Dropbox-API-Select-Admin
+string
+Optional
+
+Acts as the specified team admin for supported user-auth operations. Pass a team member ID for an admin account. When used with a team token, that token must also include the team_data.member scope.
+
+Dropbox-API-Path-Root
+string
+Optional
+
+Scopes path-based operations to a namespace (root). The value is a JSON serialization of the common.PathRoot union: {".tag": "home"}, {".tag": "root", "root": "<namespace_id>"}, or {".tag": "namespace_id", "namespace_id": "<namespace_id>"}. On failure the request returns 422 with a common.PathRootError.
+
+Dropbox-API-Arg
+object
+Required
+
+JSON-encoded arguments. Non-ASCII characters and 0x7F must use JSON \uXXXX escape sequences to be HTTP-header-safe.
+
+Show 3 properties
+Request
+This endpoint expects binary data of type application/octet-stream.
+Response headers
+X-Dropbox-Request-Id
+string
+Optional
+A unique identifier for the request, useful for debugging and support.
+Response
+
+Successful response (no content)
+
+Errors
+401
+Unauthorized Error
+403
+Forbidden Error
+409
+Conflict Error
+429
+Too Many Requests Error
+500
+Internal Server Error
+Was this page helpful?
+Yes
+No
+Previous
+Upload Session Finish
+Next
+Built with
+Dropbox API
+Overview
+All Endpoints
+User Endpoints
+Account
+Auth
+Check
+Contacts
+File Properties
+File Requests
+Files
+POST
+Copy Batch Check v2
+POST
+Copy Batch v2
+POST
+Copy Reference Get
+POST
+Copy Reference Save
+POST
+Copy v2
+POST
+Create Folder Batch
+POST
+Create Folder Batch Check
+POST
+Create Folder v2
+POST
+Delete Batch
+POST
+Delete Batch Check
+POST
+Delete v2
+POST
+Download
+POST
+Download Zip
+POST
+Export
+Preview
+POST
+Get File Lock Batch
+POST
+Get Metadata
+POST
+Get Preview
+POST
+Get Temporary Link
+POST
+Get Temporary Upload Link
+POST
+Get Thumbnail
+POST
+Get Thumbnail Batch
+POST
+Get Thumbnail v2
+POST
+List Folder
+POST
+List Folder Continue
+POST
+List Folder Get Latest Cursor
+POST
+List Folder Longpoll
+POST
+List Revisions
+POST
+Lock File Batch
+POST
+Move Batch Check v2
+POST
+Move Batch v2
+POST
+Move v2
+POST
+Paper Create
+Preview
+POST
+Paper Update
+Preview
+POST
+Permanently Delete
+POST
+Restore
+POST
+Save Url
+POST
+Save Url Check Job Status
+POST
+Search Continue v2
+POST
+Search v2
+POST
+Tags Add
+Preview
+POST
+Tags Get
+Preview
+POST
+Tags Remove
+Preview
+POST
+Unlock File Batch
+POST
+Upload
+POST
+Upload Session Append Batch
+POST
+Upload Session Append v2
+POST
+Upload Session Finish
+POST
+Upload Session Finish Batch Check
+POST
+Upload Session Finish Batch v2
+POST
+Upload Session Start
+POST
+Upload Session Start Batch
+POST
+Alpha Get Metadata
+Preview
+POST
+Alpha Upload
+Preview
+POST
+Copy
+Deprecated
+POST
+Copy Batch
+Deprecated
+POST
+Copy Batch Check
+Deprecated
+POST
+Create Folder
+Deprecated
+POST
+Delete
+Deprecated
+POST
+Move
+Deprecated
+POST
+Move Batch
+Deprecated
+POST
+Move Batch Check
+Deprecated
+POST
+Properties Add
+Deprecated
+POST
+Properties Overwrite
+Deprecated
+POST
+Properties Update
+Deprecated
+POST
+Search
+Deprecated
+POST
+Upload Session Append
+Deprecated
+POST
+Upload Session Finish Batch
+Deprecated
+OpenID
+Paper
+Sharing
+Users
+Business Endpoints
+Overview
+All Endpoints
+Account
+Delete Profile Photo
+Get Photo
+Set Profile Photo
+Auth
+Token Revoke
+Token From Oauth1
+Check
+App
+User
+Contacts
+Delete Manual Contacts
+Delete Manual Contacts Batch
+File Properties
+Properties Add
+Properties Overwrite
+Properties Remove
+Properties Search
+Properties Search Continue
+Properties Update
+Templates Add For User
+Templates Get For User
+Templates List For User
+Templates Remove For User
+Templates Update For User
+File Requests
+Count
+Create
+Delete
+Delete All Closed
+Get
+List
+List Continue
+List v2
+Update
+Files
+Copy Batch Check v2
+Copy Batch v2
+Copy Reference Get
+Copy Reference Save
+Copy v2
+Create Folder Batch
+Create Folder Batch Check
+Create Folder v2
+Delete Batch
+Delete Batch Check
+Delete v2
+Download
+Download Zip
+Export
+Get File Lock Batch
+Get Metadata
+Get Preview
+Get Temporary Link
+Get Temporary Upload Link
+Get Thumbnail
+Get Thumbnail Batch
+Get Thumbnail v2
+List Folder
+List Folder Continue
+List Folder Get Latest Cursor
+List Folder Longpoll
+List Revisions
+Lock File Batch
+Move Batch Check v2
+Move Batch v2
+Move v2
+Paper Create
+Paper Update
+Permanently Delete
+Restore
+Save Url
+Save Url Check Job Status
+Search Continue v2
+Search v2
+Tags Add
+Tags Get
+Tags Remove
+Unlock File Batch
+Upload
+Upload Session Append Batch
+Upload Session Append v2
+Upload Session Finish
+Upload Session Finish Batch Check
+Upload Session Finish Batch v2
+Upload Session Start
+Upload Session Start Batch
+Alpha Get Metadata
+Alpha Upload
+Copy
+Copy Batch
+Copy Batch Check
+Create Folder
+Delete
+Move
+Move Batch
+Move Batch Check
+Properties Add
+Properties Overwrite
+Properties Update
+Search
+Upload Session Append
+Upload Session Finish Batch
+OpenID
+Userinfo
+Paper
+Docs Get Metadata
+Docs Archive
+Docs Create
+Docs Download
+Docs Folder Users List
+Docs Folder Users List Continue
+Docs Get Folder Info
+Docs List
+Docs List Continue
+Docs Permanently Delete
+Docs Sharing Policy Get
+Docs Sharing Policy Set
+Docs Update
+Docs Users Add
+Docs Users List
+Docs Users List Continue
+Docs Users Remove
+Folders Create
+Sharing
+Add File Member
+Add Folder Member
+Check Job Status
+Check Remove Member Job Status
+Check Share Job Status
+Create Shared Link With Settings
+Get File Metadata
+Get File Metadata Batch
+Get Folder Metadata
+Get Shared Link File
+Get Shared Link Metadata
+List File Members
+List File Members Batch
+List File Members Continue
+List Folder Members
+List Folder Members Continue
+List Folders
+List Folders Continue
+List Mountable Folders
+List Mountable Folders Continue
+List Received Files
+List Received Files Continue
+List Shared Links
+Modify Shared Link Settings
+Mount Folder
+Relinquish Access
+Relinquish File Membership
+Relinquish Folder Membership
+Remove File Member 2
+Remove Folder Member
+Revoke Shared Link
+Set Access Inheritance
+Share Folder
+Transfer Folder
+Unmount Folder
+Unshare File
+Unshare Folder
+Update File Member
+Update File Policy
+Update Folder Member
+Update Folder Policy
+Create Shared Link
+Get Shared Links
+Users
+Features Get Values
+Get Account
+Get Account Batch
+Get Current Account
+Get Space Usage
+Overview
+File Properties
+Templates Add For Team
+Templates Get For Team
+Templates List For Team
+Templates Remove For Team
+Templates Update For Team
+Team
+Devices List Member Devices
+Devices List Members Devices
+Devices Revoke Device Session
+Devices Revoke Device Session Batch
+Features Get Values
+Get Info
+Groups Create
+Groups Delete
+Groups Get Info
+Groups Job Status Get
+Groups List
+Groups List Continue
+Groups Members Add
+Groups Members List
+Groups Members List Continue
+Groups Members Remove
+Groups Members Set Access Type
+Groups Update
+Legal Holds Create Policy
+Legal Holds Get Policy
+Legal Holds List Held Revisions
+Legal Holds List Held Revisions Continue
+Legal Holds List Policies
+Legal Holds Release Policy
+Legal Holds Update Policy
+Linked Apps List Member Linked Apps
+Linked Apps List Members Linked Apps
+Linked Apps Revoke Linked App
+Linked Apps Revoke Linked App Batch
+Member Space Limits Excluded Users Add
+Member Space Limits Excluded Users List
+Member Space Limits Excluded Users List Continue
+Member Space Limits Excluded Users Remove
+Member Space Limits Get Custom Quota
+Member Space Limits Remove Custom Quota
+Member Space Limits Set Custom Quota
+Members Add
+Members Add Job Status Get
+Members Add Job Status Get v2
+Members Add v2
+Members Delete Former Member Files
+Members Delete Profile Photo
+Members Delete Profile Photo v2
+Members Get Available Team Member Roles
+Members Get Info
+Members Get Info v2
+Members List
+Members List Continue
+Members List Continue v2
+Members List v2
+Members Move Former Member Files
+Members Move Former Member Files Job Status Check
+Members Recover
+Members Remove
+Members Remove Job Status Get
+Members Secondary Emails Add
+Members Secondary Emails Delete
+Members Secondary Emails Resend Verification Emails
+Members Send Welcome Email
+Members Set Admin Permissions
+Members Set Admin Permissions v2
+Members Set Profile
+Members Set Profile Photo
+Members Set Profile Photo v2
+Members Set Profile v2
+Members Suspend
+Members Suspend Batch
+Members Suspend Batch Job Status Check
+Members Unsuspend
+Namespaces List
+Namespaces List Continue
+Sharing Allowlist Add
+Sharing Allowlist List
+Sharing Allowlist List Continue
+Sharing Allowlist Remove
+Team Folder Activate
+Team Folder Archive
+Team Folder Archive Check
+Team Folder Create
+Team Folder Get Info
+Team Folder List
+Team Folder List Continue
+Team Folder Permanently Delete
+Team Folder Rename
+Team Folder Restore
+Team Folder Space Limit Get
+Team Folder Space Limit Set
+Team Folder Update Sync Settings
+Token Get Authenticated Admin
+Devices List Team Devices
+Linked Apps List Team Linked Apps
+Properties Template Add
+Properties Template Get
+Reports Get Activity
+Reports Get Devices
+Reports Get Membership
+Reports Get Storage
+Team Log
+Get Events
+Get Events Continue
+Dropbox API
+Object Storage
+Content Processing
+Agent Filesystem
+Dropbox Sign
+Build apps that power content and collaboration.
+Get Started →
+Or visit the Developer Console →
+Dropbox
+Desktop app
+Mobile app
+Integrations
+Features
+Solutions
+Security
+Products
+Plus
+Professional
+Business
+Enterprise
+Dash
+Dropbox Sign
+Plans
+Support
+Help center
+Contact us
+Privacy & terms
+AI principles
+Learning resources
+Resources
+Blog
+Developers
+Community forums
+Referrals
+Reseller partners
+Company
+About us
+Jobs
+Investor relations

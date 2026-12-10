@@ -1,0 +1,263 @@
+URL: https://developers.dropbox.com/error-handling-guide
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+For AI agents: a documentation index is available at the root level at /llms.txt. Append /llms.txt to any URL for a page-level index, or .md for the markdown version of any page.
+
+Dropbox API
+
+Search
+/
+Ask AI
+Community & Support
+Developer Console
+Dropbox Web
+Login
+Login
+Documentation
+API Reference
+Skip to navigation
+On this page
+Conventions
+Causes and Resolutions
+400 - Bad Request
+401 - Unauthorized
+403 - Forbidden
+409 - Conflict (Endpoint Specific Error)
+429 - Rate Limit (Too Many Requests)
+500 - Internal Server Error
+Best Practices
+Use SDKs
+Logging
+Use Prefix Matching on Errors
+Test All Error Types
+Scroll to top
+Guides
+Error Handling
+Ask a question
+|
+Copy page
+|
+View as Markdown
+|
+More actions
+
+Proper error handling is key to building a high quality application and great end user experience. This document describes error types, common scenarios, and recommendations to ensure your application follows best practices.
+
+Conventions
+
+The Dropbox API uses standard response codes to indicate error types, with JSON or plaintext bodies with detail. While this doc refers to HTTP codes, note that the Dropbox SDKs will tend to represent errors using a Dropbox exception base class and subclasses.
+
+Refer to the API Reference for specific error information. This guide provides additional detail on common causes, resolution, and best practices.
+
+Causes and Resolutions
+400 - Bad Request
+
+A common cause of this is malformed JSON request bodies, or JSON that does not conform to input fields and validation. Neglecting to sanitize input from end users, for example, would result in this.
+
+These errors may also occur from attempting to access an endpoint unavailable to a given app type. For example, a Business application with Team Member Management attempting to use an endpoint requiring Team Auditing permission.
+
+Responses with 400 error code indicate an issue with the request itself, and thus will not be resolved by retrying them.
+
+401 - Unauthorized
+
+These errors are due to the bearer token of the associated request being invalid, expired, or lacking sufficient permission to perform the associated API call. These may also be due to temporary suspension, such as an administrator suspending a member within a Dropbox business team.
+
+Note that Dropbox users may revoke API authorizations (as described here) - so this error may suggest the end user unlinking the app in Dropbox (but not uninstalling your app or unlinking through it).
+
+With the exception of suspension, retrying a 401 will not succeed. If your application experiences a 401, it should prompt that user to re-authenticate. For more information, see our OAuth guide.
+
+403 - Forbidden
+
+A 403 indicates that the user or team does not have access to the corresponding call.
+
+This may be due to a change in the user’s Dropbox plan. Functionality that is specific to paid Dropbox plans can be introspected with the /users/features/get_values API call.
+
+This may also be due to some classes of pauses and limits on accounts. For example, Dropbox Business accounts may have monthly limits on upload calls - and exceeding them for the month will result in some calls returning 403’s.
+
+A call that results in 403 may succeed on retry, but only after corresponding action on the account. This category of error is more likely (but not guaranteed) to have a user_message to relay.
+
+For apps performing background operations, this error case should not be rapidly re-tried. An exponential backoff - pausing longer after each failure - is recommended.
+
+409 - Conflict (Endpoint Specific Error)
+
+Endpoint specific errors can have a variety of different causes - refer to the specific endpoint’s documentation to see error cases and how to handle them.
+
+The following table describes the top-level JSON object attributes present in the body of 409 responses.
+
+Key	Description
+error	A value that conforms to the error data type schema defined in the definition of each route.
+error_summary	A string that summarizes the value of the “error” key. It is a concatenation of the hierarchy of union tags that make up the error. This provides a human-readable error string, and can also be used for simple programmatic error handling via prefix matching. To disincentivize exact string matching, we append a random number of ”.” characters at the end of the string.
+user_message	An optional field. If present, it includes a message that can be shown directly to the end user of your app. You should show this message if your app is unprepared to programmatically handle the error returned by an endpoint.
+
+One of the more common causes for many of these categories of errors is path_not_found. Remember - users may move and delete content, or change the permissions of shared folder at any time through the Dropbox UI - so be sure to test against this behavior.
+
+If your application needs to detect changes that occur within folders, refer to our Detecting Changes Guide.
+
+429 - Rate Limit (Too Many Requests)
+
+These errors suggest one of two things:
+
+Your application is making too many API calls in a short period of time, and is experiencing a rate limit from the Dropbox API.
+There are too many simultaneous writes to the same namespace in parallel. This is likely due to multiple threads/instances from your app writing to the same space, but on occasion may be due to user behavior outside your app.
+
+Rate limit responses from the Dropbox API may include a Retry-After header, indicating how long your app should wait (in seconds) before retrying. If a Retry-After header is not returned, your app should pause briefly before retrying, ideally using an exponential backoff.
+
+Seeing high rates of 429’s suggests your app should use batch endpoints and optimize for performance.
+
+500 - Internal Server Error
+
+Internal server errors are undefined errors on the Dropbox side. In general, the causes for 500 errors are expected to be brief. Visit https://status.dropbox.com/ or contact API support if you see this for an extended period of time.
+
+For apps performing background operations, this error case should not be rapidly re-tried - use exponential backoff.
+
+Best Practices
+Use SDKs
+
+When possible, use official Dropbox SDKs when writing your applications. These SDKs all use the same underlying HTTP calls, but provider helper classes for input and error handling. Using these SDKs will help prevent bad requests.
+
+Logging
+
+Track your error rates. While some types of 4xx errors will occasionally occur as users interact with content, very high rates of errors relative to success may signal issues with your application.
+
+All Dropbox API calls (whether successful or 4xx) return an X-Dropbox-Request-Id HTTP header in their responses. Should you need help from Dropbox developer support, referring to this value can help expedite troubleshooting - logging these may help you debug in the future.
+
+Use Prefix Matching on Errors
+
+When programmatically handling 4xx errors, do not use exact string matching on the error_summary field. Prefix matching on error_summary is acceptable, but the summary may contain additional detail appended to the end of the string, making it unsuitable for exact matching.
+
+Test All Error Types
+
+And of course, be sure to test against all of the major error types described above.
+
+Was this page helpful?
+Yes
+No
+Previous
+Performance
+Next
+Built with
+Get Started
+Welcome
+Quickstart
+Authorization
+Tutorial
+Guides
+Overview
+OAuth
+Authentication Types
+OpenID Connect
+File Access
+Sharing
+Team Files
+Team Administration
+Error Handling
+Performance
+Webhooks
+Detecting Changes
+Extensions
+Paper Migration
+Pre-built Components
+Overview
+Chooser
+Saver
+Embedder
+SDKs
+Overview
+Swift
+Objective-C
+Python
+.NET
+Java
+JavaScript
+Community SDKs
+Technical Reference
+Encoding for JSON Arguments
+Data transport limit
+Content Hash
+Request and response formats
+Path Root Header Modes
+Developer Resources
+DBX Platform developer guide
+Developer branding guide
+Dropbox Developer Terms and Conditions
+Welcome
+Quickstart
+Authorization
+Overview
+Developer Console
+API Documentation
+Writing a Script
+Overview
+OAuth
+Authentication Types
+OpenID Connect
+File Access
+Sharing
+Team Files
+Team Administration
+Error Handling
+Performance
+Webhooks
+Detecting Changes
+Extensions
+Paper Migration
+Overview
+Chooser
+Saver
+Embedder
+Overview
+Swift
+Objective-C
+Python
+.NET
+Java
+JavaScript
+Community SDKs
+Encoding for JSON Arguments
+Data transport limit
+Content Hash
+Request and response formats
+Path Root Header Modes
+DBX Platform developer guide
+Developer branding guide
+Dropbox API
+Object Storage
+Content Processing
+Agent Filesystem
+Dropbox Sign
+Build apps that power content and collaboration.
+Get Started →
+Or visit the Developer Console →
+Dropbox
+Desktop app
+Mobile app
+Integrations
+Features
+Solutions
+Security
+Products
+Plus
+Professional
+Business
+Enterprise
+Dash
+Dropbox Sign
+Plans
+Support
+Help center
+Contact us
+Privacy & terms
+AI principles
+Learning resources
+Resources
+Blog
+Developers
+Community forums
+Referrals
+Reseller partners
+Company
+About us
+Jobs
+Investor relations

@@ -1,0 +1,46 @@
+URL: https://docs.dropboxapi.com/dropbox-api/docs/technical-reference/rate-limits
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+For AI agents: a documentation index is available at the root level at /llms.txt. Append /llms.txt to any URL for a page-level index, or .md for the markdown version of any page.
+Skip to navigation
+Sign in
+
+You need to sign in to access this site.
+
+Continue
+Build apps that power content and collaboration.
+Get Started →
+Or visit the Developer Console →
+Dropbox
+Desktop app
+Mobile app
+Integrations
+Features
+Solutions
+Security
+Products
+Plus
+Professional
+Business
+Enterprise
+Dash
+Dropbox Sign
+Plans
+Support
+Help center
+Contact us
+Privacy & terms
+AI principles
+Learning resources
+Resources
+Blog
+Developers
+Community forums
+Referrals
+Reseller partners
+Company
+About us
+Jobs
+Investor relations

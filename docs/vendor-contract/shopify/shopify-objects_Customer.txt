@@ -1,0 +1,829 @@
+URL: https://shopify.dev/docs/api/admin-graphql/latest/objects/Customer
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+Skip to main content
+Apps
+Storefronts
+Agents
+References
+Changelog
+Ask assistant
+/
+Search
+Ctrl K
+•
+Log in
+Collapse sidebar
+Back to all APIs
+GraphQL Admin API
+Choose a version:
+unstable
+2027-01 release candidate
+2026-10 latest
+2026-07
+2026-04
+2026-01
+2026-10latest
+Overview
+Client libraries
+Authentication
+Endpoints and queries
+Rate limits
+Status and error codes
+Access
+Analytics
+Apps
+B2B
+Billing
+Bulk operations
+Cart
+Checkout and accounts configurations
+Checkout branding
+Common objects
+Customers
+Queries
+Mutations
+Objects
+Customer
+Fields
+Queries
+Mutations
+Interfaces
+CustomerAccountsV2
+CustomerCreditCardBillingAddress
+CustomerEmailAddress
+CustomerEmailMarketingConsentState
+CustomerMarketingConsentError
+CustomerMergeable
+CustomerMergeError
+CustomerMergePreview
+CustomerMergePreviewAlternateFields
+CustomerMergePreviewBlockingFields
+CustomerMergePreviewDefaultFields
+CustomerMergeRequest
+CustomerPhoneNumber
+CustomerSegmentMember
+CustomerSegmentMembersQuery
+CustomerSmsMarketingConsent
+CustomerSmsMarketingConsentError
+CustomerSmsMarketingConsentState
+CustomerStatistics
+CustomerWhatsAppMarketingConsent
+MarketPriceInclusions
+Segment
+SegmentAssociationFilter
+SegmentAttributeStatistics
+SegmentBooleanFilter
+SegmentDateFilter
+SegmentEnumFilter
+SegmentEventFilter
+SegmentEventFilterParameter
+SegmentFloatFilter
+SegmentIntegerFilter
+SegmentMembership
+SegmentMembershipResponse
+SegmentMigration
+SegmentStatistics
+SegmentStringFilter
+SegmentValue
+TaxAppConfiguration
+TaxSettings
+Discounts and marketing
+Inventory
+Localizations
+Metafields
+Metaobjects
+Online store
+Orders
+Privacy
+Products and collections
+Retail
+Shipping and fulfillment
+Shopify Markets
+Shopify Payments
+Store properties
+Timeline events
+Webhooks
+GraphQL Types
+Anchor to Customer
+Customer
+object
+Install AI Toolkit
+Ask about this page
+Copy MD
+
+Requires read_customers access scope.
+
+Information about a customer of the shop, such as the customer's contact details, purchase history, and marketing preferences.
+
+Tracks the customer's total spending through the amountSpent field and provides access to associated data such as payment methods and subscription contracts.
+
+Caution
+
+Only use this data if it's required for your app's functionality. Shopify will restrict access to scopes for apps that don't have a legitimate use for the associated data.
+
+Anchor to Fields
+Fields
+Anchor to addressesV2
+addressesV2
+•
+MailingAddressConnection!
+non-null
+
+The addresses associated with the customer.
+
+Show fields
+Anchor to amountSpent
+amountSpent
+•
+MoneyV2!
+non-null
+
+The total amount that the customer has spent on orders in their lifetime.
+
+Show fields
+Anchor to canDelete
+canDelete
+•
+Boolean!
+non-null
+
+Whether the merchant can delete the customer from their store.
+
+A customer can be deleted from a store only if they haven't yet made an order. After a customer makes an order, they can't be deleted from a store.
+
+Anchor to companyContactProfiles
+companyContactProfiles
+•
+[CompanyContact!]!
+non-null
+
+A list of the customer's company contact profiles.
+
+Show fields
+Anchor to createdAt
+createdAt
+•
+DateTime!
+non-null
+
+The date and time when the customer was added to the store.
+
+Anchor to dataSaleOptOut
+dataSaleOptOut
+•
+Boolean!
+non-null
+
+Whether the customer has opted out of having their data sold.
+
+Anchor to defaultAddress
+defaultAddress
+•
+MailingAddress
+
+The default address associated with the customer.
+
+Show fields
+Anchor to defaultEmailAddress
+defaultEmailAddress
+•
+CustomerEmailAddress
+
+The customer's default email address.
+
+Show fields
+Anchor to defaultPhoneNumber
+defaultPhoneNumber
+•
+CustomerPhoneNumber
+
+The customer's default phone number.
+
+Show fields
+Anchor to displayName
+displayName
+•
+String!
+non-null
+
+The full name of the customer, based on the values for first_name and last_name. If the first_name and last_name are not available, then this falls back to the customer's email address, and if that is not available, the customer's phone number. An app that isn't approved to read the customer's email address or phone number gets the customer's ID instead of that fallback.
+
+Anchor to events
+events
+•
+EventConnection!
+non-null
+
+A list of events associated with the customer.
+
+Show fields
+Anchor to firstName
+firstName
+•
+String
+
+The customer's first name.
+
+Anchor to id
+id
+•
+ID!
+non-null
+
+A globally-unique ID.
+
+Anchor to identityProviderSubjects
+identityProviderSubjects
+•
+[IdentityProviderSubject!]!
+non-null
+
+The identity provider subject identifiers associated with this customer.
+
+Show fields
+Anchor to image
+image
+•
+Image!
+non-null
+
+The image associated with the customer.
+
+Show fields
+Anchor to lastName
+lastName
+•
+String
+
+The customer's last name.
+
+Anchor to lastOrder
+lastOrder
+•
+Order
+
+The customer's last order.
+
+Show fields
+Anchor to legacyResourceId
+legacyResourceId
+•
+UnsignedInt64!
+non-null
+
+The ID of the corresponding resource in the REST Admin API.
+
+Anchor to lifetimeDuration
+lifetimeDuration
+•
+String!
+non-null
+
+The amount of time since the customer was first added to the store.
+
+Example: 'about 12 years'.
+
+Anchor to locale
+locale
+•
+String!
+non-null
+
+The customer's locale.
+
+Anchor to mergeable
+mergeable
+•
+CustomerMergeable!
+non-null
+
+Whether the customer can be merged with another customer.
+
+Show fields
+Anchor to metafield
+metafield
+•
+Metafield
+
+A custom field, including its namespace and key, that's associated with a Shopify resource for the purposes of adding and storing additional information.
+
+Show fields
+Anchor to metafields
+metafields
+•
+MetafieldConnection!
+non-null
+
+A list of custom fields that a merchant associates with a Shopify resource.
+
+Show fields
+Anchor to multipassIdentifier
+multipassIdentifier
+•
+String
+
+A unique identifier for the customer that's used with Multipass login.
+
+Anchor to note
+note
+•
+String
+
+A note about the customer.
+
+Anchor to numberOfOrders
+numberOfOrders
+•
+UnsignedInt64!
+non-null
+
+The number of orders that the customer has made at the store in their lifetime.
+
+Anchor to orders
+orders
+•
+OrderConnection!
+non-null
+
+A list of the customer's orders.
+
+Show fields
+Anchor to paymentMethods
+paymentMethods
+•
+CustomerPaymentMethodConnection!
+non-null
+
+A list of the customer's payment methods.
+
+Show fields
+Anchor to productSubscriberStatus
+productSubscriberStatus
+•
+CustomerProductSubscriberStatus!
+non-null
+
+Possible subscriber states of a customer defined by their subscription contracts.
+
+Show enum values
+Anchor to state
+state
+•
+CustomerState!
+non-null
+
+The state of the customer's account with the shop.
+
+With legacy customer accounts, the state follows the account invite and activation. With customer accounts, signing in changes the state to ENABLED.
+
+Show enum values
+Anchor to statistics
+statistics
+•
+CustomerStatistics!
+non-null
+
+The statistics for a given customer.
+
+Show fields
+Anchor to storeCreditAccounts
+storeCreditAccounts
+•
+StoreCreditAccountConnection!
+non-null
+
+Returns a list of store credit accounts that belong to the owner resource. A store credit account owner can hold multiple accounts each with a different currency.
+
+Show fields
+Anchor to subscriptionContracts
+subscriptionContracts
+•
+SubscriptionContractConnection!
+non-null
+
+A list of the customer's subscription contracts.
+
+Show fields
+Anchor to tags
+tags
+•
+[String!]!
+non-null
+
+A comma separated list of tags that have been added to the customer.
+
+Anchor to taxExempt
+taxExempt
+•
+Boolean!
+non-null
+
+Whether the customer is exempt from being charged taxes on their orders.
+
+Anchor to taxExemptions
+taxExemptions
+•
+[TaxExemption!]!
+non-null
+
+The list of tax exemptions applied to the customer.
+
+Show enum values
+Anchor to taxSettings
+taxSettings
+•
+TaxSettings!
+non-null
+
+The customer's tax settings.
+
+Show fields
+Anchor to updatedAt
+updatedAt
+•
+DateTime!
+non-null
+
+The date and time when the customer was last updated.
+
+Anchor to verifiedEmail
+verifiedEmail
+•
+Boolean!
+non-null
+
+Whether the customer has verified their email address. Defaults to true if the customer is created through the Shopify admin or API.
+
+Deprecated fields
+Anchor to addresses
+addresses
+•
+[MailingAddress!]!
+non-null
+deprecated
+Show fields
+Anchor to email
+email
+•
+String
+deprecated
+Anchor to emailMarketingConsent
+emailMarketingConsent
+•
+CustomerEmailMarketingConsentState
+deprecated
+Show fields
+Anchor to hasTimelineComment
+hasTimelineComment
+•
+Boolean!
+non-null
+deprecated
+Anchor to market
+market
+•
+Market
+deprecated
+Show fields
+Anchor to metafieldDefinitions
+metafieldDefinitions
+•
+MetafieldDefinitionConnection!
+non-null
+deprecated
+Show fields
+Anchor to phone
+phone
+•
+String
+deprecated
+Anchor to smsMarketingConsent
+smsMarketingConsent
+•
+CustomerSmsMarketingConsentState
+deprecated
+Show fields
+Anchor to unsubscribeUrl
+unsubscribeUrl
+•
+URL!
+non-null
+deprecated
+Anchor to validEmailAddress
+validEmailAddress
+•
+Boolean!
+non-null
+deprecated
+Was this section helpful?
+Yes
+No
+Map
+Fields and connections with this object
+{}
+AbandonedCheckout.customer
+{}
+Abandonment.customer
+{}
+CalculatedDraftOrder.customer
+{}
+CompanyContact.customer
+<->
+CustomerConnection.nodes
+{}
+CustomerEdge.node
+{}
+CustomerPaymentMethod.customer
+{}
+DiscountCustomers.customers
+{}
+DraftOrder.customer
+{}
+GiftCard.customer
+{}
+GiftCardRecipient.recipient
+{}
+Order.customer
+{}
+SubscriptionBillingCycleEditedContract.customer
+{}
+SubscriptionCalculatedContract.customer
+{}
+SubscriptionContract.customer
+||-
+SubscriptionContractBase.customer
+{}
+SubscriptionDraft.customer
+Show deprecations
+Possible type in
+CommentEventEmbed
+MetafieldReference
+MetafieldReferencer
+PurchasingEntity
+Anchor to Queries
+Queries
+Anchor to customer
+customer
+•
+query
+
+Returns a Customer resource by ID.
+
+Show fields
+Anchor to customerByIdentifier
+customerByIdentifier
+•
+query
+
+Return a customer by an identifier.
+
+Show fields
+Anchor to customers
+customers
+•
+query
+
+Returns a list of customers in your Shopify store, including key information such as name, email, location, and purchase history. Use this query to segment your audience, personalize marketing campaigns, or analyze customer behavior by applying filters based on location, order history, marketing preferences and tags. The customers query supports pagination and sorting.
+
+Show fields
+Was this section helpful?
+Yes
+No
+<?>
+Customer Queries
+Queried by
+<?>
+customer
+<?>
+customerByIdentifier
+<?>
+customers
+Anchor to Mutations
+Mutations
+Anchor to customerAddTaxExemptions
+customerAddTaxExemptions
+•
+mutation
+
+Add tax exemptions for the customer.
+
+Show payload
+Anchor to customerCreate
+customerCreate
+•
+mutation
+
+Creates a new Customer in the store.
+
+Accepts customer details including contact information, marketing consent preferences, and tax exemptions through the CustomerInput input object. You can also associate metafields and tags to organize and extend customer data.
+
+Apps using protected customer data must meet Shopify's protected customer data requirements.
+
+Show payload
+Anchor to customerEmailMarketingConsentUpdate
+customerEmailMarketingConsentUpdate
+•
+mutation
+
+Updates a Customer's email marketing consent information. The customer must have an email address to update their consent. Records the marketing state (such as subscribed, pending, unsubscribed), opt-in level, and when and where the customer gave or withdrew consent.
+
+Only three values are accepted as input: SUBSCRIBED, UNSUBSCRIBED, and PENDING. NOT_SUBSCRIBED, REDACTED, and INVALID cannot be set via this mutation; they are read-only or internally-set states.
+
+Show payload
+Anchor to customerPaymentMethodSendUpdateEmail
+customerPaymentMethodSendUpdateEmail
+•
+mutation
+
+Sends an email to a customer containing a secure link to update a specific vaulted payment method. This is commonly used when a customer's credit card is expiring or has been declined, and they need to provide updated payment details for ongoing subscriptions. The email can be customized with sender and BCC fields.
+
+Show payload
+Anchor to customerRemoveTaxExemptions
+customerRemoveTaxExemptions
+•
+mutation
+
+Remove tax exemptions from a customer.
+
+Show payload
+Anchor to customerReplaceTaxExemptions
+customerReplaceTaxExemptions
+•
+mutation
+
+Replace tax exemptions for a customer.
+
+Show payload
+Anchor to customerSendAccountInviteEmail
+customerSendAccountInviteEmail
+•
+mutation
+
+Sends an email invitation for a customer to create a legacy customer account. The invitation lets customers set up their password and activate their account in the online store.
+
+You can optionally customize the email content including the subject, sender, recipients, and message body. If you don't provide email customization, the store uses its default account invitation template.
+
+Note
+
+The invite only works when legacy customer accounts are enabled on the shop.
+
+Show payload
+Anchor to customerSet
+customerSet
+•
+mutation
+
+Creates or updates a customer in a single mutation.
+
+Use this mutation when syncing information from an external data source into Shopify.
+
+This mutation can be used to create a new customer, update an existing customer by id, or upsert a customer by a unique key (email or phone).
+
+To create a new customer omit the identifier argument. To update an existing customer, include the identifier with the id of the customer to update.
+
+To perform an 'upsert' by unique key (email or phone) use the identifier argument to upsert a customer by a unique key (email or phone). If a customer with the specified unique key exists, it will be updated. If not, a new customer will be created with that unique key.
+
+As of API version 2022-10, apps using protected customer data must meet the protected customer data requirements
+
+Any list field (e.g. addresses, will be updated so that all included entries are either created or updated, and all existing entries not included will be deleted.
+
+All other fields will be updated to the value passed. Omitted fields will not be updated.
+
+Show payload
+Anchor to customerSmsMarketingConsentUpdate
+customerSmsMarketingConsentUpdate
+•
+mutation
+
+Updates a customer's SMS marketing consent information. The customer must have a phone number on their account to receive SMS marketing.
+
+You can set whether the customer subscribes or unsubscribes to SMS marketing and specify the opt-in level. Optionally include when the consent was collected and which location collected it.
+
+Show payload
+Anchor to customerUpdate
+customerUpdate
+•
+mutation
+
+Updates a Customer's attributes including personal information and tax exemptions.
+
+Apps using protected customer data must meet Shopify's protected customer data requirements.
+
+Show payload
+Anchor to customerUpdateDefaultAddress
+customerUpdateDefaultAddress
+•
+mutation
+
+Updates a customer's default address.
+
+Show payload
+Anchor to paymentInstrumentSendAddEmail
+paymentInstrumentSendAddEmail
+•
+mutation
+
+Sends an email to a customer containing a secure link to add a new payment instrument (e.g., credit card) for a specific resource such as a subscription, order, or draft order. This is used when a customer needs to provide payment details for an existing resource — for example, after a payment method was revoked or when setting up payment for a new subscription contract.
+
+Show payload
+Was this section helpful?
+Yes
+No
+<~>
+Customer Mutations
+Mutated by
+<~>
+customerAddTaxExemptions
+<~>
+customerCreate
+<~>
+customerEmailMarketingConsentUpdate
+<~>
+customerPaymentMethodSendUpdateEmail
+<~>
+customerRemoveTaxExemptions
+<~>
+customerReplaceTaxExemptions
+<~>
+customerSendAccountInviteEmail
+<~>
+customerSet
+<~>
+customerSmsMarketingConsentUpdate
+<~>
+customerUpdate
+<~>
+customerUpdateDefaultAddress
+<~>
+paymentInstrumentSendAddEmail
+Anchor to Interfaces
+Interfaces
+Anchor to CommentEventSubject
+CommentEventSubject
+•
+interface
+Anchor to HasEvents
+HasEvents
+•
+interface
+Anchor to HasMetafieldDefinitions
+HasMetafieldDefinitions
+•
+interface
+Anchor to HasMetafields
+HasMetafields
+•
+interface
+Anchor to HasStoreCreditAccounts
+HasStoreCreditAccounts
+•
+interface
+Anchor to LegacyInteroperability
+LegacyInteroperability
+•
+interface
+Anchor to Node
+Node
+•
+interface
+Was this section helpful?
+Yes
+No
+||-
+Customer Implements
+Implements
+||-
+CommentEventSubject
+||-
+HasEvents
+||-
+HasMetafieldDefinitions
+||-
+HasMetafields
+||-
+HasStoreCreditAccounts
+||-
+LegacyInteroperability
+||-
+Node
+Updates
+Developer changelog
+Shopify Editions
+Business growth
+Shopify Partners Program
+Shopify App Store
+Legal
+Terms of service
+API terms of use
+Privacy policy
+Partners Program Agreement
+Shopify
+About Shopify
+Shopify Plus
+Careers
+Investors
+Press and media
+Assistant

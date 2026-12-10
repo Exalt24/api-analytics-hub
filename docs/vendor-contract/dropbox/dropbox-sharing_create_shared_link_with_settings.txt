@@ -1,0 +1,648 @@
+URL: https://docs.dropboxapi.com/dropbox-api/api-reference/user-endpoints/sharing/create-shared-link-with-settings
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+For AI agents: a documentation index is available at the root level at /llms.txt. Append /llms.txt to any URL for a page-level index, or .md for the markdown version of any page.
+
+Dropbox API
+
+Search
+/
+Ask AI
+Community & Support
+Developer Console
+Dropbox Web
+Login
+Login
+Documentation
+API Reference
+Skip to navigation
+Dropbox API
+User Endpoints
+Sharing
+Create Shared Link With Settings
+Ask a question
+|
+Copy page
+|
+View as Markdown
+|
+More actions
+POST
+https://api.dropboxapi.com/2/sharing/create_shared_link_with_settings
+POST
+/2/sharing/create_shared_link_with_settings
+Python
+import requests
+url = "https://api.dropboxapi.com/2/sharing/create_shared_link_with_settings"
+payload = {
+    "path": "/Prime_Numbers.txt",
+    "settings": {
+        "access": { ".tag": "viewer" },
+        "allow_download": True,
+        "audience": { ".tag": "public" },
+        "requested_visibility": { ".tag": "public" }
+    }
+}
+headers = {
+    "Authorization": "Bearer <token>",
+    "Content-Type": "application/json"
+}
+response = requests.post(url, json=payload, headers=headers)
+print(response.json())
+Try it
+Response headers
+HTTP/1.1 200 OK
+X-Dropbox-Request-Id: string
+200
+Successful
+Example 1
+{
+  ".tag": "file",
+  "client_modified": "2015-05-12T15:50:38Z",
+  "id": "id:a4ayc_80_OEAAAAAAAAAXw",
+  "link_permissions": {
+    "allow_comments": true,
+    "allow_download": true,
+    "audience_options": [
+      {
+        "allowed": true,
+        "audience": {
+          ".tag": "public"
+        }
+      },
+      {
+        "allowed": false,
+        "audience": {
+          ".tag": "team"
+        }
+      },
+      {
+        "allowed": true,
+        "audience": {
+          ".tag": "no_one"
+        }
+      }
+    ],
+    "can_allow_download": true,
+    "can_disallow_download": false,
+    "can_remove_expiry": false,
+    "can_remove_password": true,
+    "can_revoke": false,
+    "can_set_expiry": false,
+    "can_set_password": true,
+    "can_use_extended_sharing_controls": false,
+    "require_password": false,
+    "resolved_visibility": {
+      ".tag": "public"
+    },
+    "revoke_failure_reason": {
+      ".tag": "owner_only"
+    },
+    "team_restricts_comments": true,
+    "visibility_policies": [
+      {
+        "allowed": true,
+        "policy": {
+          ".tag": "public"
+        },
+        "resolved_policy": {
+          ".tag": "public"
+        }
+      },
+      {
+        "allowed": true,
+        "policy": {
+          ".tag": "password"
+        },
+        "resolved_policy": {
+          ".tag": "password"
+        }
+      }
+    ]
+  },
+  "name": "Prime_Numbers.txt",
+  "path_lower": "/homework/math/prime_numbers.txt",
+  "rev": "a1c10ce0dd78",
+  "server_modified": "2015-05-12T15:50:38Z",
+  "size": 7212,
+  "team_member_info": {
+    "display_name": "Roger Rabbit",
+    "member_id": "dbmid:abcd1234",
+    "team_info": {
+      "id": "dbtid:AAFdgehTzw7WlXhZJsbGCLePe8RvQGYDr-I",
+      "name": "Acme, Inc."
+    }
+  },
+  "url": "https://www.dropbox.com/s/2sn712vy1ovegw8/Prime_Numbers.txt?dl=0"
+}
+
+Create a shared link with custom settings. If no settings are given then the default visibility is RequestedVisibility.public (The resolved visibility, though, may depend on other aspects such as team and shared folder settings).
+
+Required scope: sharing.write
+
+Endpoint format: RPC
+
+Authentication: User, Dropbox-API-Select-Admin (Team Admin)
+
+Authentication
+Authorization
+Bearer
+
+OAuth 2.0 token issued to a specific user. Use Authorization: Bearer <token>.
+
+Public clients should use the authorization code flow with PKCE (S256).
+
+For background or offline access, send token_access_type=offline during authorization and use the returned refresh token to obtain new access tokens.
+
+You can generate a short-lived access token in the Developer Console; see Testing with a generated token.
+
+Headers
+Dropbox-API-Select-User
+string
+Optional
+
+Acts on behalf of a team member for supported user-auth operations. Pass a team member ID such as dbmid:.... When used with a team token, that token must also include the team_data.member scope.
+
+Dropbox-API-Select-Admin
+string
+Optional
+
+Acts as the specified team admin for supported user-auth operations. Pass a team member ID for an admin account. When used with a team token, that token must also include the team_data.member scope.
+
+Dropbox-API-Path-Root
+string
+Optional
+
+Scopes path-based operations to a namespace (root). The value is a JSON serialization of the common.PathRoot union: {".tag": "home"}, {".tag": "root", "root": "<namespace_id>"}, or {".tag": "namespace_id", "namespace_id": "<namespace_id>"}. On failure the request returns 422 with a common.PathRootError.
+
+Request
+This endpoint expects an object.
+path
+string
+Required
+format: "(/(.|[\r\n])*|id:.*)|(rev:[0-9a-f]{9,})|(ns:[0-9]+(/(.|[\r\n])*)?)"
+The path to be shared by the shared link.
+settings
+object or null
+Optional
+The requested settings for the newly created shared link.
+Show 7 properties
+Response headers
+X-Dropbox-Request-Id
+string
+Optional
+A unique identifier for the request, useful for debugging and support.
+Response
+Successful response
+Variant:
+sharing_apiv2.SharedLinkMetadata.file
+sharing_apiv2.SharedLinkMetadata.file
+object
+Show 15 properties
+Errors
+401
+Unauthorized Error
+403
+Forbidden Error
+409
+Conflict Error
+429
+Too Many Requests Error
+500
+Internal Server Error
+Was this page helpful?
+Yes
+No
+Previous
+Get File Metadata
+Next
+Built with
+Dropbox API
+Overview
+All Endpoints
+User Endpoints
+Account
+Auth
+Check
+Contacts
+File Properties
+File Requests
+Files
+OpenID
+Paper
+Sharing
+POST
+Add File Member
+POST
+Add Folder Member
+POST
+Check Job Status
+POST
+Check Remove Member Job Status
+POST
+Check Share Job Status
+POST
+Create Shared Link With Settings
+POST
+Get File Metadata
+POST
+Get File Metadata Batch
+POST
+Get Folder Metadata
+POST
+Get Shared Link File
+POST
+Get Shared Link Metadata
+POST
+List File Members
+POST
+List File Members Batch
+POST
+List File Members Continue
+POST
+List Folder Members
+POST
+List Folder Members Continue
+POST
+List Folders
+POST
+List Folders Continue
+POST
+List Mountable Folders
+POST
+List Mountable Folders Continue
+POST
+List Received Files
+POST
+List Received Files Continue
+POST
+List Shared Links
+POST
+Modify Shared Link Settings
+POST
+Mount Folder
+POST
+Relinquish Access
+POST
+Relinquish File Membership
+POST
+Relinquish Folder Membership
+POST
+Remove File Member 2
+POST
+Remove Folder Member
+POST
+Revoke Shared Link
+POST
+Set Access Inheritance
+POST
+Share Folder
+POST
+Transfer Folder
+POST
+Unmount Folder
+POST
+Unshare File
+POST
+Unshare Folder
+POST
+Update File Member
+POST
+Update File Policy
+POST
+Update Folder Member
+POST
+Update Folder Policy
+POST
+Create Shared Link
+Deprecated
+POST
+Get Shared Links
+Deprecated
+Users
+Business Endpoints
+Overview
+All Endpoints
+Account
+Delete Profile Photo
+Get Photo
+Set Profile Photo
+Auth
+Token Revoke
+Token From Oauth1
+Check
+App
+User
+Contacts
+Delete Manual Contacts
+Delete Manual Contacts Batch
+File Properties
+Properties Add
+Properties Overwrite
+Properties Remove
+Properties Search
+Properties Search Continue
+Properties Update
+Templates Add For User
+Templates Get For User
+Templates List For User
+Templates Remove For User
+Templates Update For User
+File Requests
+Count
+Create
+Delete
+Delete All Closed
+Get
+List
+List Continue
+List v2
+Update
+Files
+Copy Batch Check v2
+Copy Batch v2
+Copy Reference Get
+Copy Reference Save
+Copy v2
+Create Folder Batch
+Create Folder Batch Check
+Create Folder v2
+Delete Batch
+Delete Batch Check
+Delete v2
+Download
+Download Zip
+Export
+Get File Lock Batch
+Get Metadata
+Get Preview
+Get Temporary Link
+Get Temporary Upload Link
+Get Thumbnail
+Get Thumbnail Batch
+Get Thumbnail v2
+List Folder
+List Folder Continue
+List Folder Get Latest Cursor
+List Folder Longpoll
+List Revisions
+Lock File Batch
+Move Batch Check v2
+Move Batch v2
+Move v2
+Paper Create
+Paper Update
+Permanently Delete
+Restore
+Save Url
+Save Url Check Job Status
+Search Continue v2
+Search v2
+Tags Add
+Tags Get
+Tags Remove
+Unlock File Batch
+Upload
+Upload Session Append Batch
+Upload Session Append v2
+Upload Session Finish
+Upload Session Finish Batch Check
+Upload Session Finish Batch v2
+Upload Session Start
+Upload Session Start Batch
+Alpha Get Metadata
+Alpha Upload
+Copy
+Copy Batch
+Copy Batch Check
+Create Folder
+Delete
+Move
+Move Batch
+Move Batch Check
+Properties Add
+Properties Overwrite
+Properties Update
+Search
+Upload Session Append
+Upload Session Finish Batch
+OpenID
+Userinfo
+Paper
+Docs Get Metadata
+Docs Archive
+Docs Create
+Docs Download
+Docs Folder Users List
+Docs Folder Users List Continue
+Docs Get Folder Info
+Docs List
+Docs List Continue
+Docs Permanently Delete
+Docs Sharing Policy Get
+Docs Sharing Policy Set
+Docs Update
+Docs Users Add
+Docs Users List
+Docs Users List Continue
+Docs Users Remove
+Folders Create
+Sharing
+Add File Member
+Add Folder Member
+Check Job Status
+Check Remove Member Job Status
+Check Share Job Status
+Create Shared Link With Settings
+Get File Metadata
+Get File Metadata Batch
+Get Folder Metadata
+Get Shared Link File
+Get Shared Link Metadata
+List File Members
+List File Members Batch
+List File Members Continue
+List Folder Members
+List Folder Members Continue
+List Folders
+List Folders Continue
+List Mountable Folders
+List Mountable Folders Continue
+List Received Files
+List Received Files Continue
+List Shared Links
+Modify Shared Link Settings
+Mount Folder
+Relinquish Access
+Relinquish File Membership
+Relinquish Folder Membership
+Remove File Member 2
+Remove Folder Member
+Revoke Shared Link
+Set Access Inheritance
+Share Folder
+Transfer Folder
+Unmount Folder
+Unshare File
+Unshare Folder
+Update File Member
+Update File Policy
+Update Folder Member
+Update Folder Policy
+Create Shared Link
+Get Shared Links
+Users
+Features Get Values
+Get Account
+Get Account Batch
+Get Current Account
+Get Space Usage
+Overview
+File Properties
+Templates Add For Team
+Templates Get For Team
+Templates List For Team
+Templates Remove For Team
+Templates Update For Team
+Team
+Devices List Member Devices
+Devices List Members Devices
+Devices Revoke Device Session
+Devices Revoke Device Session Batch
+Features Get Values
+Get Info
+Groups Create
+Groups Delete
+Groups Get Info
+Groups Job Status Get
+Groups List
+Groups List Continue
+Groups Members Add
+Groups Members List
+Groups Members List Continue
+Groups Members Remove
+Groups Members Set Access Type
+Groups Update
+Legal Holds Create Policy
+Legal Holds Get Policy
+Legal Holds List Held Revisions
+Legal Holds List Held Revisions Continue
+Legal Holds List Policies
+Legal Holds Release Policy
+Legal Holds Update Policy
+Linked Apps List Member Linked Apps
+Linked Apps List Members Linked Apps
+Linked Apps Revoke Linked App
+Linked Apps Revoke Linked App Batch
+Member Space Limits Excluded Users Add
+Member Space Limits Excluded Users List
+Member Space Limits Excluded Users List Continue
+Member Space Limits Excluded Users Remove
+Member Space Limits Get Custom Quota
+Member Space Limits Remove Custom Quota
+Member Space Limits Set Custom Quota
+Members Add
+Members Add Job Status Get
+Members Add Job Status Get v2
+Members Add v2
+Members Delete Former Member Files
+Members Delete Profile Photo
+Members Delete Profile Photo v2
+Members Get Available Team Member Roles
+Members Get Info
+Members Get Info v2
+Members List
+Members List Continue
+Members List Continue v2
+Members List v2
+Members Move Former Member Files
+Members Move Former Member Files Job Status Check
+Members Recover
+Members Remove
+Members Remove Job Status Get
+Members Secondary Emails Add
+Members Secondary Emails Delete
+Members Secondary Emails Resend Verification Emails
+Members Send Welcome Email
+Members Set Admin Permissions
+Members Set Admin Permissions v2
+Members Set Profile
+Members Set Profile Photo
+Members Set Profile Photo v2
+Members Set Profile v2
+Members Suspend
+Members Suspend Batch
+Members Suspend Batch Job Status Check
+Members Unsuspend
+Namespaces List
+Namespaces List Continue
+Sharing Allowlist Add
+Sharing Allowlist List
+Sharing Allowlist List Continue
+Sharing Allowlist Remove
+Team Folder Activate
+Team Folder Archive
+Team Folder Archive Check
+Team Folder Create
+Team Folder Get Info
+Team Folder List
+Team Folder List Continue
+Team Folder Permanently Delete
+Team Folder Rename
+Team Folder Restore
+Team Folder Space Limit Get
+Team Folder Space Limit Set
+Team Folder Update Sync Settings
+Token Get Authenticated Admin
+Devices List Team Devices
+Linked Apps List Team Linked Apps
+Properties Template Add
+Properties Template Get
+Reports Get Activity
+Reports Get Devices
+Reports Get Membership
+Reports Get Storage
+Team Log
+Get Events
+Get Events Continue
+Dropbox API
+Object Storage
+Content Processing
+Agent Filesystem
+Dropbox Sign
+Build apps that power content and collaboration.
+Get Started →
+Or visit the Developer Console →
+Dropbox
+Desktop app
+Mobile app
+Integrations
+Features
+Solutions
+Security
+Products
+Plus
+Professional
+Business
+Enterprise
+Dash
+Dropbox Sign
+Plans
+Support
+Help center
+Contact us
+Privacy & terms
+AI principles
+Learning resources
+Resources
+Blog
+Developers
+Community forums
+Referrals
+Reseller partners
+Company
+About us
+Jobs
+Investor relations

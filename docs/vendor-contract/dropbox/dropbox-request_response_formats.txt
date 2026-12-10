@@ -1,0 +1,235 @@
+URL: https://docs.dropboxapi.com/dropbox-api/docs/technical-reference/request-response-formats
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+For AI agents: a documentation index is available at the root level at /llms.txt. Append /llms.txt to any URL for a page-level index, or .md for the markdown version of any page.
+
+Dropbox API
+
+Search
+/
+Ask AI
+Community & Support
+Developer Console
+Dropbox Web
+Login
+Login
+Documentation
+API Reference
+Skip to navigation
+On this page
+RPC endpoints
+Content-upload endpoints
+Content-download endpoints
+Browser-based JavaScript and CORS pre-flight requests
+Date format
+Path formats
+Path case insensitivity
+API compatibility
+Scroll to top
+Technical Reference
+Request and response formats
+Ask a question
+|
+Copy page
+|
+View as Markdown
+|
+More actions
+
+In general, the Dropbox API uses HTTP POST requests with JSON arguments and JSON responses. Request authentication is via OAuth 2.0 using the Authorization request header or authorization URL parameter.
+
+The .tag field in an object identifies the subtype of a struct or selected member of a union.
+
+When specifying a Void member of a union, you may supply just the member string in place of the entire tagged union object. For example, when supplying a WriteMode, you can supply just "mode": "add" instead of "mode": {".tag": "add"}}. This shorthand is not allowed for non-Void members. For example, the following is not allowed for a WriteMode, as update is not a Void member: "mode": "update".
+
+RPC endpoints
+
+These endpoints accept arguments as JSON in the request body and return results as JSON in the response body. RPC endpoints are on the api.dropboxapi.com domain.
+
+Content-upload endpoints
+
+These endpoints accept file content in the request body, so their arguments are instead passed as JSON in the Dropbox-API-Arg request header or arg URL parameter. These endpoints are on the content.dropboxapi.com domain.
+
+Content-download endpoints
+
+As with content-upload endpoints, arguments are passed in the Dropbox-API-Arg request header or arg URL parameter. The response body contains file content, so the result will appear as JSON in the Dropbox-API-Result response header. These endpoints are also on the content.dropboxapi.com domain.
+
+These endpoints also support HTTP GET along with ETag-based caching (If-None-Match) and HTTP range requests.
+
+To request part of a file, specify a byte range in the Range header. Only a single byte range is supported; multiple ranges are not supported. For example, bytes=0-1023 requests the first 1024 bytes, bytes=1024- requests from byte offset 1024 through the end when that offset exists, and bytes=-1024 requests up to the last 1024 bytes. Byte offsets are zero-based, and the end offset is inclusive.
+
+A partial response has status 206 Partial Content and includes a Content-Range header with the returned range and total length. A request with an unsatisfiable range may return 416 Range Not Satisfiable, with Content-Range: bytes */<length>.
+
+If the server ignores a range, it returns 200 OK with the full content. Check the response status and Content-Range before appending data to a partially downloaded file.
+
+For information on how to properly encode the JSON, see the JSON encoding page.
+
+Browser-based JavaScript and CORS pre-flight requests
+
+When browser-based JavaScript code makes a cross-site HTTP request, the browser must sometimes send a “pre-flight” check to make sure the server allows cross-site requests. You can avoid the extra round-trip by ensuring your request meets the CORS definition of a “simple cross-site request”.
+
+Use URL parameters arg and authorization instead of HTTP headers Dropbox-API-Arg and Authorization.
+Set the Content-Type to “text/plain; charset=dropbox-cors-hack” instead of “application/json” or “application/octet-stream”.
+Always set the URL parameter reject_cors_preflight=true. This makes it easier to catch cases where your code is unintentionally triggering a pre-flight check.
+Date format
+
+All dates in the API use UTC and are strings in the ISO 8601 “combined date and time representation” format:
+
+2015-05-15T15:50:38Z
+
+Path formats
+
+Paths are relative to an application’s root (either an app folder or the root of a user’s Dropbox, depending on the app’s access type). The empty string ("") represents the root folder. All other paths must start with a slash (e.g. "/hello/world.txt"). Paths may not end with a slash or whitespace. For other path restrictions, refer to the help center.
+
+Every file and folder in Dropbox also has an ID (e.g. "id:abc123xyz") that can be obtained from any endpoint that returns metadata. These IDs are case-sensitive, so they should always be stored with their case preserved, and always compared in a case-sensitive manner. Some endpoints, as noted in the individual endpoint documentation below, can accept IDs in addition to normal paths. A path relative to a folder’s ID can be constructed by using a slash (e.g. "id:abc123xyz/hello.txt").
+
+For endpoints that accept performing actions on behalf of a team administrator using the Dropbox-API-Select-Admin header, files may be referenced using a namespace-relative path (e.g. "ns:123456/cupcake.png"). In this case, the namespace ID, "123456", would be the shared_folder_id or team_folder_id of the shared folder or the team folder containing the file or folder, and the path, "/cupcake.png", would be the logical path to the content relative to its shared folder or team folder container.
+
+Path case insensitivity
+
+Like in Dropbox itself, paths in the Dropbox API are case-insensitive, meaning that /A/B/c.txt is the same file as /a/b/C.txt and is the same file as /a/B/c.txt.
+
+This can cause problems for apps that store file metadata from users in case-sensitive databases (such as SQLite or Postgres). Case insensitive collations should be used when storing Dropbox path metadata in such databases. Alternatively, developers need to make sure their query operators are explicitly case insensitive.
+
+Also, while Dropbox is case-insensitive, it makes efforts to be case-preserving. Metadata.name will contain the correct case. Metadata.path_display usually will contain the correct case, but sometimes only in the last path component. If your app needs the correct case for all path components, it can get it from the Metadata.name or last path component of each relevant Metadata.path_display entry.
+
+API compatibility
+
+This API will evolve. Future updates of this API may add new endpoints, parameters, or fields. In order to keep older clients working, the behavior and return values of APIs with given parameter values will not change without advance notice, with two important exceptions: currently undocumented request parameters (whether they are actually ignored or not) may be given a specific meaning, and objects returned in responses may contain additional fields in the future.
+
+Thus, clients that want to be future-proof should avoid passing undocumented parameters (as they may cause different behavior in the future), and they should avoid strict checks on the set of fields in objects found in responses.
+
+For example, you should not consider a Metadata object invalid if it contains additional fields besides those currently documented.
+
+Was this page helpful?
+Yes
+No
+Previous
+Path Root Header Modes
+Next
+Built with
+Get Started
+Welcome
+Quickstart
+Authorization
+Tutorial
+Guides
+Overview
+OAuth
+Authentication Types
+OpenID Connect
+File Access
+Sharing
+Team Files
+Team Administration
+Error Handling
+Performance
+Webhooks
+Detecting Changes
+Extensions
+Paper Migration
+Pre-built Components
+Overview
+Chooser
+Saver
+Embedder
+SDKs
+Overview
+Swift
+Objective-C
+Python
+.NET
+Java
+JavaScript
+Community SDKs
+Technical Reference
+Encoding for JSON Arguments
+Data transport limit
+Content Hash
+Request and response formats
+Path Root Header Modes
+Developer Resources
+DBX Platform developer guide
+Developer branding guide
+Dropbox Developer Terms and Conditions
+Welcome
+Quickstart
+Authorization
+Overview
+Developer Console
+API Documentation
+Writing a Script
+Overview
+OAuth
+Authentication Types
+OpenID Connect
+File Access
+Sharing
+Team Files
+Team Administration
+Error Handling
+Performance
+Webhooks
+Detecting Changes
+Extensions
+Paper Migration
+Overview
+Chooser
+Saver
+Embedder
+Overview
+Swift
+Objective-C
+Python
+.NET
+Java
+JavaScript
+Community SDKs
+Encoding for JSON Arguments
+Data transport limit
+Content Hash
+Request and response formats
+Path Root Header Modes
+DBX Platform developer guide
+Developer branding guide
+Dropbox API
+Object Storage
+Content Processing
+Agent Filesystem
+Dropbox Sign
+Build apps that power content and collaboration.
+Get Started →
+Or visit the Developer Console →
+Dropbox
+Desktop app
+Mobile app
+Integrations
+Features
+Solutions
+Security
+Products
+Plus
+Professional
+Business
+Enterprise
+Dash
+Dropbox Sign
+Plans
+Support
+Help center
+Contact us
+Privacy & terms
+AI principles
+Learning resources
+Resources
+Blog
+Developers
+Community forums
+Referrals
+Reseller partners
+Company
+About us
+Jobs
+Investor relations

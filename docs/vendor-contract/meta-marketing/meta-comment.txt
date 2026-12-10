@@ -1,0 +1,347 @@
+URL: https://developers.facebook.com/docs/graph-api/reference/comment/
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+
+Docs
+Tools
+Support
+Search input
+​
+Login
+Docs
+Graph API
+Reference
+Comment
+Graph API
+Overview
+Get Started
+Batch Requests
+Debug Requests
+Handle Errors
+Field Expansion
+Secure Requests
+Changelog
+Reference
+Graph API Version
+v27.0
+Comment
+Reading
+
+A Facebook comment
+
+New Page Experience
+This endpoint is supported for New Page Experience.
+Feature Permissions
+Name	Description
+Page Public Content Access	This feature permission may be required.
+Example
+HTTPPHP SDKJavaScript SDKAndroid SDKiOS SDKGraph API Explorer
+GET /v27.0/{comment-id} HTTP/1.1
+Host: graph.facebook.com
+If you want to learn how to use the Graph API, read our Using Graph API guide.
+Parameters
+This endpoint doesn't have any parameters.
+Fields
+Field	Description
+
+id
+token with structure: Comment ID
+	
+
+The comment ID
+
+
+
+can_comment
+bool
+	
+
+Whether the viewer can reply to this comment
+
+
+
+can_reply_privately
+bool
+	
+
+Whether the page viewer can send a private reply to this comment
+
+
+
+comment_count
+unsigned int32
+	
+
+Number of replies to this comment
+
+
+
+is_private
+bool
+	
+
+Whether the comment is a private comment
+
+
+
+like_count
+unsigned int32
+	
+
+Number of times this comment was liked
+
+
+
+live_broadcast_timestamp
+unsigned int32
+	
+
+Time the comment was made on a live video
+
+
+
+parent
+Comment
+	
+
+For comment replies, the comment this is a reply to
+
+
+
+private_reply_conversation
+	
+
+If private reply was sent to this comment, gets private conversation between the page and author of the comment that was started by private reply
+
+
+
+user_likes
+bool
+	
+
+Whether the viewer has liked this comment
+
+Edges
+Edge	Description
+
+comments
+Edge<Comment>
+	
+
+Comments made on this
+
+
+
+likes
+Edge<Profile>
+	
+
+People who like this
+
+
+
+reactions
+Edge<Profile>
+	
+
+People who reacted on this
+
+Error Codes
+Error	Description
+100	Invalid parameter
+80001	There have been too many calls to this Page account. Wait a bit and try again. For more info, please refer to https://developers.facebook.com/docs/graph-api/overview/rate-limiting.
+200	Permissions error
+368	The action attempted has been deemed abusive or is otherwise disallowed
+190	Invalid OAuth 2.0 Access Token
+283	That action requires the extended permission pages_read_engagement and/or pages_read_user_content and/or pages_manage_ads and/or pages_manage_metadata
+2500	Error parsing graph query
+459	The session is invalid because the user has been checkpointed
+613	Calls to this api have exceeded the rate limit.
+210	User not visible
+Creating
+You can make a POST request to comments edge from the following paths:
+/{video_id}/comments
+When posting to this edge, a Comment will be created.
+Parameters
+Parameter	Description
+
+attachment_id
+numeric string or integer
+	
+
+ID for a photo attachment to associate with this
+
+
+
+attachment_share_url
+URL
+	
+
+Link to set the comment attachment to. Does not include the url in the message
+
+
+
+attachment_url
+URL
+	
+
+Link to set the comment attachment to
+
+
+
+is_offline
+boolean
+	
+
+Whether the comment was originally made while offline
+
+
+
+message
+UTF-8 string
+	
+
+Same as the text param
+
+Supports Emoji
+
+
+text
+UTF-8 string
+	
+
+The text of the comment that allows emoji
+
+Supports Emoji
+Return Type
+This endpoint supports read-after-write and will read the node represented by id in the return type.
+Struct {
+id: token with structure: Comment ID,
+}
+Error Codes
+Error	Description
+100	Invalid parameter
+190	Invalid OAuth 2.0 Access Token
+368	The action attempted has been deemed abusive or is otherwise disallowed
+200	Permissions error
+1705	There was an error during posting.
+459	The session is invalid because the user has been checkpointed
+Updating
+You can update a Comment by making a POST request to /{comment_id}.
+Parameters
+Parameter	Description
+
+attachment_id
+numeric string or integer
+	
+
+ID for a photo attachment to associate with this
+
+
+
+attachment_share_url
+URL
+	
+
+Link to set the comment attachment to. Does not include the url in the message.
+
+
+
+attachment_url
+URL
+	
+
+Link to set the comment attachment to.
+
+
+
+is_hidden
+boolean
+	
+
+Is this comment hidden? Only applicable to Page comments
+
+
+
+message
+UTF-8 string
+	
+
+The text in the new comment message
+
+Supports Emoji
+Return Type
+This endpoint supports read-after-write and will read the node to which you POSTed.
+Struct {
+success: bool,
+}
+Error Codes
+Error	Description
+200	Permissions error
+368	The action attempted has been deemed abusive or is otherwise disallowed
+100	Invalid parameter
+80001	There have been too many calls to this Page account. Wait a bit and try again. For more info, please refer to https://developers.facebook.com/docs/graph-api/overview/rate-limiting.
+190	Invalid OAuth 2.0 Access Token
+210	User not visible
+Deleting
+You can delete a Comment by making a DELETE request to /{comment_id}.
+Parameters
+This endpoint doesn't have any parameters.
+Return Type
+Struct {
+success: bool,
+}
+Error Codes
+Error	Description
+200	Permissions error
+100	Invalid parameter
+368	The action attempted has been deemed abusive or is otherwise disallowed
+190	Invalid OAuth 2.0 Access Token
+On This Page
+Comment
+Reading
+New Page Experience
+Feature Permissions
+Example
+Parameters
+Fields
+Edges
+Error Codes
+Creating
+Parameters
+Return Type
+Error Codes
+Updating
+Parameters
+Return Type
+Error Codes
+Deleting
+Parameters
+Return Type
+Error Codes
+Build with Meta
+AI
+Meta Horizon
+Social technologies
+Wearables
+News
+Meta for Developers
+Blog
+Success stories
+Support
+Developer Support
+Bug tool
+Platform status
+Developer community forum
+Report an incident
+About us
+About
+Careers
+Terms and policies
+Responsible platform initiatives
+Platform terms
+Developer policies
+Privacy policy
+Cookies
+English (US)
