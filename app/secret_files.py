@@ -49,3 +49,6 @@ DEV_APP = SecretFile(
 STOREFRONT_TOKEN = SecretFile(
     "SHOPIFY_STOREFRONT_TOKEN_FILE", "shopify_storefront_token.txt",
     "SHOP=<store>.myshopify.com and STOREFRONT_TOKEN=<a Storefront API token>")
+GOOGLE_TOKEN = SecretFile(
+    "GOOGLE_TOKEN_FILE", "google_token.json",
+    "the JSON an OAuth consent leaves behind: refresh_token, client_id, client_secret and token_uri, with the Docs and Drive scopes")

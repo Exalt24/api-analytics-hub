@@ -1,0 +1,14 @@
+Google Docs client against the real Google Docs and Drive APIs
+run on 2026-12-10 02:28 UTC, python 3.13.14, a scratch document in a personal Google account (moved to the trash at the end)
+
+create: ok, title kept as sent: True
+a new document reads back as [('NORMAL_TEXT', '')] (one empty paragraph expected)
+append 1: attempts 1, indexes 1 to 61 (UTF-16 units; the emoji line is 32 units for 31 characters)
+append 2: attempts 1, indexes 61 to 113
+read back: 7 paragraphs, the 6 written ones equal what was sent, styles included: True
+text units 113, the body's end index 114
+trailing paragraph after the last append: [('NORMAL_TEXT', '')]
+PDF export: 42632 bytes, starts with %PDF-: True
+moved to the Drive trash, `trashed` read back as true: True
+
+RESULT: every step ran on the real Google APIs and matched

@@ -6,6 +6,10 @@ and `GET /act_{id}/campaigns` with `fields`, `limit` and an `after` cursor. A ca
 `{"error": {"message", "type", "code", "error_subcode", "fbtrace_id"}}`: 190 for a bad token, 100 for an invalid parameter or a missing object, and a throttle (`throttle(n, minutes)`) answers the codes
 17 or 4 with an `X-Business-Use-Case-Usage` header whose `estimated_time_to_regain_access` is in minutes.
 
+Also served, for ad ranking: `GET /act_{id}/insights` at `level=ad`, `time_increment=1`, a `time_range` of `since` and `until` and an `after` cursor (rows set with `add_insight`: money as numeric
+strings in major units, `actions` and `action_values` lists whose `omni_purchase` entry carries the `7d_click` value), and `GET /{id}?fields=` for an ad, ad set or campaign (`daily_budget` and
+`spend_cap` as strings of minor units, `effective_status`).
+
 INVENTED by this stand-in, because the saved pages do not say: the HTTP status of an error (400), the cursor format, the message texts, the id numbers, the smallest spend cap it accepts (it takes any
 positive integer), and that a replayed create makes a second campaign (the pages name no idempotency key).
 """
@@ -33,6 +37,8 @@ class FakeMetaWrites(FakeHTTP):
         self.adsets: dict[str, dict[str, Any]] = {}
         self.ads: dict[str, dict[str, Any]] = {}
         self._throttle: list[tuple[int, float]] = []
+        #: Insight rows served by `GET /act_{id}/insights`, shaped as the Marketing API shapes them (numeric strings, `actions` and `action_values` lists).
+        self.insights: list[dict[str, Any]] = []
         #: The next n creates and updates are APPLIED and then their answer is dropped.
         self.lose_answers = 0
 
@@ -44,6 +50,22 @@ class FakeMetaWrites(FakeHTTP):
         sid = str(next(self._ids))
         self.adsets[sid] = {"id": sid, "campaign_id": campaign_id, "daily_budget": daily_budget, "status": "ACTIVE"}
         return sid
+
+    def add_ad(self, adset_id: str, status: str = "ACTIVE") -> str:
+        aid = str(next(self._ids))
+        self.ads[aid] = {"id": aid, "adset_id": adset_id, "campaign_id": self.adsets[adset_id]["campaign_id"], "status": status}
+        return aid
+
+    def add_insight(self, ad_id: str, day: str, spend: str, impressions: str = "1000", purchases: str | None = None, value: str | None = None, currency: str = "USD") -> None:
+        """One day of one ad. `purchases` and `value` None leave `actions` and `action_values` out of the row, as an ad with no reported purchase does."""
+        ad = self.ads[ad_id]
+        row: dict[str, Any] = {"ad_id": ad_id, "ad_name": "Ad " + ad_id, "adset_id": ad["adset_id"], "campaign_id": ad["campaign_id"], "account_currency": currency, "spend": spend,
+                               "impressions": impressions, "date_start": day, "date_stop": day}
+        if purchases is not None:
+            row["actions"] = [{"action_type": "omni_purchase", "7d_click": purchases}]
+        if value is not None:
+            row["action_values"] = [{"action_type": "omni_purchase", "7d_click": value}]
+        self.insights.append(row)
 
     def effective_status(self, object_id: str) -> str:
         obj = self.adsets.get(object_id) or self.campaigns.get(object_id) or self.ads.get(object_id)
@@ -85,7 +107,12 @@ class FakeMetaWrites(FakeHTTP):
             return self._create_campaign(m.group(1), form)
         if m and seen.method == "GET":
             return self._list_campaigns(m.group(1), seen)
+        m = re.fullmatch(r"/act_(\w+)/insights", path)
+        if m and seen.method == "GET":
+            return self._list_insights(seen)
         m = re.fullmatch(r"/(\w+)", path)
+        if m and seen.method == "GET":
+            return self._read(m.group(1), seen)
         if m and seen.method == "POST":
             return self._update(m.group(1), form)
         return self._error(100, "Unsupported request")
@@ -125,6 +152,38 @@ class FakeMetaWrites(FakeHTTP):
             else:
                 return self._error(100, "Invalid parameter: %s" % field)
         return 200, {}, {"success": True}
+
+    def _read(self, oid: str, seen: Seen) -> Answer:
+        obj = self.campaigns.get(oid) or self.adsets.get(oid) or self.ads.get(oid)
+        if obj is None:
+            return self._error(100, "Unsupported get request. Object with ID '%s' does not exist." % oid)
+        out: dict[str, Any] = {"id": oid}
+        for f in [f for f in (seen.query.get("fields") or "id").split(",") if f]:
+            if f == "effective_status":
+                out[f] = self.effective_status(oid)
+            elif f in ("daily_budget", "spend_cap") and obj.get(f) is not None:
+                out[f] = str(obj[f])  # the pages show budgets as strings of minor units
+            elif f in obj and f != "id":
+                out[f] = obj[f]
+        return 200, {}, out
+
+    def _list_insights(self, seen: Seen) -> Answer:
+        if seen.query.get("level") != "ad" or seen.query.get("time_increment") != "1":
+            return self._error(100, "this stand-in serves level=ad with time_increment=1 only")
+        try:
+            window = json.loads(seen.query.get("time_range", ""))
+            since, until = window["since"], window["until"]
+        except (ValueError, KeyError, TypeError):
+            return self._error(100, "Invalid parameter: time_range")
+        rows = [r for r in self.insights if since <= r["date_start"] <= until]
+        limit = max(1, min(int(seen.query.get("limit", "25")), 500))
+        start = int(seen.query.get("after", "0") or 0)
+        page = rows[start:start + limit]
+        end = start + len(page)
+        out: dict[str, Any] = {"data": page, "paging": {"cursors": {"before": str(start), "after": str(end)}}}
+        if end < len(rows):
+            out["paging"]["next"] = "https://graph.facebook.com/%s%s?after=%d" % (VERSION, seen.path[len(VERSION) + 1:], end)
+        return 200, {}, out
 
     def _list_campaigns(self, account: str, seen: Seen) -> Answer:
         rows = [c for c in self.campaigns.values() if c["account"] == account]

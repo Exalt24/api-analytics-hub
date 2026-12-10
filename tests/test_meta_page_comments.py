@@ -160,7 +160,7 @@ def test_each_documented_throttle_code_waits_the_named_minutes_and_is_not_applie
     with FakeMetaPage() as server:
         cid = server.add_comment(server.add_post(), "x")
         server.throttle(1, minutes=2, code=code)
-        client, slept = make(server)
+        client, slept = make(server, max_wait=600.0)
         client.hide(cid)
         assert slept == [120.0] and server.comments[cid]["is_hidden"] is True and len(server.requests) == 2
 
@@ -179,7 +179,7 @@ def test_usage_at_the_ceiling_pauses_the_next_call_for_the_named_time():
     with FakeMetaPage() as server:
         post = server.add_post()
         server.usage = (95.0, 2.0)
-        client, slept = make(server, usage_ceiling=90.0)
+        client, slept = make(server, usage_ceiling=90.0, max_wait=600.0)
         list(client.iter_posts())
         assert slept == []
         list(client.iter_comments(post))
@@ -200,6 +200,17 @@ def test_usage_below_the_ceiling_never_pauses_and_a_long_named_wait_is_handed_ba
         with pytest.raises(RateLimitedError):
             list(client.iter_comments(post))
         assert len(server.requests) == before
+
+
+def test_usage_just_under_the_ceiling_does_not_pause_and_exactly_at_it_does():
+    for level, paused in ((89.9, False), (90.0, True)):
+        with FakeMetaPage() as server:
+            post = server.add_post()
+            server.usage = (level, 2.0)
+            client, slept = make(server, usage_ceiling=90.0, max_wait=600.0)
+            list(client.iter_posts())
+            list(client.iter_comments(post))
+            assert (slept == [120.0]) is paused, level
 
 
 # ------------------------------------------------------------------------------------------- the rule layer
@@ -270,7 +281,7 @@ def test_a_second_sweep_repeats_nothing():
         second = bot.sweep()
         # the Page's own replies are in the stream now; they are left, and no write is made
         assert len([r for r in server.requests if r.method == "POST"]) == writes
-        assert second.count("REPLIED") == 0 and second.count("ALREADY_DONE") >= 1 or second.count("ADOPTED") >= 0
+        assert second.count("REPLIED") == 0 and second.count("HIDDEN") == 0 and second.count("ALREADY_DONE") == 3  # the two answered comments and the queued one
         assert len(server.created_replies) == 2
 
 
@@ -282,6 +293,8 @@ def test_a_restarted_bot_with_a_file_ledger_does_not_answer_again(tmp_path):
         again = CommentBot(client, RULES, CommentLedger(tmp_path / "l.json"), ReviewQueue(tmp_path / "q.json"))
         res = again.sweep()
         assert len(server.created_replies) == 2 and res.count("REPLIED") == 0 and res.count("QUEUED") == 0 and len(again.queue.items) == 1
+        saved = CommentLedger(tmp_path / "l.json")
+        assert saved.count(REPLY) == 2 and saved.count(HIDE) == 1  # the rows are on disk, not only rediscovered from the page
 
 
 def test_a_reply_by_an_earlier_run_with_no_ledger_is_adopted_not_repeated():
@@ -426,7 +439,8 @@ def test_a_batch_with_a_repeated_comment_hands_it_over_once_and_edits_are_ignore
         rx = MetaWebhookReceiver(APP_SECRET, VERIFY_TOKEN, lambda c: got.append(c.id))
         body = server.webhook_body(a, b, a)
         assert rx.handle(signed(server, body), body).status == 200 and got == [a, b]
-        edited = server.webhook_body(a, verb="edited")
+        fresh = server.add_comment(post, "never seen by the receiver")
+        edited = server.webhook_body(fresh, verb="edited")
         assert rx.handle(signed(server, edited), edited).status == 200 and got == [a, b]
         other = json.dumps({"object": "user", "entry": []}).encode()
         assert rx.handle(signed(server, other), other).status == 200 and got == [a, b]
@@ -494,6 +508,7 @@ def test_random_worlds_never_repeat_a_reply_or_touch_a_comment_the_rules_leave(s
         bot = CommentBot(client, RULES, CommentLedger(ledger_path), ReviewQueue())
         rx = MetaWebhookReceiver(APP_SECRET, VERIFY_TOKEN, lambda c: bot.process(c))
         original = {cid: dict(server.comments[cid]) for cid in ids}
+        preexisting = {cid: len(server.replies_by_page(cid)) for cid in ids}  # the world seeds some Page-written comments under others
         decided = {cid: decide(client.get_comment(cid), RULES, PAGE_ID).action for cid in ids}
         for _ in range(rng.randint(3, 8)):
             for _ in range(rng.randint(0, 3)):
@@ -520,14 +535,56 @@ def test_random_worlds_never_repeat_a_reply_or_touch_a_comment_the_rules_leave(s
         for _ in range(3):  # quiet sweeps settle whatever a throttle deferred
             bot.sweep(posts)
         for cid in ids:
-            mine = server.replies_by_page(cid)
+            mine = [r for r in server.created_replies if server.comments[r]["parent"] == cid]  # replies this bot made, not comments seeded by the world
             assert len(mine) <= 1, "comment %s was answered %d times" % (cid, len(mine))
+            assert not (mine and preexisting[cid]), "comment %s already had a reply from the Page and was answered again" % cid
             if decided[cid] in (LEAVE, REVIEW):
-                assert mine == [] or original[cid]["from_id"] == PAGE_ID or cid in bot.queue.items, "a %s comment was answered" % decided[cid]
+                assert mine == [], "a %s comment was answered" % decided[cid]
                 assert server.comments[cid]["is_hidden"] == original[cid]["is_hidden"], "a %s comment was hidden" % decided[cid]
             if decided[cid] == REPLY:
-                assert len(mine) == 1 or cid in bot.queue.items, "a reply-intent comment was never answered and was not queued"
+                assert len(mine) == 1 or preexisting[cid] or cid in bot.queue.items, "a reply-intent comment was never answered and was not queued: ledger %r, comment %r" % (bot.ledger.get(cid, REPLY), original[cid])
                 assert server.comments[cid]["is_hidden"] is False
             if decided[cid] == HIDE:
                 assert server.comments[cid]["is_hidden"] is True and mine == []
         assert len(bot.queue.items) == len(set(bot.queue.items))
+
+
+def test_a_receiver_with_an_empty_app_secret_verifies_nothing_even_a_signature_made_with_an_empty_key_empty_secret():
+    with FakeMetaPage() as server:
+        cid = server.add_comment(server.add_post(), "x")
+        got: list[PageComment] = []
+        rx = MetaWebhookReceiver("", VERIFY_TOKEN, got.append)
+        body = server.webhook_body(cid)
+        assert rx.handle({"X-Hub-Signature-256": sign("", body)}, body).status == 401 and got == []
+
+
+def test_the_client_never_shows_its_token_in_its_repr_never_shows_the_token():
+    client = MetaPageClient("secret-page-token-123", "555")
+    assert "secret-page-token-123" not in repr(client) and "555" in repr(client)
+    client.close()
+
+
+def test_a_reply_throttled_at_the_post_releases_its_claim_and_is_answered_once_later_throttled_reply_keeps_claim():
+    with FakeMetaPage() as server:
+        post, ids = world(server)
+        client, _ = make(server, max_wait=1.0)
+        bot = CommentBot(client, RULES)
+        comment = client.get_comment(ids["price"])
+        real_own_reply = client.own_reply
+        client.own_reply = lambda cid: None  # type: ignore[method-assign]
+        server.throttle(1, minutes=30)  # the next request is the POST of the reply
+        first = bot.process(comment)
+        assert first.status == "DEFERRED" and bot.ledger.get(ids["price"], REPLY) is None and server.replies_by_page(ids["price"]) == []
+        client.own_reply = real_own_reply  # type: ignore[method-assign]
+        assert bot.process(comment).status == "REPLIED" and len(server.replies_by_page(ids["price"])) == 1
+
+
+def test_a_persons_answer_that_failed_leaves_the_comment_open_in_the_queue_failed_review_stays_open():
+    with FakeMetaPage() as server:
+        post, ids = world(server)
+        client, _ = make(server)
+        bot = CommentBot(client, RULES)
+        bot.sweep([post])
+        server.deny_hide.add(ids["refund"])
+        out = bot.apply_review(ids["refund"], "hide")
+        assert out.status == "FAILED" and bot.queue.items[ids["refund"]]["status"] == "open"

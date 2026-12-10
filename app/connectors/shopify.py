@@ -270,6 +270,11 @@ class ShopifyConnector(Connector):
 
     # ------------------------------------------------------------------ public
 
+    async def graphql(self, query: str, variables: Mapping[str, Any] | None = None) -> dict:
+        """One paced, error-classified query for a reader of another part of the Admin API (customer profiles, disputes): the same bucket tracking and error taxonomy as `fetch`, the data block returned."""
+        data, _ = await self._graphql(query, variables)
+        return data
+
     async def verify(self) -> str:
         data, _ = await self._graphql(SHOP_QUERY)
         shop = data.get("shop") or {}

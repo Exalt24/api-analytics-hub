@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import time
+from fractions import Fraction
 from typing import Any, Callable, Iterator
 
 import httpx
@@ -61,11 +62,13 @@ def scaled_budget(current: int, percent: float, *, ceiling: int, max_step: float
     """
     if current <= 0:
         raise GuardRefused("the current budget must be above zero")
-    if percent < 0 or max_step < 0 or percent > max_step + 1e-12:
+    # Exact arithmetic: 100 raised by 15 percent in floats is 114.99999999999999, which rounds DOWN to 114, a unit short of the 115 the step asks for.
+    step, limit = Fraction(str(percent)), Fraction(str(max_step))
+    if step < 0 or limit < 0 or step > limit:
         raise GuardRefused("a step of %.1f percent is more than the %.1f percent allowed in one move" % (percent * 100, max_step * 100))
     if ceiling < current:
         raise GuardRefused("the ceiling %d is below the current budget %d" % (ceiling, current))
-    return min(int(current * (1 + percent)), ceiling)
+    return min(int(current * (1 + step)), ceiling)
 
 
 class MetaAdsWriter:
@@ -127,11 +130,10 @@ class MetaAdsWriter:
             raise ApiError(200, ["the update of %s was not confirmed (no success: true)" % object_id])
 
     # -- reads
-    def iter_campaigns(self, account_id: str) -> Iterator[dict[str, Any]]:
-        params: dict[str, Any] = {"fields": "id,name,status,effective_status,spend_cap", "limit": 100}
+    def _paged_get(self, path: str, params: dict[str, Any]) -> Iterator[dict[str, Any]]:
         seen: set[str] = set()
         for _ in range(MAX_PAGES):
-            body = self._call("GET", "/act_%s/campaigns" % account_id, params=params)
+            body = self._call("GET", path, params=params)
             yield from body.get("data") or []
             paging = body.get("paging") if isinstance(body.get("paging"), dict) else {}
             after = (paging.get("cursors") or {}).get("after") if paging.get("next") else None
@@ -139,7 +141,20 @@ class MetaAdsWriter:
                 return
             seen.add(after)
             params = {**params, "after": after}
-        raise ApiError(200, ["the campaign listing never ended after %d pages" % MAX_PAGES])
+        raise ApiError(200, ["%s never ended after %d pages" % (path, MAX_PAGES)])
+
+    def iter_campaigns(self, account_id: str) -> Iterator[dict[str, Any]]:
+        yield from self._paged_get("/act_%s/campaigns" % account_id, {"fields": "id,name,status,effective_status,spend_cap", "limit": 100})
+
+    def iter_ad_insights(self, account_id: str, since: str, until: str) -> Iterator[dict[str, Any]]:
+        """One row per ad per day (`level=ad`, `time_increment=1`) for the window `since` to `until` (YYYY-MM-DD), purchases in the one attribution window the read connector uses."""
+        yield from self._paged_get("/act_%s/insights" % account_id, {
+            "level": "ad", "time_increment": 1, "time_range": json.dumps({"since": since, "until": until}), "limit": 500,
+            "fields": "ad_id,ad_name,adset_id,campaign_id,account_currency,spend,impressions,actions,action_values", "action_attribution_windows": json.dumps(["7d_click"])})
+
+    def read_object(self, object_id: str, fields: str) -> dict[str, Any]:
+        """GET /{id}?fields=: the current value of an ad, ad set or campaign (a budget or an effective status), read just before a write acts on it."""
+        return self._call("GET", "/%s" % object_id, params={"fields": fields})
 
     def find_campaign(self, account_id: str, name: str) -> dict[str, Any] | None:
         for campaign in self.iter_campaigns(account_id):

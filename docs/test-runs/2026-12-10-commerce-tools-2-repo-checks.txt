@@ -1,0 +1,49 @@
+Repo fast checks after the Page comment, ad ranking, Shopify profile, Dropbox and Google Docs code, run 2026-12-10 on Windows: the secret scan, the doc link check (the new sources sections and run records), the registry, the mutation harness, every orchestration test (the shared request loop gained an error_summary reader), the Shopify connector tests (it gained a public graphql method) and the earlier commerce tool tests.
+Command: python -m pytest tests/test_no_secrets_in_repo.py tests/test_doc_links.py tests/test_registry.py tests/test_mutation_harness.py tests/test_orch_*.py tests/test_klaviyo_client.py tests/test_clickup_client.py tests/test_track17_client.py tests/test_ship_flow.py tests/test_meta_connector.py tests/test_meta_creatives.py tests/test_shopify_connector.py tests/test_shopify_oauth.py tests/test_shopify_seed.py tests/test_shopify_webhooks.py -q
+
+C:\Projects\Professional\Projects\Apps\api-analytics-hub\.venv\Lib\site-packages\pytest_asyncio\plugin.py:300: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the "fixture" caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+..............................................                           [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\anyio\pytest_plugin.py:14
+  C:\Projects\Professional\Projects\Apps\api-analytics-hub\.venv\Lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2278 passed, 1 warning in 205.85s (0:03:25)

@@ -1,0 +1,13 @@
+Shopify customer profiles and disputes, read from the live development store
+run on 2026-12-10 02:18 UTC, python 3.13.14, Admin API 2026-07, read only (three kinds of GraphQL read, no write)
+
+shop reachable: yes
+
+REAL STORE: customers read 13 (limit 100), of which 1 have at least one order
+REAL STORE: orders read across them 1, refunded orders 0, refunded total 0 minor units
+REAL STORE: orders whose risk summary says investigate or cancel 0
+REAL STORE: flags {'LOW': 13}
+REAL STORE: disputes read through the top level `disputes` query: 0 (an empty list: the real API accepted the query and the scope, and this development store has none to return; whether it holds a Payments account could not be read, see the next line)
+REAL STORE: shopifyPaymentsAccount.disputes was refused: AuthRevoked (Access denied for shopifyPaymentsAccount field. Required access: the `read_shopify_payments` or the `read_shopify_payments_accounts` access scope.)
+
+NOT RUN ON THE REAL STORE: a dispute that exists, a chargeback, an order Shopify recommends cancelling, the join of a dispute to a customer. Those ran on the stand-in only (tests/test_shopify_risk.py).

@@ -249,3 +249,10 @@ def test_seeded_random_worlds_never_make_two_campaigns_of_one_name_whatever_faul
             made = [c["name"] for c in server.campaigns.values()]
             assert len(made) == len(set(made)), "a campaign name was made twice (seed %d): %s" % (seed, made)
             assert all(c["status"] == "PAUSED" and c["spend_cap"] == 100000 for c in server.campaigns.values())
+
+
+def test_a_budget_step_is_exact_in_integers_not_a_float_a_unit_short():
+    assert scaled_budget(100, 0.15, ceiling=1000) == 115  # 100 * 1.15 is 114.99999999999999 in floats
+    for current in range(1, 1500):
+        for percent in (1, 5, 7, 10, 15, 20):
+            assert scaled_budget(current, percent / 100, ceiling=10 ** 9) == current * (100 + percent) // 100

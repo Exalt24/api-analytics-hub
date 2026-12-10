@@ -1,0 +1,206 @@
+Mutation control of the Meta Page comment, ad ranking, Shopify profile, Dropbox and Google Docs code, run 2026-12-10 on Windows (Python 3.13).
+The harness tests/mutation_check_commerce_tools.py holds the whole list (236 guards; 88 of them are the earlier run's Klaviyo, ClickUp, 17TRACK, Meta write and order flow guards, recorded in 2026-12-10-commerce-tools-mutation.txt). This record ran 158 guards: the 148 new ones plus 10 earlier Meta write and request loop guards that the new code touches and that were run again.
+It runs in chunks because one run takes longer than the 10 minute limit of a single command; each chunk edits source in place, restores it, and ends by running the suite green again. Each section below is one chunk.
+Earlier passes of this run found survivors that were tightened before this record: a restarted bot's ledger rows never being read back from disk, a throttled reply keeping its claim, a failed review leaving the queue, an edit event read as a new comment, an ad exactly as old as the window, unreported purchase days, an unread ad status, the day in an audit key, reasons named twice, an order shared by two customers, orders in two currencies; and one equivalent mutant removed (a replace of 0x7F that json.dumps already does). Guards killed by a different test than the one named had their expected names widened where the other test was the stronger catch.
+
+=== page comments ===
+Command: python tests/mutation_check_commerce_tools.py --match "page:"
+baseline: green
+[ok]   page: the token is not sent on a read: went red in the expected test (test_the_feed_and_the_comments_are_read_to_the_last_page)
+[ok]   page: the token is not sent on a write: went red in the expected test (test_a_reply_is_posted_under_the_comment_with_a_message_and_)
+[ok]   page: the token is in the repr: went red in the expected test (test_the_client_never_shows_its_token_in_its_repr_never_show)
+[ok]   page: the throttle codes are not recognised: went red in the expected test (test_each_documented_throttle_code_waits_the_named_minutes_a)
+[ok]   page: the named wait is ignored: went red in the expected test (test_each_documented_throttle_code_waits_the_named_minutes_a)
+[ok]   page: usage at the ceiling does not pause: went red in the expected test (test_usage_at_the_ceiling_pauses_the_next_call_for_the_named)
+[ok]   page: usage just under the ceiling pauses: went red in the expected test (test_usage_just_under_the_ceiling_does_not_pause_and_exactly)
+[ok]   page: a long wait is slept instead of handed back: went red in the expected test (test_usage_below_the_ceiling_never_pauses_and_a_long_named_w)
+[ok]   page: a permissions error is not an auth error: went red in the expected test (test_a_permissions_error_is_an_auth_error_with_the_vendors_m)
+[ok]   page: paging stops at the first page: went red in the expected test (test_the_feed_and_the_comments_are_read_to_the_last_page)
+[ok]   page: stream is not asked for: went red in the expected test (test_stream_reaches_the_replies_and_toplevel_does_not)
+[ok]   page: a hide without success is accepted: went red in the expected test (test_hide_and_unhide_send_is_hidden_and_need_success_true)
+[ok]   page: a delete without success is accepted: went red in the expected test (test_delete_removes_the_comment_and_needs_success_true)
+[ok]   page: a resent delete that finds it gone is an error: went red in the expected test (test_a_delete_whose_answer_was_lost_is_settled_by_reading_th)
+[ok]   page: a delete that failed on a live comment is masked: went red in the expected test (test_a_delete_of_a_comment_that_exists_but_answered_100_is_s)
+[ok]   page: a zero width character no longer hides a word: went red in the expected test (test_a_zero_width_character_inside_a_word_does_not_hide_it_f)
+[ok]   page: a keyword matches inside a word: went red in the expected test (test_the_rule_layer_decides_reply_hide_review_or_leave[price)
+[ok]   page: the Page's own comment is judged: went red in the expected test (test_the_rule_layer_decides_reply_hide_review_or_leave[how m)
+[ok]   page: an already hidden comment is judged: went red in the expected test (test_the_rule_layer_decides_reply_hide_review_or_leave[click)
+[ok]   page: a hide rule beats a review topic: went red in the expected test (test_the_rule_layer_decides_reply_hide_review_or_leave[My la)
+[ok]   page: two intents are answered by the first: went red in the expected test (test_the_rule_layer_decides_reply_hide_review_or_leave[price)
+[ok]   page: an intent in a reply thread is answered: went red in the expected test (test_the_rule_layer_decides_reply_hide_review_or_leave[how m)
+[ok]   page: a question no rule covers is left: went red in the expected test (test_the_rule_layer_decides_reply_hide_review_or_leave[Is it)
+[ok]   page: links are hidden even when the rule is off: went red in the expected test (test_a_hide_rule_off_for_links_lets_a_link_through)
+[ok]   page: a comment can be taken twice: went red in the expected test (test_a_failed_hide_is_recorded_and_not_retried_by_the_next_s)
+[ok]   page: the ledger is not saved: went red in the expected test (test_a_restarted_bot_with_a_file_ledger_does_not_answer_agai)
+[ok]   page: the review queue takes a comment twice: went red in the expected test (test_a_second_sweep_repeats_nothing)
+[ok]   page: a dry run replies: went red in the expected test (test_a_dry_run_changes_nothing_and_names_what_it_would_do)
+[ok]   page: a reply already there is not adopted: went red in the expected test (test_a_reply_by_an_earlier_run_with_no_ledger_is_adopted_not)
+[ok]   page: an earlier attempt with no visible reply is resent: went red in the expected test (test_a_reply_that_never_arrived_is_not_resent_and_goes_to_a_)
+[ok]   page: a lost answer is not checked by reading: went red in the expected test (test_a_reply_whose_answer_was_lost_is_found_and_not_posted_t)
+[ok]   page: a throttled reply keeps its claim: went red in the expected test (test_a_reply_throttled_at_the_post_releases_its_claim_and_is)
+[ok]   page: an answered comment is answered again: went red in the expected test (test_a_second_sweep_repeats_nothing)
+[ok]   page: a failed hide is retried forever: went red in the expected test (test_a_failed_hide_is_recorded_and_not_retried_by_the_next_s)
+[ok]   page: a decided review stays open when it failed: went red in the expected test (test_a_persons_answer_that_failed_leaves_the_comment_open_in)
+[ok]   page: a rate limit does not end the sweep: went red in the expected test (test_a_throttled_reply_releases_its_claim_and_the_next_sweep)
+[ok]   page: the webhook signature is not checked: went red in the expected test (test_the_signature_is_checked_over_the_raw_bytes_before_the_)
+[ok]   page: an empty app secret verifies: went red in the expected test (test_a_receiver_with_an_empty_app_secret_verifies_nothing_ev)
+[ok]   page: the verification token is not checked: went red in the expected test (test_the_verification_request_echoes_the_challenge_only_for_)
+[ok]   page: a repeated comment is handled again: went red in the expected test (test_a_new_comment_notification_reaches_the_handler_once_wit)
+[ok]   page: a failed handler keeps its claim: went red in the expected test (test_a_handler_that_fails_gets_the_batch_again_and_only_the_)
+[ok]   page: a failed handler is acknowledged: went red in the expected test (test_a_handler_that_fails_gets_the_batch_again_and_only_the_)
+[ok]   page: an edit is read as a new comment: went red in the expected test (test_a_batch_with_a_repeated_comment_hands_it_over_once_and_)
+source restored, suite green again
+mutants run 43: killed 43, survived 0, killed by the wrong test 0, hung 0
+mutation control: PASS
+
+=== ad ranking ===
+Command: python tests/mutation_check_commerce_tools.py --match "rank:"
+baseline: green
+[ok]   rank: dead at the spend, not over it: went red in the expected test (test_dead_is_spend_over_the_threshold_in_the_last_n_days_wit)
+[ok]   rank: a purchase in the window does not save an ad: went red in the expected test (test_a_low_spend_ad_with_a_huge_roas_is_learning_and_never_r)
+[ok]   rank: a missing purchase list is zero purchases: went red in the expected test (test_an_ad_younger_than_the_window_is_not_dead_and_a_missing)
+[ok]   rank: a young ad can be dead: went red in the expected test (test_an_ad_younger_than_the_window_is_not_dead_and_a_missing)
+[ok]   rank: the window is one day too long: went red in the expected test (test_one_unit_under_the_dead_spend_is_not_dead)
+[ok]   rank: an ad exactly as old as the window is young: went red in the expected test (test_an_ad_whose_first_day_is_the_first_day_of_the_window_is)
+[ok]   rank: spend at the minimum is learning: went red in the expected test (test_each_edge_of_the_evidence_rule_is_exact[10000-20-5000-W)
+[ok]   rank: purchases at the minimum are learning: went red in the expected test (test_each_edge_of_the_evidence_rule_is_exact[20000-5-5000-WI)
+[ok]   rank: impressions at the minimum are learning: went red in the expected test (test_each_edge_of_the_evidence_rule_is_exact[20000-5-1000-WI)
+[ok]   rank: unreported purchases are ignored: went red in the expected test (test_an_ad_with_a_spend_day_that_reports_no_purchase_list_is)
+[ok]   rank: a winner needs more than the bar: went red in the expected test (test_the_winner_bar_is_roas_at_or_above_the_percent_in_integ)
+[ok]   rank: a learning ad is ranked: went red in the expected test (test_random_worlds_obey_the_ranking_rules_and_scaling_every_)
+[ok]   rank: ties are broken by id before spend: went red in the expected test (test_ranking_is_by_roas_then_spend_then_id_and_is_stable)
+[ok]   rank: ROAS in basis points is off by a hundred: went red in the expected test (test_roas_is_shown_in_basis_points_by_integer_division)
+[ok]   rank: two rows for one day are summed: went red in the expected test (test_two_currencies_or_two_rows_for_one_day_are_refused)
+[ok]   rank: two currencies are summed: went red in the expected test (test_two_currencies_or_two_rows_for_one_day_are_refused)
+[ok]   rank: a paused dead ad is planned for a pause: went red in the expected test (test_a_dead_ad_that_is_already_paused_is_not_planned_again_a)
+[ok]   rank: an unread status plans a pause: went red in the expected test (test_a_dead_ad_whose_status_was_not_read_gets_a_note_and_no_)
+[ok]   rank: a budget at the ceiling is stepped: went red in the expected test (test_the_step_is_exact_in_integers_and_never_above_the_ceili)
+[ok]   rank: a settled key is applied again: went red in the expected test (test_a_second_apply_of_the_same_plan_writes_nothing)
+[ok]   rank: an ad already in place is not settled: went red in the expected test (test_an_ad_found_paused_is_settled_in_the_audit_and_a_second)
+[ok]   rank: an ad paused by hand is paused again: went red in the expected test (test_an_ad_paused_by_hand_after_the_plan_is_recorded_already)
+[ok]   rank: a budget that moved is stepped anyway: went red in the expected test (test_a_budget_that_moved_since_the_plan_is_left_alone_and_re)
+[ok]   rank: a budget already at the target is stepped again: went red in the expected test (test_a_step_whose_answer_was_lost_is_settled_by_reading_the_)
+[ok]   rank: a throttle does not stop the run: went red in the expected test (test_a_throttle_stops_the_run_and_the_next_apply_finishes_it)
+[ok]   rank: an unknown outcome is called applied: went red in the expected test (test_a_step_whose_answer_was_lost_is_settled_by_reading_the_)
+[ok]   rank: the audit file is not written: went red in the expected test (test_an_audit_file_carries_the_settled_keys_across_a_restart)
+[ok]   rank: the key does not hold the day: went red in the expected test (test_the_next_day_is_a_new_key_and_steps_again_but_the_same_)
+source restored, suite green again
+mutants run 28: killed 28, survived 0, killed by the wrong test 0, hung 0
+mutation control: PASS
+
+=== Shopify profiles ===
+Command: python tests/mutation_check_commerce_tools.py --match "risk:"
+baseline: green
+[ok]   risk: any dispute is a chargeback: went red in the expected test (test_a_profile_holds_exact_minor_units_counts_and_the_disput)
+[ok]   risk: every dispute is open: went red in the expected test (test_a_resolved_dispute_is_not_open_and_a_chargeback_is_coun)
+[ok]   risk: a chargeback is only a review: went red in the expected test (test_the_risk_flag_from_a_dispute[CHARGEBACK-HIGH])
+[ok]   risk: a cancel recommendation is only a review: went red in the expected test (test_the_risk_flag_from_orders[orders7-HIGH])
+[ok]   risk: an inquiry is flagged when a chargeback exists: went red in the expected test (test_a_chargeback_gives_one_reason_and_an_inquiry_gives_its_)
+[ok]   risk: an investigate order is counted with the cancel ones: went red in the expected test (test_a_cancel_recommendation_and_an_investigate_one_are_name)
+[ok]   risk: the refund rate flags only above the percent: went red in the expected test (test_the_risk_flag_from_orders[orders4-REVIEW])
+[ok]   risk: the rate needs one order more: went red in the expected test (test_the_risk_flag_from_orders[orders2-REVIEW])
+[ok]   risk: a higher flag can be lowered: went red in the expected test (test_random_worlds_match_an_independent_recount_conserve_dis)
+[ok]   risk: every order counts as refunded: went red in the expected test (test_a_profile_holds_exact_minor_units_counts_and_the_disput)
+[ok]   risk: only cancel is risky: went red in the expected test (test_a_profile_holds_exact_minor_units_counts_and_the_disput)
+[ok]   risk: a negative amount is accepted: went red in the expected test (test_a_bad_token_is_auth_expired_and_a_malformed_dispute_is_)
+[ok]   risk: a cursor that does not advance is followed: went red in the expected test (test_a_cursor_that_does_not_advance_is_refused_not_looped)
+[ok]   risk: reading stops at the first page: went red in the expected test (test_a_limit_stops_the_read_and_the_search_query_is_passed_o)
+[ok]   risk: a throttle is retried forever: went red in the expected test (test_a_throttle_is_retried_with_a_wait_and_given_up_after_th)
+[ok]   risk: a throttle is not waited for: went red in the expected test (test_a_throttle_is_retried_with_a_wait_and_given_up_after_th)
+[ok]   risk: a dispute is attributed twice: went red in the expected test (test_an_order_listed_under_two_customers_gives_its_dispute_t)
+[ok]   risk: unattributed disputes are dropped: went red in the expected test (test_every_dispute_is_attributed_once_or_listed_as_unattribu)
+[ok]   risk: the limit is ignored: went red in the expected test (test_a_limit_stops_the_read_and_the_search_query_is_passed_o)
+[ok]   risk: a cut order list is not marked: went red in the expected test (test_an_old_order_beyond_the_fifty_newest_leaves_its_dispute)
+[ok]   risk: orders in two currencies are summed: went red in the expected test (test_an_order_in_another_currency_than_the_customers_total_i)
+[ok]   risk: the customer query asks for the email: went red in the expected test (test_no_personal_field_is_ever_asked_for)
+source restored, suite green again
+mutants run 22: killed 22, survived 0, killed by the wrong test 0, hung 0
+mutation control: PASS
+
+=== Dropbox ===
+Command: python tests/mutation_check_commerce_tools.py --match "dropbox:"
+baseline: green
+[ok]   dropbox: the token is not sent: went red in the expected test (test_a_small_file_goes_in_one_request_with_the_argument_in_t)
+[ok]   dropbox: the argument header carries raw characters: went red in the expected test (test_the_argument_header_is_ascii_compact_json_with_the_dele)
+[ok]   dropbox: the hash block is 8 MiB: went red in the expected test (test_the_empty_file_hashes_as_the_page_says_and_each_block_e)
+[ok]   dropbox: an exact block adds an empty block: went red in the expected test (test_the_empty_file_hashes_as_the_page_says_and_each_block_e)
+[ok]   dropbox: the last partial block is dropped: went red in the expected test (test_the_empty_file_hashes_as_the_page_says_and_each_block_e)
+[ok]   dropbox: a file at the limit goes in a session: went red in the expected test (test_every_size_around_the_edges_arrives_whole_whichever_pat)
+[ok]   dropbox: the session is closed at the start: went red in the expected test (test_a_session_sends_start_then_appends_at_each_offset_and_t)
+[ok]   dropbox: the offset after the start is zero: went red in the expected test (test_every_size_around_the_edges_arrives_whole_whichever_pat)
+[ok]   dropbox: the last chunk is appended, not finished: went red in the expected test (test_a_session_sends_start_then_appends_at_each_offset_and_t)
+[ok]   dropbox: an append is tried once: went red in the expected test (test_an_append_whose_answer_was_lost_is_not_appended_twice)
+[ok]   dropbox: a landed append is appended again: went red in the expected test (test_an_append_whose_answer_was_lost_is_not_appended_twice)
+[ok]   dropbox: a part landed append restarts from the offset: went red in the expected test (test_an_append_that_landed_only_in_part_is_continued_from_th)
+[ok]   dropbox: a lost single upload does not look for the file: went red in the expected test (test_a_single_upload_whose_answer_was_lost_is_found_by_its_h)
+[ok]   dropbox: a different file at the path is accepted: went red in the expected test (test_a_lost_answer_with_a_different_file_now_at_the_path_is_)
+[ok]   dropbox: a lost finish does not look for the file: went red in the expected test (test_a_finish_whose_answer_was_lost_is_found_by_hash_and_a_f)
+[ok]   dropbox: a different hash is accepted: went red in the expected test (test_a_stored_file_whose_hash_is_not_the_one_sent_is_refused)
+[ok]   dropbox: a wrong size is accepted: went red in the expected test (test_without_a_hash_the_size_is_compared_and_said_so_and_a_w)
+[ok]   dropbox: autorename is not sent: went red in the expected test (test_autorename_makes_a_second_file_and_overwrite_replaces)
+[ok]   dropbox: an existing link is not reused: went red in the expected test (test_a_link_for_a_missing_file_is_a_typed_conflict_and_a_409)
+[ok]   dropbox: the link lookup is not direct: went red in the expected test (test_a_link_is_made_for_a_file_and_an_existing_one_is_reused)
+[ok]   dropbox: a folder listing stops at the first page: went red in the expected test (test_a_folder_is_listed_to_the_last_page_with_the_cursor_of_)
+[ok]   dropbox: a folder cursor that does not advance is followed: went red in the expected test (test_a_folder_cursor_that_does_not_advance_is_refused_not_lo)
+[ok]   dropbox: the folder limit is not checked: went red in the expected test (test_a_folder_is_listed_to_the_last_page_with_the_cursor_of_)
+[ok]   dropbox: a reset cursor is passed on: went red in the expected test (test_the_cursor_returns_only_what_changed_since_including_a_)
+[ok]   dropbox: the watcher commits without being told: went red in the expected test (test_a_watcher_moves_its_cursor_only_when_the_work_is_commit)
+[ok]   dropbox: a conflict is not typed: went red in the expected test (test_add_never_overwrites_and_the_conflict_is_typed_and_not_)
+[ok]   dropbox: the conflict tag is the whole summary: went red in the expected test (test_add_never_overwrites_and_the_conflict_is_typed_and_not_)
+[ok]   dropbox: the error summary is not read: went red in the expected test (test_add_never_overwrites_and_the_conflict_is_typed_and_not_)
+[ok]   dropbox: the challenge headers are dropped: went red in the expected test (test_the_challenge_is_echoed_with_the_two_safe_headers)
+[ok]   dropbox: a challenge without a value is echoed: went red in the expected test (test_the_challenge_is_echoed_with_the_two_safe_headers)
+[ok]   dropbox: the webhook signature is not checked: went red in the expected test (test_the_signature_is_checked_over_the_raw_bytes_before_the_)
+[ok]   dropbox: an account named twice is handled twice: went red in the expected test (test_each_distinct_account_is_one_piece_of_work_and_a_failin)
+[ok]   dropbox: a failed handler is acknowledged: went red in the expected test (test_each_distinct_account_is_one_piece_of_work_and_a_failin)
+source restored, suite green again
+mutants run 33: killed 33, survived 0, killed by the wrong test 0, hung 0
+mutation control: PASS
+
+=== Google Docs and the budget step ===
+Command: python tests/mutation_check_commerce_tools.py --match "docs:,meta: a step,meta: no ceiling,meta: a scaled,meta: the step guard,meta: a ceiling,meta: a scale"
+baseline: green
+[ok]   meta: no ceiling on a scaled budget: went red in the expected test (test_scaled_budget_examples)
+[ok]   meta: a scaled budget rounds up: went red in the expected test (test_scaled_budget_examples)
+[ok]   meta: the step guard is removed: went red in the expected test (test_scaled_budget_examples)
+[ok]   meta: a step is computed in floats: went red in the expected test (test_a_budget_step_is_exact_in_integers_not_a_float_a_unit_s)
+[ok]   meta: a ceiling below the budget is accepted: went red in the expected test (test_scaled_budget_examples)
+[ok]   meta: a scale that changes nothing still writes: went red in the expected test (test_scale_adset_budget_writes_the_new_amount_and_writes_not)
+[ok]   docs: an index counts characters, not UTF-16 units: went red in the expected test (test_the_length_is_in_utf16_code_units)
+[ok]   docs: the text goes in after the final newline: went red in the expected test (test_an_empty_document_gets_one_insert_at_index_1_and_styles)
+[ok]   docs: a half written paragraph is not closed: went red in the expected test (test_a_half_written_last_paragraph_is_closed_before_the_next)
+[ok]   docs: a style range is one unit short: went red in the expected test (test_an_empty_document_gets_one_insert_at_index_1_and_styles)
+[ok]   docs: the trailing paragraph keeps the heading style: went red in the expected test (test_append_then_read_back_gives_the_paragraphs_with_their_s)
+[ok]   docs: every block is normal text: went red in the expected test (test_an_empty_document_gets_one_insert_at_index_1_and_styles)
+[ok]   docs: inserts go lowest first: went red in the expected test (test_several_inserts_go_highest_first_so_each_index_is_the_o)
+[ok]   docs: two inserts at one index swap: went red in the expected test (test_two_inserts_at_one_index_keep_the_order_given)
+[ok]   docs: the write is not guarded by the revision: went red in the expected test (test_insert_many_writes_the_original_positions_on_a_real_doc)
+[ok]   docs: a lost answer is not settled by reading: went red in the expected test (test_a_lost_answer_is_settled_by_reading_and_the_text_is_not)
+[ok]   docs: a refused write on an unchanged document is retried: went red in the expected test (test_a_refused_write_on_an_unchanged_document_is_raised_not_)
+[ok]   docs: the attempts are not bounded: went red in the expected test (test_a_document_that_keeps_changing_is_a_typed_conflict_not_)
+[ok]   docs: the export is not checked to be a PDF: went red in the expected test (test_the_pdf_export_asks_for_application_pdf_and_checks_the_)
+[ok]   docs: the export size is not checked: went red in the expected test (test_an_export_over_the_limit_is_a_typed_error_by_status_or_)
+[ok]   docs: every export refusal is a size error: went red in the expected test (test_an_export_over_the_limit_is_a_typed_error_by_status_or_)
+[ok]   docs: a trash that did not take is reported as done: went red in the expected test (test_trash_moves_the_file_and_reads_trashed_back)
+[ok]   docs: the trash request sends false: went red in the expected test (test_trash_moves_the_file_and_reads_trashed_back)
+[ok]   docs: the export asks for another format: went red in the expected test (test_the_pdf_export_asks_for_application_pdf_and_checks_the_)
+[ok]   docs: a block may hold a newline: went red in the expected test (test_a_block_that_is_empty_or_holds_a_newline_is_refused_bef)
+[ok]   docs: a heading level of 9 is sent: went red in the expected test (test_a_heading_level_outside_1_to_6_and_an_empty_list_are_re)
+[ok]   docs: a document with no title is created: went red in the expected test (test_create_needs_a_title_and_a_lost_answer_is_not_guessed_a)
+source restored, suite green again
+mutants run 27: killed 27, survived 0, killed by the wrong test 0, hung 0
+mutation control: PASS
+
+=== shared request loop ===
+Command: python tests/mutation_check_commerce_tools.py --match "http:,error summary"
+baseline: green
+[ok]   http: a named wait is ignored: went red in the expected test (test_a_429_waits_until_the_reset_the_vendor_names)
+[ok]   http: Klaviyo detail and title are not read: went red in the expected test (test_a_wrong_key_is_an_auth_error_and_is_not_retried)
+[ok]   http: ClickUp err is not read: went red in the expected test (test_the_token_is_sent_as_it_is_and_a_bearer_word_is_refused)
+[ok]   http: a Graph error message is not read: went red in the expected test (test_a_bad_token_is_an_auth_error_and_an_invalid_parameter_c)
+[ok]   dropbox: the error summary is not read: went red in the expected test (test_add_never_overwrites_and_the_conflict_is_typed_and_not_)
+source restored, suite green again
+mutants run 5: killed 5, survived 0, killed by the wrong test 0, hung 0
+mutation control: PASS
+
+TOTAL across the chunks: 158 guards run, 158 killed, 0 not killed.

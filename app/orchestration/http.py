@@ -44,6 +44,8 @@ def error_messages(response: httpx.Response) -> list[str]:
             return [body["message"]]
         if isinstance(body.get("err"), str):  # ClickUp: {"err": "...", "ECODE": "..."}
             return [body["err"]]
+        if isinstance(body.get("error_summary"), str):  # Dropbox: {"error_summary": "path/not_found/..", "error": {".tag": ...}}
+            return [body["error_summary"]]
         graph = body.get("error")  # Meta Graph API: {"error": {"message": ..., "code": ...}}
         if isinstance(graph, dict) and isinstance(graph.get("message"), str):
             return [graph["message"]]
