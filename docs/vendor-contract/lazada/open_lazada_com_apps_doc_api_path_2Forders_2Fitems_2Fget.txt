@@ -1,0 +1,340 @@
+URL: https://open.lazada.com/apps/doc/api?path=%2Forders%2Fitems%2Fget
+STATUS: 200
+
+App Console
+Announcement
+Community
+Documentation
+···
+Sign inSign up
+AI Assistant
+System API
+Seller API
+Product API
+Cross Boarder Product API
+Product Review API
+Store Decoration API
+Media Center API
+Flexicombo API
+Seller Voucher API
+Free Shipping API
+Early Bird Price API
+Order API
+GET
+GetDocument
+GET
+GetMultipleOrderItems
+GET
+GetOrder
+GET
+GetOrderItems
+GET
+GetOrders
+GET/POST
+GetOVOOrders
+GET
+OrderCancelValidate
+POST
+SetInvoiceNumber
+Return and Refund API
+Fulfillment API
+Logistics API
+FirstMile Bigbag(only for CN)
+Finance API
+Membership API
+FBL API
+Instant Messaging API
+Lazada Logistics API
+E-Tickets API
+LazPay API
+Lazada Wallet Corporate Top-up API
+RedMart API
+Lazada DG API
+Sponsored Solutions API
+Service Market API
+Choice Customized API
+LazLike API
+LazLive API
+Logistics Station API
+Content API
+Store Flash Sale API
+Sponsored Affiliate API
+Latest update
+2022-07-14 15:21:31
+34113
+GetMultipleOrderItems
+GET
+/orders/items/get
+Authorization Required
+Description:Use this API to get the item information of one or more orders.（No more than 50 at a time）
+Service Endpoints
+Region
+	
+Endpoint
+
+
+Vietnam
+	
+https://api.lazada.vn/rest
+
+
+Singapore
+	
+https://api.lazada.sg/rest
+
+
+Philippines
+	
+https://api.lazada.com.ph/rest
+
+
+Malaysia
+	
+https://api.lazada.com.my/rest
+
+
+Thailand
+	
+https://api.lazada.co.th/rest
+
+
+Indonesia
+	
+https://api.lazada.co.id/rest
+Common Parameters
+Name
+	
+Type
+	
+Required or not
+	
+Description
+
+
+app_key
+	
+String
+	
+Yes
+	
+Unique app ID issued by LAZADA Open Platform console when you apply for an app category
+
+
+timestamp
+	
+String
+	
+Yes
+	
+The time stamp of the request e.g. 1517820392000 (which translates to 5 February 2018 08:46:32) with less than 7200s difference from UTC time
+
+
+access_token
+	
+String
+	
+Yes
+	
+API interface call credentials
+
+
+sign_method
+	
+String
+	
+Yes
+	
+The HMAC hash algorithm you are using to calculate your signature
+
+
+sign
+	
+String
+	
+Yes
+	
+Part of the authentication process that is used for identifying and verifying who is sending a request (click here for details)
+Parameters
+Name
+	
+Type
+	
+Required or not
+	
+Description
+
+
+order_ids
+	
+Number[]
+	
+Yes
+	
+Comma-separated list of order identifiers in square brackets.（No more than 50 at a time）
+Response Parameters
+Name
+	
+Type
+	
+Description
+
+
+data
+	
+Object[]
+	
+Response body
+Error Code
+Error Code
+	
+Error Message
+	
+Solution
+
+
+37
+	
+E037: One or more order id in the list are incorrect
+	
+One or more order IDs specified are not valid.
+
+
+38
+	
+E038: Too many orders were requested
+	
+The number of orders exceeds the limit.
+
+
+39
+	
+E039: No orders were found
+	
+The specified orders are not found.
+
+
+56
+	
+E056: Invalid OrdersIdList format. Must use array format [1,2]
+	
+The format of the order ID list is not valid.
+API Testing ToolSDK Download
+GET
+/orders/items/get
+JAVA
+PHP
+.NET
+RUBY
+PYTHON
+CURL
+LazopClient client = new LazopClient(url, appkey, appSecret);
+LazopRequest request = new LazopRequest();
+request.setApiName("/orders/items/get");
+request.setHttpMethod("GET");
+request.addApiParameter("order_ids", "[42922, 32793]");
+LazopResponse response = client.execute(request, accessToken);
+System.out.println(response.getBody());
+Thread.sleep(10);
+
+Response
+{
+  "code": "0",
+  "data": [
+    {
+      "order_number": "300029225",
+      "order_id": "32793",
+      "order_items": [
+        {
+          "tax_amount": "5.83",
+          "pick_up_store_info": {
+            "pick_up_store_address": "Ali Center, Shenzhen",
+            "pick_up_store_name": "Alibaba",
+            "pick_up_store_open_hour": [
+              "Sunday 9:00-18:00",
+              "Mondday,Tuesday,Wendnesday,Thursday,Friday 8:00-20:00"
+            ],
+            "pick_up_store_code": "d4b04804-9192-4a8c-8ed1-5ebcd7d3c067"
+          },
+          "reason": "reason",
+          "sla_time_stamp": "2019-06-24T23:59:59+08:00",
+          "purchase_order_id": "36762",
+          "voucher_seller": "0.00",
+          "payment_time": "1697193374592",
+          "voucher_code_seller": "X234",
+          "voucher_code": "X234",
+          "package_id": "13452",
+          "buyer_id": "1001",
+          "variation": "xy",
+          "is_cancel_pending": "true",
+          "biz_group": "70100",
+          "voucher_code_platform": "Y123",
+          "purchase_order_number": "MPDS-M14438867399",
+          "show_gift_wrapping_tag": "True",
+          "sku": "BRSCR#06",
+          "gift_wrapping": "this is a text for gift",
+          "schedule_delivery_start_timeslot": "1719108000000",
+          "invoice_number": "10",
+          "order_type": "Normal",
+          "show_personalization_tag": "True",
+          "can_escalate_pickup": "true",
+          "cancel_trigger_time": "1754381842018",
+          "cancel_return_initiator": "cancellation-customer",
+          "shop_sku": "BE494HLSSSDTSGAMZ-39888",
+          "is_reroute": "0",
+          "stage_pay_status": "unpaid",
+          "sku_id": "666",
+          "tracking_code_pre": "4352243",
+          "order_item_id": "100827",
+          "shop_id": "dawen dp",
+          "order_flag": "GUATANTEE",
+          "is_fbl": "0",
+          "name": "Bean Rester Crest Brown",
+          "delivery_option_sof": "0",
+          "order_id": "32793",
+          "fulfillment_sla": "NEXT_DAY",
+          "need_cancel_confirm": "true",
+          "status": "delivered",
+          "paid_price": "89.10",
+          "product_main_image": "http://th-live-02.slatic.net/p/3/jianyue-7699-09550735-ccd244666871f12a5274-catalog.jpg",
+          "voucher_platform": "0.00",
+          "product_detail_url": "http://www.lazada.co.th/537055.html",
+          "promised_shipping_time": "s",
+          "warehouse_code": "dropshipping",
+          "shipping_type": "Dropshipping",
+          "created_at": "1413786247000",
+          "supply_price": "99.0",
+          "mp3_order": "True",
+          "voucher_seller_lpi": "0.00",
+          "shipping_fee_discount_platform": "0.00",
+          "personalization": "this is a text for emboss",
+          "wallet_credits": "0.00",
+          "reverse_order_id": "704947701379284",
+          "updated_at": "1414548487000",
+          "currency": "SGD",
+          "shipping_provider_type": "standard",
+          "shipping_fee_original": "0.00",
+          "voucher_platform_lpi": "0.00",
+          "schedule_delivery_end_timeslot": "1719140400000",
+          "is_digital": "0",
+          "item_price": "99.00",
+          "shipping_service_cost": "0",
+          "tracking_code": "2014038590005",
+          "shipping_fee_discount_seller": "0.00",
+          "shipping_amount": "0.00",
+          "reason_detail": "reason",
+          "return_status": "0",
+          "semi_managed": "True",
+          "shipment_provider": "TA-Q-BIN",
+          "priority_fulfillment_tag": "Kirim secepat mungkin_null_null",
+          "voucher_amount": "0.00",
+          "supply_price_currency": "CNY",
+          "digital_delivery_info": " digital",
+          "extra_attributes": "null"
+        }
+      ]
+    }
+  ],
+  "request_id": "0ba2887315178178017221014"
+}
+Please rate this article
+Lazada 2022. All rights reserved.

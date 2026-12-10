@@ -1,0 +1,108 @@
+# api-analytics-hub: mutation control of the Shopee, Lazada and TikTok Shop connectors and their shared tally, run 2026-12-10
+# 80 deliberate breakages of the source, one at a time, each run against the connector's own tests in a COPY of the repository; each must be caught by a test it names.
+# command (three chunks, three copies): python tests/mutation_check_marketplaces.py --match shared,shopee | --match lazada | --match tiktok
+# The first Shopee chunk left one breakage alive (the returned quantity multiplier: the test returned one unit, so times one hid it); the test now returns two of three units and the chunk below is the rerun that caught all 32.
+# No seller account or partner app was used: the tests run against stand-in servers written from the saved vendor pages.
+
+## Shopee and the shared tally (32)
+baseline: green
+[ok]   shared two currencies accepted: failed 3 test(s), including the expected one
+[ok]   shared net sales adds refunds: suite HUNG, so the guard also stops an endless loop
+[ok]   shared money written without a currency: failed 24 test(s), including the expected one
+[ok]   shared units not added: failed 184 test(s), including the expected one
+[ok]   shared pieces overlap: failed 97 test(s), including the expected one
+[ok]   shared empty window accepted: suite HUNG, so the guard also stops an endless loop
+[ok]   shopee signature drops the shop: failed 100 test(s), including the expected one
+[ok]   shopee signature uppercase: failed 101 test(s), including the expected one
+[ok]   shopee end second included: failed 45 test(s), including the expected one
+[ok]   shopee pieces of 16 days: failed 15 test(s), including the expected one
+[ok]   shopee cursor not sent: failed 32 test(s), including the expected one
+[ok]   shopee more flag ignored: failed 33 test(s), including the expected one
+[ok]   shopee repeated order accepted: failed 1 test(s), including the expected one
+[ok]   shopee detail batch of 51: failed 1 test(s), including the expected one
+[ok]   shopee short detail accepted: failed 1 test(s), including the expected one
+[ok]   shopee more without cursor accepted: failed 1 test(s), including the expected one
+[ok]   shopee day not utc: failed 44 test(s), including the expected one
+[ok]   shopee cancelled counted: failed 42 test(s), including the expected one
+[ok]   shopee unpaid counted: failed 38 test(s), including the expected one
+[ok]   shopee return not multiplied: failed 1 test(s), including the expected one
+[ok]   shopee missing total refused: suite HUNG, so the guard also stops an endless loop
+[ok]   shopee refused token not renewed: failed 21 test(s), including the expected one
+[ok]   shopee any auth error renewed: failed 1 test(s), including the expected one
+[ok]   shopee renewal looped: failed 1 test(s), including the expected one
+[ok]   shopee refresh without a lock: failed 1 test(s), including the expected one
+[ok]   shopee new refresh token dropped: failed 1 test(s), including the expected one
+[ok]   shopee new pair not handed on: failed 1 test(s), including the expected one
+[ok]   shopee expiry ignored: failed 1 test(s), including the expected one
+[ok]   shopee 429 not retried: failed 13 test(s), including the expected one
+[ok]   shopee 5xx not retried: failed 17 test(s), including the expected one
+[ok]   shopee error_server not retried: failed 18 test(s), including the expected one
+[ok]   shopee permission error not revoked: failed 1 test(s), including the expected one
+
+source restored, suites green again
+mutants run 32: killed 32, survived 0, killed by the wrong test 0
+mutation control: PASS
+
+## Lazada (22)
+baseline: green
+[ok]   lazada signature lowercase: failed 99 test(s), including the expected one
+[ok]   lazada parameters unsorted: failed 98 test(s), including the expected one
+[ok]   lazada sign parameter signed: failed 1 test(s), including the expected one
+[ok]   lazada end second included: failed 55 test(s), including the expected one
+[ok]   lazada offset not advanced: failed 84 test(s), including the expected one
+[ok]   lazada count total ignored: failed 1 test(s), including the expected one
+[ok]   lazada items batch of 51: suite HUNG, so the guard also stops an endless loop
+[ok]   lazada short items accepted: failed 1 test(s), including the expected one
+[ok]   lazada repeated order accepted: failed 1 test(s), including the expected one
+[ok]   lazada day not utc: failed 57 test(s), including the expected one
+[ok]   lazada naive time accepted: failed 1 test(s), including the expected one
+[ok]   lazada all cancelled counted as an order: failed 36 test(s), including the expected one
+[ok]   lazada unpaid counted: failed 36 test(s), including the expected one
+[ok]   lazada cancelled items counted: failed 57 test(s), including the expected one
+[ok]   lazada shipped back not a refund: failed 56 test(s), including the expected one
+[ok]   lazada refused token not renewed: suite HUNG, so the guard also stops an endless loop
+[ok]   lazada refused refresh token retried: failed 2 test(s), including the expected one
+[ok]   lazada call limit not retried: failed 13 test(s), including the expected one
+[ok]   lazada 5xx not retried: failed 19 test(s), including the expected one
+[ok]   lazada refresh without a lock: failed 1 test(s), including the expected one
+[ok]   lazada new refresh token dropped: failed 1 test(s), including the expected one
+[ok]   lazada expiry ignored: failed 1 test(s), including the expected one
+
+source restored, suites green again
+mutants run 22: killed 22, survived 0, killed by the wrong test 0
+mutation control: PASS
+
+## TikTok Shop (26)
+baseline: green
+[ok]   tiktok signature drops the body: failed 105 test(s), including the expected one
+[ok]   tiktok signature keeps the access token: failed 2 test(s), including the expected one
+[ok]   tiktok signature without the secret wrap: failed 105 test(s), including the expected one
+[ok]   tiktok token header renamed: failed 98 test(s), including the expected one
+[ok]   tiktok body not compact: failed 1 test(s), including the expected one
+[ok]   tiktok end second included: failed 62 test(s), including the expected one
+[ok]   tiktok shop cipher not sent: failed 97 test(s), including the expected one
+[ok]   tiktok page token not sent: failed 45 test(s), including the expected one
+[ok]   tiktok paging stops after one page: failed 46 test(s), including the expected one
+[ok]   tiktok total count unchecked: failed 1 test(s), including the expected one
+[ok]   tiktok repeated order accepted: failed 1 test(s), including the expected one
+[ok]   tiktok day not utc: failed 55 test(s), including the expected one
+[ok]   tiktok cancelled counted: failed 57 test(s), including the expected one
+[ok]   tiktok unpaid counted: failed 53 test(s), including the expected one
+[ok]   tiktok cancelled line items counted: failed 60 test(s), including the expected one
+[ok]   tiktok refunds written: failed 62 test(s), including the expected one
+[ok]   tiktok expired token not renewed: failed 22 test(s), including the expected one
+[ok]   tiktok header message not recognised: failed 5 test(s), including the expected one
+[ok]   tiktok every 36009004 revoked: failed 3 test(s), including the expected one
+[ok]   tiktok rate code ignored: failed 24 test(s), including the expected one
+[ok]   tiktok 5xx not retried: failed 19 test(s), including the expected one
+[ok]   tiktok refresh without a lock: failed 1 test(s), including the expected one
+[ok]   tiktok new refresh token dropped: failed 1 test(s), including the expected one
+[ok]   tiktok expiry ignored: failed 1 test(s), including the expected one
+[ok]   tiktok refresh expiry unchecked: failed 1 test(s), including the expected one
+[ok]   tiktok unlisted shop accepted: failed 1 test(s), including the expected one
+
+source restored, suites green again
+mutants run 26: killed 26, survived 0, killed by the wrong test 0
+mutation control: PASS
+
+## Total: 80 breakages, 80 caught by a named test, 0 survived

@@ -210,6 +210,9 @@ def _register_builtin() -> None:
     from .odoo import OdooConnector
     from .quickbooks import QuickBooksConnector
     from .salesforce import SalesforceConnector
+    from .shopee import ShopeeConnector
+    from .lazada import LazadaConnector
+    from .tiktok_shop import TikTokShopConnector
     from .shopify import ShopifyConnector
     from .shopmonkey import ShopmonkeyConnector
     from .square import SquareConnector
@@ -585,6 +588,80 @@ def _register_builtin() -> None:
                 "Orders per UTC day from getOrders (Orders API v0): how many, cancelled ones left out, and their total. An access token is asked "
                 "from Login with Amazon and kept for its hour. getOrders allows one request a minute once its burst of 20 is spent, so a 429 is "
                 "handed to the runner. Never run against a live seller account: none is held."
+            ),
+        )
+    )
+    registry.register(
+        ConnectorSpec(
+            platform="shopee",
+            label="Shopee Open Platform",
+            auth_kind=AuthKind.OAUTH_REFRESH,
+            rate_limit_style=RateLimitStyle.REQUEST_COUNT,
+            supported_metrics=ShopeeConnector.supported_metrics,
+            credential_fields=(
+                CredentialField("partner_id", "Partner id", secret=False, hint="the Open Platform console, the app's Partner_ID"),
+                CredentialField("partner_key", "Partner key", hint="shown with the partner id; signs every request"),
+                CredentialField("shop_id", "Shop id", secret=False, hint="given with the shop's authorization"),
+                CredentialField("access_token", "Access token", hint="from the shop's authorization; lasts four hours"),
+                CredentialField("refresh_token", "Refresh token", hint="from the same authorization; good for 30 days and once only, so the new one is stored on each renewal"),
+            ),
+            factory=ShopeeConnector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes=(
+                "Orders per UTC creation day from get_order_list (15 day pieces, cursor paging) and get_order_detail (50 at a time): orders, cancelled "
+                "orders, units, gross sales, refunds from returned items, net sales. Every request is signed with HMAC-SHA256. A refused access token is "
+                "renewed once with the single use refresh token. Built and tested against a stand-in server written from the documentation: no Shopee "
+                "partner app or seller account is held."
+            ),
+        )
+    )
+    registry.register(
+        ConnectorSpec(
+            platform="lazada",
+            label="Lazada Open Platform",
+            auth_kind=AuthKind.OAUTH_REFRESH,
+            rate_limit_style=RateLimitStyle.REQUEST_COUNT,
+            supported_metrics=LazadaConnector.supported_metrics,
+            credential_fields=(
+                CredentialField("app_key", "App key", secret=False, hint="the Lazada Open Platform console, the app's AppKey"),
+                CredentialField("app_secret", "App secret", hint="shown with the app key; signs every request"),
+                CredentialField("country", "Seller country", secret=False, hint="one of sg, th, my, vn, ph, id; picks the API host"),
+                CredentialField("access_token", "Access token", hint="from the seller's authorization"),
+                CredentialField("refresh_token", "Refresh token", hint="from the same authorization; a new one comes with each renewal"),
+            ),
+            factory=LazadaConnector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes=(
+                "Orders per UTC creation day from GetOrders (offset paging) and GetMultipleOrderItems (50 orders at a time): orders, cancelled orders, "
+                "units, gross sales, refunds from returned items, net sales. The signature is an uppercase HMAC-SHA256 over the sorted parameters. A "
+                "refused access token is renewed once. Built and tested against a stand-in server written from the documentation: no Lazada app or seller "
+                "account is held."
+            ),
+        )
+    )
+    registry.register(
+        ConnectorSpec(
+            platform="tiktok_shop",
+            label="TikTok Shop Partner API",
+            auth_kind=AuthKind.OAUTH_REFRESH,
+            rate_limit_style=RateLimitStyle.REQUEST_COUNT,
+            supported_metrics=TikTokShopConnector.supported_metrics,
+            credential_fields=(
+                CredentialField("app_key", "App key", secret=False, hint="Partner Center, the app's page"),
+                CredentialField("app_secret", "App secret", hint="shown with the app key; signs every request"),
+                CredentialField("shop_cipher", "Shop cipher", secret=False, hint="from Get Authorized Shops"),
+                CredentialField("access_token", "Access token", hint="from the seller's authorization; lasts 7 days"),
+                CredentialField("refresh_token", "Refresh token", hint="from the same authorization; a new one comes with each renewal"),
+            ),
+            factory=TikTokShopConnector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes=(
+                "Orders per UTC creation day from Get Order List (page_token paging): orders, cancelled orders, units and gross sales. The saved order pages "
+                "hold no refunded amount, so refunds and net sales are not written. The signature covers the path, the sorted query and the exact body. "
+                "Built and tested against a stand-in server written from the documentation: no TikTok Shop partner app or seller account is held."
             ),
         )
     )

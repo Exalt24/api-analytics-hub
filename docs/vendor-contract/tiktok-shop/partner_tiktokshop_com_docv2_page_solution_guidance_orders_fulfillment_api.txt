@@ -1,0 +1,228 @@
+URL: https://partner.tiktokshop.com/docv2/page/solution-guidance-orders-fulfillment-api
+STATUS: 200
+
+Documentation
+Contact Us
+Search content
+Log in
+Join now
+Documents
+New
+Partner Guide
+Developer Guide
+API Reference
+Webhooks
+Terms and Policies
+Changelog
+FAQs
+API Testing Tool
+TikTok Shop developer guide
+Get started
+Get started overview
+App Category Selection Guide
+Tiktok Shop Seller Developer
+Onboarding
+Authorization
+TTS Open Toolkit CLI
+Make your first API call
+Account management
+API entity tags
+Access scope
+Main and member account permissions for ISVs
+TikTok Shop API concepts
+Overview
+Methods and endpoints
+Sign your API request
+Common parameters
+Common errors
+Regions and languages
+Rate limits
+API versioning
+Developer tools
+Seller Center development shops
+Development Shop Manual Order Status Update Guide (Full Account))
+API testing tool
+Developer dashboard
+Use case guides
+Shops
+Product categories
+Analytics
+Solution Guidance
+Product API Solution Guide
+Orders and Fulfillment API Solution Guide
+TikTok Return Models & Exchanges API Solution Guide
+Affiliate API Solution Guide
+Large File Uploads Solution Guide
+Shoppable video Integration Solutions
+Loyalty Membership API Solution Guide
+TikTok Shop App Scoring and Tiering
+TikTok Shop App Scoring and Tiering Policy
+App Development Process
+Developing for the TikTok Shop App Store
+App development overview
+Create your App
+Edit your App
+Test your App
+Launch your App
+Reviews
+TikTok Shop webhooks
+Overview
+Configuration guide
+TikTok Shop API SDK
+Overview
+Download SDK
+Integrate Java SDK
+Integrate GoLang SDK
+Integrate Node.js SDK
+Update SDK
+TikTok Shop widgets
+Overview
+Get widget token
+Widget SDK user guide
+Widget integration guide
+Appendix
+Quality engine incident reason code
+Submit a ticket through Partner Assistant
+Install AI Toolkit
+Ask about this page
+Download Markdown
+Orders and Fulfillment API Solution Guide
+
+This document is a guide for integrating TikTok Shop orders and fulfillment as an external logistics partner, including a 3PL warehouse operator, 4PL orchestrator, or ISV building on their behalf.
+It covers one domain: receiving and fulfilling orders. This includes order sync, the order lifecycle, label purchase and shipment reporting across both shipping models, multi-shipment orders, and platform-driven re-shapes of the package set.
+Start here, find the document that matches your question, and go deeper there. This page contains no technical details of its own.
+
+The Documents
+Document	Audience	What it covers
+
+Order Sync guide
+	
+Engineering
+
+	
+How orders reach you: Mode A (webhook plus poll) and Mode B (poll only), the order record and status lifecycle with the ON_HOLD window, the reconciliation sweep, and the step that stores each order and marks it ready for fulfillment. Read it first.
+
+
+Fulfillment guide
+	
+Engineering
+
+	
+What you do with a ready order: both fulfillment lanes end to end, Lane A TikTok Shipping (4PL) and Lane B Seller Shipping (3PL), shipment planning, platform re-shapes of the package set, package consolidation, the package state reference, and the fulfillment error codes.
+
+
+Market Variants (companion guide)
+	
+Engineering
+	
+What changes outside the default flow: SEA and LATAM handover and shipment reporting, pre-shipping consolidation, the Brazil invoice upload, and UK notes. Each section names the guide step it replaces.
+
+
+Stakeholder overview
+	
+Solution architects, business, commercial
+	
+The non-technical view: it provides details of the two fulfillment models in plain words, the API onboarding inventory grouped by capability, phased effort framing, and the handful of business rules that affect operations. No payloads, no dense diagrams.
+Which Guide Do I Start With?
+
+The two guides split one integration by direction. The Order Sync guide moves information from TikTok Shop to you: it receives orders in one of two modes, stores them, and marks them ready. The Fulfillment guide moves information from you to TikTok Shop: it ships ready orders through one of two lanes. Both describe the default flow for the US, UK, EMEA and JP; the Market Variants guide covers the other markets.
+Start with the Order Sync guide. If you can host a public HTTPS endpoint, build Mode A: webhooks are the primary trigger, and Steps 1.5 to 1.8 add the reconciliation sweep that every webhook integration needs as a safety net.
+If inbound HTTPS is impractical - for example, because of network policy, the lack of a public endpoint, or batch-oriented middleware - build Mode B of the same guide instead: a pull-only engine with its own operational disciplines. Then continue with the Fulfillment guide, which is the same for both modes.
+Work completed for one mode carries over to the other.
+
+Reader Paths
+If you need to...	Go to
+
+Decide between Mode A (webhook plus poll) and Mode B (poll only)
+	
+Order Sync guide: "Sync Strategy: Select Your Mode"
+
+
+Understand 3PL vs 4PL and which lane an order is in
+	
+Fulfillment guide: "Fulfillment Models: 3PL vs 4PL"
+
+
+See the order lifecycle, the ON_HOLD window, and the order data worth storing
+	
+Order Sync guide: "Order Data and the Status Lifecycle"
+
+
+Implement the fulfillment flow end to end
+	
+Fulfillment guide: Parts 1 and 2
+
+
+Build the polling engine (sweeps, cursors, acknowledgments)
+	
+Order Sync guide: Part 2 (Mode B)
+
+
+Detect and absorb platform re-shapes of the package set
+	
+Fulfillment guide: Part 3
+
+
+Combine orders into one package, or pre-split with Split Orders
+	
+Fulfillment guide: "Adjacent Capabilities"
+
+
+Ship in SEA, LATAM or Brazil, or check UK differences
+	
+Market Variants guide
+
+
+Look up an endpoint, method, or path
+	
+Either guide: "Appendix A - Endpoint Index" (order endpoints in Order Sync, fulfillment and logistics endpoints in Fulfillment)
+
+
+Implement webhook receipt, signature verification, and retry handling
+	
+Order Sync guide: "Appendix B - Webhook Delivery Contract and Topics"
+
+
+Look up poll caps, filters, and window semantics
+	
+Order Sync guide: "Appendix C - Polling Reference Card"
+
+
+Handle rate limits and error codes
+	
+Either guide: "Rate Limits and Errors"
+
+
+Plan validation before go-live
+	
+Either guide: "Suggested Validation Before Go-Live"
+
+
+Scope the integration for a non-technical audience
+	
+Stakeholder overview
+
+
+Set up a sandbox shop and a test seller account before go-live
+	
+TikTok Partner Center: Test your App, Create a test seller account
+Scope and Adjacent Domains
+
+This hub covers the orders and fulfillment domain only.
+Two adjacent domains are managed elsewhere:
+
+Partner onboarding — Partner Center app creation, seller authorization, token lifecycle, and request signing are owned by the onboarding domain.
+Reverse flows — Cancellations, returns, and refunds are owned by the reverse domain. Where these guides touch on those flows, they point to the companion RMA/returns design.
+
+As additional domains come online, this hub can expand with a dedicated section for each domain.
+
+Is this content helpful?
+Helpful
+Not Helpful
+Previous
+Next
+Back To Top
+The Documents
+Which Guide Do I Start With?
+Reader Paths
+Scope and Adjacent Domains

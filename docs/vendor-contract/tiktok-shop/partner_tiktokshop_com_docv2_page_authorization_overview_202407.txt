@@ -1,0 +1,509 @@
+URL: https://partner.tiktokshop.com/docv2/page/authorization-overview-202407
+STATUS: 200
+
+Documentation
+Contact Us
+Search content
+Log in
+Join now
+Documents
+New
+Partner Guide
+Developer Guide
+API Reference
+Webhooks
+Terms and Policies
+Changelog
+FAQs
+API Testing Tool
+TikTok Shop developer guide
+Get started
+Get started overview
+App Category Selection Guide
+Tiktok Shop Seller Developer
+Onboarding
+Authorization
+Authorization overview
+Seller authorization guide
+Creator authorization guide
+Partner authorization guide
+Authorization via App Store
+TTS Open Toolkit CLI
+Make your first API call
+Account management
+API entity tags
+Access scope
+Main and member account permissions for ISVs
+TikTok Shop API concepts
+Overview
+Methods and endpoints
+Sign your API request
+Common parameters
+Common errors
+Regions and languages
+Rate limits
+API versioning
+Developer tools
+Seller Center development shops
+Development Shop Manual Order Status Update Guide (Full Account))
+API testing tool
+Developer dashboard
+Use case guides
+Shops
+Product categories
+Analytics
+Solution Guidance
+Product API Solution Guide
+Orders and Fulfillment API Solution Guide
+TikTok Return Models & Exchanges API Solution Guide
+Affiliate API Solution Guide
+Large File Uploads Solution Guide
+Shoppable video Integration Solutions
+Loyalty Membership API Solution Guide
+TikTok Shop App Scoring and Tiering
+TikTok Shop App Scoring and Tiering Policy
+App Development Process
+Developing for the TikTok Shop App Store
+App development overview
+Create your App
+Edit your App
+Test your App
+Launch your App
+Reviews
+TikTok Shop webhooks
+Overview
+Configuration guide
+TikTok Shop API SDK
+Overview
+Download SDK
+Integrate Java SDK
+Integrate GoLang SDK
+Integrate Node.js SDK
+Update SDK
+TikTok Shop widgets
+Overview
+Get widget token
+Widget SDK user guide
+Widget integration guide
+Appendix
+Quality engine incident reason code
+Submit a ticket through Partner Assistant
+Install AI Toolkit
+Ask about this page
+Download Markdown
+Authorization overview
+
+Authorization is how a TikTok Shop user (seller, creator, or partner) grants your app access to their data. The flow is OAuth-based: the user approves an authorization link, your app receives a short-lived auth_code, and you exchange it for an access_token and refresh_token.
+This page is the reference for the token APIs and the user_type values. For step-by-step, role-specific walkthroughs, see:
+
+Seller authorization guide
+Creator authorization guide
+Partner authorization guide
+Authorization domains by market
+
+Different markets and authorization types use different domains. Use this table as the single reference:
+
+Authorization type	US market	Rest of World (ROW)
+
+Seller (via authorization link)
+	
+https://services.us.tiktokshop.com/open/authorize?service_id={service_id}
+	
+https://services.tiktokshop.com/open/authorize?service_id={service_id}
+
+
+Partner (TAP)
+	
+https://partner.us.tiktokshop.com/open/authorize?service_id={service_id}
+	
+https://partner.tiktokshop.com/open/authorize?service_id={service_id}
+
+
+Creator
+	
+https://shop.tiktok.com/alliance/creator/auth?app_key={app_key}&state={state}
+	
+https://shop.tiktok.com/alliance/creator/auth?app_key={app_key}&state={state}
+
+
+Token endpoints (all markets)
+	
+https://auth.tiktok-shops.com/api/v2/token/get and .../token/refresh
+	
+same
+
+Where do I get service_id / app_key? Both are shown on your app's detail page in Partner Center (App & Service). The service_id is the unique identifier of your registered online application (OAuth client).
+
+Authorization flow
+The user opens your authorization link and approves (or rejects) the request.
+On approval, the user is redirected to your Redirect URL with a temporary code:
+PLAIN
+Word Wrap
+{redirect_url}?code=FeBoANmHP3yqdoUI9fZOCw&state={state}
+
+If the user rejects, they are still redirected, but code is null: code=null&error=auth_denied.
+
+❗ Important: The auth_code expires in 30 minutes and can be used only once. Exchange it for tokens immediately.
+
+Your app exchanges the code (passed as auth_code) for tokens via the Get Access Token API.
+Get Access Token API
+
+Make a GET request to https://auth.tiktok-shops.com/api/v2/token/get with the following parameters:
+
+Parameter	Type	Required?	Description	Sample
+
+app_key
+	
+string
+	
+Yes
+	
+App key from the Partner Center app page.
+	
+123abc
+
+
+app_secret
+	
+string
+	
+Yes
+	
+App secret from the Partner Center app page.
+	
+(your app secret)
+
+
+auth_code
+	
+string
+	
+Yes
+	
+Authorization code obtained from the authorization link.
+	
+TTP_FeBoANmHP3yqdoUI9fZOCw
+
+
+grant_type
+	
+string
+	
+Yes
+	
+Grant token type. Only authorized_code is accepted.
+	
+authorized_code
+
+On grant_type=authorized_code: this value is intentional and correct for the TikTok Shop token API — it is not the standard OAuth authorization_code. Do not "fix" it to authorization_code, or the request will fail.
+
+Your request should resemble:
+
+PLAIN
+Word Wrap
+https://auth.tiktok-shops.com/api/v2/token/get?app_key=123abc  
+&app_secret={your_app_secret}  
+&auth_code=TTP_FeBoANmHP3yqdoUI9fZOCw  
+&grant_type=authorized_code
+
+If all parameters are valid, the response contains:
+
+Field	Type	Description	Sample
+
+code
+	
+int
+	
+Machine-readable result code. 0 = success. See Common error codes.
+	
+0
+
+
+message
+	
+string
+	
+Human-readable result message.
+	
+success
+
+
+request_id
+	
+string
+	
+ID to track the API request.
+	
+2024080809462301024509910319695C45
+
+
+data.access_token
+	
+string
+	
+User access token. Pass it in the x-tts-access-token header of API requests.
+	
+TTP_RLM6CIADWF606TZGFO5XGA
+
+
+data.access_token_expire_in
+	
+Unix timestamp
+	
+Access token expiration (default validity: 7 days).
+	
+1660556783
+
+
+data.refresh_token
+	
+string
+	
+Token used to refresh the access token.
+	
+TTP_C2XWDN63ON-FOHJSMR0WSG
+
+
+data.refresh_token_expire_in
+	
+Unix timestamp
+	
+Refresh token expiration (equals the authorization duration the user granted).
+	
+1691487031
+
+
+data.open_id
+	
+string
+	
+ID identifying the authorizing user.
+	
+7010736057180325637
+
+
+data.seller_name
+	
+string
+	
+Name of the authorizing seller.
+	
+Test Seller
+
+
+data.seller_base_region
+	
+string
+	
+Region where the seller is based.
+	
+US
+
+
+data.user_type
+	
+int
+	
+Type of authorizing user. See the enumeration below.
+	
+0
+
+
+data.granted_scopes
+	
+[]string
+	
+The Scope Key values authorized for the app.
+	
+["seller.affiliate_collaboration.read", "seller.affiliate_collaboration.write"]
+PLAIN
+Word Wrap
+{  
+  "code": 0,  
+  "message": "success",  
+  "request_id": "2024080809462301024509910319695C45",  
+  "data": {  
+    "access_token": "<vendor example value>",  
+    "access_token_expire_in": 1660556783,  
+    "refresh_token": "<vendor example value>",  
+    "refresh_token_expire_in": 1691487031,  
+    "open_id": "7010736057180325637",  
+    "seller_name": "Test Seller",  
+    "seller_base_region": "US",  
+    "user_type": 0,  
+    "granted_scopes": [  
+      "seller.affiliate_collaboration.read",  
+      "seller.affiliate_collaboration.write"  
+    ]  
+  }  
+}
+
+user_type enumeration
+
+The user_type field tells you which kind of user authorized your app:
+
+Value	User type	Notes
+
+0
+	
+Seller
+	
+Standard seller authorization.
+
+
+1
+	
+Creator
+	
+Affiliate creator authorization.
+
+
+2
+	
+Partner
+	
+Legacy partner type.
+
+
+3
+	
+Partner
+	
+Current partner type used for Affiliate Partner / TAP authorization.
+
+
+4
+	
+Global Selling seller
+	
+Cross-border / Global Selling.
+
+
+5
+	
+Global Selling seller
+	
+Current Global Selling type.
+
+Match the value you receive against this table — for example, creator integrations should receive 1, and Affiliate Partner (TAP) integrations should receive 3. If you receive an unexpected value, verify that the user authorized through the correct authorization link for your app type.
+
+Get Refresh Token API
+
+Access tokens expire (default 7 days). Before expiry, refresh them by making a GET request to https://auth.tiktok-shops.com/api/v2/token/refresh:
+
+Parameter	Type	Required?	Description	Sample
+
+app_key
+	
+string
+	
+Yes
+	
+App key from the Partner Center app page.
+	
+123abc
+
+
+app_secret
+	
+string
+	
+Yes
+	
+App secret from the Partner Center app page.
+	
+(your app secret)
+
+
+refresh_token
+	
+string
+	
+Yes
+	
+Refresh token from the Get Access Token response.
+	
+TTP_C2XWDN63ON-FOHJSMR0WSG
+
+
+grant_type
+	
+string
+	
+Yes
+	
+Grant token type. Only refresh_token is accepted.
+	
+refresh_token
+
+
+Your request should resemble:
+	
+	
+	
+	
+PLAIN
+Word Wrap
+https://auth.tiktok-shops.com/api/v2/token/refresh?app_key=123abc  
+&app_secret={your_app_secret}  
+&refresh_token=<vendor example value>  
+&grant_type=refresh_token
+
+The response has the same shape as Get Access Token. Note the corrected JSON (every field is comma-separated):
+
+PLAIN
+Word Wrap
+{  
+  "code": 0,  
+  "message": "success",  
+  "request_id": "2024080809462301024509910319695C45",  
+  "data": {  
+    "access_token": "<vendor example value>",  
+    "access_token_expire_in": 1660556783,  
+    "refresh_token": "<vendor example value>",  
+    "refresh_token_expire_in": 1691487031,  
+    "open_id": "7010736057180325637",  
+    "seller_name": "Test Seller",  
+    "seller_base_region": "US",  
+    "user_type": 0,  
+    "granted_scopes": [  
+      "seller.affiliate_collaboration.read",  
+      "seller.affiliate_collaboration.write"  
+    ]  
+  }  
+}
+
+State parameter (recommended)
+
+Add a state parameter to your authorization link for CSRF protection. It should be an unguessable, server-generated, single-use random string that you validate on callback. See the OpenID Connect documentation for an example of creating and confirming a state.
+
+Common questions
+
+Token retrieval/refresh and understanding user_type are among the most frequent authorization support topics. Before contacting support, double-check:
+
+grant_type is exactly authorized_code (get) or refresh_token (refresh).
+Your auth_code is fresh (≤ 30 minutes old) and unused.
+You're using the correct authorization domain for your market and app type (see the table above).
+
+For more help, see How to contact support.
+
+Enable API Scope
+
+
+Before developing an app, the developer should enable or apply for the necessary API scope depending on the app's business type.
+📌 Note: Enabling unnecessary scope(s) could result in a longer app review time and lower user authorization rate.
+
+Is this content helpful?
+Helpful
+Not Helpful
+Previous
+Next
+Back To Top
+Authorization domains by market
+Authorization flow
+Get Access Token API
+user_type enumeration
+Get Refresh Token API
+State parameter (recommended)
+Common questions
+Enable API Scope

@@ -1,0 +1,2517 @@
+URL: https://open.shopee.com/documents/v2/v2.order.get_order_detail?module=94&type=1
+STATUS: 200
+
+Open Platform
+Documentation
+Support Center
+Announcement
+Console
+AI Assistant 
+English
+Log In
+V2.0 Tables of Contents
+Order > v2.order.get_order_detail
+Request
+Request Address
+Common Request Parameters
+Request Parameters
+Request Example
+Response
+Response Parameters
+Response Example
+Error Codes
+Error Example
+API Permissions
+API Tools
+Update Log
+AMS
+get_open_campaign_added_product
+get_open_campaign_not_added_product
+batch_add_products_to_open_campaign
+add_all_products_to_open_campaign
+get_auto_add_new_product_toggle_status
+update_auto_add_new_product_setting
+batch_edit_products_open_campaign_setting
+edit_all_products_open_campaign_setting
+batch_remove_products_open_campaign_setting
+remove_all_products_open_campaign_setting
+get_open_campaign_batch_task_result
+get_optimization_suggestion_product
+batch_get_products_suggested_rate
+get_shop_suggested_rate
+get_targeted_campaign_addable_product_list
+get_recommended_affiliate_list
+get_managed_affiliate_list
+query_affiliate_list
+create_new_targeted_campaign
+get_targeted_campaign_list
+get_targeted_campaign_settings
+update_basic_info_of_targeted_campaign
+edit_product_list_of_targeted_campaign
+edit_affiliate_list_of_targeted_campaign
+terminate_targeted_campaign
+get_performance_data_update_time
+get_shop_performance
+get_product_performance
+get_affiliate_performance
+get_content_performance
+get_campaign_key_metrics_performance
+get_open_campaign_performance
+get_targeted_campaign_performance
+get_conversion_report
+get_validation_list
+get_validation_report
+Video
+get_cover_list
+edit_video_info
+post_video
+get_video_list
+get_video_detail
+delete_video
+get_overview_performance
+get_metric_trend
+get_user_demographics
+get_video_performance_list
+get_prodcut_performance_list
+get_video_detail_performance
+get_video_detail_metric_trend
+get_video_detail_audience_distribution
+get_video_detail_product_performance
+Product
+get_category
+get_attribute_tree
+get_brand_list
+get_item_limit
+get_item_list
+get_item_base_info
+get_item_extra_info
+add_item
+update_item
+delete_item
+init_tier_variation
+update_tier_variation
+get_model_list
+add_model
+update_model
+delete_model
+unlist_item
+update_price
+update_stock
+boost_item
+get_boosted_list
+get_item_promotion
+update_sip_item_price
+search_item
+get_comment
+reply_comment
+category_recommend
+register_brand
+get_recommend_attribute
+get_weight_recommendation
+get_size_chart_list
+get_size_chart_detail
+get_item_violation_info
+get_variations
+get_all_vehicle_list
+get_vehicle_list_by_compatibility_detail
+get_item_content_diagnosis_result
+get_item_list_by_content_diagnosis
+get_kit_item_limit
+add_kit_item
+update_kit_item
+get_kit_item_info
+get_aitem_by_pitem_id
+search_attribute_value_list
+get_main_item_list
+get_direct_item_list
+get_direct_shop_recommended_price
+get_product_certification_rule
+v2.product.publish_item_to_outlet_shop
+get_mart_item_mapping_by_id
+search_unpackaged_model_list
+generate_kit_image
+get_mart_item_by_outlet_item_id
+batch_update_outlet_price
+batch_update_outlet_stock
+get_batch_task_result
+batch_add_item
+batch_publish_item_to_outlet_shop
+get_item_tenure_info
+set_item_tenure_info
+get_ssp_detail
+get_ssp_recommendation
+search_ssp_list
+link_item_to_ssp
+unlink_item_from_ssp
+GlobalProduct
+get_category
+get_attribute_tree
+get_brand_list
+get_global_item_limit
+get_global_item_list
+get_global_item_info
+add_global_item
+update_global_item
+delete_global_item
+init_tier_variation
+update_tier_variation
+add_global_model
+update_global_model
+delete_global_model
+get_global_model_list
+support_size_chart
+update_size_chart
+create_publish_task
+get_publishable_shop
+get_publish_task_result
+get_published_list
+update_price
+update_stock
+set_sync_field
+get_global_item_id
+category_recommend
+get_recommend_attribute
+get_shop_publishable_status
+get_variations
+get_size_chart_detail
+get_size_chart_list
+search_global_attribute_value_list
+get_local_adjustment_rate
+MediaSpace
+init_video_upload
+upload_video_part
+complete_video_upload
+get_video_upload_result
+cancel_video_upload
+upload_image
+Media
+upload_image
+init_video_upload
+upload_video_part
+complete_video_upload
+get_video_upload_result
+cancel_video_upload
+Shop
+get_shop_info
+get_profile
+update_profile
+get_warehouse_detail
+get_shop_notification
+get_authorised_reseller_brand
+get_br_shop_onboarding_info
+get_shop_holiday_mode
+set_shop_holiday_mode
+Merchant
+get_merchant_info
+get_shop_list_by_merchant
+get_merchant_warehouse_location_list
+get_merchant_warehouse_list
+get_warehouse_eligible_shop_list
+get_merchant_prepaid_account_list
+Order
+get_order_list
+get_order_detail
+get_shipment_list
+search_package_list
+get_package_detail
+split_order
+unsplit_order
+cancel_order
+handle_buyer_cancellation
+set_note
+get_pending_buyer_invoice_order_list
+get_buyer_invoice_info
+upload_invoice_doc
+download_invoice_doc
+handle_prescription_check
+get_warehouse_filter_config
+get_booking_list
+get_booking_detail
+generate_fbs_invoices
+get_fbs_invoices_result
+download_fbs_invoices
+get_estimate_cancel_value
+download_seller_invoice_doc
+Logistics
+get_shipping_parameter
+get_mass_shipping_parameter
+ship_order
+mass_ship_order
+update_shipping_order
+get_tracking_number
+get_mass_tracking_number
+get_shipping_document_parameter
+create_shipping_document
+get_shipping_document_result
+download_shipping_document
+get_shipping_document_data_info
+get_tracking_info
+get_address_list
+set_address_config
+update_address
+delete_address
+get_channel_list
+update_channel
+get_operating_hours
+get_operating_hour_restrictions
+update_operating_hours
+delete_special_operating_hour
+batch_update_tpf_warehouse_tracking_status
+batch_ship_order
+update_tracking_status
+get_booking_shipping_parameter
+ship_booking
+get_booking_tracking_number
+get_booking_shipping_document_parameter
+create_booking_shipping_document
+get_booking_shipping_document_result
+download_booking_shipping_document
+get_booking_shipping_document_data_info
+get_booking_tracking_info
+download_to_label
+create_shipping_document_job
+get_shipping_document_job_status
+download_shipping_document_job
+update_self_collection_order_logistics
+get_mart_packaging_info
+set_mart_packaging_info
+upload_serviceable_polygon
+check_polygon_update_status
+get_pause_status
+set_pause_status
+download_to_label_filelink
+download_shipping_document_job_filelink
+set_order_count_limit_outside_instant_operating_time
+get_order_count_limit_outside_instant_operating_time
+FirstMile
+get_unbind_order_list
+get_detail
+generate_first_mile_tracking_number
+bind_first_mile_tracking_number
+unbind_first_mile_tracking_number
+get_tracking_number_list
+get_waybill
+get_channel_list
+get_courier_delivery_channel_list
+get_transit_warehouse_list
+generate_and_bind_first_mile_tracking_number
+bind_courier_delivery_first_mile_tracking_number
+unbind_first_mile_tracking_number_all
+get_courier_delivery_detail
+get_courier_delivery_waybill
+get_courier_delivery_tracking_number_list
+cancel_courier_delivery_first_mile_tracking_number
+get_waybill_filelink
+Payment
+get_escrow_detail
+set_shop_installment_status
+get_shop_installment_status
+get_payout_detail
+set_item_installment_status
+get_item_installment_status
+get_payment_method_list
+get_wallet_transaction_list
+get_escrow_list
+get_payout_info
+get_billing_transaction_info
+get_escrow_detail_batch
+generate_income_statement
+get_income_statement
+generate_income_report
+get_income_report
+get_income_overview
+get_income_detail
+Discount
+add_discount
+add_discount_item
+delete_discount
+delete_discount_item
+get_discount
+get_discount_list
+update_discount
+update_discount_item
+end_discount
+get_sip_discounts
+set_sip_discount
+delete_sip_discount
+Bundle Deal
+add_bundle_deal
+add_bundle_deal_item
+get_bundle_deal_list
+get_bundle_deal
+get_bundle_deal_item
+update_bundle_deal
+update_bundle_deal_item
+end_bundle_deal
+delete_bundle_deal
+delete_bundle_deal_item
+Add-On Deal
+add_add_on_deal
+add_add_on_deal_main_item
+add_add_on_deal_sub_item
+delete_add_on_deal
+delete_add_on_deal_main_item
+delete_add_on_deal_sub_item
+get_add_on_deal_list
+get_add_on_deal
+get_add_on_deal_main_item
+get_add_on_deal_sub_item
+update_add_on_deal
+update_add_on_deal_main_item
+update_add_on_deal_sub_item
+end_add_on_deal
+Voucher
+add_voucher
+delete_voucher
+end_voucher
+update_voucher
+get_voucher
+get_voucher_list
+ShopFlashSale
+get_time_slot_id
+create_shop_flash_sale
+get_item_criteria
+add_shop_flash_sale_items
+get_shop_flash_sale_list
+get_shop_flash_sale
+get_shop_flash_sale_items
+update_shop_flash_sale
+update_shop_flash_sale_items
+delete_shop_flash_sale
+delete_shop_flash_sale_items
+Follow Prize
+add_follow_prize
+delete_follow_prize
+end_follow_prize
+update_follow_prize
+get_follow_prize_detail
+get_follow_prize_list
+TopPicks
+get_top_picks_list
+add_top_picks
+update_top_picks
+delete_top_picks
+ShopCategory
+add_shop_category
+get_shop_category_list
+delete_shop_category
+update_shop_category
+add_item_list
+get_item_list
+delete_item_list
+Returns
+get_return_list
+get_return_detail
+confirm
+dispute
+get_available_solutions
+offer
+accept_offer
+convert_image
+upload_proof
+query_proof
+get_return_dispute_reason
+cancel_dispute
+get_shipping_carrier
+upload_shipping_proof
+get_reverse_tracking_info
+AccountHealth
+get_shop_performance
+get_metric_source_detail
+get_penalty_point_history
+get_punishment_history
+get_listings_with_issues
+get_late_orders
+Ads
+get_total_balance
+get_shop_toggle_info
+get_recommended_keyword_list
+get_recommended_item_list
+get_all_cpc_ads_hourly_performance
+get_all_cpc_ads_daily_performance
+(coming offline soon) v2.ads.create_auto_product_ads
+(coming offline soon) v2.ads.edit_auto_product_ads
+get_product_campaign_daily_performance
+get_product_campaign_hourly_performance
+get_product_level_campaign_id_list
+get_product_level_campaign_setting_info
+create_manual_product_ads
+edit_manual_product_ad_keywords
+edit_manual_product_ads
+get_create_product_ad_budget_suggestion
+get_product_recommended_roi_target
+get_ads_fácil_shop_rate
+check_create_gms_product_campaign_eligibility
+create_gms_product_campaign
+edit_gms_product_campaign
+list_gms_user_deleted_item
+edit_gms_item_product_campaign
+get_gms_campaign_performance
+get_gms_item_performance
+Public
+get_shops_by_partner
+get_merchants_by_partner
+get_access_token
+refresh_access_token
+get_token_by_resend_code
+get_shopee_ip_ranges
+Push
+set_app_push_config
+get_app_push_config
+get_lost_push_message
+confirm_consumed_lost_push_message
+SBS
+get_bound_whs_info
+get_current_inventory
+get_expiry_report
+get_stock_aging
+get_stock_movement
+get_fulfillment_mapping_inventory_list
+FBS
+query_br_shop_enrollment_status
+query_br_shop_invoice_error
+query_br_shop_block_status
+query_br_sku_block_status
+get_inbound_warehouse_list
+get_inbound_request_list
+get_inbound_request_detail
+get_inbound_creation_rules
+get_inbound_candidate_sku_list
+get_inbound_time_slot_list
+create_inbound_request
+cancel_inbound_request
+Livestream
+upload_image
+create_session
+update_session
+start_session
+end_session
+get_session_detail
+add_item_list
+delete_item_list
+update_item_list
+get_item_count
+get_item_list
+update_show_item
+delete_show_item
+get_show_item
+get_like_item_list
+get_recent_item_list
+get_item_set_list
+get_item_set_item_list
+apply_item_set
+get_session_metric
+get_session_item_metric
+get_latest_comment_list
+post_comment
+ban_user_comment
+unban_user_comment
+Installation
+receive_installation_order
+validate_installation_otp_code
+BrandPortal
+get_shop_sales_performance_detail
+get_principal_sales_performance_detail
+get_shop_affiliate_performance
+get_principal_affiliate_performance
+get_content_affiliate_performance
+get_shop_livestream_performance
+get_principal_livestream_performance
+get_session_livestream_performance
+get_shop_video_performance
+get_principal_video_performance
+get_clip_video_performance
+Buybox
+get_buybox_models_by_shop_id（only for BR now）
+get_buybox_models_by_model_id（only for BR now）
+get_buybox_shop_performance（only for BR now）
+get_buybox_model_performance（only for BR now）
+update_buybox_model_enrollment（only for BR now）
+BusinessInsights
+get_marketing_hot_listing（only BR now）
+v2.order.get_order_detail
+GET
+/api/v2/order/get_order_detail
+API Description
+Collapse
+
+Use this api to get order detail.
+
+Request
+Request Address
+More
+Common Request Parameters
+More
+Request Parameters
+Collapse
+Name
+	
+Type
+	
+Required
+	
+Sample
+	
+Description
+
+
+order_sn_list
+	
+string
+	
+True
+	
+201214JAJXU6G7,201214JASXYXY6
+	
+The set of order_sn. If there are multiple order_sn, you need to use English comma to connect them. limit [1,50]
+
+
+request_order_status_pending
+	
+boolean
+	
+False
+	
+true
+	
+
+Compatible parameter during migration period, send True will let API support PENDING status and return  pending_terms, send False or don’t send will fallback to old logic
+
+
+
+response_optional_fields
+	
+string
+	
+False
+	
+total_amount
+	
+
+a response fields you want to get. Please select from the below response parameters. If you input an object field, all the params under it will be included automatically in the response. If there are multiple response fields you want to get, you need to use English comma to connect them. Available values: buyer_user_id,buyer_username,estimated_shipping_fee,recipient_address,actual_shipping_fee ,goods_to_declare,note,note_update_time,item_list,pay_time,dropshipper, dropshipper_phone,split_up,buyer_cancel_reason,cancel_by,cancel_reason,actual_shipping_fee_confirmed,buyer_cpf_id,fulfillment_flag,pickup_done_time,package_list,shipping_carrier,payment_method,total_amount,buyer_username,invoice_data,order_chargeable_weight_gram,return_request_due_date,edt,payment_info,international_label
+
+Request Example
+Collapse
+Copy
+Java
+PHP
+cURL
+Python
+Unirest.setTimeouts(0, 0);
+HttpResponse<String> response = Unirest.get("https://open.admin.shopee.io/api/v2/order/get_order_detail?access_token=access_token&order_sn_list=201214JAJXU6G7%2C201214JASXYXY6&partner_id=partner_id&request_order_status_pending=true&response_optional_fields=total_amount&shop_id=shop_id&sign=sign&timestamp=timestamp")
+.asString();
+Response
+Response Parameters
+Collapse
+Name
+	
+Type
+	
+Sample
+	
+Description
+
+
+request_id
+	
+string
+	
+a8e1b94f51d64540bf5762abe7783073
+	
+The identifier for an API request for error tracking.
+
+
+error
+	
+string
+	
+common.error_auth
+	
+Indicate error type if hit error. Empty if no error happened.
+
+
+message
+	
+string
+	
+Invalid access_token.
+	
+Indicate error details if hit error. Empty if no error happened.
+
+
+response
+	
+object
+	
+	
+Detail informations you are querying.
+
+
+order_list
+	
+object[]
+	
+	
+The list of orders.
+
+
+order_sn
+	
+string
+	
+2404098R48U37H
+	
+Return by default. Shopee's unique identifier for an order.
+
+
+region
+	
+string
+	
+VN
+	
+Return by default. The two-digit code representing the region where the order was made.
+
+
+currency
+	
+string
+	
+VND
+	
+Return by default. The three-digit code representing the currency unit for which the order was paid.
+
+
+cod
+	
+boolean
+	
+false
+	
+Return by default. This value indicates whether the order was a COD (cash on delivery) order.
+
+
+total_amount
+	
+float
+	
+1004.0
+	
+The total amount paid by the buyer for the order. This amount includes the total sale price of items, shipping cost beared by buyer; and offset by Shopee promotions if applicable. This value will only return after the buyer has completed payment for the order.
+
+
+pending_terms
+	
+string[]
+	
+["SYSTEM_PENDING", "KYC_PENDING"]
+	
+
+The list of pending terms. Applicable values:
+
+- SYSTEM_PENDING: Under Shopee internal processing.
+
+- KYC_PENDING: Under KYC checking (TW CB order only).
+
+- ARRANGE_SHIPMENT_PENDING: Temporarily held due to 3PL capacity constraints.
+
+
+
+pending_description
+	
+string[]
+	
+["Order is being processed by Shopee"]
+	
+
+The value of this field is the description of pending reason corresponding with pending terms. Applicable values: 
+
+- For SYSTEM_PENDING: Order is being processed by Shopee.
+
+- For KYC_PENDING: Order is pending buyer TW KYC pre-authorization.
+
+- For ARRANGE_SHIPMENT_PENDING: Allocating delivery resources due to high order volume. Label print will be available within 4 days after buyer paid.
+
+
+
+order_status
+	
+string
+	
+CANCELLED
+	
+Return by default. Enumerated type that defines the current status of the order.
+
+
+shipping_carrier
+	
+string
+	
+Standard Delivery
+	
+
+The logistics service provider that the buyer selected for the order to deliver items. 
+
+
+
+
+Note: If logistics_channel_id is 90021, 90025 or 90026, service_code will be appended, e.g., Entrega Turbo - M1020.
+
+
+
+payment_method
+	
+string
+	
+Bank Transfer
+	
+The payment method that the buyer selected to pay for the order. Applicable values: See Data Definition- Payment Methods.
+
+
+estimated_shipping_fee
+	
+float
+	
+4.0
+	
+The estimated shipping fee is an estimation calculated by Shopee based on specific logistics courier's standard.
+
+
+message_to_seller
+	
+string
+	
+	
+Return by default. Message to seller.
+
+
+create_time
+	
+timestamp
+	
+1607930885
+	
+Return by default. Timestamp that indicates the date and time that the order was created.
+
+
+update_time
+	
+timestamp
+	
+1608134691
+	
+Return by default. Timestamp that indicates the last time that there was a change in value of order, such as order status changed from 'Paid' to 'Completed'.
+
+
+days_to_ship
+	
+int32
+	
+2
+	
+Return by default. Shipping preparation time set by the seller when listing item on Shopee.
+
+
+ship_by_date
+	
+timestamp
+	
+1608103685
+	
+Return by default. The deadline to ship out the parcel.
+
+
+buyer_user_id
+	
+int64
+	
+9193214
+	
+
+The user id of buyer of this order, will be empty if it is a non-integrated order in TW region.
+
+
+
+buyer_username
+	
+string
+	
+Tom
+	
+
+The name of buyer, will be masked as "****" if it is a non-integrated order in TW region.
+
+
+
+recipient_address
+	
+object
+	
+	
+
+This object contains detailed breakdown for the recipient address.
+Different parameters might be masked according to each market and kind of seller.
+
+For TW region integrated channel orders will be all masked as "****". More details may refer the announcement.
+
+
+
+
+name
+	
+string
+	
+Max
+	
+Recipient's name for the address.
+
+
+phone
+	
+string
+	
+3828203
+	
+
+Recipient's phone number input when order was placed.
+[Only for TW non-integrated channel] Will return "****" when the "virtual_contact_number" is available
+
+
+
+
+town
+	
+string
+	
+Sara
+	
+The town of the recipient's address. Whether there is a town will depend on the region and/or country.
+
+
+district
+	
+string
+	
+Dada
+	
+The district of the recipient's address. Whether there is a district will depend on the region and/or country.
+
+
+city
+	
+string
+	
+Asajaya
+	
+The city of the recipient's address. Whether there is a city will depend on the region and/or country.
+
+
+state
+	
+string
+	
+Sarawak
+	
+The state/province of the recipient's address. Whether there is a state/province will depend on the region and/or country.
+
+
+region
+	
+string
+	
+MY
+	
+The two-digit code representing the region of the Recipient.
+
+
+zipcode
+	
+string
+	
+40009
+	
+Recipient's postal code.
+
+
+full_address
+	
+string
+	
+C-15-14 BLOK C JALAN 30/146, Asajaya, 40009, Sarawak
+	
+The full address of the recipient, including country, state, even street, and etc.
+
+
+geolocation
+	
+object
+	
+	
+
+Geolocation info. Only available for logistics_channel_id 90026.
+
+
+
+latitude
+	
+float
+	
+-23.567851
+	
+
+Latitude.
+
+
+
+longitude
+	
+float
+	
+-46.6912611
+	
+
+Longitude.
+
+
+
+actual_shipping_fee
+	
+float
+	
+0.0
+	
+The actual shipping fee of the order if available from external logistics partners.
+
+
+goods_to_declare
+	
+boolean
+	
+false
+	
+Only work for cross-border order.This value indicates whether the order contains goods that are required to declare at customs. "T" means true and it will mark as "T" on the shipping label; "F" means false and it will mark as "P" on the shipping label. This value is accurate ONLY AFTER the order trackingNo is generated, please capture this value AFTER your retrieve the trackingNo.
+
+
+note
+	
+string
+	
+haha
+	
+The note seller made for own reference.
+
+
+note_update_time
+	
+timestamp
+	
+1608103685
+	
+Update time for the note.
+
+
+item_list
+	
+object[]
+	
+	
+This object contains the detailed breakdown for the result of this API call.
+
+
+item_id
+	
+int64
+	
+2600144043
+	
+Shopee's unique identifier for an item.
+
+
+item_name
+	
+string
+	
+backpack
+	
+The name of the item.
+
+
+item_sku
+	
+string
+	
+sku
+	
+A item SKU (stock keeping unit) is an identifier defined by a seller, sometimes called parent SKU. Item SKU can be assigned to an item in Shopee Listings.
+
+
+model_id
+	
+int64
+	
+0
+	
+ID of the model that belongs to the same item.
+
+
+model_name
+	
+string
+	
+	
+Name of the model that belongs to the same item. A seller can offer models of the same item. For example, the seller could create a fixed-priced listing for a t-shirt design and offer the shirt in different colors and sizes. In this case, each color and size combination is a separate model. Each model can have a different quantity and price.
+
+
+model_sku
+	
+string
+	
+	
+A model SKU (stock keeping unit) is an identifier defined by a seller. It is only intended for the seller's use. Many sellers assign a SKU to an item of a specific type, size, and color, which are models of one item in Shopee Listings.
+
+
+model_quantity_purchased
+	
+int32
+	
+1
+	
+The number of identical items purchased at the same time by the same buyer from one listing/item.
+
+
+is_fulfillment_mapping
+	
+boolean
+	
+	
+
+Flag indicating whether the item contains any bundle items configured with Fulfillment Mapping (FFM). Returns 'true' if the item uses FFM logic, 'false' otherwise. Field will only be returned if shop is whitelisted.
+
+
+
+bundle_sku_id
+	
+string
+	
+	
+
+The unique identifier (SKU ID) of the front-facing Bundle SKU purchased by the buyer on Shopee. Field will only be returned if shop is whitelisted and is_fulfillment_mapping returns true.
+
+
+
+components
+	
+object[]
+	
+	
+
+List of underlying Parent SKUs (component level) associated with the mapped Bundle SKU, used by WMS/ERP for physical picking and fulfillment. If is_fulfillment_mapping returns 'false', this array will not be returned. Array will only be returned if shop is whitelisted and is_fulfillment_mapping returns true.
+
+
+
+parent_sku_id
+	
+string
+	
+	
+
+The unique identifier (SKU ID) of the underlying physical component item (Parent SKU).
+
+
+
+barcode_upc
+	
+string
+	
+	
+
+The physical barcode or UPC of the Parent SKU, used for scanning and inventory picking in the warehouse.
+
+
+
+quantity
+	
+int64
+	
+	
+
+The mapping ratio/quantity of this specific Parent SKU required for ONE unit of the Bundle SKU (e.g., if Bundle A contains 2 units of Parent SKU B, quantity = 2)
+
+
+
+warehouse_id
+	
+string
+	
+	
+
+The ID of the warehouse where the Parent SKU component is located/stored.
+
+
+
+mapping_type
+	
+string
+	
+	
+
+The structure/type of mapping defined for the bundle. Available values:
+
+1: Group
+
+2: Lucky bag
+
+3: Mapping List
+
+
+
+model_original_price
+	
+float
+	
+1000.0
+	
+The original price of the item in the listing currency.
+
+
+model_discounted_price
+	
+float
+	
+1000.0
+	
+The after-discount price of the item in the listing currency. If there is no discount, this value will be same as that of model_original_price. In case of bundle deal item, this value will return 0 as by design bundle deal discount will not be breakdown to item/model level. Due to technical restriction, the value will return the price before bundle deal if we don't configure it to 0. Please call GetEscrowDetails if you want to calculate item-level discounted price for bundle deal item.
+
+
+wholesale
+	
+boolean
+	
+false
+	
+This value indicates whether buyer buy the order item in wholesale price.
+
+
+weight
+	
+float
+	
+12.0
+	
+The weight of the item
+
+
+add_on_deal
+	
+boolean
+	
+false
+	
+To indicate if this item belongs to an addon deal.
+
+
+main_item
+	
+boolean
+	
+false
+	
+To indicate if this item is main item or sub item. True means main item, false means sub item.
+
+
+add_on_deal_id
+	
+int64
+	
+0
+	
+A unique ID to distinguish groups of items in Cart, and Order. (e.g. AddOnDeal)
+
+
+promotion_type
+	
+string
+	
+flash_sale
+	
+
+Available type：product_promotion, flash_sale, bundle_deal, add_on_deal_main, add_on_deal_sub.
+
+
+
+
+For items which attend multiple promotions will only show one promotion, the order of priority is: 
+
+bundle_deal > add_on_deal_main > add_on_deal_sub > product_promotion >flash_sale
+
+
+
+promotion_id
+	
+int64
+	
+0
+	
+The ID of the promotion.
+
+
+order_item_id
+	
+int64
+	
+2600144043
+	
+The identify of order item.
+
+
+line_item_id
+	
+int64
+	
+2600144043
+	
+
+The identity of order item. In case the order item is a bundle deal, this value will be unique to distinguish the order item
+
+
+
+promotion_group_id
+	
+int32
+	
+0
+	
+The identify of product promotion.
+
+
+image_info
+	
+object
+	
+	
+Image info of the product.
+
+
+image_url
+	
+string
+	
+	
+The image url of the product. Default to be variation image, if the model does not have a variation image, will use an item main image instead.
+
+
+product_location_id
+	
+string
+	
+	
+The fulfilment warehouse ID(s) of the items in the order. (Multi-Warehouse sellers only)
+
+
+is_prescription_item
+	
+boolean
+	
+	
+
+To indicate if this item is prescription item. Only for PH, TH, ID local shop.
+
+
+
+
+error_in_fetching_is_prescription_item
+	
+boolean
+	
+	
+
+To indicate if there was an error when validating whether this item is prescription. Default false. If is_prescription_item=false and this field is true, the item's prescription status is uncertain (label service call failed). Only for TH, PH, ID local shop.
+
+
+
+consultation_id
+	
+string
+	
+	
+
+An identifier of teleconsultation session which buyer did to order this item. Empty if item is not ordered through teleconsultation session
+
+
+
+is_b2c_owned_item
+	
+boolean
+	
+	
+
+determine if item is B2C_shop_item
+
+It should be `is_b2c_shop_item` but it was a bug from dev. Then now it's is_b2c_owned_item
+
+
+
+promotion_list
+	
+object[]
+	
+	
+
+
+promotion_type
+	
+string
+	
+seller_discount
+	
+
+Indicates the type of item or package level promotion applied to a product. Each item can be associated with at most one item promotion and one package promotion at a time.
+
+Item Promotions:
+
+low_price_promotion
+
+deep_discount
+
+platform_sale
+
+seller_discount
+
+flash_sale
+
+wholesale
+
+welcome_package_free_gift
+
+brand_flash_sale
+
+in_shop_flash_sale
+
+synced_promo
+
+platform_streaming_price
+
+seller_streaming_price
+
+exclusive_streamer_price
+
+price_bidding_with_rebate
+
+price_bidding_without_rebate
+
+seller_advisor_price
+
+selling_price
+
+settlement_price
+
+campaign_settlement_price
+
+local_sip_settlement_price
+
+platform_exclusive_price
+
+seller_exclusive_price
+
+seller_member_exclusive_sku
+
+item_price
+
+order_sync_price
+
+
+Package Promotions:
+bundle_deal
+add_on_deal_main
+add_on_deal_sub
+
+
+
+promotion_id
+	
+int64
+	
+848474823
+	
+
+Represents the unique identifier of a specific promotion applied to an item. Each promotion_id corresponds to a distinct promotion rule or campaign, defined under a particular promotion_type. The value is expressed in a numeric string format.
+
+
+
+hot_listing_item
+	
+boolean
+	
+true
+	
+
+[Only for PH,TH,VN,MY,BR,TW] True if the item is hot listing.
+
+
+
+active_qty
+	
+int32
+	
+	
+
+The quantity of the item model that remains active in the order and is still expected to be fulfilled.
+
+
+
+cancel_requested_qty
+	
+int32
+	
+	
+
+The quantity of the item model that is currently under a cancellation request but has not yet reached the final cancelled status.
+
+
+
+cancelled_qty
+	
+int32
+	
+	
+
+The quantity of the item model that has already been successfully cancelled.
+
+
+
+return_requested_qty
+	
+int32
+	
+	
+
+The quantity of the item model that is currently under a return/refund request.
+
+
+
+returned_qty
+	
+int32
+	
+	
+
+The quantity of the item model that has already been successfully returned through the return/refund process.
+
+
+
+imei_list
+	
+string[]
+	
+	
+
+IMEI (International Mobile Equipment Identity) assigned to the item. Only for certain FBS shops.  If item does not have IMEl or IMEl parcel is not yet outbound from warehouse, return empty.
+
+
+
+pay_time
+	
+timestamp
+	
+1607930885
+	
+The time when the order status is updated from UNPAID to PAID. This value is NULL when order is not paid yet.
+
+
+dropshipper
+	
+string
+	
+	
+For Indonesia orders only. The name of the dropshipper.
+
+
+dropshipper_phone
+	
+string
+	
+	
+The phone number of dropshipper, could be empty.
+
+
+split_up
+	
+boolean
+	
+false
+	
+To indicate whether this order is split to fullfil order(forder) level. Call GetForderInfo if it's "true".
+
+
+buyer_cancel_reason
+	
+string
+	
+	
+Cancel reason from buyer, could be empty.
+
+
+cancel_by
+	
+string
+	
+system
+	
+Could be one of buyer, seller, system or Ops.
+
+
+cancel_reason
+	
+string
+	
+BACKEND_LOGISTICS_NOT_STARTED
+	
+Use this field to get reason for buyer, seller, and system cancellation.
+
+
+actual_shipping_fee_confirmed
+	
+boolean
+	
+false
+	
+Use this filed to judge whether the actual_shipping_fee is confirmed.
+
+
+buyer_cpf_id
+	
+string
+	
+	
+Buyer's CPF number for taxation and invoice purposes. Only for Brazil order.
+
+
+fulfillment_flag
+	
+string
+	
+fulfilled_by_shopee
+	
+Use this field to indicate the order is fulfilled by shopee or seller. Applicable values: fulfilled_by_shopee, fulfilled_by_cb_seller, fulfilled_by_local_seller.
+
+
+pickup_done_time
+	
+timestamp
+	
+0
+	
+The timestamp when pickup is done.
+
+
+package_list
+	
+object[]
+	
+	
+The list of package under an order
+
+
+package_number
+	
+string
+	
+"61630084074470"
+	
+Shopee's unique identifier for the package under an order.
+
+
+logistics_status
+	
+string
+	
+LOGISTICS_INVALID
+	
+The Shopee logistics status for the order. Applicable values: See Data Definition-LogisticsStatus.
+
+
+logistics_channel_id
+	
+int64
+	
+18080
+	
+
+The identity of logistic channel.
+
+
+
+shipping_carrier
+	
+string
+	
+Standard Delivery
+	
+
+The logistics service provider that the buyer selected for the order to deliver items. 
+
+
+
+
+Note: If logistics_channel_id is 90021, 90025 or 90026, service_code will be appended, e.g., Entrega Turbo - M1020.
+
+
+
+allow_self_design_awb
+	
+boolean
+	
+false
+	
+
+To indicate whether the package allows for self-designed AWB, if allow_self_design_awb returns false, it means that the package does not allow for self-designed AWB and only the system-AWB can be used.
+
+
+
+item_list
+	
+object[]
+	
+	
+The lis of items.
+
+
+item_id
+	
+int64
+	
+2600144043
+	
+Shopee's unique identifier for an item.
+
+
+model_id
+	
+int64
+	
+0
+	
+Shopee's unique identifier for a model.
+
+
+model_quantity
+	
+int32
+	
+1
+	
+
+The number of identical items/variations purchased at the same time by the same buyer from one listing/item.
+
+
+
+order_item_id
+	
+int64
+	
+2600144043
+	
+
+The identify of order item. For items in one same bundle deal promotion, the order_item_id should share the same id, such as 1,2. For items not in bundle deal promotion, the order_item_id should be the same as item_id.
+
+
+
+
+promotion_group_id
+	
+int32
+	
+7850298
+	
+
+The identify of product promotion.
+
+
+
+
+product_location_id
+	
+string
+	
+IDL
+	
+
+The warehouse ID of the item.
+
+
+
+
+parcel_chargeable_weight
+	
+int
+	
+	
+display weight used to calculate ASF for this parcel
+
+
+group_shipment_id
+	
+int64
+	
+150654369130420
+	
+
+The common identifier for multiple orders combined in the same parcel.
+
+
+
+
+virtual_contact_number
+	
+string
+	
+0928000886
+	
+
+[Only for TW non-integrated channel] The virtual phone number to contact the recipient.
+
+
+
+
+package_query_number
+	
+string
+	
+66668888
+	
+
+[Only for TW non-integrated channel] The query number used in virtual phone number calls to contact the recipient of this package.
+
+
+
+
+sorting_group
+	
+string
+	
+North
+	
+
+[Only for TW 30029 channel] This field indicate the sorting group value of the package. This field is only available for logistics_channel_id = 30029 and after the package has been arranged for shipment.
+
+
+
+invoice_data
+	
+object
+	
+	
+The invoice data of the order.
+
+
+number
+	
+string
+	
+	
+The number of the invoice.
+
+
+series_number
+	
+string
+	
+	
+The series number of the invoice.
+
+
+access_key
+	
+string
+	
+	
+The access key of the invoice.
+
+
+issue_date
+	
+timestamp
+	
+	
+The issue date of the invoice.
+
+
+total_value
+	
+float
+	
+	
+The total value of the invoice.
+
+
+products_total_value
+	
+float
+	
+	
+The products total value of the invoice.
+
+
+tax_code
+	
+string
+	
+	
+The tax code for the invoice.
+
+
+status
+	
+string
+	
+valid
+	
+
+The invoice statuses should be:
+
+- valid (The invoice sent is valid)
+
+- pending (System is waiting to receive the invoice)
+
+
+
+pending_reason
+	
+string
+	
+	
+
+It's the failed reason if status is pending
+
+
+
+checkout_shipping_carrier
+	
+string
+	
+Standard Delivery
+	
+For non masking order, the logistics service provider that the buyer selected for the order to deliver items. For masking order, the logistics service type that the buyer selected for the order to deliver items.
+
+
+reverse_shipping_fee
+	
+float
+	
+	
+Shopee charges the reverse shipping fee for the returned order.The value of this field will be non-negative.
+
+
+order_chargeable_weight_gram
+	
+int
+	
+	
+display weight used to calculate ASF for this order
+
+
+prescription_check_status
+	
+int
+	
+	
+
+Prescription check status. For ID, PH whitelisted sellers, the applicable values:
+
+0: NONE
+
+1: PASSED
+
+2: FAILED
+
+For TH whitelisted sellers, the applicable values:
+
+0: NONE
+
+1: PASSED
+
+
+
+pharmacist_name
+	
+string
+	
+	
+
+Name of the Pharmacist for Prescription Order.
+
+
+
+prescription_images
+	
+string[]
+	
+	
+
+Return prescription images of this order, only for ID and PH whitelist sellers.
+
+
+
+
+Please add the prefix to review:
+
+for ID: https://cf.shopee.co.id/file/+prescription_image
+
+for PH:https://cf.shopee.ph/file/+prescription_image
+
+
+
+prescription_approval_time
+	
+timestamp
+	
+	
+
+Time of when the prescription is approved.
+
+
+
+prescription_rejection_time
+	
+timestamp
+	
+	
+
+Time of when the prescription is rejected.
+
+
+
+prescription_reject_reason
+	
+string
+	
+Insufficient prescription detail
+	
+
+Return the reason why a prescription is rejected. If there is no rejection reason, return empty.Only for ID and PH whitelist sellers
+
+
+
+is_buyer_shop_collection
+	
+boolean
+	
+	
+
+To indicate if this order is buyer self collection at store order
+
+
+
+buyer_proof_of_collection
+	
+string[]
+	
+	
+
+The image url of the buyer self collection at the store.
+
+
+
+edt_from
+	
+timestamp
+	
+	
+
+Earliest estimated delivery date of orders (only available for BR region)
+
+
+
+
+edt_to
+	
+timestamp
+	
+	
+
+Latest estimated delivery time of orders (only available for BR region)
+
+
+
+
+booking_sn
+	
+string
+	
+2404098R48U37H
+	
+
+Return by default. Shopee's unique identifier for a booking.
+
+Only returned for advance fulfilment matched order only.
+
+
+
+advance_package
+	
+boolean
+	
+true
+	
+
+Indicate whether order will be fulfilled using advance fulfilment stock or not. If value is true, order will be matched with a booking and seller should not arrange shipment.
+
+
+
+return_request_due_date
+	
+timestamp
+	
+	
+
+This field represents the deadline for buyers to initiate returns and refunds after order is completed.
+
+
+
+
+The “return_request_due_date” response parameter will be returned if the requested order meets ALL the conditions below:
+
+- The status of the order is COMPLETED
+
+- The return refund eligibility of the order is true
+
+
+
+
+If you have any questions related to the function of "returns and refunds after order is completed," please refer to the following link: https://seller.shopee.tw/edu/article/18474
+
+
+
+payment_info
+	
+object[]
+	
+	
+
+[Only for BR] List of payment information, to follow NT 2025.001 (BR government invoice rules).
+
+
+
+payment_method
+	
+string
+	
+Debit Card
+	
+
+[Only for BR] Payment method used in the order, such as Credit Card, Debit Card, Pix, etc.
+
+
+
+payment_processor_register
+	
+string
+	
+38.372.267/0001-82
+	
+
+[Only for BR] CNPJ of the payment processor handling the transaction.
+
+
+
+card_brand
+	
+string
+	
+VISA
+	
+
+[Only for BR] Card brand for credit or debit transactions, such as VISA, MASTER, etc. Empty string for Pix payments.
+
+
+
+transaction_id
+	
+string
+	
+951679
+	
+
+[Only for BR] Payment authorization code generated by the bank or payment processor to validate the transaction.
+
+
+
+payment_amount
+	
+float
+	
+1004.0
+	
+
+[Only for BR] Amount paid by the corresponding payment method.
+
+
+
+
+hot_listing_order
+	
+boolean
+	
+true
+	
+
+[Only for PH,TH,VN,MY,BR,TW] True if the order includes hot listing item.
+
+
+
+is_international
+	
+boolean
+	
+false
+	
+
+[Only for BR] Indicate if the order is SIP order. This field will only be returned if international_label is included in response_optional_field in the request.
+
+
+
+can_full_cancel_order
+	
+boolean
+	
+true
+	
+
+Indicates whether the order can be full cancelled: 
+
+- If this value is true, seller can cancel the entire order
+
+- If the value is false, full order cancellation is not available for the order
+
+
+
+can_partial_cancel_order
+	
+boolean
+	
+false
+	
+
+Indicates whether the order is eligible for partial cancellation. This value is determined by both the system eligibility check and the buyer’s out-of-stock handling preference. 
+
+- If this value is true, seller can cancel selected out-of-stock item quantities while continuing to fulfill the remaining items. 
+
+- If this value is false, partial cancellation is not allowed.
+
+
+
+buyer_preference_for_partial_cancellation
+	
+int64
+	
+1
+	
+
+Indicates the buyer’s preference for handling out-of-stock items in the order. Applicable values:
+
+0 = Ship Available Items Only (The buyer allows the seller to cancel unavailable items and continue shipping the remaining available items)
+
+1 = Cancel The Entire Order (The buyer does not allow partial cancellation. If any item is unavailable, the seller should cancel the entire order instead)
+
+
+
+affiliate_sample_type
+	
+int32
+	
+1
+	
+
+Indicates that this order is a refundable sample order. Applicable values:
+
+0 = Order is not a refundable sample order
+
+1 = Order is a refundable sample order
+
+
+
+warning
+	
+string[]
+	
+	
+Indicate warning message you should take care.
+Response Example
+Collapse
+Copy
+JSON
+{
+{
+    "error": "",
+    "message": "",
+    "request_id": "023c50ace933ba38473a5fb2a7dc8821",
+    "response": {
+        "order_list": [
+            {
+                "actual_shipping_fee_confirmed": true,
+                "buyer_cancel_reason": "",
+                "buyer_cpf_id": null,
+                "buyer_user_id": 1170319091,
+                "buyer_username": "xt4fdsf96j",
+                "cancel_by": "",
+                "cancel_reason": "",
+                "cod": true,
+                "create_time": 1712601591,
+                "currency": "VND",
+                "days_to_ship": 2,
+                "dropshipper": null,
+                "dropshipper_phone": null,
+                "estimated_shipping_fee": 5000,
+                "fulfillment_flag": "fulfilled_by_local_seller",
+                "goods_to_declare": false,
+                "invoice_data": null,
+                "item_list": [
+                    {
+                        "add_on_deal": false,
+                        "add_on_deal_id": 0,
+                        "image_info": {
+                            "image_url": "https://cf.shopee.vn/file/vn-11134207-7qukw-lf6guphtf6oad3_tn"
+                        },
+                        "is_b2c_owned_item": false,
+                        "is_prescription_item": false,
+                        "item_id": 23620853561,
+                        "item_name": "🦋giảm giá🦋Kem nở ngực SADOER enlarging breast cream Papaya / Coconut essence 60g Chiết xuất đu đủ, cùi dừa, nở ngực, kem nâng ngực nhanh",
+                        "item_sku": "",
+                        "main_item": false,
+                        "model_discounted_price": 48000,
+                        "model_id": 221404189791,
+                        "model_name": "60g（Papaya）",
+                        "model_original_price": 300000,
+                        "model_quantity_purchased": 1,
+                        "model_sku": "QAZ-SADOER-05",
+                        "order_item_id": 23620853561,
+                        "product_location_id": [
+                            "VN10XX2UZ"
+                        ],
+                        "promotion_group_id": 0,
+                        "promotion_id": 779222207758537,
+                        "promotion_type": "flash_sale",
+                        "weight": 0.01,
+                        "wholesale": false
+                    }
+                ],
+                "message_to_seller": "",
+                "note": "",
+                "note_update_time": 0,
+                "order_sn": "2404098R48U37H",
+                "order_status": "COMPLETED",
+                "package_list": [
+                    {
+                        "group_shipment_id": null,
+                        "item_list": [
+                            {
+                                "item_id": 23620853561,
+                                "model_id": 221404189791,
+                                "model_quantity": 1,
+                                "order_item_id": 23620853561,
+                                "product_location_id": "VN10XX2UZ",
+                                "promotion_group_id": 0
+                            }
+                        ],
+                        "logistics_status": "LOGISTICS_DELIVERY_DONE",
+                        "package_number": "OFG166300791210964",
+                        "parcel_chargeable_weight_gram": 10,
+                        "shipping_carrier": "5-Day Delivery (SPX)",
+                        "logistics_channel_id": 18080
+                        "allow_self_design_awb": true,
+			"sorting_group": "North"
+                    }
+                ],
+                "pay_time": 1712817766,
+                "payment_method": "Cash on Delivery",
+                "pickup_done_time": 1712726577,
+                "recipient_address": {
+                    "city": "Huyện Phước Long",
+                    "district": "Xã Phong Thạnh Tây B",
+                    "full_address": "Ấp******",
+                    "name": "P******n",
+                    "phone": "******64",
+                    "region": "VN",
+                    "state": "Bạc Liêu",
+                    "town": "",
+                    "zipcode": ""
+                },
+                "region": "VN",
+                "reverse_shipping_fee": 0,
+                "ship_by_date": 1712671200,
+                "shipping_carrier": "Giao Hàng Nhanh",
+                "split_up": false,
+                "total_amount": 32119,
+                "update_time": 1713139948
+            }
+        ]
+    }
+}
+Error Codes
+Collapse
+Business Error Codes
+Error
+	
+Error Description
+	
+Details and Guidance
+
+
+error_not_found
+	
+Wrong parameters, detail: {msg}.
+	
+
+
+error_param
+	
+Wrong parameters, detail: {msg}.
+	
+
+
+error_permission
+	
+Sorry you don't have the permission, detail: {msg}.
+	
+
+
+error_server
+	
+System error. Please try again later.
+	
+
+
+error_network
+	
+Inner http call failed
+	
+
+
+error_data
+	
+parse data failed
+	
+
+
+error_data
+	
+data not exist
+	
+
+
+error_param
+	
+parameter invalid
+	
+
+
+error_param
+	
+The information you queried is not found.
+	
+
+
+error_param
+	
+Wrong parameters, detail: {msg}.
+	
+
+
+error_server
+	
+Something wrong. Please try later.
+	
+
+
+error_shop
+	
+shopid is invalid
+	
+
+
+error_param
+	
+request not from gateway
+	
+Common Error Codes
+Error Example
+Collapse
+Copy
+JSON
+{
+    "error": "error_not_found",
+    "message": "Wrong parameters, detail: the order is not found.",
+    "request_id": "f72084b67edbe084aec5f4373d9f0f21"
+}
+API Permissions
+Collapse
+APP types that can call this API.
+ERP System
+Seller In House System
+Order Management
+Accounting And Finance
+Customer Service
+Brand Membership
+Ads Service
+Swam ERP
+Livestream Management
+Affiliate Marketing Solution Management
+Payment Service Provider
+Migoo
+API Tools
+Collapse
+API Test Tools
+API Access Log
+Update Log
+Collapse
+Date
+	
+Update Details
+
+
+2026-10-22
+	
+Add "imei_list" into "item_list" as response param
+
+
+2026-08-27
+	
+Add "is_fulfillment_mapping""bundle_sku_id""components" as Response Parameter
+
+
+2026-08-06
+	
+Add "status" and "pending_reason" under "invoice_data"
+
+
+2026-07-17
+	
+add "line_item_id" as Response Parameter
+
+
+2026-07-01
+	
+add affiliate_sample_type
+User Guide
+Developer Guide
+API reference
+Push Mechanism
+Shopee Open Platform Data Protection Policy
+Shopee Markets
+Service Market
+Seller Education Hub (Singapore)
+Seller Education Hub (Malaysia)
+Seller Education Hub (Thailand)
+Seller Education Hub (Vietnam)
+Seller Education Hub (Indonesia)
+Seller Education Hub (Philippines)
+Seller Education Hub (Brazil)
+Seller Education Hub (Japan)
+Seller Education Hub (Korea)
+Seller Education Hub (Hongkong)
+虾皮卖家学习中心
+Support
+Announcement
+FAQ
+Raise Ticket
+Copyright @ Shopee 2025

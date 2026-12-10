@@ -1,0 +1,88 @@
+SOURCE: https://partner.tiktokshop.com/docv2/page/get-authorized-shops-202309
+The Response Parameters table with every row expanded (the "+" at the table header clicked in real Chromium, 2026-12-10).
+
+Properties​
+	
+Type​
+	
+Description​
+
+
+code​
+	
+int​
+	
+The success or failure status code returned in API response.​
+
+
+message​
+	
+string​
+	
+The success or failure messages returned in API response. Reasons of failure will be described in the message.​
+
+
+request_id​
+	
+string​
+	
+Request log​
+
+
+data​
+	
+object​
+	
+Specific return information​
+
+
+shops​
+	
+[]object​
+	
+The list of shops that a seller has authorized for the app.​
+
+
+id​
+	
+string​
+	
+An internal identifier for the TikTok Shop.​
+
+
+name​
+	
+string​
+	
+The TikTok Shop name.​
+
+
+region​
+	
+string​
+	
+The region of the shop.​
+
+
+seller_type​
+	
+string​
+	
+The type of seller.​
+Possible values:​
+- CROSS_BORDER: Cross border sellers with multiple shops in different countries.​
+- LOCAL: Local sellers with only 1 shop.​
+
+
+cipher​
+	
+string​
+	
+An encrypted token used to securely identify a shop in API requests. There is no need for decryption on the receiving end.​
+
+
+code​
+	
+string​
+	
+The TikTok Shop code, which is also displayed on Seller Center.​

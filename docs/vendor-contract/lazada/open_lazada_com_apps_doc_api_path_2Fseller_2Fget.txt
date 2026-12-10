@@ -1,0 +1,248 @@
+URL: https://open.lazada.com/apps/doc/api?path=%2Fseller%2Fget
+STATUS: 200
+
+App Console
+Announcement
+Community
+Documentation
+···
+Sign inSign up
+AI Assistant
+System API
+Seller API
+GET/POST
+BatchQueryFollowStatus
+GET/POST
+getCountryInfo
+GET/POST
+GetPickUpStoreList
+GET
+GetSeller
+GET
+GetSellerMetricsById
+GET/POST
+GetSellerPerformance
+GET/POST
+getSellerRegisterInfo
+GET/POST
+getSubAddress
+GET/POST
+GetWarehouseBySellerId
+GET/POST
+paymentBinding
+GET/POST
+queryBuyboxHuntingInfo
+GET/POST
+QueryWarehouseDetailInfoBySellerId
+GET/POST
+saveSellerWarehouseInfo
+GET/POST
+SellerCenterMsgList
+GET/POST
+sellerFieldVerify
+GET
+SellerPolicyFetch
+GET/POST
+SynchronizeSellerItemArConfig
+Product API
+Cross Boarder Product API
+Product Review API
+Store Decoration API
+Media Center API
+Flexicombo API
+Seller Voucher API
+Free Shipping API
+Early Bird Price API
+Order API
+Return and Refund API
+Fulfillment API
+Logistics API
+FirstMile Bigbag(only for CN)
+Finance API
+Membership API
+FBL API
+Instant Messaging API
+Lazada Logistics API
+E-Tickets API
+LazPay API
+Lazada Wallet Corporate Top-up API
+RedMart API
+Lazada DG API
+Sponsored Solutions API
+Service Market API
+Choice Customized API
+LazLike API
+LazLive API
+Logistics Station API
+Content API
+Store Flash Sale API
+Sponsored Affiliate API
+Latest update
+2022-07-29 12:49:54
+37972
+GetSeller
+GET
+/seller/get
+Authorization Required
+Description:Get seller information by current seller ID.
+Service Endpoints
+Region
+	
+Endpoint
+
+
+Vietnam
+	
+https://api.lazada.vn/rest
+
+
+Singapore
+	
+https://api.lazada.sg/rest
+
+
+Philippines
+	
+https://api.lazada.com.ph/rest
+
+
+Malaysia
+	
+https://api.lazada.com.my/rest
+
+
+Thailand
+	
+https://api.lazada.co.th/rest
+
+
+Indonesia
+	
+https://api.lazada.co.id/rest
+Common Parameters
+Name
+	
+Type
+	
+Required or not
+	
+Description
+
+
+app_key
+	
+String
+	
+Yes
+	
+Unique app ID issued by LAZADA Open Platform console when you apply for an app category
+
+
+timestamp
+	
+String
+	
+Yes
+	
+The time stamp of the request e.g. 1517820392000 (which translates to 5 February 2018 08:46:32) with less than 7200s difference from UTC time
+
+
+access_token
+	
+String
+	
+Yes
+	
+API interface call credentials
+
+
+sign_method
+	
+String
+	
+Yes
+	
+The HMAC hash algorithm you are using to calculate your signature
+
+
+sign
+	
+String
+	
+Yes
+	
+Part of the authentication process that is used for identifying and verifying who is sending a request (click here for details)
+Parameters
+Name
+	
+Type
+	
+Required or not
+	
+Description
+
+
+No Data
+Response Parameters
+Name
+	
+Type
+	
+Description
+
+
+data
+	
+Object
+	
+Response data
+Error Code
+Error Code
+	
+Error Message
+	
+Solution
+
+
+IllegalAccessToken
+	
+The specified access token is invalid or expired
+	
+access token is invalid or expired
+API Testing ToolSDK Download
+GET
+/seller/get
+JAVA
+PHP
+.NET
+RUBY
+PYTHON
+CURL
+LazopClient client = new LazopClient(url, appkey, appSecret);
+LazopRequest request = new LazopRequest();
+request.setApiName("/seller/get");
+request.setHttpMethod("GET");
+LazopResponse response = client.execute(request, accessToken);
+System.out.println(response.getBody());
+Thread.sleep(10);
+
+Response
+{
+  "code": "0",
+  "data": {
+    "name_company": "alibaba group",
+    "logo_url": "http://xxxx.com/abc.jpg",
+    "name": "abc shop",
+    "verified": "true",
+    "location": "Hangzhou",
+    "marketplaceEaseMode": "true",
+    "seller_id": "10",
+    "email": "Beanbagmart.sg@gmail.com",
+    "short_code": "SG1015W",
+    "cb": "false",
+    "status": "ACTIVE"
+  },
+  "request_id": "0ba2887315178178017221014"
+}
+Please rate this article
+Lazada 2022. All rights reserved.

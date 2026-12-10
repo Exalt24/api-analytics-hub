@@ -1,0 +1,442 @@
+URL: https://open.lazada.com/apps/doc/api?path=%2Forders%2Fget
+STATUS: 200
+
+App Console
+Announcement
+Community
+Documentation
+···
+Sign inSign up
+AI Assistant
+System API
+Seller API
+Product API
+Cross Boarder Product API
+Product Review API
+Store Decoration API
+Media Center API
+Flexicombo API
+Seller Voucher API
+Free Shipping API
+Early Bird Price API
+Order API
+GET
+GetDocument
+GET
+GetMultipleOrderItems
+GET
+GetOrder
+GET
+GetOrderItems
+GET
+GetOrders
+GET/POST
+GetOVOOrders
+GET
+OrderCancelValidate
+POST
+SetInvoiceNumber
+Return and Refund API
+Fulfillment API
+Logistics API
+FirstMile Bigbag(only for CN)
+Finance API
+Membership API
+FBL API
+Instant Messaging API
+Lazada Logistics API
+E-Tickets API
+LazPay API
+Lazada Wallet Corporate Top-up API
+RedMart API
+Lazada DG API
+Sponsored Solutions API
+Service Market API
+Choice Customized API
+LazLike API
+LazLive API
+Logistics Station API
+Content API
+Store Flash Sale API
+Sponsored Affiliate API
+Latest update
+2022-07-25 14:53:01
+105623
+GetOrders
+GET
+/orders/get
+Authorization Required
+Description:Use this API to get the list of items for a range of orders1..
+Service Endpoints
+Region
+	
+Endpoint
+
+
+Vietnam
+	
+https://api.lazada.vn/rest
+
+
+Singapore
+	
+https://api.lazada.sg/rest
+
+
+Philippines
+	
+https://api.lazada.com.ph/rest
+
+
+Malaysia
+	
+https://api.lazada.com.my/rest
+
+
+Thailand
+	
+https://api.lazada.co.th/rest
+
+
+Indonesia
+	
+https://api.lazada.co.id/rest
+Common Parameters
+Name
+	
+Type
+	
+Required or not
+	
+Description
+
+
+app_key
+	
+String
+	
+Yes
+	
+Unique app ID issued by LAZADA Open Platform console when you apply for an app category
+
+
+timestamp
+	
+String
+	
+Yes
+	
+The time stamp of the request e.g. 1517820392000 (which translates to 5 February 2018 08:46:32) with less than 7200s difference from UTC time
+
+
+access_token
+	
+String
+	
+Yes
+	
+API interface call credentials
+
+
+sign_method
+	
+String
+	
+Yes
+	
+The HMAC hash algorithm you are using to calculate your signature
+
+
+sign
+	
+String
+	
+Yes
+	
+Part of the authentication process that is used for identifying and verifying who is sending a request (click here for details)
+Parameters
+Name
+	
+Type
+	
+Required or not
+	
+Description
+
+
+update_before
+	
+String
+	
+No
+	
+Limits the returned orders to those updated before or on the specified date, given in ISO 8601 date format. Optional.
+
+
+sort_direction
+	
+String
+	
+No
+	
+Specify the sorting type. Possible values are ASC and DESC.
+
+
+offset
+	
+Number
+	
+No
+	
+Number of orders to skip at the beginning of the list.
+
+
+limit
+	
+Number
+	
+No
+	
+The maximum number of orders that can be returned. The supported maximum number is 100.
+
+
+update_after
+	
+String
+	
+No
+	
+Limits the returned orders to those updated after or on the specified date, given in ISO 8601 date format. Either UpdatedAfter or CreatedAfter is mandatory.
+
+
+sort_by
+	
+String
+	
+No
+	
+Allows to choose the sorting column. Possible values are created_at and updated_at.
+
+
+created_before
+	
+String
+	
+No
+	
+Limits the returned orders to those updated before or on the specified date, given in ISO 8601 date format. Optional.
+
+
+created_after
+	
+String
+	
+No
+	
+Limits the returned orders to those updated after or on the specified date, given in ISO 8601 date format. Either UpdatedAfter or CreatedAfter is mandatory.
+
+
+status
+	
+String
+	
+No
+	
+When set, limits the returned set of orders to loose orders, which return only entries which fit the status provided. Possible values are unpaid, pending, canceled, ready_to_ship, delivered, returned, shipped , failed, topack,toship,shipping and lost
+Response Parameters
+Name
+	
+Type
+	
+Description
+
+
+data
+	
+Object
+	
+Response body
+Error Code
+Error Code
+	
+Error Message
+	
+Solution
+
+
+14
+	
+E014: "%s" Invalid Offset
+	
+The value for the offset parameter is not valid.
+
+
+17
+	
+E017: "%s" Invalid Date Format
+	
+The date format is not valid.
+
+
+19
+	
+E019: "%s" Invalid Limit
+	
+The value for the limit parameter is not valid.
+
+
+36
+	
+E036: Invalid status filter
+	
+The specified status filter is not valid.
+
+
+74
+	
+E074: Invalid sort direction.
+	
+The specified sort direction is not valid.
+
+
+75
+	
+E075: Invalid sort filter.
+	
+The specified sort filter is not valid.
+
+
+SellerNotVerified
+	
+Seller not verified,please check seller status
+	
+The seller's store opening process has not been completed, please log in to the Seller Center, check the store information that needs to be improved on the home page and submit it for review.
+
+
+SellerNotVerified
+	
+Seller not verified,please check seller status
+	
+The seller's store opening process has not been completed, please log in to the Seller Center, check the store information that needs to be improved on the home page and submit it for review.
+
+
+6
+	
+Invalid status filter
+	
+The status field value is incorrect and only these enumerations are currently supported:unpaid, pending, packed, canceled, ready_to_ship, delivered, returned, shipped , failed, topack,toship , lost, lost_by_3pl, damaged_by_3pl, failed_delivery, shipped_back, shipped_back_success, shipped_back_failed, package_scrapped.
+
+
+17
+	
+Invalid Date Format
+	
+The time format used in the request is incorrect, please make sure your time format meets this format requirement: YYYY-MM-DDTHH:mm:ss±HH:MM.
+API Testing ToolSDK Download
+GET
+/orders/get
+JAVA
+PHP
+.NET
+RUBY
+PYTHON
+CURL
+LazopClient client = new LazopClient(url, appkey, appSecret);
+LazopRequest request = new LazopRequest();
+request.setApiName("/orders/get");
+request.setHttpMethod("GET");
+request.addApiParameter("update_before", "2018-02-10T16:00:00+08:00");
+request.addApiParameter("sort_direction", "DESC");
+request.addApiParameter("offset", "0");
+request.addApiParameter("limit", "10");
+request.addApiParameter("update_after", "2017-02-10T09:00:00+08:00");
+request.addApiParameter("sort_by", "updated_at");
+request.addApiParameter("created_before", "2018-02-10T16:00:00+08:00");
+request.addApiParameter("created_after", "2017-02-10T09:00:00+08:00");
+request.addApiParameter("status", "shipped");
+LazopResponse response = client.execute(request, accessToken);
+System.out.println(response.getBody());
+Thread.sleep(10);
+
+Response
+{
+  "code": "0",
+  "data": {
+    "count": "10",
+    "countTotal": "500",
+    "orders": [
+      {
+        "voucher_platform": "0.00",
+        "voucher": "0.00",
+        "warehouse_code": "dropshipping",
+        "order_number": "491253082180001",
+        "voucher_seller": "0.00",
+        "created_at": "2018-02-09T22:44:30+08:00",
+        "voucher_code": "1234",
+        "gift_option": "false",
+        "is_cancel_pending": "true",
+        "shipping_fee_discount_platform": "0.00",
+        "customer_last_name": "last_name",
+        "promised_shipping_times": "shipping_time",
+        "updated_at": "2018-02-09T22:44:30+08:00",
+        "price": "106.00",
+        "national_registration_number": "1",
+        "shipping_fee_original": "0.00",
+        "payment_method": "COD",
+        "address_updated_at": "null",
+        "recipient_info": {
+          "identify_no": "012345679",
+          "detail_address": "318 tanglin road, phoenix park, #01-59",
+          "passport_no": "012345678"
+        },
+        "buyer_note": "red color",
+        "customer_first_name": "Ha Hung",
+        "shipping_fee_discount_seller": "0.00",
+        "shipping_fee": "0.54",
+        "branch_number": "2222",
+        "tax_code": "562562",
+        "items_count": "2",
+        "delivery_info": "delivery",
+        "statuses": [],
+        "address_billing": {
+          "country": "Singapore",
+          "address3": "address3",
+          "address2": "address2",
+          "city": "Singapore-Singapore-500001",
+          "address1": "1 CHANGI VILLAGE ROAD, 11",
+          "phone2": "61****7",
+          "last_name": "last_name",
+          "addressDsitrict": "addressDsitrict",
+          "phone": "61****7",
+          "post_code": "500001",
+          "address5": "address5",
+          "address4": "address4",
+          "first_name": "Ha Hung"
+        },
+        "extra_attributes": "null",
+        "order_id": "491253082180001",
+        "need_cancel_confirm": "true",
+        "remarks": "remarks",
+        "gift_message": "1",
+        "address_shipping": {
+          "country": "Singapore",
+          "address3": "address3",
+          "address2": "address2",
+          "city": "Singapore-Singapore-500001",
+          "address1": "1 CHANGI VILLAGE ROAD, 11",
+          "phone2": "4***456",
+          "last_name": "last_name",
+          "addressDsitrict": "addressDsitrict",
+          "phone": "6****67",
+          "post_code": "500001",
+          "address5": "address5",
+          "address4": "address4",
+          "first_name": "Ha Hung"
+        }
+      }
+    ]
+  },
+  "request_id": "0ba2887315178178017221014"
+}
+Please rate this article
+Lazada 2022. All rights reserved.

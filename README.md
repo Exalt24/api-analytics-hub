@@ -8,7 +8,7 @@
 
 Multi-tenant analytics hub: external APIs are synced, normalised, stored in PostgreSQL, served by a backend and shown on a dashboard.
 
-There are sixteen connectors. **Shopify Admin GraphQL** is verified against a real development store. Fifteen more (table below) ran against stand-in servers written from the vendors' documentation. The dashboard **never** calls a vendor API to render a page; it reads snapshots the sync wrote. A monthly PowerPoint report, built by an n8n workflow for each tenant, puts the sources side by side.
+There are nineteen connectors. **Shopify Admin GraphQL** is verified against a real development store. Eighteen more (table below) ran against stand-in servers written from the vendors' documentation. The dashboard **never** calls a vendor API to render a page; it reads snapshots the sync wrote. A monthly PowerPoint report, built by an n8n workflow for each tenant, puts the sources side by side.
 
 | Source | Built and tested against |
 |---|---|
@@ -19,6 +19,7 @@ There are sixteen connectors. **Shopify Admin GraphQL** is verified against a re
 | Search Console | a stand-in server ([sources](docs/GSC_SOURCES.md)) |
 | Google Ads, TikTok Ads, Google Business Profile, Square, QuickBooks Online, Shopmonkey, Salesforce | a stand-in server each ([sources](docs/AD_AND_BUSINESS_SOURCES.md)) |
 | Harvest (time, budgets), Microsoft Graph (SharePoint, Teams, Excel) | a stand-in server each ([how](docs/harvest-graph.md)) |
+| Shopee Open Platform, Lazada Open Platform, TikTok Shop Partner API (orders per day: orders, cancellations, units, gross sales, refunds) | a stand-in server each, written from the vendors' saved documentation: no partner app or seller account is held and none was used ([sources](docs/MARKETPLACE_SOURCES.md), [field mapping](docs/MARKETPLACE_FIELD_MAPPING.md), [run records](docs/test-runs/)) |
 | Amazon Selling Partner API (orders), Odoo 19 (confirmed sales orders) | Amazon: a stand-in server only, no seller account is held. Odoo: a stand-in and a real Odoo 19 server in Docker ([sources](docs/COMMERCE_ERP_SOURCES.md), [Odoo run](docs/test-runs/2026-12-05-odoo-live.txt)) |
 | Autotask PSA (tickets, technician time) | a stand-in server only: written from the vendor's public documentation and tested against a stand-in server, never a live database ([sources](docs/MSP_SOURCES.md#autotask-psa)) |
 | NinjaOne (RMM: devices, active alerts) | a stand-in server only: written from the vendor's public documentation and tested against a stand-in server, never a live tenant ([sources](docs/MSP_SOURCES.md#ninjaone-rmm)) |

@@ -161,6 +161,7 @@ jobs:
       - run: python tests/mutation_check_salesforce.py --check-targets
       - run: python tests/mutation_check_harvest_graph.py --check-targets
       - run: python tests/mutation_check_commerce_erp.py --check-targets
+      - run: python tests/mutation_check_marketplaces.py --check-targets
       - run: python tests/mutation_check_msp.py --check-targets
       - run: python tests/mutation_check_msp_powershell.py --check-targets
       - run: python tests/mutation_check_policy_baseline.py --check-targets
