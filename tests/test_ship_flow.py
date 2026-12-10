@@ -1,0 +1,239 @@
+"""Order shipped -> 17TRACK register -> Klaviyo event -> ClickUp task, against the three stand-in servers, and the status pushes that come back over real HTTP.
+
+What is pinned here, each by a test a guard in tests/mutation_check_commerce_tools.py breaks the code under:
+  * one run does all three steps and a second run of the same order does nothing new (no second event, no second task, no second registration);
+  * a run that dies half way is simply run again and finishes only what is missing;
+  * a number 17TRACK refuses for a reason a person must fix is not mailed to the customer: no Klaviyo event, and a ClickUp task that says what to fix; a corrected number starts again;
+  * a Delivered push records one Klaviyo event and completes the task, an exception raises the priority, the same push twice does nothing, a push for an order nobody knows is ignored;
+  * seeded random worlds: with faults on all three servers and a caller that retries, every good order ends with one registration, one customer event and one task, every bad order with one task and
+    no customer event.
+"""
+from __future__ import annotations
+
+import random
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.connectors.clickup_fake import TOKEN as CU_TOKEN, FakeClickUp  # noqa: E402
+from app.connectors.fake_http import Fault  # noqa: E402
+from app.connectors.klaviyo_fake import API_KEY, FakeKlaviyo  # noqa: E402
+from app.connectors.track17_fake import KEY, Fake17Track  # noqa: E402
+from app.orchestration import track17  # noqa: E402
+from app.orchestration.clickup import ClickUpClient  # noqa: E402
+from app.orchestration.errors import OrchestrationError  # noqa: E402
+from app.orchestration.klaviyo import KlaviyoClient  # noqa: E402
+from app.orchestration.ship_flow import FlowState, Shipment, ShipFlow  # noqa: E402
+from app.orchestration.track17 import Track17Client, Track17Webhook  # noqa: E402
+from app.orchestration.webhook import serve  # noqa: E402
+
+
+class World:
+    def __init__(self, stack, **kw):
+        self.kl, self.cu, self.tr = stack
+        self.cu.add_list("901")
+        no_sleep = lambda s: None  # noqa: E731
+        self.flow = ShipFlow(Track17Client(KEY, self.tr.base, sleep=no_sleep, **kw), KlaviyoClient(API_KEY, self.kl.url, sleep=no_sleep, **kw),
+                             ClickUpClient(CU_TOKEN, self.cu.url, sleep=no_sleep, **kw), clickup_list_id="901")
+
+    def shipped_events(self, metric="Order Shipped"):
+        return [e for e in self.kl.events if e["metric"] == metric]
+
+    def tasks(self):
+        return list(self.cu.tasks.values())
+
+
+@pytest.fixture
+def world():
+    with FakeKlaviyo() as kl, FakeClickUp() as cu, Fake17Track() as tr:
+        yield World((kl, cu, tr))
+
+
+def order(oid="A1001", number="RR123456789CN", **kw):
+    return Shipment(oid, number, email=kw.pop("email", "sarah@example.com"), value=49.5, currency="USD", items=["Mug"], shipped_at_iso="2026-12-10T08:00:00+00:00", **kw)
+
+
+def test_one_run_registers_tells_the_customer_and_opens_a_task(world):
+    result = world.flow.order_shipped(order())
+    assert result.registered and result.klaviyo_sent and result.task_created and result.problem is None
+    assert world.tr.registered["RR123456789CN"]["tag"] == "A1001"
+    (event,) = world.shipped_events()
+    assert event["unique_id"] == "shipped:A1001" and event["properties"]["tracking_number"] == "RR123456789CN" and event["value"] == 49.5
+    (task,) = world.tasks()
+    assert task["name"] == "Order A1001 shipped, tracking RR123456789CN" and {t["name"] for t in task["tags"]} == {"order-A1001"}
+
+
+def test_a_second_run_of_the_same_order_does_nothing_new(world):
+    world.flow.order_shipped(order())
+    sent = [len(world.kl.requests), len(world.cu.requests), len(world.tr.requests)]
+    again = world.flow.order_shipped(order())
+    assert again.task_id and not again.task_created and again.klaviyo_sent
+    assert [len(world.kl.requests), len(world.cu.requests), len(world.tr.requests)] == sent
+    assert len(world.shipped_events()) == 1 and len(world.tasks()) == 1
+
+
+def test_a_state_that_is_lost_still_does_not_double_anything_because_each_service_guards_itself(world):
+    world.flow.order_shipped(order())
+    world.flow.state = FlowState()  # the local file is gone
+    again = world.flow.order_shipped(order())
+    assert again.registered and again.klaviyo_sent and not again.task_created
+    assert len(world.shipped_events()) == 1 and len(world.tasks()) == 1 and len(world.tr.registered) == 1
+
+
+def test_a_run_that_stops_after_the_registration_is_finished_by_the_next_run(world):
+    world.kl.faults.extend([Fault(401, {"errors": [{"detail": "revoked"}]})])
+    with pytest.raises(OrchestrationError):
+        world.flow.order_shipped(order())
+    assert world.flow.state.get("A1001")["registered"] is True and not world.flow.state.get("A1001").get("klaviyo_sent")
+    assert world.tasks() == [] and len(world.tr.requests) == 1
+    result = world.flow.order_shipped(order())
+    assert result.klaviyo_sent and result.task_created and len(world.tr.requests) == 1  # the registration was not repeated
+    assert len(world.shipped_events()) == 1 and len(world.tasks()) == 1
+
+
+def test_a_number_the_vendor_refuses_is_not_mailed_and_opens_a_task_that_says_what_to_fix(world):
+    result = world.flow.order_shipped(order("B2002", "1234"))
+    assert result.problem.startswith(track17.INVALID) and not result.klaviyo_sent and result.task_created
+    assert world.shipped_events() == [] and any("no email" not in s for s in result.skipped)
+    (task,) = world.tasks()
+    assert task["name"] == "Fix tracking for order B2002" and task["priority"] == 2 and "1234" in task["description"]
+
+
+def test_a_carrier_that_cannot_be_detected_is_a_problem_for_a_person_and_a_corrected_number_starts_again(world):
+    first = world.flow.order_shipped(order("C3003", "ABC12345XYZ"))
+    assert first.problem.startswith(track17.NEEDS_CARRIER)
+    fixed = world.flow.order_shipped(order("C3003", "RR999999999CN"))
+    assert fixed.problem is None and fixed.registered and fixed.klaviyo_sent and not fixed.task_created
+    (task,) = world.tasks()
+    assert task["name"] == "Order C3003 shipped, tracking RR999999999CN"
+    assert [c["text"] for c in world.cu.comments[task["id"]]] == ["Tracking number corrected to RR999999999CN."]
+    assert len(world.shipped_events()) == 1
+
+
+def test_an_order_with_no_email_is_registered_and_tracked_but_nothing_is_sent_to_klaviyo(world):
+    result = world.flow.order_shipped(Shipment("D4004", "RR555555555CN"))
+    assert result.registered and not result.klaviyo_sent and any("no email" in s for s in result.skipped) and world.kl.events == []
+
+
+def test_a_transient_rejection_stops_the_run_so_a_later_one_tries_again_and_makes_no_task_yet(world):
+    world.tr.faults.append(Fault(200, {"code": 0, "data": {"accepted": [], "rejected": [{"number": "RR123456789CN", "error": {"code": -18010003, "message": "Internal service error."}}]}}))
+    with pytest.raises(RuntimeError):
+        world.flow.order_shipped(order())
+    assert world.tasks() == [] and world.kl.events == []
+    assert world.flow.order_shipped(order()).task_created
+
+
+def test_the_state_file_survives_a_restart(tmp_path):
+    path = tmp_path / "flow.json"
+    s1 = FlowState(path)
+    s1.get("A1")["registered"] = True
+    s1.save()
+    assert FlowState(path).get("A1") == {"registered": True}
+
+
+# -- the status pushes
+
+def push_events(world, handler_target):
+    """A real HTTP receiver for the 17TRACK pushes, wired to the flow's handler. Returns (server, stop)."""
+    rx = Track17Webhook(KEY, handler_target)
+    http_server = serve(rx, "127.0.0.1", 0, prefix="17track")
+    threading.Thread(target=http_server.serve_forever, daemon=True).start()
+    world.tr.webhook_url = "http://127.0.0.1:%d/hooks/17track/17track" % http_server.server_address[1]
+
+    def stop():
+        http_server.shutdown()
+        http_server.server_close()
+
+    return rx, stop
+
+
+def test_a_delivered_push_over_real_http_records_one_event_completes_the_task_and_a_repeat_does_nothing(world):
+    world.flow.order_shipped(order())
+    rx, stop = push_events(world, lambda ev: world.flow.on_tracking_event(ev))
+    try:
+        world.tr.set_status("RR123456789CN", "Delivered", "Delivered_Other")
+        assert world.tr.push("RR123456789CN") == 200 and world.tr.push("RR123456789CN") == 200
+        (task,) = world.tasks()
+        assert task["status"] == {"status": "complete"} and [c["text"] for c in world.cu.comments[task["id"]]] == ["Delivered (Delivered_Other)."]
+        assert [e["unique_id"] for e in world.shipped_events("Order Delivered")] == ["delivered:A1001"]
+        # the same status again as a NEW push body (a different sub status) does not mail the customer twice
+        world.tr.set_status("RR123456789CN", "Delivered", "Delivered_Again")
+        assert world.tr.push("RR123456789CN") == 200
+        assert len(world.shipped_events("Order Delivered")) == 1
+        assert len([r for r in world.kl.requests if b"Order Delivered" in r.body]) == 1  # not sent a second time and dropped by the vendor: not sent
+    finally:
+        stop()
+
+
+def test_an_exception_raises_the_priority_once_per_status_and_a_stopped_tracking_comments(world):
+    world.flow.order_shipped(order())
+    flow = world.flow
+    parsed = lambda status, sub=None, event="TRACKING_UPDATED": {"event": event, "number": "RR123456789CN", "carrier": 3011, "tag": "A1001", "status": status, "sub_status": sub}  # noqa: E731
+    assert flow.on_tracking_event(parsed("InTransit", "InTransit_Other")) == "ignored"
+    assert flow.on_tracking_event(parsed("Exception", "Exception_Returning")) == "problem"
+    assert flow.on_tracking_event(parsed("Exception", "Exception_Returning")) == "duplicate"
+    assert flow.on_tracking_event(parsed(None, None, "TRACKING_STOPPED")) == "stopped"
+    (task,) = world.tasks()
+    assert task["priority"] == 1
+    assert [c["text"] for c in world.cu.comments[task["id"]]] == ["Exception: Exception_Returning", "17TRACK stopped tracking this number."]
+
+
+def test_a_push_for_an_order_nobody_knows_is_ignored_and_a_tag_is_not_needed_to_find_the_order(world):
+    world.flow.order_shipped(order())
+    assert world.flow.on_tracking_event({"event": "TRACKING_UPDATED", "number": "ZZ00000000", "tag": "nope", "status": "Delivered", "sub_status": "x"}) == "unknown_order"
+    assert world.flow.on_tracking_event({"event": "TRACKING_UPDATED", "number": "RR123456789CN", "tag": None, "status": "Delivered", "sub_status": "x"}) == "delivered"
+
+
+def test_a_failing_downstream_call_is_not_marked_handled_so_the_next_push_does_the_work(world):
+    world.flow.order_shipped(order())
+    ev = {"event": "TRACKING_UPDATED", "number": "RR123456789CN", "tag": "A1001", "status": "Delivered", "sub_status": "x"}
+    world.cu.faults.append(Fault(401, {"err": "Token invalid", "ECODE": "OAUTH_025"}))
+    with pytest.raises(OrchestrationError):
+        world.flow.on_tracking_event(ev)
+    assert world.flow.on_tracking_event(ev) == "delivered"
+    assert len(world.shipped_events("Order Delivered")) == 1
+
+
+# -- random worlds
+
+def test_seeded_random_worlds_end_with_one_registration_one_event_and_one_task_per_good_order():
+    good_numbers = ["RR%09dCN" % i for i in range(1, 9)]
+    for seed in range(25):
+        rng = random.Random(seed)
+        with FakeKlaviyo() as kl, FakeClickUp() as cu, Fake17Track() as tr:
+            world = World((kl, cu, tr), max_retries=3)
+            orders: list[Shipment] = []
+            for i in range(rng.randint(2, 6)):
+                bad = rng.random() < 0.3
+                number = rng.choice(["1234", "ABC12345XYZ"]) if bad else good_numbers[i]
+                orders.append(Shipment("O%d" % (100 + i), number, email=None if rng.random() < 0.15 else "c%d@example.com" % i, items=["x"]))
+            for _ in range(rng.randint(0, 14)):
+                target = rng.choice([kl, cu, tr])
+                roll = rng.random()
+                target.faults.append(Fault(rng.choice([500, 503]), {"errors": [{"detail": "down"}], "err": "down", "code": 503}) if roll < 0.5 else Fault(0, drop=True))
+            kl.lose_answers, cu.lose_answers, tr.lose_answers = rng.randint(0, 1), rng.randint(0, 1), rng.randint(0, 1)
+            for o in orders:
+                for _attempt in range(8):
+                    try:
+                        world.flow.order_shipped(o)
+                        break
+                    except Exception:  # noqa: BLE001 - the caller of a flow retries a failed run
+                        continue
+                else:
+                    pytest.fail("an order never finished (seed %d)" % seed)
+            for o in orders:
+                bad = o.tracking_number in ("1234", "ABC12345XYZ")
+                tag = "order-%s" % o.order_id
+                tasks = [t for t in cu.tasks.values() if tag in [x["name"] for x in t["tags"]]]
+                events = [e for e in kl.events if e["properties"].get("order_id") == o.order_id and e["metric"] == "Order Shipped"]
+                assert len(tasks) == 1, "order %s has %d tasks (seed %d)" % (o.order_id, len(tasks), seed)
+                if bad:
+                    assert events == [] and o.tracking_number not in tr.registered and tasks[0]["name"].startswith("Fix tracking")
+                else:
+                    assert o.tracking_number in tr.registered and tr.registered[o.tracking_number]["tag"] == o.order_id
+                    assert len(events) == (1 if o.email else 0), "order %s has %d events (seed %d)" % (o.order_id, len(events), seed)
+            assert len(tr.registered) == sum(1 for o in orders if o.tracking_number in good_numbers)

@@ -1,0 +1,128 @@
+URL: https://developer.clickup.com/docs/webhooksignature
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+Jump to Content
+Guides
+API Docs
+Search
+CTRL-K
+GETTING STARTED
+Authentication
+Try the API in your web browser
+GENERAL
+ClickUp API v2 and v3 Terminology
+Rate Limits
+API availability by Plan
+Date formatting
+OpenAPI Specification
+MCP
+ClickUp's MCP Server
+MCP Server Setup Instructions
+Supported Tools
+TASKS
+Tasks
+Attachments
+Move a task to a new List
+Custom Task Types
+CUSTOM FIELDS
+Custom Fields
+Filter tasks using Custom Fields
+Range operator with Custom Fields
+VIEWS
+Views
+Filter Views
+COMMUNICATION
+Comments
+Chat
+Comment formatting
+Task comments pagination
+DOCS
+Docs API limitation
+WEBHOOKS
+Webhooks
+Webhook signature
+Webhook health status
+Space webhook payloads
+Folder webhook payloads
+List webhook payloads
+Task webhook payloads
+Automation Call webhook payload
+Goal and Target webhook payloads
+Automation Call webhook Legacy payload
+FAQ
+Frequently asked questions
+Common Errors
+Webhook signature
+
+Apply a secure signature to your ClickUp API webhooks.
+
+Webhook signature
+
+All requests sent to your webhook endpoints are signed to ensure you can verify that the traffic is genuinely coming from ClickUp.
+
+We use a hash-based message authentication code (HMAC) to sign requests.
+
+When creating a webhook, the webhook.secret is returned in the response object. Each incoming webhook request to your server will use this secret to generate a signature.
+
+This signature is included in the X-Signature HTTP header, allowing the client to verify it was created using the same secret.
+
+👀
+Note
+
+Signatures are always digested in hexadecimal format.
+
+Example webhook request
+Header
+https://yourdomain.com/webhook
+Content-Type: application/json
+X-Signature: f7bc83f430538424b13298e6aa6
+Body
+JSON
+{
+    "webhook_id": "7689a169-a000-4985-8676-6902b96d6627",
+    "event": "taskCreated",
+    "task_id": "c0j"
+}
+
+The X-Signature value in this example was created by hashing the request body using the provided secret and the SHA-256 algorithm.
+
+To verify the signature, the client can generate a hash signature using the same algorithm and secret, and compare the values.
+
+Example using Node.js:
+
+Below is a Node.js example for verifying the signature. For examples in other languages, see this repository.
+
+👀
+Note
+
+In this example, the body is already a string. If you are using an HTTP client that automatically parses request bodies, make sure to stringify the object without adding white spaces.
+
+JavaScript
+const crypto = require('crypto');
+
+const key = 'secret'; // from the webhook object, stored in your DB
+const body = '{"webhook_id":"7689a169-a000-4985-8676-6902b96d6627","event":"taskCreated","task_id":"c0j"}';
+
+const hash = crypto.createHmac('sha256', key).update(body);
+const signature = hash.digest('hex');
+
+See the API v2 example app for a full example.
+
+Updated over 1 year ago
+
+Webhooks
+Webhook health status
+Did this page help you?
+Yes
+No
+Copy Page
+Webhook signature
+Example webhook request
+Header
+Body
+Example using Node.js:
+© 2026 ClickUp
+Security
+Your Privacy
+Terms

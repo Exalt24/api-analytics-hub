@@ -1,0 +1,4 @@
+ClickUp live read, 2026-12-10: ONE harmless read-only call (GET /user) through app/orchestration/clickup.py against https://api.clickup.com/api/v2
+token length 45, value redacted; workspace is the free lab workspace Daniel owns; nothing was created, changed or deleted.
+answer: HTTP 200, `user` object with keys ['color', 'email', 'global_font_support', 'id', 'initials', 'profilePicture', 'timezone', 'username', 'week_start_day']
+id present: True, username present: True, email present: True (values not saved here)

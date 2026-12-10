@@ -1,0 +1,568 @@
+URL: https://developers.facebook.com/docs/marketing-api/reference/ad-account/campaigns/
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+Build with us
+Docs
+Blog
+Resources
+Developer centers
+Login
+Ads and Commerce
+Marketing And Commerce
+Ads and Commerce
+Overview
+Marketing API
+Conversions API
+Conversions API Gateway and Signals Gateway
+Catalog
+Commerce Platform
+Ads AI Connectors
+Resources
+API Reference
+Ad
+Ad Account
+Overview
+Aaa Compatible Ad Objects
+Account Controls
+Active Adrules
+Activities
+Ad Column Sizes
+Ad Custom Derived Metrics
+Ad Place Page Sets
+Ad Place Page Sets Async
+Adcreatives
+Addrafts
+Adimages
+Adlabels
+Adplayables
+Adrules Count By Type
+Adrules Library
+Ads
+Ads Reporting Mmm Reports
+Ads Reporting Mmm Schedulers
+Adsets
+Adspixels
+Advideos
+Agencies
+Applications
+Applied Publisher Block Lists
+Assigned Users
+Async Batch Requests
+Asyncadcopies
+Asyncadcreatives
+Asyncadrequestsets
+Broadtargetingcategories
+Campaign Attribution Options
+Campaigns
+Collaborative Ads Partner Businesses
+Connected Instagram Accounts
+Customaudiences
+Customaudiencestos
+Customconversions
+Delivery Estimate
+Deprecatedtargetingadsets
+Direct Debits
+Dsa Recommendations
+Generatepreviews
+Impacting Ad Studies
+Insights
+Instagram Accounts
+Locationclusters
+Mcmeconversions
+Message Delivery Estimate
+Minimum Budgets
+Naming Templates
+Offline Conversion Data Sets
+Optimization Goals Aemv2 Eligibility
+Prepay Fund
+Product Audiences
+Promote Pages
+Proposals
+Publisher Block Lists
+Reachestimate
+Reachfrequencypredictions
+Report Specs
+Reporting
+Saved Audiences
+Site Links
+Smart Suggested Ads
+Start Your Day Widgets
+Subscribed Apps
+Suggested Ads
+Targetingbrowse
+Targetingsearch
+Targetingsuggestions
+Targetingvalidation
+Tax Info
+Tracking
+Urls For Asset Extraction
+Users
+Website Creative Assets
+Website Creative Info
+Youth Ads Advertiser
+Ad Account User
+Ad Activity
+Ad Campaign
+Ad Creative
+Ad Image
+Ad Labels
+Ad Preview Plugin
+Ad Previews
+Ad Promoted Object
+Ad Set
+Ad Study
+Ads Pixel
+Business
+Business Role Request
+Business User
+Currencies
+Custom Audience Targeting
+High Demand Period
+Image Crop
+Integrity Appeals API
+Product Catalog
+Catalog Suggestions for Showing Products
+Reach and Frequency Prediction
+System User
+Changelog
+Error codes
+Docs
+Overview
+Ad Account, Ad Campaigns
+Version
+v22.0
+v23.0
+v24.0
+v25.0
+Was this helpful?
+Ad Account, Ad Campaigns
+Updated: May 11, 2026
+Copy for LLM
+View as Markdown
+Ads in WhatsApp Status are available via the Marketing API. Learn more about ads in WhatsApp Status.
+The ad campaigns associated with a given ad account.
+On May 1, 2018 with the release of Marketing API 3.0 we removed kpi_custom_conversion_id, kpi_type, and kpi_results.
+Beginning September 15, 2022, with the release of Marketing API v15.0, advertisers will no longer be allowed to create incremental conversion optimization campaigns. Existing conversion optimization campaigns will behave normally.
+Ads About Social Issues, Elections, and Politics
+Beginning with the release of Marketing API v15.0, advertisers will no longer be able to create Special Ad Audiences. See Special Ad Audiences details here for more information.
+Reading
+Returns the campaigns under this ad account. A request with no filters returns only campaigns that were not archived or deleted.
+Example
+Select language
+HTTP
+PHP SDK
+JavaScript SDK
+Android SDK
+iOS SDK
+cURL
+GET /v25.0/act_<AD_ACCOUNT_ID>/campaigns?effective_status=%5B%22ACTIVE%22%2C%22PAUSED%22%5D&fields=name%2Cobjective HTTP/1.1
+Host: graph.facebook.com
+
+
+Try it in Graph API Explorer
+If you want to learn how to use the Graph API, read our Using Graph API guide
+Parameters
+Parameter	Description
+
+date_preset
+enum{today, yesterday, this_month, last_month, this_quarter, maximum, data_maximum, last_3d, last_7d, last_14d, last_28d, last_30d, last_90d, last_week_mon_sun, last_week_sun_sat, last_quarter, last_year, this_week_mon_today, this_week_sun_today, this_year}
+	
+Predefine date range used to aggregate insights metrics.
+
+
+effective_status
+list<enum{ACTIVE, PAUSED, DELETED, PENDING_REVIEW, DISAPPROVED, PREAPPROVED, PENDING_BILLING_INFO, CAMPAIGN_PAUSED, ARCHIVED, ADSET_PAUSED, IN_PROCESS, WITH_ISSUES}>
+	
+
+Default value: Vec
+effective status for the campaigns
+
+
+is_completed
+boolean
+	
+If true, we return completed campaigns.
+
+
+time_range
+{‘since’:YYYY-MM-DD,’until’:YYYY-MM-DD}
+	
+Date range used to aggregate insights metrics
+Show child parameters
+Fields
+Reading from this edge will return a JSON formatted result:
+
+{
+"data": [],
+"paging": {},
+"summary": {}
+}
+data
+A list of Campaign nodes.
+paging
+For more details about pagination, see the Graph API guide.
+summary
+Aggregated information about the edge, such as counts. Specify the fields to fetch in the summary param (like summary=__type__).
+Field	Description
+
+insights
+Edge<AdsInsights>
+	
+Analytics summary for all objects
+
+
+total_count
+unsigned int32
+	
+Total number of objects
+
+
+default
+Error Codes
+Error Code	Description
+
+200
+	
+Permissions error
+
+
+100
+	
+Invalid parameter
+
+
+190
+	
+Invalid OAuth 2.0 Access Token
+
+
+80004
+	
+There have been too many calls to this ad-account. Wait a bit and try again. For more info, please refer to /docs/graph-api/overview/rate-limiting#ads-management.
+
+
+613
+	
+Calls to this api have exceeded the rate limit.
+
+
+368
+	
+The action attempted has been deemed abusive or is otherwise disallowed
+
+
+2635
+	
+You are calling a deprecated version of the Ads API. Please update to the latest version.
+
+
+3018
+	
+The start date of the time range cannot be beyond 37 months from the current date
+
+
+2500
+	
+Error parsing graph query
+Creating
+/act_{ad_account_id}/campaigns
+You can make a POST request to campaigns edge from the following paths:
+/act_{ad_account_id}/campaigns
+When posting to this edge, a Campaign will be created.
+Example
+Select language
+HTTP
+PHP SDK
+JavaScript SDK
+Android SDK
+iOS SDK
+cURL
+POST /v25.0/act_<AD_ACCOUNT_ID>/campaigns HTTP/1.1
+Host: graph.facebook.com
+
+name=My+campaign&objective=OUTCOME_TRAFFIC&status=PAUSED&special_ad_categories=%5B%5D&is_adset_budget_sharing_enabled=0
+
+
+Try it in Graph API Explorer
+If you want to learn how to use the Graph API, read our Using Graph API guide
+Parameters
+Parameter	Description
+
+adlabels
+list<Object>
+	
+Ad Labels associated with this campaign
+
+
+bid_strategy 
+
+enum{LOWEST_COST_WITHOUT_CAP, LOWEST_COST_WITH_BID_CAP, COST_CAP, LOWEST_COST_WITH_MIN_ROAS}
+	
+Choose bid strategy for this campaign to suit your specific business goals. Each strategy has tradeoffs and may be available for certain optimization_goals:
+LOWEST_COST_WITHOUT_CAP: Designed to get the most results for your budget based on your ad set optimization_goal without limiting your bid amount. This is the best strategy if you care most about cost efficiency. However with this strategy it may be harder to get stable average costs as you spend. This strategy is also known as automatic bidding. Learn more in Ads Help Center, About bid strategies: Lowest cost⁠.
+LOWEST_COST_WITH_BID_CAP: Designed to get the most results for your budget based on your ad set optimization_goal while limiting actual bid to your specified amount. With a bid cap you have more control over your cost per actual optimization event. However if you set a limit which is too low you may get less ads delivery. If you select this, you must provide a bid cap in the bid_amount field for each ad set in this ad campaign. Note: during creation this is the default bid strategy if you don't specify. This strategy is also known as manual maximum-cost bidding. Learn more in Ads Help Center, About bid strategies: Lowest cost⁠.
+
+Notes:
+If you do not enable campaign budget optimization, you should set bid_strategy at ad set level.
+TARGET_COST bidding strategy has been deprecated with Marketing API v9.
+
+
+budget_schedule_specs
+list<JSON or object-like arrays>
+	
+Initial high demand periods to be created with the campaign.
+Provide list of time_start, time_end,budget_value, and budget_value_type.
+For example,
+-F 'budget_schedule_specs=[{
+"time_start":1699081200,
+"time_end":1699167600,
+"budget_value":100,
+"budget_value_type":"ABSOLUTE"
+}]'
+See High Demand Period for more details on each field.
+Show child parameters
+
+
+buying_type
+string
+	
+
+Default value: AUCTION
+This field will help Facebook make optimizations to delivery, pricing, and limits. All ad sets in this campaign must match the buying type. Possible values are:
+AUCTION (default)
+RESERVED (for reach and frequency ads).
+
+
+campaign_optimization_type
+enum{NONE, ICO_ONLY}
+	
+campaign_optimization_type
+
+
+daily_budget
+int64
+	
+Daily budget of this campaign. All adsets under this campaign will share this budget. You can either set budget at the campaign level or at the adset level, not both.
+
+
+execution_options
+list<enum{validate_only, include_recommendations}>
+	
+
+Default value: Set
+An execution setting
+validate_only: when this option is specified, the API call will not perform the mutation but will run through the validation rules against values of each field.
+include_recommendations: this option cannot be used by itself. When this option is used, recommendations for ad object's configuration will be included. A separate section recommendations will be included in the response, but only if recommendations for this specification exist.
+If the call passes validation or review, response will be {"success": true}. If the call does not pass, an error will be returned with more details. These options can be used to improve any UI to display errors to the user much sooner, e.g. as soon as a new value is typed into any field corresponding to this ad object, rather than at the upload/save stage, or after review.
+
+
+is_skadnetwork_attribution
+boolean
+	
+To create an iOS 14 campaign, enable SKAdNetwork attribution for this campaign.
+
+
+is_using_l3_schedule
+boolean
+	
+is_using_l3_schedule
+
+
+iterative_split_test_configs
+list<Object>
+	
+Array of Iterative Split Test Configs created under this campaign .
+
+
+lifetime_budget
+int64
+	
+Lifetime budget of this campaign. All adsets under this campaign will share this budget. You can either set budget at the campaign level or at the adset level, not both.
+
+
+name
+string
+	
+Name for this campaign
+supports emoji
+
+
+objective
+enum{APP_INSTALLS, BRAND_AWARENESS, CONVERSIONS, EVENT_RESPONSES, LEAD_GENERATION, LINK_CLICKS, LOCAL_AWARENESS, MESSAGES, OFFER_CLAIMS, OUTCOME_APP_PROMOTION, OUTCOME_AWARENESS, OUTCOME_ENGAGEMENT, OUTCOME_LEADS, OUTCOME_SALES, OUTCOME_TRAFFIC, PAGE_LIKES, POST_ENGAGEMENT, PRODUCT_CATALOG_SALES, REACH, STORE_VISITS, VIDEO_VIEWS}
+	
+Campaign's objective. If it is specified the API will validate that any ads created under the campaign match that objective.
+Currently, with BRAND_AWARENESS objective, all creatives should be either only images or only videos, not mixed.
+See Outcome Ad-Driven Experience Objective Validation for more information.
+
+
+promoted_object
+Object
+	
+The object this campaign is promoting across all its ads. It’s required for Meta iOS 14+ app promotion (SKAdNetwork or Aggregated Event Measurement) campaign creation. Only product_catalog_id is used at the ad set level.
+Show child parameters
+
+
+source_campaign_id
+numeric string or integer
+	
+Used if a campaign has been copied. The ID from the original campaign that was copied.
+
+
+special_ad_categories 
+
+array<enum {NONE, EMPLOYMENT, HOUSING, CREDIT, ISSUES_ELECTIONS_POLITICS, ONLINE_GAMBLING_AND_GAMING, FINANCIAL_PRODUCTS_SERVICES}>
+	
+special_ad_categories
+required
+
+
+special_ad_category_country 
+
+array<enum {AC, AD, AE, AF, AG, AI, AL, AM, AN, AO, AQ, AR, AS, AT, AU, AW, AX, AZ, BA, BB, BD, BE, BF, BG, BH, BI, BJ, BL, BM, BN, BO, BQ, BR, BS, BT, BV, BW, BY, BZ, CA, CC, CD, CF, CG, CH, CI, CK, CL, CM, CN, CO, CR, CU, CV, CW, CX, CY, CZ, DE, DJ, DK, DM, DO, DZ, EC, EE, EG, EH, ER, ES, ET, FI, FJ, FK, FM, FO, FR, GA, GB, GD, GE, GF, GG, GH, GI, GL, GM, GN, GP, GQ, GR, GS, GT, GU, GW, GY, HK, HM, HN, HR, HT, HU, ID, IE, IL, IM, IN, IO, IQ, IR, IS, IT, JE, JM, JO, JP, KE, KG, KH, KI, KM, KN, KP, KR, KW, KY, KZ, LA, LB, LC, LI, LK, LR, LS, LT, LU, LV, LY, MA, MC, MD, ME, MF, MG, MH, MK, ML, MM, MN, MO, MP, MQ, MR, MS, MT, MU, MV, MW, MX, MY, MZ, NA, NC, NE, NF, NG, NI, NL, NO, NP, NR, NU, NZ, OM, PA, PE, PF, PG, PH, PK, PL, PM, PN, PR, PS, PT, PW, PY, QA, RE, RO, RS, RU, RW, SA, SB, SC, SD, SE, SG, SH, SI, SJ, SK, SL, SM, SN, SO, SR, SS, ST, SV, SX, SY, SZ, TC, TD, TF, TG, TH, TJ, TK, TL, TM, TN, TO, TR, TT, TV, TW, TZ, UA, UG, UM, US, UY, UZ, VA, VC, VE, VG, VI, VN, VU, WF, WS, XK, YE, YT, ZA, ZM, ZW}>
+	
+special_ad_category_country
+
+
+spend_cap
+int64
+	
+A spend cap for the campaign, such that it will not spend more than this cap. Defined as integer value of subunit in your currency with a minimum value of $100 USD (or approximate local equivalent). Set the value to 922337203685478 to remove the spend cap. Not available for Reach and Frequency or Premium Self Serve campaigns
+
+
+start_time
+datetime
+	
+start_time
+
+
+status
+enum{ACTIVE, PAUSED, DELETED, ARCHIVED}
+	
+Only ACTIVE and PAUSED are valid during creation. Other statuses can be used for update. If it is set to PAUSED, its active child objects will be paused and have an effective status CAMPAIGN_PAUSED.
+
+
+stop_time
+datetime
+	
+stop_time
+
+
+topline_id
+numeric string or integer
+	
+Topline ID
+Return Type
+This endpoint supports read-after-write and will read the node represented by id in the return type.
+
+Struct  {
+id: numeric string,
+success: bool,
+}
+Error Codes
+Error Code	Description
+
+100
+	
+Invalid parameter
+
+
+613
+	
+Calls to this api have exceeded the rate limit.
+
+
+200
+	
+Permissions error
+
+
+2635
+	
+You are calling a deprecated version of the Ads API. Please update to the latest version.
+
+
+190
+	
+Invalid OAuth 2.0 Access Token
+
+
+80004
+	
+There have been too many calls to this ad-account. Wait a bit and try again. For more info, please refer to /docs/graph-api/overview/rate-limiting#ads-management.
+
+
+300
+	
+Edit failure
+Updating
+You can't perform this operation on this endpoint.
+Deleting
+/act_{ad_account_id}/campaigns
+You can dissociate a Campaign from an AdAccount by making a DELETE request to /act_{ad_account_id}/campaigns.
+Parameters
+Parameter	Description
+
+before_date
+datetime
+	
+Set a before date to delete campaigns before this date
+
+
+delete_strategy
+enum{DELETE_ANY, DELETE_OLDEST, DELETE_ARCHIVED_BEFORE}
+	
+Delete strategy
+required
+
+
+object_count
+integer
+	
+Object count
+Return Type
+
+Struct  {
+objects_left_to_delete_count: unsigned int32,
+deleted_object_ids:  List  [numeric string],
+}
+Error Codes
+Error Code	Description
+
+100
+	
+Invalid parameter
+Did you find this page helpful?
+ON THIS PAGE
+Ads About Social Issues, Elections, and Politics
+Reading
+Creating
+/act_{ad_account_id}/campaigns
+Updating
+Deleting
+/act_{ad_account_id}/campaigns
+Build with Meta
+AI
+Meta Horizon
+Social technologies
+Wearables
+News
+Meta for Developers
+Blog
+Success stories
+Support
+Developer Support
+Bug tool
+Platform status
+Developer community forum
+Report an incident
+About us
+About
+Careers
+Terms and policies
+Responsible platform initiatives
+Platform terms
+Developer policies
+Privacy policy
+Cookies
+English (US)

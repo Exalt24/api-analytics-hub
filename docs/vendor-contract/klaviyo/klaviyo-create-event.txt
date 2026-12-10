@@ -1,0 +1,364 @@
+URL: https://developers.klaviyo.com/en/reference/create_event
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+___
+Skip to content
+
+This page is available as Markdown at https://developers.klaviyo.com/en/reference/create_event.md. Its OpenAPI document is at https://raw.githubusercontent.com/klaviyo/openapi/2026-10-15/openapi/stable/apis/create_event.json. An index of every page is at https://developers.klaviyo.com/llms.txt.
+
+Developers
+Home
+Guides
+API Reference
+Agents
+Search the docs
+v2026-10-15
+Changelog
+Help Center
+Community
+API Reference
+Events
+Create Event
+Create Event
+Copy page
+Open in Claude
+(opens in a new tab)
+
+POST
+https://a.klaviyo.com/api/events
+
+Create a new event to track a profile's activity.
+
+Note that this endpoint allows you to create a new profile or update an existing profile's properties.
+
+At a minimum, profile and metric objects should include at least one profile identifier (e.g., id, email, or phone_number) and the metric name, respectively.
+
+Successful response indicates that the event was validated and submitted for processing, but does not guarantee that processing is complete.
+
+Revision header
+revision: 2026-10-15required
+Scopes
+events:write
+Rate limits
+Burst: 350/s
+Steady: 3500/m
+Example request #
+
+Fill in the parameters and request body fields on this page to change this example.
+
+curl
+CLI
+Python
+Node.js
+Ruby
+PHP
+Example request
+curl --request POST \
+     --url 'https://a.klaviyo.com/api/events' \
+     --header 'Authorization: Klaviyo-API-Key your-private-api-key' \
+     --header 'accept: application/vnd.api+json' \
+     --header 'revision: 2026-10-15' \
+     --header 'content-type: application/vnd.api+json' \
+     --data '{
+  "data": {
+    "type": "event",
+    "attributes": {
+      "properties": {
+        "Brand": "Kids Book",
+        "ProductID": 1111,
+        "ProductName": "Winnie the Pooh"
+      },
+      "time": "2022-11-08T00:00:00+00:00",
+      "value": 9.99,
+      "value_currency": "USD",
+      "metric": {
+        "data": {
+          "type": "metric",
+          "attributes": {
+            "name": "Viewed Product"
+          }
+        }
+      },
+      "profile": {
+        "data": {
+          "type": "profile",
+          "attributes": {
+            "email": "sarah.mason@klaviyo-demo.com",
+            "phone_number": "+15005550006",
+            "first_name": "Sarah",
+            "last_name": "Mason",
+            "organization": "Example Corporation",
+            "locale": "en-US",
+            "title": "Regional Manager",
+            "image": "https://images.pexels.com/photos/3760854/pexels-photo-3760854.jpeg",
+            "properties": {
+              "pseudonym": "Dr. Octopus"
+            }
+          }
+        }
+      }
+    }
+  }
+}'
+Example responses #
+4XX
+5XX
+Client Error
+{
+  "errors": [
+    {
+      "id": "string",
+      "code": "string",
+      "title": "string",
+      "detail": "string",
+      "source": {
+        "pointer": "string",
+        "parameter": "string"
+      }
+    }
+  ]
+}
+Headers #
+revision
+#
+string
+required
+
+API endpoint revision (format: YYYY-MM-DD[.suffix])
+
+2026-10-15
+
+Request body #
+
+Content type: application/vnd.api+jsonrequired
+
+data
+#
+object
+required
+Show 2 fields
+type
+#
+string
+required
+Allowed values:
+event
+attributes
+#
+object
+required
+Show 8 fields
+properties
+#
+object
+required
+
+Properties of this event (must not exceed 400 properties). The size of the event payload must not exceed 5 MB, and each string cannot be larger than 100 KB. For a full list of data limits on event payloads, see Limitations.
+
+Note any top-level property that is not an object can be used to create segments. The $extra property records any non-segmentable values that can be referenced later, e.g., HTML templates are useful on a segment but are not used to create a segment.
+
+time
+#
+string<date-time>
+nullable
+
+When this event occurred. By default, the time the request was received will be used. The time is truncated to the second. The time must be after the year 1990 and can only be up to 1 year in the future.
+
+Example: 2022-11-08T00:00:00+00:00
+
+value
+#
+number
+nullable
+
+A numeric, monetary value to associate with this event. For example, the dollar amount of a purchase.
+
+Example: 9.99
+
+value_currency
+#
+string
+nullable
+
+The ISO 4217 currency code of the value associated with the event.
+
+Example: USD
+
+unique_id
+#
+string
+nullable
+
+A unique identifier for an event. If the unique_id is repeated for the same profile and metric, only the first processed event will be recorded. If this is not present, this will use the time to the second. Using the default, this limits only one event per profile per second.
+
+backfill
+#
+boolean
+nullable
+
+When true, the event is recorded but does NOT trigger flows. Use this when backfilling historical events so existing flow definitions do not re-fire on events that already fired in the past.
+
+Example value
+true
+false
+
+Default: false
+
+metric
+#
+object
+required
+Show 1 field
+profile
+#
+object
+required
+Show 1 field
+Responses #
+202Success
+#
+
+This response has no body.
+
+4XXClient Error
+#
+
+Content type: application/vnd.api+json
+
+errors
+#
+object[]
+required
+Show 5 fields
+5XXServer Error
+#
+
+Content type: application/vnd.api+json
+
+errors
+#
+object[]
+required
+Show 5 fields
+API REFERENCE
+API overview
+BETA APIS
+API Keys
+Applications
+Brands
+Custom Objects
+Customer Agent
+Events
+Forms
+Location Hub
+Profiles
+Reporting
+Sending Domains
+Service
+BROWSE BY RESOURCE
+Accounts
+Billing
+Brands
+Campaigns
+Catalogs
+Conversations
+Coupons
+Custom Objects
+Data Privacy
+Events
+GET
+Get Events
+GET
+Get Event
+POST
+Create Event
+POST
+Bulk Create Events
+GET
+Get Metric for Event
+GET
+Get Metric ID for Event
+GET
+Get Profile for Event
+GET
+Get Profile ID for Event
+Flows
+Forms
+Images
+Lists
+Metrics
+Profiles
+Reporting
+Reviews
+Segments
+Tags
+Templates
+Text Messaging
+Tracking Settings
+Translations
+Web Feeds
+Webhooks
+Client
+
+Power smarter digital relationships
+
+Sign up for our developer newsletter
+
+Get the latest API updates, product announcements, developer tool updates, and more sent right to your inbox.
+
+Subscribe
+
+By entering your information and clicking “Sign up,” you consent to receive marketing emails (such as newsletters, blog posts, webinars, event invitations and new product updates) from Klaviyo from time to time. You can unsubscribe at any time by clicking on the “Unsubscribe” link at the bottom of our emails. For more information on how we process your personal information and what rights you have in this respect, please see our Privacy Policy.
+
+API docs
+
+API overview
+Events
+Profiles
+Lists
+Metrics
+Flows
+
+Resources
+
+Developer forum
+(opens in a new tab)
+Changelog
+SDK overview
+Help center
+(opens in a new tab)
+Contact us
+(opens in a new tab)
+About Klaviyo
+(opens in a new tab)
+Privacy Policy
+(opens in a new tab)
+
+Guides
+
+Get started
+Install SDKs
+Set up your AI agent
+
+For agents
+
+llms.txt
+llms-full.txt
+OpenAPI spec
+MCP server
+Agent skills
+Terms and Privacy
+(opens in a new tab)
+Trademarks
+(opens in a new tab)
+Security
+(opens in a new tab)
+
+Subscribe to Developer Updates
+
+Sign up to learn about the latest developer product announcements, API changes, and more!
+
+Subscribe
+
+By entering your email and hitting subscribe, you consent to receive marketing communications (such as newsletters, blog posts, webinars, event invitations and new product updates), and targeted advertising from Klaviyo from time to time. You can unsubscribe from our emails at any time by clicking the Unsubscribe link at the bottom of our emails. For more information on how we process your personal information and what rights you have in this respect, see our Privacy Policy.

@@ -1,0 +1,550 @@
+URL: https://developer.clickup.com/reference/createtask
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+Jump to Content
+Guides
+API Docs
+Search
+CTRL-K
+CTRL-/
+CLICKUP PUBLIC API V3
+Privacy and access
+Update privacy and access of an object or location
+PATCH
+Attachments
+Get Attachments
+GET
+Create an Attachment
+POST
+Audit Logs
+Create Workspace-level audit logs
+POST
+Chat
+Retrieve Channels
+GET
+Create a Channel
+POST
+Create a Channel on a Space, Folder, or List
+POST
+Create a Direct Message
+POST
+Retrieve a Channel
+GET
+Update a Channel
+PATCH
+Delete a Channel
+DEL
+Retrieve Channel followers
+GET
+Retrieve Channel members
+GET
+Retrieve Channel messages
+GET
+Send a message
+POST
+Update a message
+PATCH
+Delete a message
+DEL
+Retrieve message reactions
+GET
+Create a message reaction
+POST
+Delete a message reaction
+DEL
+Retrieve message replies
+GET
+Create a reply message
+POST
+Retrieve message tagged users
+GET
+Get Post Subtype IDs
+GET
+Docs
+Search for Docs
+GET
+Create a Doc
+POST
+Fetch a Doc
+GET
+Fetch PageListing for a Doc
+GET
+Fetch Pages belonging to a Doc
+GET
+Create a Page
+POST
+Get page
+GET
+Edit a Page
+PUT
+Tasks
+Move a task to a new List
+PUT
+Update task time estimates by user
+PATCH
+Replace task time estimates
+PUT
+CLICKUP API V2 REFERENCE
+Authorization
+Get Access Token
+POST
+Get Authorized User
+GET
+Attachments
+Create Task Attachment
+POST
+Comments
+Get Task Comments
+GET
+Create Task Comment
+POST
+Get Chat View Comments
+GET
+Create Chat View Comment
+POST
+Get List Comments
+GET
+Create List Comment
+POST
+Update Comment
+PUT
+Delete Comment
+DEL
+Get Threaded Comments
+GET
+Create Threaded Comment
+POST
+Custom Task Types
+Get Custom Task Types
+GET
+Custom Fields
+Get List Custom Fields
+GET
+Get Folder Custom Fields
+GET
+Get Space Custom Fields
+GET
+Get Workspace Custom Fields
+GET
+Set Custom Field Value
+POST
+Remove Custom Field Value
+DEL
+Folders
+Get Folders
+GET
+Create Folder
+POST
+Get Folder
+GET
+Update Folder
+PUT
+Delete Folder
+DEL
+Create Folder from template
+POST
+Move Folder
+PUT
+Goals
+Get Goals
+GET
+Create Goal
+POST
+Get Goal
+GET
+Update Goal
+PUT
+Delete Goal
+DEL
+Create Key Result
+POST
+Edit Key Result
+PUT
+Delete Key Result
+DEL
+Guests
+Invite Guest To Workspace
+POST
+Get Guest
+GET
+Edit Guest On Workspace
+PUT
+Remove Guest From Workspace
+DEL
+Add Guest To Task
+POST
+Remove Guest From Task
+DEL
+Add Guest To List
+POST
+Remove Guest From List
+DEL
+Add Guest To Folder
+POST
+Remove Guest From Folder
+DEL
+Lists
+Get Lists
+GET
+Create List
+POST
+Get Folderless Lists
+GET
+Create Folderless List
+POST
+Get List
+GET
+Update List
+PUT
+Delete List
+DEL
+Add Task To List
+POST
+Remove Task From List
+DEL
+Create List From Template in Folder
+POST
+Create List From Template in Space
+POST
+Members
+Get Task Members
+GET
+Get List Members
+GET
+Roles
+Get Custom Roles
+GET
+Shared Hierarchy
+Shared Hierarchy
+GET
+Spaces
+Get Spaces
+GET
+Create Space
+POST
+Get Space
+GET
+Update Space
+PUT
+Delete Space
+DEL
+Tags
+Get Space Tags
+GET
+Create Space Tag
+POST
+Edit Space Tag
+PUT
+Delete Space Tag
+DEL
+Add Tag To Task
+POST
+Remove Tag From Task
+DEL
+Tasks
+Get Tasks
+GET
+Create Task
+POST
+Get Task
+GET
+Update Task
+PUT
+Delete Task
+DEL
+Get Filtered Team Tasks
+GET
+Merge Tasks
+POST
+Get Task's Time in Status
+GET
+Get Bulk Tasks' Time in Status
+GET
+Create Task From Template
+POST
+Task Checklists
+Create Checklist
+POST
+Edit Checklist
+PUT
+Delete Checklist
+DEL
+Create Checklist Item
+POST
+Edit Checklist Item
+PUT
+Delete Checklist Item
+DEL
+Task Relationships
+Add Dependency
+POST
+Delete Dependency
+DEL
+Add Task Link
+POST
+Delete Task Link
+DEL
+Templates
+Get Task Templates
+GET
+Get List Templates
+GET
+Get Folder Templates
+GET
+Workspaces
+Get Authorized Workspaces
+GET
+Get Workspace seats
+GET
+Get Workspace Plan
+GET
+User Groups
+Create Group
+POST
+Update Group
+PUT
+Delete Group
+DEL
+Get Groups
+GET
+Time Tracking
+Get time entries within a date range
+GET
+Create a time entry
+POST
+Get singular time entry
+GET
+Delete a time Entry
+DEL
+Update a time Entry
+PUT
+Get time entry history
+GET
+Get running time entry
+GET
+Remove tags from time entries
+DEL
+Get all tags from time entries
+GET
+Add tags from time entries
+POST
+Change tag names from time entries
+PUT
+Start a time Entry
+POST
+Stop a time Entry
+POST
+Time Tracking (Legacy)
+Get tracked time
+GET
+Track time
+POST
+Edit time tracked
+PUT
+Delete time tracked
+DEL
+Users
+Invite User To Workspace
+POST
+Get User
+GET
+Edit User On Workspace
+PUT
+Remove User From Workspace
+DEL
+Views
+Get Workspace (Everything level) Views
+GET
+Create Workspace (Everything level) View
+POST
+Get Space Views
+GET
+Create Space View
+POST
+Get Folder Views
+GET
+Create Folder View
+POST
+Get List Views
+GET
+Create List View
+POST
+Get View
+GET
+Update View
+PUT
+Delete View
+DEL
+Get View Tasks
+GET
+Webhooks
+Get Webhooks
+GET
+Create Webhook
+POST
+Update Webhook
+PUT
+Delete Webhook
+DEL
+Copy Page
+Create Task
+POST
+https://api.clickup.com/api/v2/list/{list_id}/task
+
+Create a new task.
+
+Custom Field values in the request body are only saved when the field is applicable to the task's custom_item_id. Use Get Custom Fields and each field's applied_objects to determine applicability before creating the task.
+
+Recent Requests
+Log in to see full request history
+TIME	STATUS	USER AGENT	
+
+Make a request to see history.
+0 Requests This Month
+Path Params
+list_id
+number
+required
+Body Params
+name
+string
+required
+description
+string
+assignees
+array of integers
+ADD INTEGER
+archived
+boolean
+false
+true
+false
+group_assignees
+array of strings
+
+Assign multiple user groups to the task.
+
+ADD STRING
+tags
+array of strings
+ADD STRING
+status
+string
+priority
+integer | null
+due_date
+integer
+due_date_time
+boolean
+false
+true
+false
+time_estimate
+integer
+start_date
+integer
+start_date_time
+boolean
+false
+true
+false
+points
+number
+
+Add Sprint Points to the task.
+
+notify_all
+boolean
+
+If notify_all is true, the creator of the task will also be notified. Other assignees and watchers are always notified regardless of this setting.
+
+true
+true
+false
+parent
+string | null
+
+You can create a subtask by including an existing task ID.
+
+The parent task ID you include can be a subtask, but must be in the same List specified in the path parameter.
+
+markdown_content
+string
+
+Markdown formatted description for the task. If both markdown_content and description are provided, markdown_content will be used instead of description.
+
+links_to
+string | null
+
+Include a task ID to create a linked dependency with your new task.
+
+check_required_custom_fields
+boolean
+
+When creating a task via API any required Custom Fields are ignored by default (false).
+
+You can enforce required Custom Fields by including check_required_custom_fields: true.
+
+true
+true
+false
+custom_fields
+array
+
+You can include one or more Custom Fields to set them when creating a new task.
+
+Custom Fields that use object and array type values are nullable by sending "value": null.
+
+Only Custom Fields applicable to the task's custom_item_id are saved. Values for fields scoped to other custom task types are ignored. Use a Get Custom Fields endpoint and check each field's applied_objects to see which fields apply to which task types before creating the task.
+
+ADD URL CUSTOM FIELD | DROPDOWN CUSTOM FIELD | EMAIL CUSTOM FIELD | PHONE CUSTOM FIELD | DATE CUSTOM FIELD | SHORT OR LONG TEXT CUSTOM FIELD | NUMBER CUSTOM FIELD | MONEY CUSTOM FIELD | TASK RELATIONSHIP CUSTOM FIELD | PEOPLE CUSTOM FIELD | EMOJI (RATING) CUSTOM FIELD | MANUAL PROGRESS CUSTOM FIELD | LABEL CUSTOM FIELD | LOCATION CUSTOM FIELD | BUTTON CUSTOM FIELD
+custom_item_id
+number
+
+The custom task type ID for this task. A value of 0 (default) creates a standard task type "Task".
+
+This determines which Custom Fields from the custom_fields array are accepted.
+
+To get a list of available custom task type IDs for your Workspace, use the Get Custom Task Types endpoint.
+
+Response
+200
+
+Updated 5 months ago
+
+Get Tasks
+Get Task
+Did this page help you?
+Yes
+No
+LANGUAGE
+Shell
+Node
+Ruby
+PHP
+Python
+CREDENTIALS
+HEADER
+Header
+cURL Request
+Examples
+1
+curl --request POST \
+2
+     --url https://api.clickup.com/api/v2/list//task \
+3
+     --header 'accept: application/json' \
+4
+     --header 'content-type: application/json' \
+5
+     --data '{}'
+Try It!
+RESPONSE
+Click Try It! to start a request and see the response here! Or choose an example:
+application/json
+200
+© 2026 ClickUp
+Security
+Your Privacy
+Terms

@@ -1,0 +1,273 @@
+URL: https://developers.klaviyo.com/en/reference/create_list_relationships
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+___
+Skip to content
+
+This page is available as Markdown at https://developers.klaviyo.com/en/reference/add_profiles_to_list.md. Its OpenAPI document is at https://raw.githubusercontent.com/klaviyo/openapi/2026-10-15/openapi/stable/apis/add_profiles_to_list.json. An index of every page is at https://developers.klaviyo.com/llms.txt.
+
+Developers
+Home
+Guides
+API Reference
+Agents
+Search the docs
+v2026-10-15
+Changelog
+Help Center
+Community
+API Reference
+Lists
+Add Profiles to List
+Add Profiles to List
+Copy page
+Open in Claude
+(opens in a new tab)
+
+POST
+https://a.klaviyo.com/api/lists/{id}/relationships/profiles
+
+Add a profile to a list with the given list ID.
+
+It is recommended that you use the Subscribe Profiles endpoint if you're trying to give a profile consent to receive email marketing, SMS marketing, or both.
+
+This endpoint accepts a maximum of 1000 profiles per call.
+
+Revision header
+revision: 2026-10-15required
+Scopes
+lists:write
+profiles:write
+Rate limits
+Burst: 10/s
+Steady: 150/m
+Example request #
+
+Fill in the parameters and request body fields on this page to change this example.
+
+curl
+CLI
+Python
+Node.js
+Ruby
+PHP
+Example request
+curl --request POST \
+     --url 'https://a.klaviyo.com/api/lists/id/relationships/profiles' \
+     --header 'Authorization: Klaviyo-API-Key your-private-api-key' \
+     --header 'accept: application/vnd.api+json' \
+     --header 'revision: 2026-10-15' \
+     --header 'content-type: application/vnd.api+json' \
+     --data '{
+  "data": [
+    {
+      "type": "profile",
+      "id": "string"
+    }
+  ]
+}'
+Example responses #
+4XX
+5XX
+Client Error
+{
+  "errors": [
+    {
+      "id": "string",
+      "code": "string",
+      "title": "string",
+      "detail": "string",
+      "source": {
+        "pointer": "string",
+        "parameter": "string"
+      }
+    }
+  ]
+}
+Path parameters #
+id
+#
+string
+required
+Headers #
+revision
+#
+string
+required
+
+API endpoint revision (format: YYYY-MM-DD[.suffix])
+
+2026-10-15
+
+Request body #
+
+Content type: application/vnd.api+jsonrequired
+
+data
+#
+object[]
+required
+Item 1
+Add item
+Remove item
+Show 2 fields
+type
+#
+string
+required
+Allowed values:
+profile
+id
+#
+string
+required
+Responses #
+204Success
+#
+
+This response has no body.
+
+4XXClient Error
+#
+
+Content type: application/vnd.api+json
+
+errors
+#
+object[]
+required
+Show 5 fields
+5XXServer Error
+#
+
+Content type: application/vnd.api+json
+
+errors
+#
+object[]
+required
+Show 5 fields
+API REFERENCE
+API overview
+BETA APIS
+API Keys
+Applications
+Brands
+Custom Objects
+Customer Agent
+Events
+Forms
+Location Hub
+Profiles
+Reporting
+Sending Domains
+Service
+BROWSE BY RESOURCE
+Accounts
+Billing
+Brands
+Campaigns
+Catalogs
+Conversations
+Coupons
+Custom Objects
+Data Privacy
+Events
+Flows
+Forms
+Images
+Lists
+GET
+Get Lists
+GET
+Get List
+POST
+Create List
+PATCH
+Update List
+DELETE
+Delete List
+GET
+Get Tags for List
+GET
+Get Tag IDs for List
+GET
+Get Profiles for List
+GET
+Get Profile IDs for List
+POST
+Add Profiles to List
+DELETE
+Remove Profiles from List
+GET
+Get Flows Triggered by List
+GET
+Get IDs for Flows Triggered by List
+Metrics
+Profiles
+Reporting
+Reviews
+Segments
+Tags
+Templates
+Text Messaging
+Tracking Settings
+Translations
+Web Feeds
+Webhooks
+Client
+
+Power smarter digital relationships
+
+Sign up for our developer newsletter
+
+Get the latest API updates, product announcements, developer tool updates, and more sent right to your inbox.
+
+Subscribe
+
+By entering your information and clicking “Sign up,” you consent to receive marketing emails (such as newsletters, blog posts, webinars, event invitations and new product updates) from Klaviyo from time to time. You can unsubscribe at any time by clicking on the “Unsubscribe” link at the bottom of our emails. For more information on how we process your personal information and what rights you have in this respect, please see our Privacy Policy.
+
+API docs
+
+API overview
+Events
+Profiles
+Lists
+Metrics
+Flows
+
+Resources
+
+Developer forum
+(opens in a new tab)
+Changelog
+SDK overview
+Help center
+(opens in a new tab)
+Contact us
+(opens in a new tab)
+About Klaviyo
+(opens in a new tab)
+Privacy Policy
+(opens in a new tab)
+
+Guides
+
+Get started
+Install SDKs
+Set up your AI agent
+
+For agents
+
+llms.txt
+llms-full.txt
+OpenAPI spec
+MCP server
+Agent skills
+Terms and Privacy
+(opens in a new tab)
+Trademarks
+(opens in a new tab)
+Security
+(opens in a new tab)

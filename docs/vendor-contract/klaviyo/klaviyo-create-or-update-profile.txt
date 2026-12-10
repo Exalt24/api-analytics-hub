@@ -1,0 +1,660 @@
+URL: https://developers.klaviyo.com/en/reference/create_or_update_profile
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+___
+Skip to content
+
+This page is available as Markdown at https://developers.klaviyo.com/en/reference/create_or_update_profile.md. Its OpenAPI document is at https://raw.githubusercontent.com/klaviyo/openapi/2026-10-15/openapi/stable/apis/create_or_update_profile.json. An index of every page is at https://developers.klaviyo.com/llms.txt.
+
+Developers
+Home
+Guides
+API Reference
+Agents
+Search the docs
+v2026-10-15
+Changelog
+Help Center
+Community
+API Reference
+Profiles
+Create or Update Profile
+Create or Update Profile
+Copy page
+Open in Claude
+(opens in a new tab)
+
+POST
+https://a.klaviyo.com/api/profile-import
+
+Given a set of profile attributes and optionally an ID, create or update a profile.
+
+Returns 201 if a new profile was created, 200 if an existing profile was updated.
+
+Use the additional-fields parameter to include subscriptions and predictive analytics data in your response.
+
+Note that setting a field to null will clear out the field, whereas not including a field in your request will leave it unchanged.
+
+The maximum allowed payload size is 100KB.
+
+Revision header
+revision: 2026-10-15required
+Scopes
+profiles:write
+Rate limits
+Burst: 75/s
+Steady: 750/m
+Example request #
+
+Fill in the parameters and request body fields on this page to change this example.
+
+curl
+CLI
+Python
+Node.js
+Ruby
+PHP
+Example request
+curl --request POST \
+     --url 'https://a.klaviyo.com/api/profile-import' \
+     --header 'Authorization: Klaviyo-API-Key your-private-api-key' \
+     --header 'accept: application/vnd.api+json' \
+     --header 'revision: 2026-10-15' \
+     --header 'content-type: application/vnd.api+json' \
+     --data '{
+  "data": {
+    "type": "profile",
+    "attributes": {
+      "email": "sarah.mason@klaviyo-demo.com",
+      "phone_number": "+15005550006",
+      "first_name": "Sarah",
+      "last_name": "Mason",
+      "organization": "Example Corporation",
+      "locale": "en-US",
+      "title": "Regional Manager",
+      "image": "https://images.pexels.com/photos/3760854/pexels-photo-3760854.jpeg",
+      "properties": {
+        "pseudonym": "Dr. Octopus"
+      }
+    }
+  }
+}'
+Example responses #
+200
+201
+4XX
+5XX
+Profile Updated Successfully
+{
+  "data": {
+    "type": "profile",
+    "id": "01GDDKASAP8TKDDA2GRZDSVP4H",
+    "attributes": {
+      "email": "sarah.mason@klaviyo-demo.com",
+      "phone_number": "+15005550006",
+      "external_id": "string",
+      "first_name": "Sarah",
+      "last_name": "Mason",
+      "organization": "Example Corporation",
+      "locale": "en-US",
+      "title": "Regional Manager",
+      "image": "https://images.pexels.com/photos/3760854/pexels-photo-3760854.jpeg",
+      "created": "2022-11-08T00:00:00+00:00",
+      "updated": "2022-11-08T00:00:00+00:00",
+      "last_event_date": "2022-11-08T00:00:00+00:00",
+      "location": {
+        "address1": "89 E 42nd St",
+        "address2": "1st floor",
+        "city": "New York",
+        "country": "United States",
+        "latitude": "40.7128",
+        "longitude": "74.0060",
+        "region": "NY",
+        "zip": "10017",
+        "timezone": "America/New_York",
+        "ip": "127.0.0.1"
+      },
+      "properties": {
+        "pseudonym": "Dr. Octopus"
+      },
+      "subscriptions": {
+        "email": {
+          "marketing": {
+            "can_receive_email_marketing": true,
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "last_updated": "2023-02-21T20:07:38+00:00",
+            "method": "PREFERENCE_PAGE",
+            "method_detail": "mydomain.com/signup",
+            "custom_method_detail": "marketing drive",
+            "double_optin": true,
+            "suppression": [
+              {
+                "reason": "HARD_BOUNCE",
+                "timestamp": "2023-02-21T20:07:38+00:00"
+              }
+            ],
+            "list_suppressions": [
+              {
+                "list_id": "Y6nRLr",
+                "reason": "USER_SUPPRESSED",
+                "timestamp": "2023-02-21T20:07:38+00:00"
+              }
+            ]
+          },
+          "open_tracking": {
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "last_updated": "2023-02-21T20:07:38+00:00",
+            "created_timestamp": "2023-02-21T20:07:38+00:00",
+            "metadata": {},
+            "can_receive": true,
+            "valid_until": "2024-02-21T20:07:38+00:00"
+          },
+          "click_tracking": {
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "last_updated": "2023-02-21T20:07:38+00:00",
+            "created_timestamp": "2023-02-21T20:07:38+00:00",
+            "metadata": {},
+            "can_receive": true,
+            "valid_until": "2024-02-21T20:07:38+00:00"
+          }
+        },
+        "sms": {
+          "marketing": {
+            "can_receive_sms_marketing": true,
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "method": "TEXT",
+            "method_detail": "JOIN",
+            "last_updated": "2023-02-21T20:07:38+00:00"
+          },
+          "transactional": {
+            "can_receive_sms_transactional": true,
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "method": "TEXT",
+            "method_detail": "JOIN",
+            "last_updated": "2023-02-21T20:07:38+00:00"
+          }
+        },
+        "mobile_push": {
+          "marketing": {
+            "can_receive_push_marketing": true,
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00"
+          }
+        },
+        "whatsapp": {
+          "marketing": {
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "last_updated": "2023-02-21T20:07:38+00:00",
+            "created_timestamp": "2023-02-21T20:07:38+00:00",
+            "metadata": {},
+            "can_receive": true,
+            "valid_until": "2024-02-21T20:07:38+00:00",
+            "phone_number": "string"
+          },
+          "transactional": {
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "last_updated": "2023-02-21T20:07:38+00:00",
+            "created_timestamp": "2023-02-21T20:07:38+00:00",
+            "metadata": {},
+            "can_receive": true,
+            "valid_until": "2024-02-21T20:07:38+00:00",
+            "phone_number": "string"
+          },
+          "conversational": {
+            "consent": "SUBSCRIBED",
+            "consent_timestamp": "2023-02-21T20:07:38+00:00",
+            "last_updated": "2023-02-21T20:07:38+00:00",
+            "created_timestamp": "2023-02-21T20:07:38+00:00",
+            "metadata": {},
+            "can_receive": true,
+            "valid_until": "2024-02-21T20:07:38+00:00",
+            "phone_number": "string"
+          }
+        }
+      },
+      "predictive_analytics": {
+        "historic_clv": 93.87,
+        "predicted_clv": 27.24,
+        "total_clv": 121.11,
+        "historic_number_of_orders": 2,
+        "predicted_number_of_orders": 0.54,
+        "average_days_between_orders": 189,
+        "average_order_value": 46.94,
+        "churn_probability": 0.89,
+        "expected_date_of_next_order": "2022-11-08T00:00:00+00:00",
+        "ranked_channel_affinity": [
+          "sms",
+          "email",
+          "push"
+        ],
+        "discount_affinity": {
+          "predicted_rank": "Deal seeker",
+          "is_control": true
+        }
+      },
+      "hashed_email": "e4b42fb3f813e47f4a184542114582bf163da3c3838eea8ced2a415940d9a41f",
+      "hashed_phone_number": "af411f76144cfd1ee066118bf8f893b6f89652a547c34c4cebfc2baaf879a296"
+    },
+    "relationships": {
+      "lists": {
+        "data": [
+          {
+            "type": "list",
+            "id": "string"
+          }
+        ],
+        "links": {
+          "self": "https://www.example.com",
+          "related": "https://www.example.com"
+        }
+      },
+      "segments": {
+        "data": [
+          {
+            "type": "segment",
+            "id": "string"
+          }
+        ],
+        "links": {
+          "self": "https://www.example.com",
+          "related": "https://www.example.com"
+        }
+      },
+      "push-tokens": {
+        "data": [
+          {
+            "type": "push-token",
+            "id": "string"
+          }
+        ],
+        "links": {
+          "self": "https://www.example.com",
+          "related": "https://www.example.com"
+        }
+      }
+    },
+    "links": {
+      "self": "https://www.example.com"
+    }
+  },
+  "links": {
+    "self": "https://www.example.com"
+  },
+  "meta": {
+    "agent_hints": {
+      "next_steps": [
+        "string"
+      ]
+    }
+  }
+}
+Query parameters #
+additional-fields[profile]
+#
+string[]
+
+Request additional fields not included by default in the response. Supported values: 'subscriptions', 'predictive_analytics', 'hashed_email', 'hashed_phone_number'
+
+Value for additional-fields[profile]
+Allowed values:
+subscriptions
+predictive_analytics
+hashed_email
+hashed_phone_number
+fields[profile]
+#
+string[]
+
+For more information please visit API overview
+
+Value for fields[profile]
+Show 118 allowed values
+Headers #
+revision
+#
+string
+required
+
+API endpoint revision (format: YYYY-MM-DD[.suffix])
+
+2026-10-15
+
+Request body #
+
+Content type: application/vnd.api+jsonrequired
+
+data
+#
+object
+required
+Show 4 fields
+type
+#
+string
+required
+Allowed values:
+profile
+id
+#
+string
+nullable
+
+Primary key that uniquely identifies this profile. Generated by Klaviyo.
+
+attributes
+#
+object
+required
+Show 12 fields
+email
+#
+string
+nullable
+
+Individual's email address
+
+Example: sarah.mason@klaviyo-demo.com
+
+phone_number
+#
+string
+nullable
+
+Individual's phone number in E.164 format
+
+Example: +15005550006
+
+external_id
+#
+string
+nullable
+
+A unique identifier used by customers to associate Klaviyo profiles with profiles in an external system, such as a point-of-sale system. Format varies based on the external system.
+
+_kx
+#
+string
+nullable
+
+Also known as the exchange_id, this is an encrypted identifier used for identifying a profile by Klaviyo's web tracking.
+
+You can use this field as a filter when retrieving profiles via the Get Profiles endpoint.
+
+first_name
+#
+string
+nullable
+
+Individual's first name
+
+Example: Sarah
+
+last_name
+#
+string
+nullable
+
+Individual's last name
+
+Example: Mason
+
+organization
+#
+string
+nullable
+
+Name of the company or organization within the company for whom the individual works
+
+Example: Example Corporation
+
+locale
+#
+string
+nullable
+
+The locale of the profile, in the IETF BCP 47 language tag format like (ISO 639-1/2)-(ISO 3166 alpha-2)
+
+Example: en-US
+
+title
+#
+string
+nullable
+
+Individual's job title
+
+Example: Regional Manager
+
+image
+#
+string
+nullable
+
+URL pointing to the location of a profile image
+
+Example: https://images.pexels.com/photos/3760854/pexels-photo-3760854.jpeg
+
+location
+#
+object
+Show 10 fields
+properties
+#
+object
+nullable
+
+An object containing key/value pairs for any custom properties assigned to this profile
+
+meta
+#
+object
+Show 2 fields
+patch_properties
+#
+object
+Show 3 fields
+patch_identifiers
+#
+object
+Show 2 fields
+Responses #
+200Profile Updated Successfully
+#
+
+Content type: application/vnd.api+json
+
+data
+#
+object
+required
+Show 5 fields
+links
+#
+ObjectLinks
+
+Same fields as the first ObjectLinks above.
+
+meta
+#
+object
+
+Response-level metadata
+
+Show 1 field
+201Profile Created Successfully
+#
+
+Content type: application/vnd.api+json
+
+data
+#
+object
+required
+Show 5 fields
+links
+#
+ObjectLinks
+
+Same fields as the first ObjectLinks above.
+
+meta
+#
+object
+
+Response-level metadata
+
+Show 1 field
+4XXClient Error
+#
+
+Content type: application/vnd.api+json
+
+errors
+#
+object[]
+required
+Show 5 fields
+5XXServer Error
+#
+
+Content type: application/vnd.api+json
+
+errors
+#
+object[]
+required
+Show 5 fields
+API REFERENCE
+API overview
+BETA APIS
+API Keys
+Applications
+Brands
+Custom Objects
+Customer Agent
+Events
+Forms
+Location Hub
+Profiles
+Reporting
+Sending Domains
+Service
+BROWSE BY RESOURCE
+Accounts
+Billing
+Brands
+Campaigns
+Catalogs
+Conversations
+Coupons
+Custom Objects
+Data Privacy
+Events
+Flows
+Forms
+Images
+Lists
+Metrics
+Profiles
+Profiles
+GET
+Get Profiles
+GET
+Get Profile
+POST
+Create Profile
+PATCH
+Update Profile
+POST
+Create or Update Profile
+POST
+Merge Profiles
+GET
+Get Push Tokens for Profile
+GET
+Get Push Token IDs for Profile
+GET
+Get Lists for Profile
+GET
+Get List IDs for Profile
+GET
+Get Segments for Profile
+GET
+Get Segment IDs for Profile
+Bulk Import Profiles
+Consent
+Push Tokens
+Conversations
+Reporting
+Reviews
+Segments
+Tags
+Templates
+Text Messaging
+Tracking Settings
+Translations
+Web Feeds
+Webhooks
+Client
+
+Power smarter digital relationships
+
+Sign up for our developer newsletter
+
+Get the latest API updates, product announcements, developer tool updates, and more sent right to your inbox.
+
+Subscribe
+
+By entering your information and clicking “Sign up,” you consent to receive marketing emails (such as newsletters, blog posts, webinars, event invitations and new product updates) from Klaviyo from time to time. You can unsubscribe at any time by clicking on the “Unsubscribe” link at the bottom of our emails. For more information on how we process your personal information and what rights you have in this respect, please see our Privacy Policy.
+
+API docs
+
+API overview
+Events
+Profiles
+Lists
+Metrics
+Flows
+
+Resources
+
+Developer forum
+(opens in a new tab)
+Changelog
+SDK overview
+Help center
+(opens in a new tab)
+Contact us
+(opens in a new tab)
+About Klaviyo
+(opens in a new tab)
+Privacy Policy
+(opens in a new tab)
+
+Guides
+
+Get started
+Install SDKs
+Set up your AI agent
+
+For agents
+
+llms.txt
+llms-full.txt
+OpenAPI spec
+MCP server
+Agent skills
+Terms and Privacy
+(opens in a new tab)
+Trademarks
+(opens in a new tab)
+Security
+(opens in a new tab)

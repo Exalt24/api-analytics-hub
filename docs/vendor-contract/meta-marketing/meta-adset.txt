@@ -1,0 +1,2276 @@
+URL: https://developers.facebook.com/docs/marketing-api/reference/ad-campaign
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+Build with us
+Docs
+Blog
+Resources
+Developer centers
+Login
+Ads and Commerce
+Marketing And Commerce
+Ads and Commerce
+Overview
+Marketing API
+Conversions API
+Conversions API Gateway and Signals Gateway
+Catalog
+Commerce Platform
+Ads AI Connectors
+Resources
+API Reference
+Ad
+Ad Account
+Ad Account User
+Ad Activity
+Ad Campaign
+Ad Creative
+Ad Image
+Ad Labels
+Ad Preview Plugin
+Ad Previews
+Ad Promoted Object
+Ad Set
+Overview
+Activities
+Ad Studies
+Adcreatives
+Addrafts
+Adrules Governed
+Ads
+Asyncadrequests
+Budget Schedules
+Budget Split Set
+Campaign Actions
+Copies
+Delivery Estimate
+Delivery Stats
+Insights
+Message Delivery Estimate
+Publisher Delivery Report
+Targeting Insights
+Targetingsentencelines
+Ad Study
+Ads Pixel
+Business
+Business Role Request
+Business User
+Currencies
+Custom Audience Targeting
+High Demand Period
+Image Crop
+Integrity Appeals API
+Product Catalog
+Catalog Suggestions for Showing Products
+Reach and Frequency Prediction
+System User
+Changelog
+Error codes
+Docs
+Overview
+Ad Set
+Version
+v22.0
+v23.0
+v24.0
+v25.0
+Was this helpful?
+Ad Set
+Updated: Nov 11, 2026
+Copy for LLM
+View as Markdown
+Ads in WhatsApp Status are available via the Marketing API. Learn more about ads in WhatsApp Status.
+Beginning September 2, 2025, we will start to roll out more proactive restrictions on custom audiences and custom conversions that may suggest information not permitted under our terms⁠. For example, any custom audience or custom conversions suggesting specific health conditions (e.g., “arthritis”, “diabetes”) or financial status (e.g., “credit score”, “high income”) will be flagged and prevented from being used to run ad campaigns.
+What these restrictions mean for your campaigns:
+You won’t be able to use flagged custom audiences or custom conversions when creating new campaigns.
+If you have an active campaign using flagged custom audiences or custom conversions, you should promptly review and resolve the issues by following the resolution steps to avoid delivery and performance issues.
+For API developers:
+Starting September 2, 2025, if an ad set contains one or more flagged custom audiences and custom conversions, the issues_info list will be populated with one issue per flagged items.
+Creation and editing of ad sets that contain flagged custom audiences and custom conversions will not be blocked, but campaign delivery and performance may be impacted unless the flags are resolved.
+More information on this update and how to resolve flagged custom audiences can be found here⁠, while information for resolving flagged custom conversions is available here⁠.
+An ad set is a group of ads that share the same daily or lifetime budget, schedule, bid type, bid info, and targeting data. Ad sets enable you to group ads according to your criteria, and you can retrieve the ad-related statistics that apply to a set. See Optimized CPM and Promoted Object.
+For example, create an ad set with a daily budget:
+curl -X POST \
+  -F 'name="My Reach Ad Set"' \
+  -F 'optimization_goal="REACH"' \
+  -F 'billing_event="IMPRESSIONS"' \
+  -F 'bid_amount=2' \
+  -F 'daily_budget=1000' \
+  -F 'campaign_id="<AD_CAMPAIGN_ID>"' \
+  -F 'targeting={
+       "geo_locations": {
+         "countries": [
+           "US"
+         ]
+       },
+       "facebook_positions": [
+         "feed"
+       ]
+     }' \
+  -F 'status="PAUSED"' \
+  -F 'promoted_object={
+       "page_id": "<PAGE_ID>"
+     }' \
+  -F 'access_token=<ACCESS_TOKEN>' \
+  https://graph.facebook.com/v27.0/act_<AD_ACCOUNT_ID>/adsets
+Create an ad set with a lifetime budget
+curl -X POST \
+  -F 'name="My First Adset"' \
+  -F 'lifetime_budget=20000' \
+  -F 'start_time="2025-12-04T20:32:30-0800"' \
+  -F 'end_time="2025-12-14T20:32:30-0800"' \
+  -F 'campaign_id="<AD_CAMPAIGN_ID>"' \
+  -F 'bid_amount=100' \
+  -F 'billing_event="LINK_CLICKS"' \
+  -F 'optimization_goal="LINK_CLICKS"' \
+  -F 'targeting={
+       "facebook_positions": [
+         "feed"
+       ],
+       "geo_locations": {
+         "countries": [
+           "US"
+         ]
+       },
+       "publisher_platforms": [
+         "facebook",
+         "audience_network"
+       ]
+     }' \
+  -F 'status="PAUSED"' \
+  -F 'access_token=<ACCESS_TOKEN>' \
+  https://graph.facebook.com/v27.0/act_<AD_ACCOUNT_ID>/adsets
+Limits
+The following are the limits on ad sets
+Limit	Value
+
+Maximum number of ad sets per regular ad account
+	
+5000 non-deleted ad sets
+
+
+Maximum number of ad sets per bulk ad account
+	
+10000 non-deleted ad sets
+
+
+Maximum number of ads per ad set
+	
+50 non-archived ads
+Housing, Employment and Credit Ads
+Facebook is committed to protecting people from discrimination, and we are continually improving our ability to detect and deter potential abuse. It’s already against our policies⁠ to discriminate by wrongfully targeting or excluding specific groups of people. As part of a historic settlement agreement⁠, we are making changes to the way we manage housing, employment and credit ads.
+Advertisers must specify a special_ad_category for ad campaigns that market housing, employment, and credit. In doing so, the set of targeting options available for ads in these campaigns will be restricted. See Special Ad Category for more information.
+Flagged custom conversions, custom audiences and/or lookalike audiences
+If an ad set contains one or more custom lookalike audiences flagged with an operation_status of 471, the issues_info list will be populated with one issue per flagged audience as warning.
+Example
+{
+  "effective_status": "ACTIVE",
+  "issues_info": [
+    {
+      "level": "AD_SET",
+      "error_code": 2460003,
+      "error_summary": "Custom Audience is blocked",
+      "error_message": "Custom Audience is blocked: Some of this ad set’s custom audiences and/or lookalikes are blocked because they suggest the use of information (e.g., health, financial) not allowed under Meta’s terms. Go to Audience Manager for more details, and you can either review each custom audience or lookalike and remove prohibited information, or choose a different one for your ad set or create a new one and make sure it does not include potentially prohibited information. You can also request a review in Audience Manager if you think any don’t use restricted information.",
+      "error_type": "SOFT_ERROR",
+      "additional_info": "Custom Audience ID: 120231141155310247"
+    },
+    {
+      "level": "AD_SET",
+      "error_code": 2460003,
+      "error_summary": "Custom Audience is blocked",
+      "error_message": "Custom Audience is blocked: Some of this ad set’s custom audiences and/or lookalikes are blocked because they suggest the use of information (e.g., health, financial) not allowed under Meta’s terms. Go to Audience Manager for more details, and you can either review each custom audience or lookalike and remove prohibited information, or choose a different one for your ad set or create a new one and make sure it does not include potentially prohibited information. You can also request a review in Audience Manager if you think any don’t use restricted information.",
+      "error_type": "SOFT_ERROR",
+      "additional_info": "Custom Audience ID: 120232742978230247"
+    },
+    {
+      "level": "AD_SET",
+      "error_code": 2460004,
+      "error_summary": "Custom Conversion is blocked",
+      "error_message": "Custom Conversion is blocked: This ad set’s custom conversion is blocked because it suggests the use of information (e.g., health, financial) not allowed under Meta’s terms. You can’t edit this custom conversion, but you can choose a different one for this ad set or create a new one that doesn’t use prohibited information. You can also request a review if you think your custom conversion doesn’t use prohibited information.",
+      "error_type": "SOFT_ERROR",
+      "additional_info": "Custom Conversion ID: 730362226205831"
+    }
+  ],
+  "id": "120228591637010247"
+}
+
+In addition, attempting to create or modify ad sets containing any flagged custom audience, lookalike audience or custom conversion will fail with an error. The error will contain the list of IDs for the restricted assets.
+For flagged custom audiences
+{
+  "error": {
+    "error_subcode": 246003,
+    "error_data": {
+      "Restricted Custom Audience IDs": [
+        "<CUSTOM_AUDIENCE_ID1>",
+        "<CUSTOM_AUDIENCE_ID2>"
+      ]
+    }
+    "error_user_title": "Your custom audience is currently blocked",
+    "error_user_msg": "  This custom audience is blocked because it may contain information (e.g., health, financial) not allowed under Meta’s terms. Visit the audience manager to appeal this decision, edit your audience and remove prohibited information, or choose a different audience."
+  },
+}
+
+For flagged custom conversions
+{
+  "error": {
+    "error_subcode": 246004,
+    "error_data": {
+      "Restricted Custom Conversion ID": "<CUSTOM_CONVERSION_ID>"
+    }
+    "error_user_title": "Your custom conversion is currently blocked",
+    "error_user_msg": "This custom conversion is blocked because it may contain information (e.g., health, financial) not allowed under Meta’s terms. Visit the events manager to appeal this decision, edit your custom conversion and remove prohibited information, or choose a different custom conversion."
+  },
+}
+
+To resolve flagged audiences
+If your custom or lookalike audiences are flagged, consider these options.
+To resolve flagged custom audiences:
+Review flagged audiences: Use Audience Manager to review your custom audience along with other information included in an audience, and remove any information that is not allowed under edit the audience to comply with Meta’s terms⁠.
+Create new or choose different audiences: Alternatively, you can create a new custom audience or choose a different existing custom audience and make sure that it does not include information not allowed under our terms and use that to run campaigns.
+To resolve flagged lookalike audiences:
+Resolve issues with the underlying custom audience: If the underlying custom audience (also known as the seed audience) of your lookalike audience is flagged, you will need to resolve the issue with the underlying custom audience on which the lookalike audience is built. Please refer to the preceding section on how to resolve flagged custom audiences.
+Create new audiences: Consider developing new lookalike audiences and make sure that they don’t include information that is not allowed under our terms.
+Request a review
+If you believe your custom audience or lookalike audience has been flagged in error and doesn’t include non-permitted information, you can request a review via Ads Manager under the campaigns table or, or in Audience Manager by clicking on individual audiences and under the summary tab of the impacted audience.
+To resolve flagged custom conversions
+If any of your custom conversions are flagged for suggesting information that is not allowed under our terms, you may want to consider the following options.
+To resolve a flagged custom conversion in a new campaign creation:
+Create new custom conversion: Use a new custom conversion and make sure that it does not include information that is not allowed under our terms.
+Choose a different custom conversion: Select a different existing custom conversion and make sure it does not include information that is not allowed under our terms.
+To resolve a flagged custom conversion in an existing campaign:
+Duplicate your campaign and select an existing custom conversion: If you have a running campaign that is flagged due to a flagged custom conversion, consider duplicating the campaign and selecting a different custom conversion that is not flagged before publishing the new duplicated campaign. Note: Once the campaign is published, you cannot remove or select a different custom conversion.
+Request a review
+If you believe your custom conversion has been flagged in error and doesn’t include non-permitted information, you can request a review via Ads Manager under the campaigns table, or in Events Manager under the custom conversions page.
+Targeting European Union Ads
+Beginning Tuesday, May 16, 2023 advertisers who include the European Union (EU), associated territories, or select global/worldwide in their ad targeting on Facebook and Instagram will be asked to include information about who benefits from the ad (the beneficiary) and who is paying for the ad (the payor) for each ad set. Advertisers will be prompted for this information in all ads buying surfaces including Ads Manager and the Marketing API. Beginning Wednesday, August 16, 2023, if beneficiary and payer information is not provided, the ad will not be published.
+We are launching this requirement to respond to the EU Digital Services Act (DSA) which goes into full effect for Facebook and Instagram later this year.
+Ad sets targeted to the EU and/or associated territories (see here⁠ for a complete list) are required to provide beneficiary information (who benefits from the ad running), and payer information (who pays for the ad). This applies to new ads, duplicated ads, or significantly edited ads from May 16 forward, and without the required information, the API will respond with a wrong parameter error. For convenience the advertiser can set a saved beneficiary and payor in their ad account, which will be auto-populated during ad set creation, copying, and updating targets to include EU locations and ads under existing ad seta without configured the payor and beneficiary.. For more information about the ad account level parameters, default_dsa_payor and default_dsa_beneficiary, see to the check the Ad Account reference document.
+To facilitate the creation of ad sets targeting the EU, we’re offering a new API which allows developers to get a list of likely beneficiary/payer strings, based on ad account activity. See Ad Account DSA Recommendations for more information.
+Notice:
+When the default values are set in the ad account, during ad set creation, updating, and ad creation under an existing ad set, if one of them is not provided, the API will automatically fill the default value listed in the ad account. Do not pass only one of them and expect the API to set the other one to be the same value. For example, in the ad account settings, default_dsa_payor is payor_default and default_dsa_beneficiary is beneficiary_default. During ad set creation, if only dsa_payor is passed with the payor, the dsa_beneficiary will be automatically filled with value of beneficiary_default instead of dsa_payor.
+If no saved default values are set or the values are unset, without explicitly passing the payor or beneficiary during ad set creation or when making updates, it will trigger an error and the request will fail.
+The payer and the beneficiary fields are only for ad sets targeting the EU and/or associated territories.
+For ad sets targeting regions other than the EU and/or associated territories, that information will not be saved even if it is provided.
+To facilitate the creation of ad sets targeting the EU, we’re offering a new API which allows developers to get a list of likely beneficiary/payer strings, based on ad account activity. See Ad Account Dsa Recommendations for more information.
+Reading
+An ad set is a group of ads that share the same daily or lifetime budget, schedule, bid type, bid info, and targeting data. Ad sets enable you to group ads according to your criteria, and you can retrieve the ad-related statistics that apply to a set.
+The date_preset = lifetime parameter is disabled in Graph API v10.0 and replaced with date_preset = maximum, which returns a maximum of 37 months of data. For v9.0 and below, date_preset = maximum will be enabled on May 25, 2021, and any lifetime calls will default to maximum and return only 37 months of data.
+Examples
+curl -X GET \
+  -d 'fields="name,status"' \
+  -d 'access_token=<ACCESS_TOKEN>' \
+  https://graph.facebook.com/v27.0/<AD_SET_ID>/
+To retrieve date-time related fields in a UNIX timestamp format, use the date_format parameter:
+curl -X GET \
+  -d 'fields="id,name,start_time,end_time"' \
+  -d 'date_format="U"' \
+  -d 'access_token=<ACCESS_TOKEN>' \
+  https://graph.facebook.com/v27.0/<AD_SET_ID>/
+Example
+Select language
+HTTP
+PHP SDK
+JavaScript SDK
+Android SDK
+iOS SDK
+cURL
+GET /v25.0/<AD_SET_ID>/?fields=adset_schedule HTTP/1.1
+Host: graph.facebook.com
+
+
+Try it in Graph API Explorer
+If you want to learn how to use the Graph API, read our Using Graph API guide
+Parameters
+Parameter	Description
+
+date_preset
+enum{today, yesterday, this_month, last_month, this_quarter, maximum, data_maximum, last_3d, last_7d, last_14d, last_28d, last_30d, last_90d, last_week_mon_sun, last_week_sun_sat, last_quarter, last_year, this_week_mon_today, this_week_sun_today, this_year}
+	
+Date Preset
+
+
+time_range
+{‘since’:YYYY-MM-DD,’until’:YYYY-MM-DD}
+	
+Time Range. Note if time range is invalid, it will be ignored.
+Show child parameters
+Fields
+Field	Description
+
+id
+numeric string
+	
+ID for the Ad Set
+
+
+default
+
+
+account_id
+numeric string
+	
+ID for the Ad Account associated with this Ad Set
+
+
+adlabels
+list<AdLabel>
+	
+Ad Labels associated with this ad set
+
+
+ad_set_goal
+AdCampaignGoal
+	
+The ad set's customer lifecycle strategy. Present only when the ad set has a goal; otherwise absent. type is returned as an integer: 0 BROAD, 2 EXCLUDE_EXISTING_CUSTOMERS, 1 EXCLUDE_EXISTING_AND_ENGAGED_CUSTOMERS. Only type and the applicable exclusion fields (existing_customers_exclusions, engaged_audiences_exclusions, existing_customers_audience_label_exclusions, engaged_audiences_audience_label_exclusions, and, for type1 and 2, existing_customers_auto_exclusion_retention_days) are returned.
+
+
+adset_schedule
+list<DayPart>
+	
+Ad set schedule, representing a delivery schedule for a single day
+
+
+asset_feed_id
+numeric string
+	
+The ID of the asset feed that constains a content to create ads
+
+
+attribution_spec
+list<AttributionSpec>
+	
+Conversion attribution spec used for attributing conversions for optimization. Supported window lengths differ by optimization goal and campaign objective. See Objective, Optimization Goal and attribution_spec.
+
+
+bid_adjustments
+AdBidAdjustments
+	
+Map of bid adjustment types to values
+
+
+bid_amount
+unsigned int32
+	
+Bid cap or target cost for this ad set. The bid cap used in a lowest cost bid strategy is defined as the maximum bid you want to pay for a result based on your optimization_goal. The target cost used in a target cost bid strategy lets Facebook bid on your behalf to meet your target on average and keep costs stable as you raise budget.
+The bid amount's unit is cents for currencies like USD, EUR, and the basic unit for currencies like JPY, KRW. The bid amount for ads with IMPRESSION or REACH as billing_event is per 1,000 occurrences of that event, and the bid amount for ads with other billing_events is for each occurrence.
+
+
+bid_constraints
+AdCampaignBidConstraint
+	
+Choose bid constraints for ad set to suit your specific business goals. It usually works together with bid_strategy field.
+
+
+bid_info
+map<string, unsigned int32>
+	
+Map of bid objective to bid value.
+
+
+bid_strategy 
+
+enum {LOWEST_COST_WITHOUT_CAP, LOWEST_COST_WITH_BID_CAP, COST_CAP, LOWEST_COST_WITH_MIN_ROAS}
+	
+Bid strategy for this ad set when you use AUCTION as your buying type:
+LOWEST_COST_WITHOUT_CAP: Designed to get the most results for your budget based on your ad set optimization_goal without limiting your bid amount. This is the best strategy if you care most about cost efficiency. However with this strategy it may be harder to get stable average costs as you spend. This strategy is also known as automatic bidding. Learn more in Ads Help Center, About bid strategies: Lowest cost⁠.
+LOWEST_COST_WITH_BID_CAP: Designed to get the most results for your budget based on your ad set optimization_goal while limiting actual bid to your specified amount. With a bid cap you have more control over your cost per actual optimization event. However if you set a limit which is too low you may get less ads delivery. Get your bid cap with the field bid_amount. This strategy is also known as manual maximum-cost bidding. Learn more in Ads Help Center, About bid strategies: Lowest cost⁠.
+Notes:
+If you enable campaign budget optimization, you should get bid_strategy at the parent campaign level.
+TARGET_COST bidding strategy has been deprecated with Marketing API v9.
+
+
+billing_event
+enum {APP_INSTALLS, CLICKS, IMPRESSIONS, LINK_CLICKS, NONE, OFFER_CLAIMS, PAGE_LIKES, POST_ENGAGEMENT, THRUPLAY, PURCHASE, LISTING_INTERACTION}
+	
+The billing event for this ad set:
+APP_INSTALLS: Pay when people install your app.
+CLICKS: Pay when people click anywhere in the ad.
+IMPRESSIONS: Pay when the ads are shown to people.
+LINK_CLICKS: Pay when people click on the link of the ad.
+OFFER_CLAIMS: Pay when people claim the offer.
+PAGE_LIKES: Pay when people like your page.
+POST_ENGAGEMENT: Pay when people engage with your post.
+VIDEO_VIEWS: Pay when people watch your video ads for at least 10 seconds.
+THRUPLAY: Pay for ads that are played to completion, or played for at least 15 seconds.
+
+
+brand_safety_config
+BrandSafetyCampaignConfig
+	
+Brand safety and suitability campaign configuration options.
+
+
+budget_remaining
+numeric string
+	
+Remaining budget of this Ad Set
+
+
+campaign
+Campaign
+	
+The campaign that contains this ad set
+
+
+campaign_active_time
+numeric string
+	
+Campaign running length
+
+
+campaign_attribution
+enum
+	
+campaign_attribution, a new field for app ads campaign, used to indicate a campaign's attribution type, eg: SKAN or AEM
+
+
+campaign_id
+numeric string
+	
+The ID of the campaign that contains this ad set
+
+
+configured_status
+enum {ACTIVE, PAUSED, DELETED, ARCHIVED}
+	
+The status set at the ad set level. It can be different from the effective status due to its parent campaign. Prefer using 'status' instead of this.
+
+
+contextual_bundling_spec
+ContextualBundlingSpec
+	
+specs of contextual bundling Ad Set setup, including signal of opt-in/out the feature
+
+
+created_time
+datetime
+	
+Time when this Ad Set was created
+
+
+creative_sequence
+list<numeric string>
+	
+Order of the adgroup sequence to be shown to users
+
+
+daily_budget
+numeric string
+	
+The daily budget of the set defined in your account currency.
+
+
+daily_min_spend_target
+numeric string
+	
+Daily minimum spend target of the ad set defined in your account currency. To use this field, daily budget must be specified in the Campaign. This target is not a guarantee but our best effort.
+
+
+daily_spend_cap
+numeric string
+	
+Daily spend cap of the ad set defined in your account currency. To use this field, daily budget must be specified in the Campaign.
+
+
+destination_type
+string
+	
+Destination of ads in this Ad Set.
+Options include: WEBSITE, APP, MESSENGER, INSTAGRAM_DIRECT.
+The ON_AD, ON_POST, ON_VIDEO, ON_PAGE, and ON_EVENT destination types are currently in limited beta testing. Trying to duplicate campaigns with existing destination types using these new destination types may throw an error. See the Outcome-Driven Ads Experiences section below for more information.
+
+
+dsa_beneficiary
+string
+	
+The beneficiary of all ads in this ad set.
+
+
+dsa_payor
+string
+	
+The payor of all ads in this ad set.
+
+
+effective_status
+enum {ACTIVE, PAUSED, DELETED, CAMPAIGN_PAUSED, ARCHIVED, IN_PROCESS, WITH_ISSUES}
+	
+The effective status of the adset. The status could be effective either because of its own status, or the status of its parent campaign. WITH_ISSUES is available for version 3.2 or higher. IN_PROCESS is available for version 4.0 or higher.
+
+
+end_time
+datetime
+	
+End time, in UTC UNIX timestamp
+
+
+frequency_control_specs
+list<AdCampaignFrequencyControlSpecs>
+	
+An array of frequency control specs for this ad set. Writes to this field are only available in ad sets where REACH and THRUPLAY are the performance goal.
+
+
+instagram_user_id 
+
+numeric string
+	
+Represents your Instagram account id, used for ads, including dynamic creative ads on Instagram.
+
+
+is_dynamic_creative 
+
+bool
+	
+Whether this ad set is a dynamic creative ad set. dynamic creative ad can be created only under ad set with this field set to be true.
+
+
+is_incremental_attribution_enabled
+bool
+	
+Whether the campaign should use incremental attribution optimization.
+
+
+issues_info 
+
+list<AdCampaignIssuesInfo>
+	
+Issues for this ad set that prevented it from deliverying
+
+
+learning_stage_info
+AdCampaignLearningStageInfo
+	
+Info about whether the ranking or delivery system is still learning for this ad set. While the ad set is still in learning , we might unstablized delivery performances.
+
+
+lifetime_budget
+numeric string
+	
+The lifetime budget of the set defined in your account currency.
+
+
+lifetime_imps
+int32
+	
+Lifetime impressions. Available only for campaigns with buying_type=FIXED_CPM
+
+
+lifetime_min_spend_target
+numeric string
+	
+Lifetime minimum spend target of the ad set defined in your account currency. To use this field, lifetime budget must be specified in the Campaign. This target is not a guarantee but our best effort.
+
+
+lifetime_spend_cap
+numeric string
+	
+Lifetime spend cap of the ad set defined in your account currency. To use this field, lifetime budget must be specified in the Campaign.
+
+
+min_budget_spend_percentage
+numeric string
+	
+min_budget_spend_percentage
+
+
+multi_optimization_goal_weight
+string
+	
+multi_optimization_goal_weight
+
+
+name
+string
+	
+Name of the ad set
+
+
+optimization_goal
+enum {NONE, APP_INSTALLS, AD_RECALL_LIFT, ENGAGED_USERS, EVENT_RESPONSES, IMPRESSIONS, LEAD_GENERATION, QUALITY_LEAD, LINK_CLICKS, OFFSITE_CONVERSIONS, PAGE_LIKES, POST_ENGAGEMENT, QUALITY_CALL, REACH, LANDING_PAGE_VIEWS, VISIT_INSTAGRAM_PROFILE, ENGAGED_PAGE_VIEWS, VALUE, THRUPLAY, DERIVED_EVENTS, APP_INSTALLS_AND_OFFSITE_CONVERSIONS, CONVERSATIONS, IN_APP_VALUE, MESSAGING_PURCHASE_CONVERSION, MESSAGING_DEEP_CONVERSATION_AND_FOLLOW, SUBSCRIBERS, REMINDERS_SET, MEANINGFUL_CALL_ATTEMPT, PROFILE_VISIT, PROFILE_AND_PAGE_ENGAGEMENT, ADVERTISER_SILOED_VALUE, AUTOMATIC_OBJECTIVE, MESSAGING_APPOINTMENT_CONVERSION}
+	
+The optimization goal this ad set is using.
+NONE: Only available in read mode for campaigns created pre-v2.4.
+APP_INSTALLS: Optimize for people more likely to install your app.
+AD_RECALL_LIFT: Optimize for people more likely to remember seeing your ads.
+CLICKS: Deprecated. Only available in read mode.
+ENGAGED_USERS: Optimize for people more likely to take a particular action in your app.
+EVENT_RESPONSES: Optimize for people more likely to attend your event.
+IMPRESSIONS: Show the ads as many times as possible.
+LEAD_GENERATION: Optimize for people more likely to fill out a lead generation form.
+QUALITY_LEAD: Optimize for people who are likely to have a deeper conversation with advertisers after lead submission.
+LINK_CLICKS: Optimize for people more likely to click in the link of the ad.
+OFFSITE_CONVERSIONS: Optimize for people more likely to make a conversion on the site.
+PAGE_LIKES: Optimize for people more likely to like your page.
+POST_ENGAGEMENT: Optimize for people more likely to engage with your post.
+QUALITY_CALL: Optimize for people who are likely to call the advertiser.
+REACH: Optimize to reach the most unique users for each day or interval specified in frequency_control_specs.
+LANDING_PAGE_VIEWS: Optimize for people who are most likely to click on and load your chosen landing page.
+VISIT_INSTAGRAM_PROFILE: Optimize for visits to the advertiser's Instagram profile.
+VALUE: Optimize for maximum total purchase value within the specified attribution window.
+THRUPLAY: Optimize delivery of your ads to people who are more likely to play your ad to completion, or play it for at least 15 seconds.
+DERIVED_EVENTS: Optimize for retention, which reaches people who are most likely to return to the app and open it again during a given time frame after installing. You can choose either two days, meaning the app is likely to be reopened between 24 and 48 hours after installation; or seven days, meaning the app is likely to be reopened between 144 and 168 hours after installation.
+APP_INSTALLS_AND_OFFSITE_CONVERSIONS: Optimizes for people more likely to install your app and make a conversion on your site.
+CONVERSATIONS: Directs ads to people more likely to have a conversation with the business.
+
+
+optimization_sub_event
+string
+	
+Optimization sub event for a specific optimization goal. For example: Sound-On event for Video-View-2s optimization goal.
+
+
+pacing_type
+list<string>
+	
+Defines the pacing type, standard or using ad scheduling
+
+
+promoted_object
+AdPromotedObject
+	
+The object this ad set is promoting across all its ads.
+
+
+recommendations
+list<AdRecommendation>
+	
+If there are recommendations for this ad set, this field includes them. Otherwise, will not be included in the response. This field is not included in redownload mode.
+
+
+recurring_budget_semantics
+bool
+	
+If this field is true, your daily spend may be more than your daily budget while your weekly spend will not exceed 7 times your daily budget. More details explained in the Ad Set Budget document. If this is false, your amount spent daily will not exceed the daily budget. This field is not applicable for lifetime budgets.
+
+
+regional_regulated_categories
+list<enum>
+	
+This param is used to specify regional_regulated_categories. Currently it supports null and the following values:
+TAIWAN_FINSERV: Use this value to declare a Financial Service ad set if the ad set targets Taiwan Audience
+AUSTRALIA_FINSERV: Use this value to declare a Financial Service ad set if the ad set targets Australia Audience
+INDIA_FINSERV: Use this value to declare a Securities and Investments ad set if the ad set targets India Audience
+TAIWAN_UNIVERSAL: Use this value to declare an ad set if it targets Taiwan Audience
+SINGAPORE_UNIVERSAL: Use this value to declare an ad set if it targets Singapore Audience
+THAILAND_UNIVERSAL: Use this value to declare an ad set if it targets Thailand Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+AUSTRALIA_UNIVERSAL: Use this value to declare an ad set if it targets Australia Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+MALAYSIA_UNIVERSAL: Use this value to declare an ad set if it targets Malaysia Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+BRAZIL_REGULATION: Use this value to declare an ad set if it targets Brazil Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+US_SECURITIES_LICENSING: Use this value to declare a Securities and Investments ad set if it targets United States audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+If an ad set is a Financial Service Ad and it targets Taiwan, it needs to declare both TAIWAN_FINSERV and TAIWAN_UNIVERSAL.
+Example: null or [AUSTRALIA_FINSERV] or [TAIWAN_FINSERV, TAIWAN_UNIVERSAL]
+
+
+regional_regulation_identities
+RegionalRegulationIdentities
+	
+This param is used to specify regional_regulation_identities used to represent the ad set. Currently it supports the following fields:
+taiwan_finserv_beneficiary: used for TAIWAN_FINSERV category
+taiwan_finserv_payer: used for TAIWAN_FINSERV category
+australia_finserv_beneficiary: used for AUSTRALIA_FINSERV category
+australia_finserv_payer: used for AUSTRALIA_FINSERV category
+india_finserv_beneficiary: used for INDIA_FINSERV category
+india_finserv_payer: used for INDIA_FINSERV category
+taiwan_universal_beneficiary: used for TAIWAN_UNIVERSAL category
+taiwan_universal_payer: used for TAIWAN_UNIVERSAL category
+singapore_universal_beneficiary: used for SINGAPORE_UNIVERSAL category
+singapore_universal_payer: used for SINGAPORE_UNIVERSAL category
+universal_beneficiary: used for AUSTRALIA_UNIVERSAL, BRAZIL_REGULATION, MALAYSIA_UNIVERSAL, THAILAND_UNIVERSAL, and US_SECURITIES_LICENSING categories
+universal_payer: used for AUSTRALIA_UNIVERSAL, BRAZIL_REGULATION, MALAYSIA_UNIVERSAL, THAILAND_UNIVERSAL, and US_SECURITIES_LICENSING categories
+For any other beneficiary and payer requirement that doesn't have its own fields in this list, use universal_beneficiary and universal_payer.
+Example:
+regional_regulation_identities: { "taiwan_finserv_beneficiary": <verified_identity_id>, "taiwan_finserv_payer": <verified_identity_id>, "taiwan_universal_beneficiary": <verified_identity_id>, "taiwan_universal_payer": <verified_identity_id>, }
+During creation and update, the passed identities fields need to correspond to declared categories. Both beneficiary and payer identities must be included, and they can use the same identity ID.
+To update an existing ad set identities, you need to pass new values for both categories and identities to overwrite the identity id or null to remove existing id.
+For example:
+Upon creation, regional_regulated_categories is [TAIWAN_FINSERV, TAIWAN_UNIVERSAL] and regional_regulation_identities is
+regional_regulation_identities: { "taiwan_finserv_beneficiary": <id_123>, "taiwan_finserv_payer": <id_123>, "taiwan_universal_beneficiary": <id_456>, "taiwan_universal_payer": <id_456>, }
+For update, passing [TAIWAN_UNIVERSAL] and regional_regulation_identities: { "taiwan_finserv_beneficiary": null "taiwan_finserv_payer": null, "taiwan_universal_beneficiary": <id_789>, "taiwan_universal_payer": <id_789>, }
+will remove TAIWAN_FINSERV declaration and update the identities ID of TAIWAN_UNIVERSAL
+
+
+review_feedback
+string
+	
+Reviews for dynamic creative ad
+
+
+rf_prediction_id
+id
+	
+Reach and frequency prediction ID
+
+
+source_adset
+AdSet
+	
+The source ad set that this ad set was copied from
+
+
+source_adset_id
+numeric string
+	
+The source ad set id that this ad set was copied from
+
+
+start_time
+datetime
+	
+Start time, in UTC UNIX timestamp
+
+
+status
+enum {ACTIVE, PAUSED, DELETED, ARCHIVED}
+	
+The status set at the ad set level. It can be different from the effective status due to its parent campaign. The field returns the same value as configured_status, and is the suggested one to use.
+
+
+targeting
+Targeting
+	
+Targeting
+
+
+targeting_optimization_types 
+
+list<KeyValue:string,int32>
+	
+Targeting options that are relaxed and used as a signal for optimization
+
+
+time_based_ad_rotation_id_blocks
+list<list<integer>>
+	
+Specify ad creative that displays at custom date ranges in a campaign as an array. A list of Adgroup IDs. The list of ads to display for each time range in a given schedule. For example display first ad in Adgroup for first date range, second ad for second date range, and so on. You can display more than one ad per date range by providing more than one ad ID per array. For example set time_based_ad_rotation_id_blocks to [[1], [2, 3], [1, 4]]. On the first date range show ad 1, on the second date range show ad 2 and ad 3 and on the last date range show ad 1 and ad 4. Use with time_based_ad_rotation_intervals to specify date ranges.
+
+
+time_based_ad_rotation_intervals
+list<unsigned int32>
+	
+Date range when specific ad creative displays during a campaign. Provide date ranges in an array of UNIX timestamps where each timestamp represents the start time for each date range. For example a 3-day campaign from May 9 12am to May 11 11:59PM PST can have three date ranges, the first date range starts from May 9 12:00AM to May 9 11:59PM, second date range starts from May 10 12:00AM to May 10 11:59PM and last starts from May 11 12:00AM to May 11 11:59PM. The first timestamp should match the campaign start time. The last timestamp should be at least 1 hour before the campaign end time. You must provide at least two date ranges. All date ranges must cover the whole campaign length, so any date range cannot exceed campaign length. Use with time_based_ad_rotation_id_blocks to specify ad creative for each date range.
+
+
+updated_time
+datetime
+	
+Time when the Ad Set was updated
+
+
+use_new_app_click
+bool
+	
+If set, allows Mobile App Engagement ads to optimize for LINK_CLICKS
+
+
+value_rule_set_id
+numeric string
+	
+value_rule_set_id
+Edges
+Edge	Description
+
+activities
+Edge<AdActivity>
+	
+The activities of this ad set
+
+
+ad_studies
+Edge<AdStudy>
+	
+The ad studies containing this ad set
+
+
+adcreatives
+Edge<AdCreative>
+	
+The creatives of this ad set
+
+
+adrules_governed
+Edge<AdRule>
+	
+Ad rules that govern this ad set - by default, this only returns rules that either directly mention the ad set by id or indirectly through the set entity_type
+
+
+ads
+Edge<Adgroup>
+	
+The ads under this ad set
+
+
+asyncadrequests
+Edge<AdAsyncRequest>
+	
+Async ad requests for this ad set
+
+
+copies
+Edge<AdCampaign>
+	
+The copies of this ad set
+
+
+delivery_estimate
+Edge<AdCampaignDeliveryEstimate>
+	
+The delivery estimate for this ad set
+
+
+message_delivery_estimate
+Edge<MessageDeliveryEstimate>
+	
+Delivery estimation of the marketing message campaign
+
+
+targetingsentencelines
+Edge<TargetingSentenceLine>
+	
+The targeting description sentence for this ad set
+Error Codes
+Error Code	Description
+
+2635
+	
+You are calling a deprecated version of the Ads API. Please update to the latest version.
+
+
+100
+	
+Invalid parameter
+
+
+80004
+	
+There have been too many calls to this ad-account. Wait a bit and try again. For more info, please refer to /docs/graph-api/overview/rate-limiting#ads-management.
+
+
+190
+	
+Invalid OAuth 2.0 Access Token
+
+
+200
+	
+Permissions error
+
+
+2500
+	
+Error parsing graph query
+Creating
+For v20.0+, the Impressions optimization goal is deprecated for the legacy Post Engagement objective and the ON_POST destination_type.
+Examples
+Validate an ad set with a daily budget where the campaign objective is set to APP_INSTALLS.
+curl -X POST \
+  -F 'name="Mobile App Installs Ad Set"' \
+  -F 'daily_budget=1000' \
+  -F 'bid_amount=2' \
+  -F 'billing_event="IMPRESSIONS"' \
+  -F 'optimization_goal="APP_INSTALLS"' \
+  -F 'campaign_id="<AD_CAMPAIGN_ID>"' \
+  -F 'promoted_object={
+       "application_id": "<APP_ID>",
+       "object_store_url": "<APP_STORE_URL>"
+     }' \
+  -F 'targeting={
+       "device_platforms": [
+         "mobile"
+       ],
+       "facebook_positions": [
+         "feed"
+       ],
+       "geo_locations": {
+         "countries": [
+           "US"
+         ]
+       },
+       "publisher_platforms": [
+         "facebook",
+         "audience_network"
+       ],
+       "user_os": [
+         "IOS"
+       ]
+     }' \
+  -F 'status="PAUSED"' \
+  -F 'access_token=<ACCESS_TOKEN>' \
+https://graph.facebook.com/v27.0/act_<AD_ACCOUNT_ID>/adsets
+Considerations
+Bid/Budget Validations
+Note:
+All values in this section are in US Dollars.
+Differenct currencies have different minimum daily budget limits.
+Minimum values are defined in terms of the daily budget but apply to lifetime budgets as well.
+Minimum budget takes the total spent budget into account.
+When creating an ad set, there will be a minimum budget for different billing events (Clicks, Impressions, Actions). If the minimum daily budget is $5, a campaign lasting 5 days will need at least $25 for budget.
+Budget amounts shown are for illustrative purposes only and can change based on situation.
+If bid_strategy is set to LOWEST_COST_WITHOUT_CAP in the ad set:
+Billing Event	Minimum Daily Budget
+
+Impressions
+	
+$0.50
+
+
+Clicks/Likes/Video Views
+	
+$2.50
+
+
+Low-frequency Actions (Includes mobile app installs, offer claims, or canvas app installs)
+	
+$40 Important: This minimum daily budget is the same for all countries.
+If bid_strategy is set to LOWEST_COST_WITH_BID_CAP in the ad set:
+Billing Event	Minimum Daily Budget
+
+Impressions
+	
+At least the bid_amount. For example, if the bid amount is $10, then $10 will be the minimum budget required.
+
+
+Clicks/Actions
+	
+5x the bid_amount for a Click or Action. For example, if the bid amount is $5 per click/action, then $25 will be the minimum budget required.
+Budgets in non-USD currencies will be converted and validated upon time of ad set creation.
+For ads belonging to ad accounts from countries in the list below, the minimum values are 2x the ones in the tables. For example, if the billing event is an Impression, the minimum daily budget is $0.50, but in the the following countries the minimum would be $1.00:
+Australia, Austria, Belgium, Canada, Denmark, Finland, France, Germany, Greece, Hong Kong, Israel, Italy, Japan, Netherlands, New Zealand, Norway, Singapore, South Korea, Spain, Sweden, Switzerland, Taiwan, United Kingdom, United States of America.
+The only exception to this rule are Low-Frequency Actions when bid_strategy is LOWEST_COST_WITHOUT_CAP.
+Locale targeted page post
+If you promote a Page post which has been targeted by locale the ad set targeting must include the same, or a subset of, locale targeting as the Page post.
+E.g. if the Page post is targeted at locales 6 (US English) and 24 (UK English), then the ad set must be targeted at one or more of the same locales.
+Mobile App Ads
+Mobile app ad sets should
+be used in conjunction with targeting spec fields user_device and user_os
+have a MOBILE_APP_* objective on the campaign
+Desktop App Ads
+Desktop app ad sets must
+include a targeting spec of either
+'page_types':['desktopfeed'] or
+'page_types':['rightcolumn'] or
+'page_types':['desktop'] along with the other targeting options you have selected.
+include a CANVAS_APP_* objective
+Lookalike Expansion
+Beginning with v13.0, for newly created ad sets that optimize for value, conversions, or app events, lookalike expansion will be turned on by default and cannot be disabled. When getting an ad set that optimizes for value, conversions, or app events, we will return a new lookalike property in the targeting_optimization_types map that indicates lookalike expansion is enabled and complements the existing detailed_targeting property for the detailed targeting expansion.
+Targeting DSA Regulated Locations (EU)
+For ad sets targeting the EU and/or associated territories, the dsa_payor and dsa_beneficiary fields are required. The information provided in these 2 fields will be shown to end users to indicate who is paying for the ad and who is the beneficiary of the ad.
+Request
+Include the following fields in an API call to the /{adset_id} endpoint.
+{
+  "dsa_payor": "<PAYOR_NAME>",
+  "dsa_beneficiary": "<BENEFICIARY_NAME>"
+  ...
+}
+Fields
+Name	Description
+
+dsa_payor
+string (max 512 char)
+	
+The payor of all ads in this ad set.
+
+
+dsa_beneficiary
+string (max 512 char)
+	
+The beneficiary of all ads in this ad set.
+If these fields are not provided, the API may returns the following errors:
+Payor missing error
+{
+  "error": {
+    "message": "Invalid parameter",
+    "type": "FacebookApiException",
+    "code": 100,
+    "error_data": "{\"blame_field_specs\":[[\"dsa_payor\"]]}",
+    "error_subcode": 3858079,
+    "is_transient": false,
+    "error_user_title": "No payor provided in DSA regulated region",
+    "error_user_msg": "The DSA requires ads to provide payor information in regulated regions. Updating/creating ad needs to provide payor of the ad.",
+    "fbtrace_id": "fbtrace_id"
+  },
+  "__fb_trace_id__": "fbtrace_id",
+  "__www_request_id__": "request_id"
+}
+Beneficiary missing error
+{
+  "error": {
+    "message": "Invalid parameter",
+    "type": "FacebookApiException",
+    "code": 100,
+    "error_data": "{\"blame_field_specs\":[[\"dsa_beneficiary\"]]}",
+    "error_subcode": 3858081,
+    "is_transient": false,
+    "error_user_title": "No payor/beneficiary provided in DSA regulated location",
+    "error_user_msg": "The DSA requires ads to provide beneficiary information in regulated regions. Updating/creating ad needs to provide beneficiary of the ad.",
+    "fbtrace_id": "fbtrace_id"
+  },
+  "__fb_trace_id__": "fbtrace_id",
+  "__www_request_id__": "request_id"
+}
+/{ad_set_id}/copies
+You can make a POST request to copies edge from the following paths:
+/{ad_set_id}/copies
+When posting to this edge, an AdSet will be created.
+Parameters
+Parameter	Description
+
+campaign_id
+numeric string or integer
+	
+Single ID of a campaign to make parent of the copy. The copy inherits all campaign settings, such as budget from the parent.Ignore if you want to keep the copy under the original campaign parent.
+
+
+deep_copy
+boolean
+	
+
+Default value: false
+Whether to copy all the child ads. Limits: the total number of children ads to copy should not exceed 3 for a synchronous call and 51 for an asynchronous call.
+
+
+end_time
+datetime
+	
+The end time of the set, e.g. 2015-03-12 23:59:59-07:00 or 2015-03-12 23:59:59 PDT. UTC UNIX timestamp. When creating a set with a daily budget, specify end_time=0 to set the set to be ongoing without end date. If not set, the copied adset will inherit the end time from the original set
+
+
+rename_options
+JSON or object-like arrays
+	
+Rename options
+Show child parameters
+
+
+start_time
+datetime
+	
+The start time of the set, e.g. 2015-03-12 23:59:59-07:00 or 2015-03-12 23:59:59 PDT. UTC UNIX timestamp. If not set, the copied adset will inherit the start time from the original set
+
+
+status_option
+enum {ACTIVE, PAUSED, INHERITED_FROM_SOURCE}
+	
+
+Default value: PAUSED
+ACTIVE: the copied adset will have active status. PAUSED: the copied adset will have paused status. INHERITED_FROM_SOURCE: the copied adset will have the status from the original set.
+Return Type
+This endpoint supports read-after-write and will read the node represented by copied_adset_id in the return type.
+
+Struct  {
+copied_adset_id: numeric string,
+ad_object_ids:  List  [ Struct  {
+ad_object_type: enum {
+unique_adcreative,
+ad,
+ad_set,
+campaign,
+opportunities,
+privacy_info_center,
+topline,
+ad_account,
+product},
+source_id: numeric string,
+copied_id: numeric string,
+}],
+}
+Error Codes
+Error Code	Description
+
+100
+	
+Invalid parameter
+
+
+200
+	
+Permissions error
+
+
+190
+	
+Invalid OAuth 2.0 Access Token
+
+
+2695
+	
+The ad set creation reached its campaign group(ios14) limit.
+
+
+2635
+	
+You are calling a deprecated version of the Ads API. Please update to the latest version.
+/act_{ad_account_id}/adsets
+You can make a POST request to adsets edge from the following paths:
+/act_{ad_account_id}/adsets
+When posting to this edge, an AdSet will be created.
+Example
+Select language
+HTTP
+PHP SDK
+JavaScript SDK
+Android SDK
+iOS SDK
+cURL
+POST /v25.0/act_<AD_ACCOUNT_ID>/adsets HTTP/1.1
+Host: graph.facebook.com
+
+name=My+First+Adset&lifetime_budget=20000&start_time=2026-05-12T10%3A45%3A09-0700&end_time=2026-05-22T10%3A45%3A09-0700&campaign_id=%3CAD_CAMPAIGN_ID%3E&bid_amount=100&billing_event=LINK_CLICKS&optimization_goal=LINK_CLICKS&targeting=%7B%22facebook_positions%22%3A%5B%22feed%22%5D%2C%22geo_locations%22%3A%7B%22countries%22%3A%5B%22US%22%5D%7D%2C%22publisher_platforms%22%3A%5B%22facebook%22%2C%22audience_network%22%5D%7D&status=PAUSED
+
+
+Try it in Graph API Explorer
+If you want to learn how to use the Graph API, read our Using Graph API guide
+Parameters
+Parameter	Description
+
+adlabels
+list<Object>
+	
+Specifies list of labels to be associated with this object. This field is optional
+
+
+ad_set_goal
+Object
+	
+The customer lifecycle strategy for this ad set. Available only for Sales (OUTCOME_SALES) ad sets; otherwise the write is rejected with error 1870252. Writes merge with the existing goal: an omitted sub-field keeps its current value, and the effective type is the sent type or, if omitted, the existing one. A non-BROAD goal is not allowed on an ad set whose campaign is in a restricted special ad category (housing, employment, credit, financial products & services, education, or online gambling & gaming); such writes are rejected with error 1870261.
+Show child parameters
+
+
+adset_schedule
+list<Object>
+	
+Ad set schedule, representing a delivery schedule for a single day
+Show child parameters
+
+
+attribution_spec
+list<JSON object>
+	
+Conversion attribution spec used for attributing conversions for optimization. Supported window lengths differ by optimization goal and campaign objective.
+Show child parameters
+
+
+automatic_manual_state
+enum{UNSET, AUTOMATIC, MANUAL}
+	
+automatic_manual_state
+
+
+bid_amount
+integer
+	
+Bid cap or target cost for this ad set. The bid cap used in a lowest cost bid strategy is defined as the maximum bid you want to pay for a result based on your optimization_goal. The target cost used in a target cost bid strategy lets Facebook bid to meet your target on average and keep costs stable as you spend. If an ad level bid_amount is specified, updating this value will overwrite the previous ad level bid. Unless you are using Reach and Frequency, bid_amount is required if bid_strategy is set to LOWEST_COST_WITH_BID_CAP or COST_CAP.
+The bid amount's unit is cents for currencies like USD, EUR, and the basic unit for currencies like JPY, KRW. The bid amount for ads with IMPRESSION or REACH as billing_event is per 1,000 occurrences, and has to be at least 2 US cents or more. For ads with other billing_events, the bid amount is for each occurrence, and has a minimum value 1 US cents. The minimum bid amounts of other currencies are of similar value to the US Dollar values provided.
+
+
+bid_strategy 
+
+enum{LOWEST_COST_WITHOUT_CAP, LOWEST_COST_WITH_BID_CAP, COST_CAP, LOWEST_COST_WITH_MIN_ROAS}
+	
+Choose bid strategy for this ad set to suit your specific business goals. Each strategy has tradeoffs and may be available for certain optimization_goals:
+LOWEST_COST_WITHOUT_CAP: Designed to get the most results for your budget based on your ad set optimization_goal without limiting your bid amount. This is the best strategy if you care most about cost efficiency. However with this strategy it may be harder to get stable average costs as you spend. This strategy is also known as automatic bidding. Learn more in Ads Help Center, About bid strategies: Lowest cost⁠.
+LOWEST_COST_WITH_BID_CAP: Designed to get the most results for your budget based on your ad set optimization_goal while limiting actual bid to your specified amount. With a bid cap you have more control over your cost per actual optimization event. However if you set a limit which is too low you may get less ads delivery. If you select this, you must provide a bid cap with the bid_amount field. Note: during creation this bid strategy is set if you provide bid_amount only. This strategy is also known as manual maximum-cost bidding. Learn more in Ads Help Center, About bid strategies: Lowest cost⁠.
+
+Notes:
+If you enable campaign budget optimization, you should set bid_strategy at the parent campaign level.
+TARGET_COST bidding strategy has been deprecated with Marketing API v9.
+
+
+billing_event
+enum{APP_INSTALLS, CLICKS, IMPRESSIONS, LINK_CLICKS, NONE, OFFER_CLAIMS, PAGE_LIKES, POST_ENGAGEMENT, THRUPLAY, PURCHASE, LISTING_INTERACTION}
+	
+The billing event that this ad set is using:
+APP_INSTALLS: Pay when people install your app.
+CLICKS: Deprecated.
+IMPRESSIONS: Pay when the ads are shown to people.
+LINK_CLICKS: Pay when people click on the link of the ad.
+OFFER_CLAIMS: Pay when people claim the offer.
+PAGE_LIKES: Pay when people like your page.
+POST_ENGAGEMENT: Pay when people engage with your post.
+VIDEO_VIEWS: Pay when people watch your video ads for at least 10 seconds.
+THRUPLAY: Pay for ads that are played to completion, or played for at least 15 seconds.
+
+
+brand_safety_config
+JSON object
+	
+Brand safety and suitability campaign configuration options. This feature has limited availability and is available only to select ad accounts. Requests from ineligible ad accounts that include this field return an error.
+Show child parameters
+
+
+budget_schedule_specs
+list<JSON or object-like arrays>
+	
+Initial high demand periods to be created with the ad set.
+Provide list of time_start, time_end,budget_value, and budget_value_type.
+For example,
+-F 'budget_schedule_specs=[{
+"time_start":1699081200,
+"time_end":1699167600,
+"budget_value":100,
+"budget_value_type":"ABSOLUTE"
+}]'
+See High Demand Period for more details on each field.
+Show child parameters
+
+
+budget_source
+enum{NONE, RMN}
+	
+budget_source
+
+
+budget_split_set_id
+numeric string or integer
+	
+budget_split_set_id
+
+
+campaign_attribution
+enum{}
+	
+campaign_attribution
+
+
+campaign_id
+numeric string or integer
+	
+The ad campaign you wish to add this ad set to.
+
+
+campaign_spec
+Campaign spec
+	
+Provide name, objective and buying_type for a campaign you want to create. Otherwise you need to provide campaign_id for an existing ad campaign. For example:
+-F 'campaign_spec={
+  "name": "Inline created campaign",
+  "objective": "CONVERSIONS",
+  "buying_type": "AUCTION"
+}'
+
+Please refer to the Outcome-Driven Ads Experiences mapping table to find new objectives and their corresponding destination types, optimization goals and promoted objects.
+
+
+contextual_bundling_spec
+Object
+	
+settings of Contextual Bundle to support ads serving in Facebook contextual surfaces
+Show child parameters
+
+
+creative_sequence
+list<numeric string or integer>
+	
+Order of the adgroup sequence to be shown to users
+
+
+daily_budget
+int64
+	
+The daily budget defined in your account currency, allowed only for ad sets with a duration (difference between end_time and start_time) longer than 24 hours.
+Either daily_budget or lifetime_budget must be greater than 0.
+
+
+daily_imps
+int64
+	
+Daily impressions. Available only for campaigns with buying_type=FIXED_CPM
+
+
+daily_min_spend_target
+int64
+	
+Daily minimum spend target of the ad set defined in your account currency. To use this field, daily budget must be specified in the Campaign. This target is not a guarantee but our best effort.
+
+
+daily_spend_cap
+int64
+	
+Daily spend cap of the ad set defined in your account currency. To use this field, daily budget must be specified in the Campaign. Set the value to 922337203685478 to remove the spend cap.
+
+
+destination_type
+enum{WEBSITE, APP, MESSENGER, APPLINKS_AUTOMATIC, WHATSAPP, INSTAGRAM_DIRECT, FACEBOOK, MESSAGING_MESSENGER_WHATSAPP, MESSAGING_INSTAGRAM_DIRECT_MESSENGER, MESSAGING_INSTAGRAM_DIRECT_MESSENGER_WHATSAPP, MESSAGING_INSTAGRAM_DIRECT_WHATSAPP, SHOP_AUTOMATIC, ON_AD, ON_POST, ON_EVENT, ON_VIDEO, ON_PAGE, INSTAGRAM_PROFILE, FACEBOOK_PAGE, INSTAGRAM_PROFILE_AND_FACEBOOK_PAGE, INSTAGRAM_LIVE, FACEBOOK_LIVE, IMAGINE}
+	
+Destination of ads in this Ad Set. Options include: Website, App, Messenger, INSTAGRAM_DIRECT, INSTAGRAM_PROFILE.
+
+
+dsa_beneficiary
+string
+	
+dsa_beneficiary
+
+
+dsa_payor
+string
+	
+dsa_payor
+
+
+end_time
+datetime
+	
+End time, required when lifetime_budget is specified. e.g. 2015-03-12 23:59:59-07:00 or 2015-03-12 23:59:59 PDT. When creating a set with a daily budget, specify end_time=0 to set the set to be ongoing and have no end date. UTC UNIX timestamp
+
+
+execution_options
+list<enum{validate_only, include_recommendations}>
+	
+
+Default value: Set
+An execution setting
+validate_only: when this option is specified, the API call will not perform the mutation but will run through the validation rules against values of each field.
+include_recommendations: this option cannot be used by itself. When this option is used, recommendations for ad object's configuration will be included. A separate section recommendations will be included in the response, but only if recommendations for this specification exist.
+If the call passes validation or review, response will be {"success": true}. If the call does not pass, an error will be returned with more details. These options can be used to improve any UI to display errors to the user much sooner, e.g. as soon as a new value is typed into any field corresponding to this ad object, rather than at the upload/save stage, or after review.
+
+
+existing_customer_budget_percentage
+int64
+	
+existing_customer_budget_percentage
+
+
+frequency_control_specs
+list<Object>
+	
+An array of frequency control specs for this ad set. Writes to this field are only available in ad sets where REACH and THRUPLAY are the performance goal.
+Show child parameters
+
+
+is_dc_follow_optimized
+boolean
+	
+is_dc_follow_optimized
+
+
+is_dynamic_creative 
+
+boolean
+	
+Indicates the ad set must only be used for dynamic creatives. Dynamic creative ads can be created in this ad set. Defaults to false
+
+
+is_sac_cfca_terms_certified
+boolean
+	
+is_sac_cfca_terms_certified
+
+
+lifetime_budget
+int64
+	
+Lifetime budget, defined in your account currency. If specified, you must also specify an end_time.
+Either daily_budget or lifetime_budget must be greater than 0.
+
+
+lifetime_imps
+int64
+	
+Lifetime impressions. Available only for campaigns with buying_type=FIXED_CPM
+
+
+lifetime_min_spend_target
+int64
+	
+Lifetime minimum spend target of the ad set defined in your account currency. To use this field, lifetime budget must be specified in the Campaign. This target is not a guarantee but our best effort.
+
+
+lifetime_spend_cap
+int64
+	
+Lifetime spend cap of the ad set defined in your account currency. To use this field, lifetime budget must be specified in the Campaign. Set the value to 922337203685478 to remove the spend cap.
+
+
+max_budget_spend_percentage
+int64
+	
+max_budget_spend_percentage
+
+
+min_budget_spend_percentage
+int64
+	
+min_budget_spend_percentage
+
+
+multi_event_conversion_attribution_window_seconds
+int64
+	
+multi_event_conversion_attribution_window_seconds
+
+
+multi_optimization_goal_weight
+enum{UNDEFINED, BALANCED, PREFER_INSTALL, PREFER_EVENT}
+	
+multi_optimization_goal_weight
+
+
+name
+string
+	
+Ad set name, max length of 400 characters.
+required
+supports emoji
+
+
+optimization_goal
+enum{NONE, APP_INSTALLS, AD_RECALL_LIFT, ENGAGED_USERS, EVENT_RESPONSES, IMPRESSIONS, LEAD_GENERATION, QUALITY_LEAD, LINK_CLICKS, OFFSITE_CONVERSIONS, PAGE_LIKES, POST_ENGAGEMENT, QUALITY_CALL, REACH, LANDING_PAGE_VIEWS, VISIT_INSTAGRAM_PROFILE, ENGAGED_PAGE_VIEWS, VALUE, THRUPLAY, DERIVED_EVENTS, APP_INSTALLS_AND_OFFSITE_CONVERSIONS, CONVERSATIONS, IN_APP_VALUE, MESSAGING_PURCHASE_CONVERSION, MESSAGING_DEEP_CONVERSATION_AND_FOLLOW, SUBSCRIBERS, REMINDERS_SET, MEANINGFUL_CALL_ATTEMPT, PROFILE_VISIT, PROFILE_AND_PAGE_ENGAGEMENT, ADVERTISER_SILOED_VALUE, AUTOMATIC_OBJECTIVE, MESSAGING_APPOINTMENT_CONVERSION}
+	
+What the ad set is optimizing for.
+APP_INSTALLS: Will optimize for people more likely to install your app.
+ENGAGED_USERS: Will optimize for people more likely to take a particular action in your app.
+EVENT_RESPONSES: Will optimize for people more likely to attend your event.
+IMPRESSIONS: Will show the ads as many times as possible.
+LEAD_GENERATION: Will optimize for people more likely to fill out a lead generation form.
+LINK_CLICKS: Will optimize for people more likely to click in the link of the ad.
+OFFER_CLAIMS: Will optimize for people more likely to claim the offer.
+OFFSITE_CONVERSIONS: Will optimize for people more likely to make a conversion in the site
+PAGE_ENGAGEMENT: Will optimize for people more likely to engage with your page.
+PAGE_LIKES: Will optimize for people more likely to like your page.
+POST_ENGAGEMENT: Will optimize for people more likely to engage with your post.
+REACH: Optimize to reach the most unique users of each day or interval specified in frequency_control_specs.
+SOCIAL_IMPRESSIONS: Increase the number of impressions with social context. For example, with the names of one or more of the user's friends attached to the ad who have already liked the page or installed the app.
+VALUE: Will optimize for maximum total purchase value within the specified attribution window.
+THRUPLAY: Will optimize delivery of your ads to people are more likely to play your ad to completion, or play it for at least 15 seconds.
+AD_RECALL_LIFT: Optimize for people more likely to remember seeing your ads.
+VISIT_INSTAGRAM_PROFILE: Optimize for visits to the advertiser's instagram profile.
+
+
+optimization_sub_event
+enum{NONE, VIDEO_SOUND_ON, TRIP_CONSIDERATION, TRAVEL_INTENT, TRAVEL_INTENT_NO_DESTINATION_INTENT, TRAVEL_INTENT_BUCKET_01, TRAVEL_INTENT_BUCKET_02, TRAVEL_INTENT_BUCKET_03, TRAVEL_INTENT_BUCKET_04, TRAVEL_INTENT_BUCKET_05, POST_INTERACTION}
+	
+Optimization sub event for a specific optimization goal (ex: Sound-On event for Video-View-2s optimization goal)
+
+
+pacing_type
+list<string>
+	
+Defines the pacing type, standard by default or using ad scheduling
+
+
+promoted_object
+Object
+	
+The object this ad set is promoting across all its ads. Required with certain campaign objectives.
+CONVERSIONS
+pixel_id (Conversion pixel ID)
+pixel_id (Facebook pixel ID) and custom_event_type
+pixel_id (Facebook pixel ID) and pixel_rule and custom_event_type
+event_id (Facebook event ID) and custom_event_type
+application_id, object_store_url, and custom_event_type for mobile app events
+offline_conversion_data_set_id (Offline dataset ID) and custom_event_type for offline conversions
+PAGE_LIKES
+page_id
+OFFER_CLAIMS
+page_id
+LINK_CLICKS
+application_id and object_store_url for mobile app or Canvas app engagement link clicks
+APP_INSTALLS
+application_id and object_store_url
+if the optimization_goal is OFFSITE_CONVERSIONS
+application_id, object_store_url, and custom_event_type (Standard Events)
+application_id, object_store_url, custom_event_type = OTHER and custom_event_str (Custom Events)
+PRODUCT_CATALOG_SALES
+product_set_id
+product_set_id and custom_event_type
+When optimization_goal is LEAD_GENERATION, page_id needs to be passed as promoted_object.
+
+Please refer to the Outcome-Driven Ads Experiences mapping table to find new objectives and their corresponding destination types, optimization goals and promoted objects.
+Show child parameters
+
+
+regional_regulated_categories
+list<enum>
+	
+This param is used to specify regional_regulated_categories. Currently it supports null and the following values:
+TAIWAN_FINSERV: Use this value to declare a Financial Service ad set if the ad set targets Taiwan Audience
+AUSTRALIA_FINSERV: Use this value to declare a Financial Service ad set if the ad set targets Australia Audience
+INDIA_FINSERV: Use this value to declare a Securities and Investments ad set if the ad set targets India Audience
+TAIWAN_UNIVERSAL: Use this value to declare an ad set if it targets Taiwan Audience
+SINGAPORE_UNIVERSAL: Use this value to declare an ad set if it targets Singapore Audience
+THAILAND_UNIVERSAL: Use this value to declare an ad set if it targets Thailand Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+AUSTRALIA_UNIVERSAL: Use this value to declare an ad set if it targets Australia Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+MALAYSIA_UNIVERSAL: Use this value to declare an ad set if it targets Malaysia Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+BRAZIL_REGULATION: Use this value to declare an ad set if it targets Brazil Audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+US_SECURITIES_LICENSING: Use this value to declare a Securities and Investments ad set if it targets United States audience and you are seeing "Beneficiary/payer is missing" errors (3858634, 3858636).
+If an ad set is a Financial Service Ad and it targets Taiwan, it needs to declare both TAIWAN_FINSERV and TAIWAN_UNIVERSAL.
+Example: null or [AUSTRALIA_FINSERV] or [TAIWAN_FINSERV, TAIWAN_UNIVERSAL]
+
+
+regional_regulation_identities
+JSON object
+	
+This param is used to specify regional_regulation_identities used to represent the ad set. Currently it supports the following fields:
+taiwan_finserv_beneficiary: used for TAIWAN_FINSERV category
+taiwan_finserv_payer: used for TAIWAN_FINSERV category
+australia_finserv_beneficiary: used for AUSTRALIA_FINSERV category
+australia_finserv_payer: used for AUSTRALIA_FINSERV category
+india_finserv_beneficiary: used for INDIA_FINSERV category
+india_finserv_payer: used for INDIA_FINSERV category
+taiwan_universal_beneficiary: used for TAIWAN_UNIVERSAL category
+taiwan_universal_payer: used for TAIWAN_UNIVERSAL category
+singapore_universal_beneficiary: used for SINGAPORE_UNIVERSAL category
+singapore_universal_payer: used for SINGAPORE_UNIVERSAL category
+universal_beneficiary: used for AUSTRALIA_UNIVERSAL, BRAZIL_REGULATION, MALAYSIA_UNIVERSAL, THAILAND_UNIVERSAL, and US_SECURITIES_LICENSING categories
+universal_payer: used for AUSTRALIA_UNIVERSAL, BRAZIL_REGULATION, MALAYSIA_UNIVERSAL, THAILAND_UNIVERSAL, and US_SECURITIES_LICENSING categories
+For any other beneficiary and payer requirement that doesn't have its own fields in this list, use universal_beneficiary and universal_payer.
+Example:
+regional_regulation_identities: { "taiwan_finserv_beneficiary": <VERIFIED_IDENTITY_ID>, "taiwan_finserv_payer": <VERIFIED_IDENTITY_ID>, "taiwan_universal_beneficiary": <VERIFIED_IDENTITY_ID>, "taiwan_universal_payer": <VERIFIED_IDENTITY_ID>, }
+During creation, the passed identities fields need to correspond to declared categories. Both beneficiary and payer identities must be included, and they can use the same identity ID.
+For example:
+Upon creation, regional_regulated_categories is [TAIWAN_FINSERV, TAIWAN_UNIVERSAL] and regional_regulation_identities is
+regional_regulation_identities: { "taiwan_finserv_beneficiary": <ID_123>, "taiwan_finserv_payer": <ID_123>, "taiwan_universal_beneficiary": <ID_456>, "taiwan_universal_payer": <ID_456>, }
+
+
+relative_value
+float
+	
+relative_value
+
+
+rf_prediction_id
+numeric string or integer
+	
+Reach and frequency prediction ID
+
+
+source_adset_id
+numeric string or integer
+	
+The source adset id that this ad is copied from (if applicable).
+
+
+start_time
+datetime
+	
+The start time of the set, e.g. 2015-03-12 23:59:59-07:00 or 2015-03-12 23:59:59 PDT. UTC UNIX timestamp
+
+
+status
+enum{ACTIVE, PAUSED, DELETED, ARCHIVED}
+	
+Only ACTIVE and PAUSED are valid for creation. The other statuses can be used for update. If it is set to PAUSED, all its active ads will be paused and have an effective status ADSET_PAUSED.
+
+
+targeting
+Targeting object
+	
+An ad set's targeting structure. "countries" is required. See targeting.
+
+
+time_based_ad_rotation_id_blocks
+list<list<int64>>
+	
+Specify ad creative that displays at custom date ranges in a campaign as an array. A list of Adgroup IDs. The list of ads to display for each time range in a given schedule. For example display first ad in Adgroup for first date range, second ad for second date range, and so on. You can display more than one ad per date range by providing more than one ad ID per array. For example set time_based_ad_rotation_id_blocks to [[1], [2, 3], [1, 4]]. On the first date range show ad 1, on the second date range show ad 2 and ad 3 and on the last date range show ad 1 and ad 4. Use with time_based_ad_rotation_intervals to specify date ranges.
+
+
+time_based_ad_rotation_intervals
+list<int64>
+	
+Date range when specific ad creative displays during a campaign. Provide date ranges in an array of UNIX timestamps where each timestamp represents the start time for each date range. For example a 3-day campaign from May 9 12am to May 11 11:59PM PST can have three date ranges, the first date range starts from May 9 12:00AM to May 9 11:59PM, second date range starts from May 10 12:00AM to May 10 11:59PM and last starts from May 11 12:00AM to May 11 11:59PM. The first timestamp should match the campaign start time. The last timestamp should be at least 1 hour before the campaign end time. You must provide at least two date ranges. All date ranges must cover the whole campaign length, so any date range cannot exceed campaign length. Use with time_based_ad_rotation_id_blocks to specify ad creative for each date range.
+
+
+time_start
+datetime
+	
+Time start
+
+
+time_stop
+datetime
+	
+Time stop
+
+
+tune_for_category
+enum{NONE, EMPLOYMENT, HOUSING, CREDIT, ISSUES_ELECTIONS_POLITICS, ONLINE_GAMBLING_AND_GAMING, FINANCIAL_PRODUCTS_SERVICES}
+	
+tune_for_category
+
+
+value_rule_set_id
+numeric string or integer
+	
+Value Rule Set ID
+
+
+value_rules_applied
+boolean
+	
+value_rules_applied
+Return Type
+This endpoint supports read-after-write and will read the node represented by id in the return type.
+
+Struct  {
+id: numeric string,
+success: bool,
+}
+Error Codes
+Error Code	Description
+
+100
+	
+Invalid parameter
+
+
+200
+	
+Permissions error
+
+
+2635
+	
+You are calling a deprecated version of the Ads API. Please update to the latest version.
+
+
+368
+	
+The action attempted has been deemed abusive or is otherwise disallowed
+
+
+2695
+	
+The ad set creation reached its campaign group(ios14) limit.
+
+
+80004
+	
+There have been too many calls to this ad-account. Wait a bit and try again. For more info, please refer to /docs/graph-api/overview/rate-limiting#ads-management.
+
+
+2641
+	
+Your ad includes or excludes locations that are currently restricted
+
+
+190
+	
+Invalid OAuth 2.0 Access Token
+
+
+900
+	
+No such application exists.
+Updating
+Examples
+curl -X POST \
+  -F 'billing_event="IMPRESSIONS"' \
+  -F 'optimization_goal="LINK_CLICKS"' \
+  -F 'bid_amount=200' \
+  -F 'targeting={
+       "geo_locations": {
+         "countries": [
+           "US"
+         ]
+       },
+       "facebook_positions": [
+         "feed"
+       ]
+     }' \
+  -F 'access_token=<ACCESS_TOKEN>' \
+  https://graph.facebook.com/v27.0/<AD_SET_ID>/
+To update the end_time of an ad set, using ISO-8601 date-time format
+Select language
+PHP Business SDK
+Python Business SDK
+cURL
+use FacebookAds\Object\AdSet;
+
+$adset = new AdSet('<AD_SET_ID>');
+$adset->end_time = '2013-10-02T00:00:00-0700';
+$adset->update();
+
+
+To update the status of an ad set to paused
+Select language
+PHP Business SDK
+Python Business SDK
+cURL
+use FacebookAds\Object\AdSet;
+
+$adset = new AdSet('<AD_SET_ID>');
+$adset->campaign_status = AdSet::STATUS_PAUSED;
+$adset->update();
+
+
+To set or change the ad set's customer lifecycle strategy on an existing Sales ad set, send the same ad_set_goal object documented under Creating in a POST to /<AD_SET_ID>. Writes merge with the existing goal, so you only need to send the sub-fields you want to change.
+Remarks
+An archived ad set can only update two fields: name and campaign_status. The campaign_status field can only be changed to DELETED.
+A deleted ad set can only change its name.
+There are two considerations to take into account when adjusting an ad set's budget value or budget type:
+When updating a set's lifetime or daily budget to a lower value, the new value must be at least 10% greater than the current amount spent already. For example: if an ad set has a $1000 lifetime budget and has spend $300 so far, the lowest new lifetime budget would be $330.
+Since v2.4, ad sets have a minimum required budget. Any update must take that into consideration. Check the details at the Create Considerations section from this page.
+Note: When using the Reservation buying type, some fields may not be available to be updated through the API.
+You can't perform this operation on this endpoint.
+Deleting
+Examples
+curl -X DELETE \
+  -F 'access_token=<ACCESS_TOKEN>' \
+  https://graph.facebook.com/v27.0/<AD_SET_ID>/
+/{ad_set_id}
+You can delete an AdSet by making a DELETE request to /{ad_set_id}.
+Example
+Select language
+HTTP
+PHP SDK
+JavaScript SDK
+Android SDK
+iOS SDK
+cURL
+DELETE /v25.0/<AD_SET_ID>/ HTTP/1.1
+Host: graph.facebook.com
+
+
+Try it in Graph API Explorer
+If you want to learn how to use the Graph API, read our Using Graph API guide
+Parameters
+This endpoint doesn't have any parameters.
+Return Type
+
+Struct  {
+success: bool,
+}
+Error Codes
+Error Code	Description
+
+200
+	
+Permissions error
+
+
+100
+	
+Invalid parameter
+
+
+80004
+	
+There have been too many calls to this ad-account. Wait a bit and try again. For more info, please refer to /docs/graph-api/overview/rate-limiting#ads-management.
+Ad set goal (ad_set_goal)
+ad_set_goal lets a Sales (OUTCOME_SALES) ad set express a customer lifecycle strategy — for example, excluding existing customers, or excluding both existing and engaged customers. Set it at creation (POST /act_<ACCOUNT_ID>/adsets) or on an existing ad set (POST /<AD_SET_ID>), and read it back with GET /<AD_SET_ID>?fields=ad_set_goal.
+Availability.ad_set_goal is available only for Sales ad sets. A write on an campaign returns error 1870252.
+Writes merge. A write updates only the fields you send; omitted fields keep their current value. Sending {"type":2} on an ad set that already has a type-2 goal keeps the existing exclusions. A fresh ad set with no existing goal must supply the required audience fields for the type.
+Copy. Copying an ad set (POST /<AD_SET_ID>/copies) gives the copy its own goal with the same type and exclusions, including any audience label exclusions and existing_customers_auto_exclusion_retention_days.
+Special ad categories. A non-BROAD goal is not allowed on an ad set whose campaign is in a restricted special ad category (housing, employment, credit, financial products and services, education, or online gambling and gaming); such writes are rejected with error 1870261 (BROAD is always allowed). If the campaign is switched into one of these categories after a goal is set, the ad set’s goal is automatically reset to BROAD. Issues, elections, and politics campaigns are not restricted for goals.
+Allowed goal type combinations
+type	Required audience fields	Optional fields	All other audience fields
+
+0 (BROAD)
+	
+none
+	
+none
+	
+must be absent or empty
+
+
+2 (EXCLUDE_EXISTING_CUSTOMERS)
+	
+existing_customers_exclusions
+	
+existing_customers_audience_label_exclusions and existing_customers_auto_exclusion_retention_days
+	
+must be absent or empty
+
+
+1 (EXCLUDE_EXISTING_AND_ENGAGED_CUSTOMERS)
+	
+existing_customers_exclusions and engaged_audiences_exclusions
+	
+existing_customers_audience_label_exclusions, engaged_audiences_audience_label_exclusions, and existing_customers_auto_exclusion_retention_days
+	
+must be absent or empty
+A label exclusion field can stand in for its required custom audience field. See Audience labels. A non-zero existing_customers_auto_exclusion_retention_days can also stand in for existing_customers_exclusions. See Automatic exclusion of recent purchasers.
+Audience labels
+Instead of listing custom audience IDs, you can exclude audiences by their audience labels. A label exclusion excludes every custom audience in the ad account that carries that label.
+Field	Allowed for type	Accepted labels
+
+existing_customers_audience_label_exclusions
+	
+2 and 1
+	
+Customer labels: high_value_customers, low_value_customers, at_risk, disengaged, general_customers
+
+
+engaged_audiences_audience_label_exclusions
+	
+1
+	
+Engaged audience labels: qualified_leads, disqualified_leads, app_users, trial_users, engaged_users
+Each field accepts only labels from its own group. A customer label in engaged_audiences_audience_label_exclusions, or an engaged audience label in existing_customers_audience_label_exclusions, is rejected with error 1870279. A label that’s still in beta is accepted only for ad accounts in that beta; other ad accounts get error 1870291.
+Required audiences. A label exclusion satisfies its goal type’s required audience field when at least one custom audience in the ad account carries one of the labels. For example, a type 2 goal can send existing_customers_audience_label_exclusions without existing_customers_exclusions. If no custom audience carries any of the labels, the write is rejected: error 1870269 for the existing customers field, and error 1870251 for the engaged audiences field.
+Updating and clearing. Label exclusions follow the same merge rules as the rest of ad_set_goal: omit a label field to keep its current value, or send an empty list ([]) to clear it.
+Reading. Labels are returned as the lowercase strings listed above.
+Example. Exclude existing customers by custom audience and by label, and engaged audiences by label only:
+curl -i -X POST \
+  -d 'ad_set_goal={"type":1,"existing_customers_exclusions":["<CUSTOM_AUDIENCE_ID>"],"existing_customers_audience_label_exclusions":["high_value_customers"],"engaged_audiences_audience_label_exclusions":["disqualified_leads"]}' \
+  -d "access_token=<ACCESS_TOKEN>" \
+  "https://graph.facebook.com/v27.0/<AD_SET_ID>"
+Automatic exclusion of recent purchasers
+For type2 and 1 goals, Meta can also automatically exclude people who purchased from you recently, in addition to the custom audiences you list. existing_customers_auto_exclusion_retention_days sets how many days back that exclusion looks.
+Value	Effect
+
+30, 60, 90, 180, or 730
+	
+Excludes people who purchased from you in that many days.
+
+
+0
+	
+No automatic exclusion.
+Any other value is rejected with error 1870283. Sending the field with a type0 goal, even as 0, is rejected with error 1870281.
+Default. If you omit the field when creating a type 2 or 1 ad set, or when switching an ad set to one of these types, no automatic exclusion is applied. Send a value to turn it on.
+Required audiences. A non-zero value satisfies the existing_customers_exclusions requirement, so a type 2 goal can send existing_customers_auto_exclusion_retention_days without existing_customers_exclusions. A type 1 goal still needs engaged_audiences_exclusions.
+Updating. The field follows the same merge rules as the rest of ad_set_goal: omit it to keep its current value, or send 0 to turn the automatic exclusion off. Switching the goal to type0 turns it off.
+Reading. The field is returned for type2 and 1 goals; 0 means the automatic exclusion is off. It isn’t returned for type0 goals.
+Example. Exclude a custom audience of existing customers, plus everyone who purchased in the last 180 days:
+curl -i -X POST \
+  -d 'ad_set_goal={"type":2,"existing_customers_exclusions":["<CUSTOM_AUDIENCE_ID>"],"existing_customers_auto_exclusion_retention_days":180}' \
+  -d "access_token=<ACCESS_TOKEN>" \
+  "https://graph.facebook.com/v27.0/<AD_SET_ID>"
+Error codes
+Code	Meaning
+
+1870251
+	
+A required audience field is missing or empty for the goal type.
+
+
+1870252
+	
+ad_set_goal not available for this ad account (no goal access).
+
+
+1870253
+	
+Goal type not supported via the API (types 3, 4, 5, and 6).
+
+
+1870254
+	
+An ad_set_goal field isn’t allowed for the goal type. The message names the fields.
+
+
+1870258
+	
+ad_set_goal present without a type.
+
+
+1870261
+	
+Non-BROAD goal not allowed on a special ad category campaign.
+
+
+1870269
+	
+The existing customers field has only audience labels, and no custom audience in the ad account carries any of them.
+
+
+1870279
+	
+An audience label was sent in the wrong label exclusion field. The message names the label and the field.
+
+
+1870281
+	
+existing_customers_auto_exclusion_retention_days was sent with a type0 goal.
+
+
+1870283
+	
+existing_customers_auto_exclusion_retention_days isn’t 0, 30, 60, 90, 180, or 730.
+
+
+1870291
+	
+An audience label isn’t available for this ad account, for example a beta label. The message names the label.
+Outcome-Driven Ads Experiences
+Example
+Outcome-Driven Ads Experiences (Engagement Outcome + ON_PAGE destination_type)
+curl -i -X POST \
+  -d "name=New ODAX Adset" \
+  -d "autobid=true" \
+  -d "optimization_goal=PAGE_LIKES" \
+  -d "destination_type=ON_PAGE" \
+  -d "billing_event=IMPRESSIONS" \
+  -d "daily_budget=500" \
+  -d "targeting={\"geo_locations\": {\"countries\": [\"US\"]}}" \
+  -d "promoted_object={\"page_id\": PAGE_ID}" \
+  -d "campaign_id=CAMPAIGN_ID" \
+  -d "status=PAUSED" \
+  -d "access_token=ACCESS_TOKEN" \
+  https://graph.facebook.com/v11.0/
+  act_AD_ACCOUNT_ID/adsets
+Legacy
+curl -i -X POST \
+  -d "name=New ODAX Adset" \
+  -d "autobid=true" \
+  -d "optimization_goal=PAGE_LIKES" \
+  -d "billing_event=IMPRESSIONS" \
+  -d "daily_budget=500" \
+  -d "targeting={\"geo_locations\": {\"countries\": [\"US\"]}}" \
+  -d "promoted_object={\"page_id\": PAGE_ID}" \
+  -d "campaign_id=CAMPAIGN_ID" \
+  -d "status=PAUSED" \
+  -d "access_token=ACCESS_TOKEN" \
+  https://graph.facebook.com/v11.0/
+  act_AD_ACCOUNT_ID/adsets
+Restrictions
+There will be new restrictions on Outcome-Driven Ads Experiences (ODAX) campaigns as outlined in the table below. Refer to the Outcome-Driven Ads Experiences mapping table to find the new objectives and their corresponding destination types, optimization goals and promoted objects.
+ODAX Objectives	Conversion Location (L2)	Conversion Events (L2)	Optimization Goals (L2)	Legacy Objectives
+
+AwarenessReach the largest number of people who are likely to remember your ad.
+	
+N/A
+	
+N/A
+	
+Ad Recall Lift, Reach, Impressions
+API enum {AD_RECALL_LIFT, REACH, IMPRESSIONS}
+	
+Reach, Brand Awareness
+
+
+TrafficSend people to a destination like your website, app or Shop.
+	
+Facebook Shops (closed beta)
+	
+N/A
+	
+Link Clicks
+API enum {LINK_CLICKS}
+	
+Traffic
+
+
+	
+Website
+	
+N/A
+	
+Landing Page Views, Link Clicks, Impressions, Daily Unique Reach
+API enum {LANDING_PAGE_VIEWS, LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Traffic
+
+
+	
+App
+	
+N/A
+	
+Link Clicks, Daily Unique Reach
+API enum {LINK_CLICKS, REACH}
+	
+Traffic
+
+
+	
+Messenger
+	
+N/A
+	
+Link Clicks, Impressions, Daily Unique Reach
+API enum {LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Traffic
+
+
+	
+WhatsApp
+	
+N/A
+	
+Link Clicks, Impressions, Daily Unique Reach
+API enum {LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Traffic
+
+
+EngagementFind people likely to interact with your business online, and take actions like starting a conversation or commenting on posts.
+	
+On Video
+	
+N/A
+	
+ThruPlay, 2 second continuous view
+API enum {THRUPLAY, TWO_SECOND_CONTINUOUS_VIDEO_VIEWS}
+	
+Video Views
+
+
+	
+On Post
+	
+N/A
+	
+Post Engagement, Impressions, Daily Unique Reach
+API enum {POST_ENGAGEMENT, IMPRESSIONS, REACH}
+	
+Post Engagement
+
+
+	
+On Event
+	
+N/A
+	
+Event Response, Impressions, Post Engagement, Daily Unique Reach
+API enum {EVENT_RESPONSES, IMPRESSIONS, POST_ENGAGEMENT, REACH}
+	
+Event Responses
+
+
+	
+Messenger
+	
+N/A
+	
+Conversations, Link Clicks
+API enum {CONVERSATIONS, LINK_CLICKS}
+	
+Messages
+
+
+	
+WhatsApp
+	
+N/A
+	
+Conversations, Link Clicks
+API enum {CONVERSATIONS, LINK_CLICKS}
+	
+Messages
+
+
+	
+Instagram
+	
+N/A
+	
+Conversations, Link Clicks
+API enum {CONVERSATIONS, LINK_CLICKS}
+	
+Messages
+
+
+	
+Website
+	
+AddToWishlist, Contact, CustomizeProduct, Donate, FindLocation,, Schedule, Search, StartTrial, SubmitApplication, Subscribe, ViewContent
+	
+Conversions, Landing Page Views, Link Clicks, Impressions, Daily Unique Reach
+API enum {OFFSITE_CONVERSIONS, ONSITE_CONVERSIONS, LANDING_PAGE_VIEWS, LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Conversions
+
+
+	
+App
+	
+Achieve Level, Activate App, Add to Wishlist, Complete Tutorial, Contact, Customize Product, Donate, Find Location, In-App Ad Click, In-App Ad Impression, Rate, Schedule, Search, Spent Credits, Start Trial, Submit Application, Subscribe, Unlock Achievement, View Content
+	
+App Events, Link Clicks, Daily Unique Reach
+API enum {APP_INSTALLS_AND_OFFSITE_CONVERSIONS, LINK_CLICKS, REACH}
+	
+Conversions
+
+
+	
+On Page
+	
+N/A
+	
+Page Likes
+API enum {PAGE_LIKES}
+	
+Engagement
+
+
+LeadsFind people interested in your business who are likely to share their contact information.
+	
+Website
+	
+Lead, CompleteRegistration, Contact, FindLocation, Schedule, StartTrial, SubmitApplication, Subscribe
+	
+Conversions, Landing Page Views, Link Clicks, Impressions, Daily Unique Reach
+API enum {OFFSITE_CONVERSIONS, ONSITE_CONVERSIONS, LANDING_PAGE_VIEWS, LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Conversions
+
+
+	
+Instant Forms
+	
+N/A
+	
+Leads
+API enum {LEAD_GENERATION, QUALITY_LEAD}
+	
+Lead Generation
+
+
+	
+Messenger
+	
+N/A
+	
+Leads
+API enum {LEAD_GENERATION, QUALITY_LEAD}
+	
+Messages
+
+
+	
+Calls
+	
+N/A
+	
+Calls
+API enum {QUALITY_CALL}
+	
+Lead Generation
+
+
+	
+App
+	
+Complete Registration, Complete Tutorial, Contact, Find Location, Schedule, Start Trial, Submit Application, Subscribe
+	
+App Events, Link Clicks, Daily Unique Reach
+API enum {APP_INSTALLS_AND_OFFSITE_CONVERSIONS, LINK_CLICKS, REACH}
+	
+Conversions
+
+
+App PromotionFind people likely to install your app.
+	
+N/A
+	
+All app events, including all custom events
+	
+Non-AAA: Link Clicks, App Installs, App Events, Value
+API enum {LINK_CLICKS, APP_INSTALLS, APP_INSTALLS_AND_OFFSITE_CONVERSIONS, VALUE}
+AAA: App Installs, App Installs w/ App Events, App Events, Value
+API enum {APP_INSTALLS, APP_INSTALLS_AND_OFFSITE_CONVERSIONS, VALUE}
+	
+App Installs
+
+
+SalesFind people likely to make purchases or take other important actions online or in store.
+	
+Website & Facebook Shops (closed beta)
+	
+Purchase, InitiateCheckout, AddPaymentInfo, AddToCart, CompleteRegistration, Donate, StartTrial, Subscribe, ViewContent
+	
+(source of truth: same as today’s Conversions objective + web and shop)
+API enum {OFFSITE_CONVERSIONS, VALUE, LINK_CLICKS, LANDING_PAGE_VIEWS, LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Conversions
+
+
+	
+Website
+	
+Purchase, InitiateCheckout, AddPaymentInfo, AddToCart, CompleteRegistration, Donate, StartTrial, Subscribe, ViewContent
+	
+Conversions, Value, Landing Page Views, Link Clicks, Impressions, Daily Unique Reach
+API enum {OFFSITE_CONVERSIONS, VALUE, LANDING_PAGE_VIEWS, LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Conversions
+
+
+	
+App
+	
+Purchase, Initiate Checkout, Add Payment Info, Add to Cart, Complete Registration, Donate, In-App Ad Click, In-App Ad Impression, Spent Credits, Start Trial, Subscribe, View Content
+	
+App Events, Link Clicks, Daily Unique Reach
+API enum {OFFSITE_CONVERSIONS, LINK_CLICKS, REACH}
+	
+Conversions
+
+
+	
+Website & App
+	
+Purchase, InitiateCheckout, AddPaymentInfo, AddToCart, CompleteRegistration, Donate, StartTrial, Subscribe, ViewContent
+	
+Conversions
+API enum {OFFSITE_CONVERSIONS}
+	
+Conversions
+
+
+	
+Messenger
+	
+Purchase, InitiateCheckout, AddPaymentInfo, AddToCart, CompleteRegistration, Donate, StartTrial, Subscribe, ViewContent
+	
+Conversations, Conversions, Link Clicks, Impressions, Reach
+API enum {CONVERSATIONS, OFFSITE_CONVERSIONS, LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Conversions
+
+
+	
+WhatsApp
+	
+Purchase, InitiateCheckout, AddPaymentInfo, AddToCart, CompleteRegistration, Donate, StartTrial, Subscribe, ViewContent
+	
+Conversions, Link Clicks, Impressions, Reach
+API enum {OFFSITE_CONVERSIONS, LINK_CLICKS, IMPRESSIONS, REACH}
+	
+Conversions
+Did you find this page helpful?
+ON THIS PAGE
+Limits
+Housing, Employment and Credit Ads
+Flagged custom conversions, custom audiences and/or lookalike audiences
+Targeting European Union Ads
+Reading
+Examples
+Creating
+Examples
+Considerations
+/{ad_set_id}/copies
+/act_{ad_account_id}/adsets
+Updating
+Examples
+Remarks
+Deleting
+Examples
+/{ad_set_id}
+Ad set goal (ad_set_goal)
+Allowed goal type combinations
+Audience labels
+Automatic exclusion of recent purchasers
+Error codes
+Outcome-Driven Ads Experiences
+Example
+Restrictions
+Build with Meta
+AI
+Meta Horizon
+Social technologies
+Wearables
+News
+Meta for Developers
+Blog
+Success stories
+Support
+Developer Support
+Bug tool
+Platform status
+Developer community forum
+Report an incident
+About us
+About
+Careers
+Terms and policies
+Responsible platform initiatives
+Platform terms
+Developer policies
+Privacy policy
+Cookies
+English (US)

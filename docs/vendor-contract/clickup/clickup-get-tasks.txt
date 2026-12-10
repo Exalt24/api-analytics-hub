@@ -1,0 +1,608 @@
+URL: https://developer.clickup.com/reference/gettasks
+STATUS: 200
+FETCHED: 2026-12-10 (real Chromium, node webread.cjs; the page is saved whole, the site navigation is left in)
+
+Jump to Content
+Guides
+API Docs
+Search
+CTRL-K
+CTRL-/
+CLICKUP PUBLIC API V3
+Privacy and access
+Update privacy and access of an object or location
+PATCH
+Attachments
+Get Attachments
+GET
+Create an Attachment
+POST
+Audit Logs
+Create Workspace-level audit logs
+POST
+Chat
+Retrieve Channels
+GET
+Create a Channel
+POST
+Create a Channel on a Space, Folder, or List
+POST
+Create a Direct Message
+POST
+Retrieve a Channel
+GET
+Update a Channel
+PATCH
+Delete a Channel
+DEL
+Retrieve Channel followers
+GET
+Retrieve Channel members
+GET
+Retrieve Channel messages
+GET
+Send a message
+POST
+Update a message
+PATCH
+Delete a message
+DEL
+Retrieve message reactions
+GET
+Create a message reaction
+POST
+Delete a message reaction
+DEL
+Retrieve message replies
+GET
+Create a reply message
+POST
+Retrieve message tagged users
+GET
+Get Post Subtype IDs
+GET
+Docs
+Search for Docs
+GET
+Create a Doc
+POST
+Fetch a Doc
+GET
+Fetch PageListing for a Doc
+GET
+Fetch Pages belonging to a Doc
+GET
+Create a Page
+POST
+Get page
+GET
+Edit a Page
+PUT
+Tasks
+Move a task to a new List
+PUT
+Update task time estimates by user
+PATCH
+Replace task time estimates
+PUT
+CLICKUP API V2 REFERENCE
+Authorization
+Get Access Token
+POST
+Get Authorized User
+GET
+Attachments
+Create Task Attachment
+POST
+Comments
+Get Task Comments
+GET
+Create Task Comment
+POST
+Get Chat View Comments
+GET
+Create Chat View Comment
+POST
+Get List Comments
+GET
+Create List Comment
+POST
+Update Comment
+PUT
+Delete Comment
+DEL
+Get Threaded Comments
+GET
+Create Threaded Comment
+POST
+Custom Task Types
+Get Custom Task Types
+GET
+Custom Fields
+Get List Custom Fields
+GET
+Get Folder Custom Fields
+GET
+Get Space Custom Fields
+GET
+Get Workspace Custom Fields
+GET
+Set Custom Field Value
+POST
+Remove Custom Field Value
+DEL
+Folders
+Get Folders
+GET
+Create Folder
+POST
+Get Folder
+GET
+Update Folder
+PUT
+Delete Folder
+DEL
+Create Folder from template
+POST
+Move Folder
+PUT
+Goals
+Get Goals
+GET
+Create Goal
+POST
+Get Goal
+GET
+Update Goal
+PUT
+Delete Goal
+DEL
+Create Key Result
+POST
+Edit Key Result
+PUT
+Delete Key Result
+DEL
+Guests
+Invite Guest To Workspace
+POST
+Get Guest
+GET
+Edit Guest On Workspace
+PUT
+Remove Guest From Workspace
+DEL
+Add Guest To Task
+POST
+Remove Guest From Task
+DEL
+Add Guest To List
+POST
+Remove Guest From List
+DEL
+Add Guest To Folder
+POST
+Remove Guest From Folder
+DEL
+Lists
+Get Lists
+GET
+Create List
+POST
+Get Folderless Lists
+GET
+Create Folderless List
+POST
+Get List
+GET
+Update List
+PUT
+Delete List
+DEL
+Add Task To List
+POST
+Remove Task From List
+DEL
+Create List From Template in Folder
+POST
+Create List From Template in Space
+POST
+Members
+Get Task Members
+GET
+Get List Members
+GET
+Roles
+Get Custom Roles
+GET
+Shared Hierarchy
+Shared Hierarchy
+GET
+Spaces
+Get Spaces
+GET
+Create Space
+POST
+Get Space
+GET
+Update Space
+PUT
+Delete Space
+DEL
+Tags
+Get Space Tags
+GET
+Create Space Tag
+POST
+Edit Space Tag
+PUT
+Delete Space Tag
+DEL
+Add Tag To Task
+POST
+Remove Tag From Task
+DEL
+Tasks
+Get Tasks
+GET
+Create Task
+POST
+Get Task
+GET
+Update Task
+PUT
+Delete Task
+DEL
+Get Filtered Team Tasks
+GET
+Merge Tasks
+POST
+Get Task's Time in Status
+GET
+Get Bulk Tasks' Time in Status
+GET
+Create Task From Template
+POST
+Task Checklists
+Create Checklist
+POST
+Edit Checklist
+PUT
+Delete Checklist
+DEL
+Create Checklist Item
+POST
+Edit Checklist Item
+PUT
+Delete Checklist Item
+DEL
+Task Relationships
+Add Dependency
+POST
+Delete Dependency
+DEL
+Add Task Link
+POST
+Delete Task Link
+DEL
+Templates
+Get Task Templates
+GET
+Get List Templates
+GET
+Get Folder Templates
+GET
+Workspaces
+Get Authorized Workspaces
+GET
+Get Workspace seats
+GET
+Get Workspace Plan
+GET
+User Groups
+Create Group
+POST
+Update Group
+PUT
+Delete Group
+DEL
+Get Groups
+GET
+Time Tracking
+Get time entries within a date range
+GET
+Create a time entry
+POST
+Get singular time entry
+GET
+Delete a time Entry
+DEL
+Update a time Entry
+PUT
+Get time entry history
+GET
+Get running time entry
+GET
+Remove tags from time entries
+DEL
+Get all tags from time entries
+GET
+Add tags from time entries
+POST
+Change tag names from time entries
+PUT
+Start a time Entry
+POST
+Stop a time Entry
+POST
+Time Tracking (Legacy)
+Get tracked time
+GET
+Track time
+POST
+Edit time tracked
+PUT
+Delete time tracked
+DEL
+Users
+Invite User To Workspace
+POST
+Get User
+GET
+Edit User On Workspace
+PUT
+Remove User From Workspace
+DEL
+Views
+Get Workspace (Everything level) Views
+GET
+Create Workspace (Everything level) View
+POST
+Get Space Views
+GET
+Create Space View
+POST
+Get Folder Views
+GET
+Create Folder View
+POST
+Get List Views
+GET
+Create List View
+POST
+Get View
+GET
+Update View
+PUT
+Delete View
+DEL
+Get View Tasks
+GET
+Webhooks
+Get Webhooks
+GET
+Create Webhook
+POST
+Update Webhook
+PUT
+Delete Webhook
+DEL
+Copy Page
+Get Tasks
+GET
+https://api.clickup.com/api/v2/list/{list_id}/task
+
+View the tasks in a List. Responses are limited to 100 tasks per page. You can only view task information of tasks you can access.
+
+This endpoint only includes tasks where the specified list_id is their home List. Tasks added to the list_id with a different home List are not included in the response by default. To include tasks that exist in multiple lists, use the include_timl parameter.
+
+The time_spent field displays time tracked in milliseconds, and is only included in the response for tasks with time entries.
+
+Each task's custom_fields array only includes Custom Fields applicable to that task's custom_item_id.
+
+Recent Requests
+Log in to see full request history
+TIME	STATUS	USER AGENT	
+
+Make a request to see history.
+0 Requests This Month
+Path Params
+list_id
+number
+required
+
+To find the list_id: \ 1. In the Sidebar, hover over the List and click the ellipsis ... menu. \ 2. Select Copy link. \ 3. Use the copied URL to find the list_id. The list_id is the number that follows /li in the URL.
+
+Query Params
+archived
+boolean
+false
+true
+false
+include_markdown_description
+boolean
+
+To return task descriptions in Markdown format, use ?include_markdown_description=true.
+
+true
+true
+false
+page
+integer
+
+Page to fetch (starts at 0).
+
+order_by
+string
+
+Order by a particular field. By default, tasks are ordered by created.
+
+Options include: id, created, updated, and due_date.
+
+reverse
+boolean
+
+Tasks are displayed in reverse order.
+
+true
+false
+subtasks
+boolean
+
+Include or exclude subtasks. By default, subtasks are excluded.
+
+true
+false
+statuses
+array of strings
+
+Filter by statuses. To include closed tasks, use the include_closed parameter.
+
+For example:
+
+?statuses[]=to%20do&statuses[]=in%20progress
+
+ADD STRING
+include_closed
+boolean
+
+Include or excluse closed tasks. By default, they are excluded.
+
+To include closed tasks, use include_closed: true.
+
+true
+false
+include_timl
+boolean
+
+Include Tasks in Multiple Lists. By default, tasks that exist in multiple lists are excluded from the response.
+
+To include tasks that exist in multiple lists, use include_timl: true.
+
+true
+false
+assignees
+array of strings
+
+Filter by Assignees. For example:
+
+?assignees[]=1234&assignees[]=5678
+
+ADD STRING
+watchers
+array of strings
+
+Filter by watchers.
+
+ADD STRING
+tags
+array of strings
+
+Filter by tags. For example:
+
+?tags[]=tag1&tags[]=this%20tag
+
+ADD STRING
+due_date_gt
+integer
+
+Filter by due date greater than Unix time in milliseconds.
+
+due_date_lt
+integer
+
+Filter by due date less than Unix time in milliseconds.
+
+date_created_gt
+integer
+
+Filter by date created greater than Unix time in milliseconds.
+
+date_created_lt
+integer
+
+Filter by date created less than Unix time in milliseconds.
+
+date_updated_gt
+integer
+
+Filter by date updated greater than Unix time in milliseconds.
+
+date_updated_lt
+integer
+
+Filter by date updated less than Unix time in milliseconds.
+
+date_done_gt
+integer
+
+Filter by date done greater than Unix time in milliseconds.
+
+date_done_lt
+integer
+
+Filter by date done less than Unix time in milliseconds.
+
+custom_fields
+array of strings
+
+Include tasks with specific values in one or more Custom Fields. Custom Relationships are included.
+
+For example: ?custom_fields=[{"field_id":"abcdefghi12345678","operator":"=","value":"1234"},{"field_id":"jklmnop123456","operator":"<","value":"5"}]
+
+Only set Custom Field values display in the value property of the custom_fields parameter. If you want to include tasks with specific values in only one Custom Field, use custom_field instead.
+
+Learn more about filtering using Custom Fields.
+
+ADD STRING
+custom_field
+array of strings
+
+Include tasks with specific values in only one Custom Field. This Custom Field can be a Custom Relationship.
+
+ADD STRING
+custom_items
+array of numbers
+
+Filter by custom task types. For example:
+
+?custom_items[]=0&custom_items[]=1300
+
+Including 0 returns tasks. Including 1 returns Milestones. Including any other number returns the custom task type as defined in your Workspace.
+
+ADD NUMBER
+Response
+200
+
+Updated 5 months ago
+
+Remove Tag From Task
+Create Task
+Did this page help you?
+Yes
+No
+LANGUAGE
+Shell
+Node
+Ruby
+PHP
+Python
+CREDENTIALS
+HEADER
+Header
+cURL Request
+1
+curl --request GET \
+2
+     --url https://api.clickup.com/api/v2/list//task \
+3
+     --header 'accept: application/json'
+Try It!
+RESPONSE
+Click Try It! to start a request and see the response here! Or choose an example:
+application/json
+200
+© 2026 ClickUp
+Security
+Your Privacy
+Terms

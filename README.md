@@ -29,6 +29,7 @@ There are nineteen connectors. **Shopify Admin GraphQL** is verified against a r
 | Asana (tasks, comments, webhooks) | a real free Asana account for the client, the webhook handshake and the failure to ticket flow ([orchestration](docs/orchestration.md)) |
 | Linear (issues, comments, labels, webhooks) | a real free Linear workspace for the client, the failure to ticket flow and signed webhook deliveries ([orchestration](docs/orchestration.md#the-linear-integration)) |
 | Azure DevOps (Boards work items, approvals, build timeline) | a stand-in server only: written from Microsoft's saved pages, no organization was made ([orchestration](docs/orchestration.md#what-ran-for-real-and-what-did-not)) |
+| Klaviyo (events, profiles, list adds), ClickUp (tasks, comments, signed webhooks), 17TRACK (register, status webhook) and Meta Marketing API campaign writes | stand-in servers only, written from the vendors' saved pages ([sources](docs/COMMERCE_TOOLS_SOURCES.md)); one read-only call to a ClickUp lab workspace confirmed the auth header |
 
 The dashboard front end is on Vercel (https://analytics-hub-pi.vercel.app).
 
@@ -124,6 +125,14 @@ Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](
 
 ---
 
+## Order shipped to tracking, customer event and task: Klaviyo, ClickUp, 17TRACK and Meta campaign writes
+
+`app/orchestration/` also holds four more vendor clients and one flow that ties three of them. `klaviyo.py` records events (retried after a lost answer only when the event carries a `unique_id`, which the vendor uses to drop a repeat), upserts profiles and adds them to lists in chunks of 1000, with the `revision` header on every call. `clickup.py` creates, updates and comments on tasks, finds a task by its tag before it creates one (the create call has no idempotency key), waits for the `X-RateLimit-Reset` time on a 429, and checks `X-Signature` over the raw bytes of a webhook delivery with one handling per `{webhook_id}:{history_item_id}`. `track17.py` registers tracking numbers 40 at a time, counts "already registered" as success, sorts every rejection into a class (bad format, carrier not detected, quota, key) and receives the `TRACKING_UPDATED` push after checking its `sign` header. `meta_ads_write.py` creates a campaign paused and capped, pauses it, sets or lifts a spend cap, and moves an ad set's daily budget by at most a set step and never past a ceiling. `ship_flow.py` runs order shipped, 17TRACK register, Klaviyo `Order Shipped` event and ClickUp task as three steps that each guard against a repeat, so a run that stopped half way is just run again, and turns a Delivered or Exception push into a customer event, a completed task or a raised priority.
+
+**What was real:** one read-only call to a ClickUp workspace I own, which confirmed the auth header ([run](docs/test-runs/2026-12-10-clickup-live-read.txt)). **What was not:** no Klaviyo, 17TRACK or Meta account was used, so those three clients ran only against stand-in servers written from each vendor's saved pages ([sources](docs/COMMERCE_TOOLS_SOURCES.md)). 94 tests, with seeded random worlds that inject faults on all three servers and then count what each service ended up holding ([run](docs/test-runs/2026-12-10-commerce-tools-pytest.txt)), and 88 deliberate breakages, each caught ([run](docs/test-runs/2026-12-10-commerce-tools-mutation.txt)).
+
+---
+
 ## Monthly report
 
 `scripts/monthly_report.py --month 2026-10 --tenant <uuid>` turns one month of stored snapshots into a PowerPoint deck: seven slides for a store, up to ten with a website, ads and search. The narrative is a fixed template; a model's text is used only if every figure in it is computed.
@@ -215,6 +224,7 @@ pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1   # 922 Pester tests
 python tests/mutation_check_msp_powershell.py   # 446 module and lab guards, each broken on purpose; use a copy
 ./msp-powershell/lab/Invoke-WindowsLab.ps1 -Phase All   # the Windows lab: builds the VM, then the VM tests (local only, [docs/windows-lab.md](docs/windows-lab.md))
 python tests/mutation_check_policy_baseline.py  # 62 policy baseline guards, each broken on purpose; use a copy
+python tests/mutation_check_commerce_tools.py  # 88 Klaviyo, ClickUp, 17TRACK, Meta write and order flow guards, each broken on purpose; use a copy
 python live_check.py                      # against the real store
 cd web && npm test                        # 240 tests, 11 need the S3 stand-in ([docs/web-reports.md](docs/web-reports.md))
 cd web && npm run build && npx playwright test    # 21 browser tests in Chromium, Firefox and WebKit

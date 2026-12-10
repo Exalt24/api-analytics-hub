@@ -37,20 +37,37 @@ def error_messages(response: httpx.Response) -> list[str]:
     if isinstance(body, dict):
         errors = body.get("errors")
         if isinstance(errors, list):
-            out = [str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in errors]
+            out = [_one_error(e) for e in errors]
             if out:
                 return out
         if isinstance(body.get("message"), str):
             return [body["message"]]
+        if isinstance(body.get("err"), str):  # ClickUp: {"err": "...", "ECODE": "..."}
+            return [body["err"]]
+        graph = body.get("error")  # Meta Graph API: {"error": {"message": ..., "code": ...}}
+        if isinstance(graph, dict) and isinstance(graph.get("message"), str):
+            return [graph["message"]]
     return []
 
 
+def _one_error(entry: Any) -> str:
+    """One entry of an `errors` list: Asana and Azure DevOps write `message`, Klaviyo's JSON:API errors write `detail` and `title`."""
+    if not isinstance(entry, dict):
+        return str(entry)
+    for key in ("message", "detail", "title"):
+        if isinstance(entry.get(key), str) and entry[key]:
+            return entry[key]
+    return str(entry)
+
+
 def send(client: httpx.Client, method: str, url: str, *, sleep: Callable[[float], None] = time.sleep, max_retries: int = 4, max_wait: float = 60.0,
-         default_wait: float = 1.0, backoff: float = 0.5, idempotent: bool = False, rate_limited: Callable[[httpx.Response], bool] | None = None, **kwargs: Any) -> httpx.Response:
+         default_wait: float = 1.0, backoff: float = 0.5, idempotent: bool = False, rate_limited: Callable[[httpx.Response], bool] | None = None,
+         wait_from: Callable[[httpx.Response], float | None] | None = None, **kwargs: Any) -> httpx.Response:
     """The first answer worth keeping (any 2xx, or a 3xx the caller handles). Raises a typed error for anything else.
 
     `idempotent=True` says this POST is safe to send twice (a GraphQL query, which Linear sends over POST): it is then retried like a GET. `rate_limited` lets a vendor that signals its limit in
-    the body (Linear's RATELIMITED error code) be treated like a 429, whatever the status.
+    the body (Linear's RATELIMITED error code) be treated like a 429, whatever the status. `wait_from` lets a vendor that names its wait somewhere other than `Retry-After` (ClickUp's
+    `X-RateLimit-Reset`, Meta's `estimated_time_to_regain_access`) say how long; it answers None to fall back to the header and then to `default_wait`.
     """
     method = method.upper()
     allowed = IDEMPOTENT | {method} if idempotent else IDEMPOTENT
@@ -73,6 +90,9 @@ def send(client: httpx.Client, method: str, url: str, *, sleep: Callable[[float]
             return response
         if limited:
             wait = parse_retry_after(response.headers.get("Retry-After"), default_wait)
+            named = wait_from(response) if wait_from is not None and "Retry-After" not in response.headers else None
+            if named is not None:
+                wait = named
             if wait > max_wait or last:
                 raise RateLimitedError(wait, error_messages(response))
             sleep(wait)
