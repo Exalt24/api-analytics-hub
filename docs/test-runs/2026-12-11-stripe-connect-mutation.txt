@@ -1,0 +1,13 @@
+Stripe Connect mutation control, 2026-12-11, same machine and stripe-mock. Command: python tests/mutation_check_stripe_connect.py
+fee rounds up                                    KILLED
+fee rate above 100 percent allowed               KILLED
+zero amount allowed                              KILLED
+application fee not sent                         KILLED
+destination not sent                             KILLED
+payout without the connected account header      KILLED
+idempotency key length unchecked                 KILLED
+account ready without payouts                    KILLED
+payout failure code dropped                      KILLED
+transfer reversal uses the full amount           KILLED
+10 of 10 mutants killed by a named test
+

@@ -1,0 +1,3 @@
+Stripe Connect module, 2026-12-11 (PC with Windows 11, Python 3.13, stripe SDK as pinned in requirements.txt, stripe/stripe-mock:v0.206.0 on 12111). No database. Command: STRIPE_MOCK_REQUIRE=1 python -m pytest tests/test_billing_stripe_connect.py -q -p no:cacheprovider
+22 passed, 10 warnings in 3.99s
+
