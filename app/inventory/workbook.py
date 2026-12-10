@@ -1,12 +1,14 @@
 """An Excel workbook of the inventory plan whose figures are LIVE FORMULAS, so a planner can change an assumption and watch the plan move without the hub.
 
-FOUR SHEETS.
+SIX SHEETS (the first four below, then Pivot and Lookup).
   Inputs     the plan date, the service level, the review period, a promotion factor with its start and end date, and one row for each supplier (lead time, its deviation, minimum order,
              pack size). Every one of these is an editable cell.
   Plan       one row for each variant. The velocity, its deviation, the stock on hand, the inbound quantity and its date are values the hub measured. Days of cover, the supplier's figures
              (looked up by name with INDEX and MATCH), safety stock, reorder point, stock position, the suggested order and the shortage flag are formulas that read the Inputs cells.
   Classes    the A, B and C classes and the best seller, rising, slow mover and steady labels, counted and summed with COUNTIFS and SUMIFS over the Plan sheet.
   Scenario   the reorder point and the order before and after the promotion factor, so changing the factor on Inputs shows its cost in units.
+  Pivot      a pivot style summary: one row per supplier with variants, revenue, stock, units to order and the units in each class A, B and C, all SUMIFS and COUNTIFS over Plan.
+  Lookup     a SKU search box and a table of every variant, each figure a VLOOKUP into Plan, with the supplier's lead time and minimum order VLOOKUPed from the Inputs supplier table.
 
 THE FORMULAS ARE THE PLAN'S RULES WRITTEN IN EXCEL (app/inventory/model.py), and they must give the same figures: safety stock = z * sqrt(L * sd^2 + d^2 * sdL^2) rounded up, reorder point =
 demand over the lead time + safety stock rounded up, order = (demand over lead time plus review period + safety stock) less the stock position, raised to the minimum and to whole packs, with
@@ -33,7 +35,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.worksheet import Worksheet
 
-SHEETS = ("Inputs", "Plan", "Classes", "Scenario")
+SHEETS = ("Inputs", "Plan", "Classes", "Scenario", "Pivot", "Lookup")
 LABEL_TEXT = {"best_seller": "best seller", "rising": "rising", "slow_mover": "slow mover", "steady": "steady"}
 SHORTAGE_TEXT = {"out_of_stock": "out of stock", "cover_below_lead_time": "cover under lead time", "stockout_projected": "stockout projected with the promotion"}
 ZERO_DECIMAL = {"JPY", "KRW", "VND", "CLP"}
@@ -337,14 +339,109 @@ def _scenario_sheet(wb: Workbook, data: WorkbookInputs, last_plan_row: int) -> N
         ws.column_dimensions[col].width = 16
 
 
+PIVOT_HEADERS = ("Supplier", "Variants", "Revenue", "On hand", "Units to order", "Class A units", "Class B units", "Class C units")
+PIVOT_FIRST_ROW = 5
+LOOKUP_BOX = "$B$3"
+LOOKUP_BOX_FIELDS = (("Product", "name"), ("Supplier", "supplier"), ("Class", "abc"), ("Label", "label"), ("On hand", "onhand"), ("Suggested order", "order"), ("Shortage", "shortage"))
+LOOKUP_TABLE_HEADER_ROW = 14
+LOOKUP_TABLE_FIRST_ROW = 15
+LOOKUP_TABLE_HEADERS = ("SKU", "Product", "Supplier", "On hand", "Suggested order", "Supplier lead time (days)", "Supplier min order")
+
+
+def _plan_col_index(key: str) -> int:
+    """The 1-based column of a Plan field, the number VLOOKUP asks for."""
+    return [k for k, _h in PLAN_COLUMNS].index(key) + 1
+
+
+def _pivot_sheet(wb: Workbook, data: WorkbookInputs, last_plan_row: int) -> int:
+    """A pivot style summary: one row per supplier, the classes across, every figure a SUMIFS or COUNTIFS over Plan (openpyxl cannot write a native pivot table; formulas stay live when the plan changes)."""
+    ws = wb.create_sheet("Pivot")
+    ws["A1"] = "Plan by supplier and class"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = "A pivot built from SUMIFS and COUNTIFS over the Plan sheet; the last row holds variants with no supplier row."
+    ws["A2"].font = NOTE_FONT
+    for i, h in enumerate(PIVOT_HEADERS):
+        ws.cell(row=PIVOT_FIRST_ROW - 1, column=i + 1, value=h)
+    _style_header(ws, PIVOT_FIRST_ROW - 1, len(PIVOT_HEADERS))
+    last = max(last_plan_row, PLAN_FIRST_ROW)
+    rng = lambda key: "Plan!$%s$%d:$%s$%d" % (COL[key], PLAN_FIRST_ROW, COL[key], last)    # noqa: E731
+    for n, s in enumerate(data.suppliers):
+        r = PIVOT_FIRST_ROW + n
+        ws.cell(row=r, column=1, value=s.name)
+        ws.cell(row=r, column=2, value="=COUNTIFS(%s,$A%d)" % (rng("supplier"), r))
+        ws.cell(row=r, column=3, value="=SUMIFS(%s,%s,$A%d)" % (rng("revenue"), rng("supplier"), r))
+        ws.cell(row=r, column=4, value="=SUMIFS(%s,%s,$A%d)" % (rng("onhand"), rng("supplier"), r))
+        ws.cell(row=r, column=5, value="=SUMIFS(%s,%s,$A%d)" % (rng("order"), rng("supplier"), r))
+        for col, cls in ((6, "A"), (7, "B"), (8, "C")):
+            ws.cell(row=r, column=col, value='=SUMIFS(%s,%s,$A%d,%s,"%s")' % (rng("order"), rng("supplier"), r, rng("abc"), cls))
+        ws.cell(row=r, column=3).number_format = "#,##0.00"
+    first_sup, last_sup = PIVOT_FIRST_ROW, PIVOT_FIRST_ROW + max(len(data.suppliers), 1) - 1
+    none_row = last_sup + 1
+    ws.cell(row=none_row, column=1, value="No supplier row")
+    ws.cell(row=none_row, column=2, value="=COUNTA(%s)-SUM(B%d:B%d)" % (rng("sku"), first_sup, last_sup))
+    for col, key in ((3, "revenue"), (4, "onhand"), (5, "order")):
+        letter = get_column_letter(col)
+        ws.cell(row=none_row, column=col, value="=SUM(%s)-SUM(%s%d:%s%d)" % (rng(key), letter, first_sup, letter, last_sup))
+    for col, cls in ((6, "A"), (7, "B"), (8, "C")):
+        letter = get_column_letter(col)
+        ws.cell(row=none_row, column=col, value='=SUMIFS(%s,%s,"%s")-SUM(%s%d:%s%d)' % (rng("order"), rng("abc"), cls, letter, first_sup, letter, last_sup))
+    total_row = none_row + 1
+    ws.cell(row=total_row, column=1, value="Total").font = HEADER_FONT
+    for col in range(2, len(PIVOT_HEADERS) + 1):
+        letter = get_column_letter(col)
+        ws.cell(row=total_row, column=col, value="=SUM(%s%d:%s%d)" % (letter, first_sup, letter, none_row)).font = HEADER_FONT
+    for r in (none_row, total_row):
+        ws.cell(row=r, column=3).number_format = "#,##0.00"
+    ws.column_dimensions["A"].width = 24
+    for col in "BCDEFGH":
+        ws.column_dimensions[col].width = 16
+    return total_row
+
+
+def _lookup_sheet(wb: Workbook, data: WorkbookInputs, last_plan_row: int, last_supplier_row: int) -> None:
+    """VLOOKUP over the Plan sheet (the SKU is its first column) and over the supplier table on Inputs (the supplier name is its first column): a search box and one lookup row for each variant."""
+    ws = wb.create_sheet("Lookup")
+    ws["A1"] = "Look up a variant"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = "Type a SKU in the shaded cell. Every figure below is a VLOOKUP into the Plan sheet; the table lists each variant with its supplier's terms looked up from Inputs."
+    ws["A2"].font = NOTE_FONT
+    last = max(last_plan_row, PLAN_FIRST_ROW)
+    table = "Plan!$A$%d:$%s$%d" % (PLAN_FIRST_ROW, get_column_letter(len(PLAN_COLUMNS)), last)
+    ws["A3"] = "SKU"
+    ws["B3"] = data.variants[0].sku if data.variants else ""
+    ws["B3"].fill = INPUT_FILL
+    for n, (label, key) in enumerate(LOOKUP_BOX_FIELDS):
+        r = 4 + n
+        ws.cell(row=r, column=1, value=label)
+        ws.cell(row=r, column=2, value='=IFERROR(VLOOKUP(%s,%s,%d,FALSE),"not found")' % (LOOKUP_BOX, table, _plan_col_index(key)))
+    for i, h in enumerate(LOOKUP_TABLE_HEADERS):
+        ws.cell(row=LOOKUP_TABLE_HEADER_ROW, column=i + 1, value=h)
+    _style_header(ws, LOOKUP_TABLE_HEADER_ROW, len(LOOKUP_TABLE_HEADERS))
+    sup_table = "Inputs!$A$%d:$E$%d" % (SUPPLIER_FIRST_ROW, last_supplier_row)
+    for n, v in enumerate(data.variants):
+        r = LOOKUP_TABLE_FIRST_ROW + n
+        ws.cell(row=r, column=1, value=v.sku)
+        for col, key in ((2, "name"), (4, "onhand"), (5, "order")):
+            ws.cell(row=r, column=col, value="=VLOOKUP($A%d,%s,%d,FALSE)" % (r, table, _plan_col_index(key)))
+        ws.cell(row=r, column=3, value='=IF(VLOOKUP($A%d,%s,%d,FALSE)="","",VLOOKUP($A%d,%s,%d,FALSE))' % (r, table, _plan_col_index("supplier"), r, table, _plan_col_index("supplier")))
+        ws.cell(row=r, column=6, value='=IF($C%d="","",VLOOKUP($C%d,%s,2,FALSE))' % (r, r, sup_table))
+        ws.cell(row=r, column=7, value='=IF($C%d="","",VLOOKUP($C%d,%s,4,FALSE))' % (r, r, sup_table))
+    ws.column_dimensions["A"].width = 24
+    ws.column_dimensions["B"].width = 34
+    for col in "CDEFG":
+        ws.column_dimensions[col].width = 22
+
+
 def build_workbook(data: WorkbookInputs) -> bytes:
-    """The workbook as .xlsx bytes. The figures on Plan, Classes and Scenario are formulas; a spreadsheet program calculates them when it opens the file."""
+    """The workbook as .xlsx bytes. The figures on Plan, Classes, Scenario, Pivot and Lookup are formulas; a spreadsheet program calculates them when it opens the file."""
     data.validate()
     wb = Workbook()
     last_supplier_row = _inputs_sheet(wb, data)
     last_plan_row = _plan_sheet(wb, data, last_supplier_row)
     _classes_sheet(wb, last_plan_row)
     _scenario_sheet(wb, data, last_plan_row)
+    _pivot_sheet(wb, data, last_plan_row)
+    _lookup_sheet(wb, data, last_plan_row, last_supplier_row)
     for ws in wb.worksheets:                      # printed or saved as a PDF, every sheet is one page wide
         ws.page_setup.orientation = "landscape"
         ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)

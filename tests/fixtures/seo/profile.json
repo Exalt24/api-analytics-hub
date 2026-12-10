@@ -1,0 +1,14 @@
+{
+  "name": "Ridgeline Roofing Ltd.",
+  "primary_category": "Roofing contractor",
+  "additional_categories": ["Roof inspector"],
+  "phone": "+1 604-555-0142",
+  "address": {"street": "123 Main St.", "city": "Vancouver", "region": "BC", "postal": "V6A 1A1"},
+  "website": "https://ridgeline.example/",
+  "hours": {"monday": "8-5", "tuesday": "8-5", "wednesday": "8-5", "thursday": "8-5", "friday": "8-5", "saturday": "closed"},
+  "description": "Roof repair and replacement across Vancouver.",
+  "services": ["Roof repair", "Roof replacement"],
+  "attributes": [],
+  "photos": 4,
+  "review_reply_rate": 0.4
+}

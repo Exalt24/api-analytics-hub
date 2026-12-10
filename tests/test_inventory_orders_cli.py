@@ -102,7 +102,7 @@ def test_the_workbook_command_writes_a_file_with_formulas(tenant, tmp_path):
     assert done.returncode == 0, done.stderr
     assert "promotion factor 1.50 from 2026-12-01 to 2026-12-07" in done.stdout
     wb = load_workbook(out)
-    assert wb.sheetnames == ["Inputs", "Plan", "Classes", "Scenario"] and wb["Inputs"]["B6"].value == 1.5
+    assert wb.sheetnames == ["Inputs", "Plan", "Classes", "Scenario", "Pivot", "Lookup"] and wb["Inputs"]["B6"].value == 1.5
     assert str(wb["Plan"]["T2"].value).startswith("=")
     bad = cli(tenant, "workbook", "--out", str(out), "--service-level", "1.5")
     assert bad.returncode == 2 and "service level" in bad.stderr

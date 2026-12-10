@@ -160,10 +160,17 @@ Run against the owner's Shopify development store, read only: 38 variants and 28
 
 **Purchase order tracking.** An order is made from the plan's draft and moves through draft, ordered, confirmed, shipped, partly received, received or cancelled by a transition table the database enforces. What is still on order counts as inbound stock, so an order that lands in time raises no shortage and no second order ([rules and limits](docs/inventory-planning.md#purchase-order-tracking)).
 
-**Excel model with live formulas.** `inventory_plan.py workbook`, or the page's download, writes Inputs, Plan (supplier lookup, cover, safety stock, reorder point, order and shortage flag as formulas), Classes (`COUNTIFS`, `SUMIFS`) and Scenario (before and after the promotion factor). Each computed cell is recalculated in LibreOffice and compared with the Python plan, and a one unit change in an input fails the check ([run](docs/test-runs/2026-11-24-inventory-orders-and-workbook.txt), [how](docs/inventory-planning.md#the-plan-workbook)).
+**Excel model with live formulas.** `inventory_plan.py workbook`, or the page's download, writes Inputs, Plan (supplier lookup, cover, safety stock, reorder point, order and shortage flag as formulas), Classes (`COUNTIFS`, `SUMIFS`), Scenario (before and after the promotion factor), **Pivot** (a pivot style summary by supplier and class, built from `SUMIFS` and `COUNTIFS` because openpyxl cannot write a native pivot table) and **Lookup** (a SKU search box and a table of every variant, each figure a `VLOOKUP` into Plan, with the supplier's lead time and minimum order `VLOOKUP`ed from Inputs). Each computed cell, the Pivot cells and every `VLOOKUP` result is recalculated in LibreOffice and compared with the Python plan, and a one unit change in an input fails the check ([run](docs/test-runs/2026-11-24-inventory-orders-and-workbook.txt), [how](docs/inventory-planning.md#the-plan-workbook)).
 
 A worked example, the formulas, the rule for a day with no snapshot and the limits (seasonality is out of scope): [docs/inventory-planning.md](docs/inventory-planning.md#a-worked-example).
 
+---
+
+## Local SEO audit and competitor page teardown
+
+Two standard library tools in `app/seo/`, run from `scripts/` and tested on fixture files with no network ([detail](docs/local-seo-and-page-teardown.md)).
+
+**`scripts/local_seo_audit.py`** audits a local business from files: **Google Business Profile completeness** (a weighted checklist and what is missing or thin), **NAP consistency** of the name, address and phone across the profile, the site and a citations list (formatting differences kept apart from real mismatches), and **review velocity** over 30, 90 and 365 days from a review dates CSV, with a fix first list. **`scripts/page_teardown.py`** tears down one public landing page: headline and ad copy style, calls to act, forms and fields, hidden attribution fields, lead capture steps and tracking pixels, loaded politely (robots.txt first, one page, no JavaScript) or read from a saved file.
 ---
 
 ## Power BI report

@@ -234,7 +234,7 @@ def test_the_workbook_downloads_for_a_viewer_with_live_formulas_and_the_plans_fi
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.openxmlformats")
     assert r.headers["content-disposition"] == 'attachment; filename="inventory-plan-2026-11-24.xlsx"'
     wb = load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Inputs", "Plan", "Classes", "Scenario"]
+    assert wb.sheetnames == ["Inputs", "Plan", "Classes", "Scenario", "Pivot", "Lookup"]
     plan = wb["Plan"]
     skus = {plan["A%d" % r_].value: r_ for r_ in range(2, plan.max_row + 1)}
     assert {"TEE-1", "MUG-1", "HAT-1"} <= set(skus)                                           # the untracked gift card is left out

@@ -83,11 +83,11 @@ def hand_case():
 
 # ------------------------------------------------------------------------------------------------ structure (no recalculation)
 
-def test_the_workbook_has_four_sheets_with_live_formulas_and_editable_inputs():
+def test_the_workbook_has_six_sheets_with_live_formulas_and_editable_inputs():
     _items, _params, _promos, data = build(1)
     wb = load_workbook(io.BytesIO(workbook.build_workbook(data)))
-    assert wb.sheetnames == ["Inputs", "Plan", "Classes", "Scenario"]
-    inputs, plan, classes, scenario = (wb[n] for n in wb.sheetnames)
+    assert wb.sheetnames == ["Inputs", "Plan", "Classes", "Scenario", "Pivot", "Lookup"]
+    inputs, plan, classes, scenario = (wb[n] for n in wb.sheetnames[:4])
     assert [inputs["A%d" % r].value for r in range(3, 10)] == ["As of", "Service level", "Review period (days)", "Promotion factor", "Promotion starts", "Promotion ends", "Safety factor z"]
     assert inputs["B4"].value == data.service_level and inputs["B5"].value == data.review_days and inputs["B6"].value == data.promo_factor
     assert inputs["B9"].value == "=NORMSINV(B4)"
@@ -188,6 +188,82 @@ def test_property_the_workbook_reproduces_the_plan_over_seeded_worlds():
         assert mismatches == [], (seed, mismatches[:8])
         cells += len(items) * 22
     assert cells > 1500
+
+
+def _order(row) -> int:
+    return int(row.suggested_qty or 0)
+
+
+@needs_engine
+@pytest.mark.parametrize("seed", range(4))
+def test_the_pivot_sheet_equals_a_python_group_by_of_the_plan(seed):
+    """Pivot is SUMIFS and COUNTIFS over Plan: recalculate it in LibreOffice and compare every cell with a plain Python group by over the same inputs and the Python plan."""
+    items, params, promos, data = build(seed, count=14)
+    after, _before = workbook_check.expected_rows(items, AS_OF, params, promos)
+    calc, _ = workbook_check.recalculate(workbook.build_workbook(data))
+    ws = calc["Pivot"]
+    rows = list(zip(data.variants, after))
+
+    def expected(members):
+        return [len(members), sum(v.revenue for v, _a in members), sum(v.onhand for v, _a in members), sum(_order(a) for _v, a in members)] + \
+               [sum(_order(a) for v, a in members if v.abc == cls) for cls in "ABC"]
+
+    names = [s.name for s in data.suppliers]
+    for n, name in enumerate(names):
+        r = workbook.PIVOT_FIRST_ROW + n
+        got = [ws.cell(row=r, column=c).value for c in range(1, 9)]
+        assert got[0] == name
+        assert got[1:] == pytest.approx(expected([x for x in rows if x[0].supplier == name]), abs=0.01), (seed, name)
+    none_row = workbook.PIVOT_FIRST_ROW + len(names)
+    assert ws.cell(row=none_row, column=1).value == "No supplier row"
+    assert [ws.cell(row=none_row, column=c).value for c in range(2, 9)] == pytest.approx(expected([x for x in rows if x[0].supplier is None]), abs=0.01)
+    assert [ws.cell(row=none_row + 1, column=c).value for c in range(2, 9)] == pytest.approx(expected(rows), abs=0.01)
+    assert ws.cell(row=none_row + 1, column=2).value == len(data.variants)
+
+
+@needs_engine
+@pytest.mark.parametrize("seed", range(4))
+def test_every_vlookup_on_the_lookup_sheet_returns_what_python_finds_by_sku(seed):
+    items, params, promos, data = build(seed, count=14)
+    after, _before = workbook_check.expected_rows(items, AS_OF, params, promos)
+    calc, _ = workbook_check.recalculate(workbook.build_workbook(data))
+    ws = calc["Lookup"]
+    by_sku = {v.sku: (v, a) for v, a in zip(data.variants, after)}
+    sup = {s.name: s for s in data.suppliers}
+    assert len(by_sku) == len(data.variants)                                  # a VLOOKUP finds the first match, so the SKUs must be unique
+    for n, v in enumerate(data.variants):
+        r = workbook.LOOKUP_TABLE_FIRST_ROW + n
+        row = [ws.cell(row=r, column=c).value for c in range(1, 8)]
+        variant, plan_row = by_sku[row[0]]
+        assert row[1] == variant.name and (row[2] or None) == variant.supplier and row[3] == variant.onhand
+        if variant.supplier is None:                                           # no supplier row: the plan leaves the order blank, so the lookup is blank too
+            assert row[4] in (None, "") and _order(plan_row) == 0
+            assert row[5] in (None, "") and row[6] in (None, "")
+        else:
+            assert row[4] == _order(plan_row)
+            assert row[5] == sup[variant.supplier].lead_time_days and row[6] == sup[variant.supplier].moq
+    first = data.variants[0]
+    box = {ws.cell(row=4 + i, column=1).value: ws.cell(row=4 + i, column=2).value for i in range(len(workbook.LOOKUP_BOX_FIELDS))}
+    assert box["Product"] == first.name and box["On hand"] == first.onhand and box["Class"] == first.abc
+
+
+@needs_engine
+def test_the_lookup_box_says_not_found_for_a_sku_that_is_not_in_the_plan():
+    _items, _params, _promos, data = build(1)
+    xlsx = workbook.build_workbook(data)
+    wb = load_workbook(io.BytesIO(xlsx))
+    wb["Lookup"]["B3"] = "NO-SUCH-SKU"
+    out = io.BytesIO()
+    wb.save(out)
+    calc, _ = workbook_check.recalculate(out.getvalue())
+    assert calc["Lookup"]["B4"].value == "not found"
+
+
+def test_the_lookup_and_pivot_formulas_are_the_named_functions():
+    _items, _params, _promos, data = build(1)
+    wb = load_workbook(io.BytesIO(workbook.build_workbook(data)))
+    assert "VLOOKUP(" in wb["Lookup"]["B4"].value and "VLOOKUP(" in wb["Lookup"]["F%d" % workbook.LOOKUP_TABLE_FIRST_ROW].value
+    assert "SUMIFS(" in wb["Pivot"]["C%d" % workbook.PIVOT_FIRST_ROW].value and wb["Lookup"]["A%d" % workbook.LOOKUP_TABLE_FIRST_ROW].value == data.variants[0].sku
 
 
 @needs_engine
