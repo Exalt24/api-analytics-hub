@@ -1,0 +1,21 @@
+SQL Server 2022 (mcr.microsoft.com/mssql/server:2022-latest, Developer, Linux container) run, 2026-12-11
+--- python sqlserver/check_sqlserver.py
+PASS  failed or partial syncs for ga4
+PASS  failed or partial syncs for meta
+PASS  failed or partial syncs for shopify
+56 of 56 comparisons match
+--- python sqlserver/check_sqlserver.py --break
+50 of 56 comparisons match
+56 of 56 comparisons match
+with one dollar added the comparison failed 6 figures (it must be more than 0); after the reload it failed 0 (it must be 0)
+--- python sqlserver/check_sqlserver.py --dirty
+snapshot rows before 2568, after 2568; quarantine reasons: {'connection id is not a guid': 1, 'date is not yyyy-mm-dd': 1, 'duplicate key in the file': 1, 'money without a currency': 1, 'unknown connection': 1, 'unknown metric': 1, 'value is not a whole number': 1}
+every bad row was held back with its reason and none reached the table
+--- python sqlserver/check_sqlserver.py --checks
+net sales equals gross minus refunds, every day | 0 | OK
+ad account claims more sales than the store made | 3 | LOOK
+days a source sent nothing | 2 | LOOK
+sync runs that were partial or failed | 1 | LOOK
+rows held back by the load | 7 | LOOK
+--- pytest tests/test_sqlserver_slice.py
+8 passed, 1 skipped, 1 warning in 0.33s

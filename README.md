@@ -172,6 +172,8 @@ A worked example, the formulas, the rule for a day with no snapshot and the limi
 
 `powerbi/` holds a Power BI report over the same snapshot tables: a five table star schema, 27 DAX measures, two pages and 18 visuals, on sample figures. `powerbi/check_model.py` runs the measures against 56 figures worked out from the CSV files: all match, and one dollar changed in the data fails six. [Details](docs/powerbi.md).
 
+`sqlserver/` holds the same figures as T-SQL on SQL Server 2022 in Docker: typed tables with keys and checks, a load procedure that holds bad rows back in a quarantine table with the reason, a daily table the report views read, window-function views and a data checks list. `sqlserver/check_sqlserver.py` compares the views with the same 56 figures: all match, one dollar changed in a day fails six, and seven bad rows are all held back. [Details](docs/sqlserver.md).
+
 ---
 
 ## Subdomain client portals and e-signatures
