@@ -229,6 +229,12 @@ Not tested on: a migration between two domains or forests (the forest built here
 
 ---
 
+## File server (NAS) lab: shares by group, snapshots and a proven restore
+
+`nas-lab/` is a Samba file server in one container: shares opened by group (finance, all staff, read only policies, IT), a recycle folder per user, dated snapshots with hard links and a checksum manifest, a backup check that fails on a missing, old, half written or damaged snapshot, a restore that checks the snapshot before it touches live files, an access report read from the live server, and an offboarding step that disables the account, drops its groups and hands its files to a named person. 17 tests sign in over SMB the way a person's computer does; 17 breakages of the lab's own rules, each turned a test red. One container and one disk, not an off site copy and not a vendor appliance: [docs/nas-lab.md](docs/nas-lab.md).
+
+---
+
 ## Testing
 
 ```bash
@@ -242,6 +248,7 @@ pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1   # 922 Pester tests
 python tests/mutation_check_msp_powershell.py   # 446 module and lab guards, each broken on purpose; use a copy
 ./msp-powershell/lab/Invoke-WindowsLab.ps1 -Phase All   # the Windows lab: builds the VM, then the VM tests (local only, [docs/windows-lab.md](docs/windows-lab.md))
 python tests/mutation_check_policy_baseline.py  # 62 policy baseline guards, each broken on purpose; use a copy
+python tests/mutation_check_nas_lab.py     # 17 file server lab guards, each broken on purpose in a temporary copy (needs Docker)
 python tests/mutation_check_commerce_tools.py  # 236 guards for the Klaviyo, ClickUp, 17TRACK, Meta, Shopify profile, Dropbox and Google Docs code, each broken on purpose; use a copy
 python live_check.py                      # against the real store
 cd web && npm test                        # 240 tests, 11 need the S3 stand-in ([docs/web-reports.md](docs/web-reports.md))

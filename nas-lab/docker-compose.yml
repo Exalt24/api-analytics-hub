@@ -1,0 +1,25 @@
+# A small file server (Samba) with group based shares, snapshots and a proven restore.
+# No port is published: the tests and the scripts run inside the container, so the lab never
+# listens on the host's network.
+name: naslab
+
+services:
+  nas:
+    build: .
+    container_name: naslab-nas
+    hostname: naslab
+    volumes:
+      - nas-data:/srv/nas
+      - nas-backup:/backup
+      - ./smb.conf:/etc/samba/smb.conf:ro
+      - ./access.csv:/lab/access.csv:ro
+    healthcheck:
+      # anonymous access is refused on purpose, so the check only asks whether port 445 answers
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/445'"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  nas-data:
+  nas-backup:

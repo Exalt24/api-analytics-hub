@@ -1,0 +1,19 @@
+KILLED   mutant 0 killed (Finance opened to all staff): FAILED tests/test_nas_lab.py::test_only_the_finance_group_opens_finance - Ass...
+KILLED   mutant 1 killed (Policies writable by staff): FAILED tests/test_nas_lab.py::test_policies_are_readable_by_staff_and_writable_only_by_it
+KILLED   mutant 2 killed (deletes no longer kept): FAILED tests/test_nas_lab.py::test_a_deleted_file_lands_in_the_recycle_folder_of_the_person_who_deleted_it
+KILLED   mutant 3 killed (IT share opened to staff): FAILED tests/test_nas_lab.py::test_the_it_share_is_only_for_it - AssertionErr...
+KILLED   mutant 4 killed (a disabled account left enabled): FAILED tests/test_nas_lab.py::test_every_staff_member_writes_to_shared_and_a_disabled_account_cannot_connect
+KILLED   mutant 5 killed (snapshots no longer share unchanged files): FAILED tests/test_nas_lab.py::test_a_snapshot_shares_unchanged_files_and_stores_changed_ones_again
+KILLED   mutant 6 killed (same size edit inside one second missed): FAILED tests/test_nas_lab.py::test_a_snapshot_shares_unchanged_files_and_stores_changed_ones_again
+KILLED   mutant 7 killed (owner, group and mode not kept): FAILED tests/test_nas_lab.py::test_a_snapshot_shares_unchanged_files_and_stores_changed_ones_again
+KILLED   mutant 8 killed (old snapshots never pruned): FAILED tests/test_nas_lab.py::test_only_the_newest_snapshots_are_kept - Asser...
+9 of 9 breakages caught
+KILLED   mutant 9 killed (age limit inverted): FAILED tests/test_nas_lab.py::test_the_backup_check_passes_a_fresh_snapshot_and_names_each_problem
+KILLED   mutant 10 killed (manifest never compared): FAILED tests/test_nas_lab.py::test_the_backup_check_passes_a_fresh_snapshot_and_names_each_problem
+KILLED   mutant 11 killed (a half written snapshot counted as the newest): FAILED tests/test_nas_lab.py::test_the_backup_check_passes_a_fresh_snapshot_and_names_each_problem
+KILLED   mutant 12 killed (snapshot not checked before it is copied back): FAILED tests/test_nas_lab.py::test_restore_refuses_a_snapshot_that_no_longer_matches_its_manifest
+KILLED   mutant 13 killed (path outside the tree allowed): FAILED tests/test_nas_lab.py::test_restore_refuses_a_path_outside_the_tree_and_a_missing_snapshot
+KILLED   mutant 14 killed (leaver's account left enabled): FAILED tests/test_nas_lab.py::test_offboarding_disables_the_account_removes_its_groups_and_hands_over_the_file
+KILLED   mutant 15 killed (leaver left in the groups): FAILED tests/test_nas_lab.py::test_offboarding_disables_the_account_removes_its_groups_and_hands_over_the_file
+KILLED   mutant 16 killed (files left owned by the closed account): FAILED tests/test_nas_lab.py::test_offboarding_disables_the_account_removes_its_groups_and_hands_over_the_file
+8 of 8 breakages caught

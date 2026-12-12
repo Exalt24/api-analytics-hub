@@ -1,0 +1,5 @@
+user,groups,status,password
+alice,finance;staff,active,lab-alice-7Qm2
+bob,staff,active,lab-bob-4Tz9
+carol,it;staff,active,lab-carol-8Kp3
+dave,staff,disabled,lab-dave-2Xv6
