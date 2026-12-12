@@ -40,7 +40,10 @@ MUTANTS = [
     ("bin/offboard.sh", 'smbpasswd -d "$leaver" >/dev/null', "true", "leaver's account left enabled"),
     ("bin/offboard.sh", 'gpasswd -d "$leaver" "$g" >/dev/null', "true", "leaver left in the groups"),
     ("bin/offboard.sh", 'find "$ROOT" -user "$leaver" -exec chown -h "$heir" {} +', "true", "files left owned by the closed account"),
-]
+    ("bin/offsite.sh", '  $RC copyto "$tmp/$snap.tar.sha256" "offsite:$BUCKET/$snap.tar.sha256"\n', "", "no checksum stored beside the off site copy"),
+    ("bin/offsite.sh", 'if [ "$want" != "$got" ]; then echo "PROBLEM the copy of $snap in the bucket no longer', 'if false; then echo "PROBLEM the copy of $snap in the bucket no longer', "a damaged off site copy never noticed"),
+    ("bin/offsite.sh", 'if ! ( cd "$DEST/$snap.partial" && sha256sum --quiet -c "$DEST/$snap.manifest.partial" )', "if false", "a damaged off site copy kept after the pull"),
+    ("bin/offsite.sh", "--acls --xattrs --numeric-owner -cf", "--acls --xattrs --owner=0 --group=0 -cf", "owner and group lost on the way to the bucket"),]
 
 
 def run_one(index: int) -> tuple[bool, str]:

@@ -237,3 +237,45 @@ def test_offboarding_refuses_an_unknown_account_and_an_heir_who_is_the_leaver():
     assert dx("/lab/bin/offboard.sh", "alice", "alice").returncode == 2
     assert dx("/lab/bin/offboard.sh", "alice", "nobody-here").returncode == 2
     assert smb("alice", "Finance", "ls").returncode == 0, "a refused offboarding must change nothing"
+
+
+OFFSITE_SNAP = "20261210T000000Z"
+
+
+def test_a_snapshot_is_copied_off_site_read_back_and_verified():
+    sh("echo offsite-one > /srv/nas/shared/offsite.txt; chown carol:it /srv/nas/shared/offsite.txt; chmod 640 /srv/nas/shared/offsite.txt")
+    assert dx("/lab/bin/backup.sh", env={"SNAP_TS": OFFSITE_SNAP}).returncode == 0
+    r = dx("/lab/bin/offsite.sh", "push", OFFSITE_SNAP)
+    assert r.returncode == 0 and r.stdout.startswith("OK snapshot " + OFFSITE_SNAP), r.stdout + r.stderr
+    v = dx("/lab/bin/offsite.sh", "verify", OFFSITE_SNAP)
+    assert v.returncode == 0 and "matches its checksum" in v.stdout, v.stdout + v.stderr
+    assert OFFSITE_SNAP + ".tar" in dx("/lab/bin/offsite.sh", "rclone", "lsf", "offsite:naslab-offsite").stdout
+
+
+def test_a_damaged_copy_in_the_bucket_is_named_by_verify_and_refused_by_pull():
+    sh(f"rm -rf /tmp/x && mkdir /tmp/x && cp -a /backup/{OFFSITE_SNAP}/. /tmp/x/ && echo flipped >> /tmp/x/shared/offsite.txt"
+       f" && tar -C /tmp/x --acls --xattrs -cf /tmp/x.tar . && /lab/bin/offsite.sh rclone copyto /tmp/x.tar offsite:naslab-offsite/{OFFSITE_SNAP}.tar")
+    v = dx("/lab/bin/offsite.sh", "verify", OFFSITE_SNAP)
+    assert v.returncode == 1 and "no longer matches its checksum" in v.stdout
+    sh(f"mv /backup/{OFFSITE_SNAP} /backup/hold-snap; mv /backup/{OFFSITE_SNAP}.manifest /backup/hold-snap.manifest")
+    p = dx("/lab/bin/offsite.sh", "pull", OFFSITE_SNAP)
+    assert p.returncode == 1 and "MISMATCH" in p.stderr
+    assert not sh(f"ls -d /backup/{OFFSITE_SNAP}* 2>/dev/null").stdout.strip(), "a damaged copy must not be kept"
+    sh(f"mv /backup/hold-snap /backup/{OFFSITE_SNAP}; mv /backup/hold-snap.manifest /backup/{OFFSITE_SNAP}.manifest")
+    assert dx("/lab/bin/offsite.sh", "push", OFFSITE_SNAP).returncode == 0
+    assert dx("/lab/bin/offsite.sh", "verify", OFFSITE_SNAP).returncode == 0
+
+
+def test_a_snapshot_comes_back_from_the_bucket_after_the_local_backup_is_lost_with_owners_kept():
+    f = f"/backup/{OFFSITE_SNAP}/shared/offsite.txt"
+    before = sh(f"stat -c '%U %G %a' {f}").stdout.strip()
+    assert before == "carol it 640"
+    sh(f"rm -rf /backup/{OFFSITE_SNAP} /backup/{OFFSITE_SNAP}.manifest")
+    p = dx("/lab/bin/offsite.sh", "pull", "latest")
+    assert p.returncode == 0 and OFFSITE_SNAP in p.stdout, p.stdout + p.stderr
+    assert sh(f"stat -c '%U %G %a' {f}").stdout.strip() == before
+    assert dx("/lab/bin/offsite.sh", "pull", OFFSITE_SNAP).returncode == 3
+    sh("rm /srv/nas/shared/offsite.txt")
+    r = dx("/lab/bin/restore.sh", OFFSITE_SNAP, "shared/offsite.txt")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sh("cat /srv/nas/shared/offsite.txt").stdout.strip() == "offsite-one"

@@ -17,3 +17,9 @@ KILLED   mutant 14 killed (leaver's account left enabled): FAILED tests/test_nas
 KILLED   mutant 15 killed (leaver left in the groups): FAILED tests/test_nas_lab.py::test_offboarding_disables_the_account_removes_its_groups_and_hands_over_the_file
 KILLED   mutant 16 killed (files left owned by the closed account): FAILED tests/test_nas_lab.py::test_offboarding_disables_the_account_removes_its_groups_and_hands_over_the_file
 8 of 8 breakages caught
+-- off site copy added later the same day: mutants 17 to 20 --
+KILLED   mutant 17 killed (no checksum stored beside the off site copy): FAILED tests/test_nas_lab.py::test_a_snapshot_is_copied_off_site_read_back_and_verified
+KILLED   mutant 18 killed (a damaged off site copy never noticed): FAILED tests/test_nas_lab.py::test_a_damaged_copy_in_the_bucket_is_named_by_verify_and_refused_by_pull
+KILLED   mutant 19 killed (a damaged off site copy kept after the pull): FAILED tests/test_nas_lab.py::test_a_damaged_copy_in_the_bucket_is_named_by_verify_and_refused_by_pull
+KILLED   mutant 20 killed (owner and group lost on the way to the bucket): FAILED tests/test_nas_lab.py::test_a_snapshot_comes_back_from_the_bucket_after_the_local_backup_is_lost_with_o
+4 of 4 breakages caught (17 of 17 earlier, 21 of 21 in all)

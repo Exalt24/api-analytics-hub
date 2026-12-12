@@ -4,9 +4,17 @@
 name: naslab
 
 services:
+  # the off site copy: an S3 compatible object store in its own container (moto's S3 server, a
+  # stand-in for a hosted bucket); the port is not published and the lab key is made up
+  objectstore:
+    image: motoserver/moto:latest
+    container_name: naslab-objectstore
+
   nas:
     build: .
     container_name: naslab-nas
+    depends_on:
+      - objectstore
     hostname: naslab
     volumes:
       - nas-data:/srv/nas
