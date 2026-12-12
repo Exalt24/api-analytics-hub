@@ -1,0 +1,75 @@
+{
+  "write_key": "aah_test_collector_key",
+  "sent_at": "2026-12-01T10:00:00.000Z",
+  "batch": [
+    {
+      "event_id": "00000000000000000000000000000001",
+      "name": "identify",
+      "anonymous_id": "a00000000000000000002",
+      "ts": "2026-12-01T10:00:01.000Z",
+      "user_id": "user-17",
+      "page_path": "/lp",
+      "touch": {
+        "source": "google",
+        "medium": "cpc",
+        "campaign": "winter",
+        "click_id_kind": "gclid",
+        "click_id": "abc123"
+      }
+    },
+    {
+      "event_id": "00000000000000000000000000000003",
+      "name": "page_view",
+      "anonymous_id": "a00000000000000000002",
+      "ts": "2026-12-01T10:00:02.000Z",
+      "user_id": "user-17",
+      "page_path": "/lp",
+      "touch": {
+        "source": "google",
+        "medium": "cpc",
+        "campaign": "winter",
+        "click_id_kind": "gclid",
+        "click_id": "abc123"
+      }
+    },
+    {
+      "event_id": "00000000000000000000000000000004",
+      "name": "add_to_cart",
+      "anonymous_id": "a00000000000000000002",
+      "ts": "2026-12-01T10:00:03.000Z",
+      "user_id": "user-17",
+      "page_path": "/lp",
+      "touch": {
+        "source": "google",
+        "medium": "cpc",
+        "campaign": "winter",
+        "click_id_kind": "gclid",
+        "click_id": "abc123"
+      },
+      "props": {
+        "sku": "sku-9",
+        "qty": 2
+      }
+    },
+    {
+      "event_id": "00000000000000000000000000000005",
+      "name": "purchase",
+      "anonymous_id": "a00000000000000000002",
+      "ts": "2026-12-01T10:00:04.000Z",
+      "user_id": "user-17",
+      "page_path": "/lp",
+      "touch": {
+        "source": "google",
+        "medium": "cpc",
+        "campaign": "winter",
+        "click_id_kind": "gclid",
+        "click_id": "abc123"
+      },
+      "value_minor": 4999,
+      "currency": "USD",
+      "props": {
+        "order": "o-1"
+      }
+    }
+  ]
+}

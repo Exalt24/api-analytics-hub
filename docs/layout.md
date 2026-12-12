@@ -45,6 +45,7 @@ app/
   db.py              pool, tenant-scoped transactions, RLS role assertion
   ai/catalog_copy.py LLM meta descriptions that must pass a number-grounding check
   msp/               the records the MSP connectors produce (records.py), the file they are kept in (ledger.py), the backlog analysis over them (analysis.py) and a generated sample world (sample.py)
+  events/            first party event tracking (docs/events.md): model.py the ingest rules and the channel table, analysis.py people, touches, attribution credit, funnel, churn and revenue per person
   sync/runner.py     claim, lease, heartbeat, resume, finish
   sync/cli.py        the shared body of the sync commands for one connection
   api/               FastAPI, bearer auth, RBAC, request log and /metrics

@@ -155,10 +155,10 @@ def _props(value: Any) -> dict[str, Any]:
         raise ValueError("more than %d properties" % MAX_PROPS)
     kept: dict[str, Any] = {}
     for key, item in value.items():
+        if isinstance(key, str) and is_pii_key(key):
+            raise ValueError("property %r looks like personal data" % key)
         if not isinstance(key, str) or not PROP_KEY_RE.match(key):
             raise ValueError("property key %r is not a plain name" % (key,))
-        if is_pii_key(key):
-            raise ValueError("property %r looks like personal data" % key)
         if isinstance(item, bool) or item is None or isinstance(item, (int, float)):
             kept[key] = item
         elif isinstance(item, str):

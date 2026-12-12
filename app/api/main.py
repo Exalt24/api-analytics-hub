@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from app.api.auth import Authenticator, Principal, requires
 from app.api.esign import router as esign_router
+from app.api.events import router as events_router
 from app.api.inventory import router as inventory_router
 from app.api.jobs import build_jobs_runtime, close_jobs_runtime, router as jobs_router
 from app.api.portal import build_portal_runtime, close_portal_runtime, router as portal_router
@@ -94,6 +95,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="api-analytics-hub", version="0.1.0", lifespan=lifespan)
 app.include_router(reports_router)
 app.include_router(esign_router)
+app.include_router(events_router)
 app.include_router(jobs_router)
 app.include_router(inventory_router)
 app.include_router(portal_router)

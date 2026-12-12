@@ -1,0 +1,351 @@
+// The browser SDK for the hub's first party event collector (POST /api/events, app/api/events.py).
+//
+// What it promises, each one checked in hub-events.test.ts:
+//   - Nothing is stored and nothing is sent before consent. Events tracked while consent is pending are held in memory (50 at most), sent on grant and dropped on deny.
+//   - A visitor is a random id kept after consent, never a fingerprint. The page path is sent without its query string or fragment.
+//   - Campaign values (utm_source, utm_medium, utm_campaign and the ad click ids gclid, fbclid, ttclid, msclkid) are read from the landing URL once and carried on later events of the visit.
+//   - Events are queued in storage, so a closed tab does not lose them, and sent in batches of 50 as text/plain JSON (a simple cross origin request: no preflight, and sendBeacon can send it).
+//   - A lost answer is retried with backoff and jitter; the event id makes the retry safe because the server stores each id once. A 4xx other than 429 is a "never": the batch is dropped.
+//   - A property whose key looks like personal data is dropped before it is queued, and the same rule runs again on the server.
+//   - The library never throws into the host page: a bad call returns false.
+//
+// Only syntax that Node can strip (no enums, no parameter properties), so the same file is the test subject and, through build.mjs, the browser file.
+
+export type StorageLike = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
+export type Consent = "pending" | "granted" | "denied";
+export type Touch = { source?: string; medium?: string; campaign?: string; click_id_kind?: string; click_id?: string; referrer_host?: string };
+export type Options = {
+  writeKey: string;
+  endpoint: string;
+  storage?: StorageLike;
+  sessionStorage?: StorageLike;
+  fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string; keepalive: boolean }) => Promise<{ ok: boolean; status: number }>;
+  sendBeacon?: (url: string, data: string) => boolean;
+  now?: () => number;
+  randomHex?: (bytes: number) => string;
+  rand01?: () => number;
+  schedule?: (fn: () => void, ms: number) => unknown;
+  location?: { pathname: string; search: string; hostname: string };
+  referrer?: string;
+  consent?: Consent;
+  flushAt?: number;
+  flushIntervalMs?: number;
+  maxQueue?: number;
+};
+export type QueuedEvent = {
+  event_id: string;
+  name: string;
+  anonymous_id: string;
+  user_id?: string;
+  ts: string;
+  page_path?: string;
+  touch?: Touch;
+  value_minor?: number;
+  currency?: string;
+  props?: Record<string, string | number | boolean | null>;
+};
+
+const NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
+const PROP_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const PII_WORDS = ["email", "phone", "password", "passwd", "passcode", "card", "cvv", "ssn", "iban", "address", "firstname", "lastname", "fullname", "birthdate", "dob", "token", "secret"];
+const CLICK_IDS = ["gclid", "fbclid", "ttclid", "msclkid"];
+const BATCH = 50;
+const HELD_MAX = 50;
+const K_ANON = "he_aid";
+const K_USER = "he_uid";
+const K_QUEUE = "he_q";
+const K_TOUCH = "he_touch";
+
+export function looksPersonal(key: string): boolean {
+  const flat = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return PII_WORDS.some((w) => flat.includes(w));
+}
+
+function memoryStorage(): StorageLike {
+  const m = new Map<string, string>();
+  return { getItem: (k) => (m.has(k) ? (m.get(k) as string) : null), setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
+}
+
+function defaultHex(bytes: number): string {
+  const a = new Uint8Array(bytes);
+  globalThis.crypto.getRandomValues(a);
+  return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function clip(v: string | null | undefined, n: number): string | undefined {
+  if (!v) return undefined;
+  const t = v.trim();
+  return t ? t.slice(0, n) : undefined;
+}
+
+export function readTouch(search: string, referrer: string, ownHost: string): Touch {
+  const q = new URLSearchParams(search);
+  const touch: Touch = {};
+  const source = clip(q.get("utm_source"), 100);
+  const medium = clip(q.get("utm_medium"), 100);
+  const campaign = clip(q.get("utm_campaign"), 200);
+  if (source) touch.source = source;
+  if (medium) touch.medium = medium;
+  if (campaign) touch.campaign = campaign;
+  for (const kind of CLICK_IDS) {
+    const id = clip(q.get(kind), 200);
+    if (id) {
+      touch.click_id_kind = kind;
+      touch.click_id = id;
+      break;
+    }
+  }
+  if (!Object.keys(touch).length && referrer) {
+    try {
+      const host = new URL(referrer).hostname;
+      if (host && host !== ownHost) touch.referrer_host = host.slice(0, 253);
+    } catch {
+      // a referrer that is not a URL is no touch
+    }
+  }
+  return touch;
+}
+
+export function createClient(options: Options) {
+  const local = options.storage ?? memoryStorage();
+  const session = options.sessionStorage ?? memoryStorage();
+  const now = options.now ?? (() => Date.now());
+  const hex = options.randomHex ?? defaultHex;
+  const rand01 = options.rand01 ?? Math.random;
+  const schedule = options.schedule ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const flushAt = options.flushAt ?? 10;
+  const flushIntervalMs = options.flushIntervalMs ?? 5000;
+  const maxQueue = options.maxQueue ?? 1000;
+  let consent: Consent = options.consent ?? "pending";
+  let held: Array<{ name: string; ts: string; page_path?: string; touch?: Touch; value_minor?: number; currency?: string; props?: QueuedEvent["props"] }> = [];
+  let touchInMemory: Touch | undefined;
+  let queue: QueuedEvent[] = [];
+  let current: Promise<void> | null = null;
+  let failures = 0;
+  let timerSet = false;
+  let timerToken = 0;
+  let lastTs = 0;
+  let dropped = 0;
+
+  function loadQueue(): void {
+    try {
+      const raw = local.getItem(K_QUEUE);
+      queue = raw ? (JSON.parse(raw) as QueuedEvent[]) : [];
+    } catch {
+      queue = [];
+    }
+  }
+  function saveQueue(): void {
+    try {
+      if (queue.length > maxQueue) queue = queue.slice(queue.length - maxQueue);
+      local.setItem(K_QUEUE, JSON.stringify(queue));
+    } catch {
+      // a full or blocked store: the in memory queue still works for this page
+    }
+  }
+  if (consent === "granted") loadQueue();
+
+  function anonymousId(): string {
+    let id = local.getItem(K_ANON);
+    if (!id) {
+      id = "a" + hex(10);
+      local.setItem(K_ANON, id);
+    }
+    return id;
+  }
+
+  function currentTouch(): Touch {
+    const loc = options.location;
+    const fromUrl = loc ? readTouch(loc.search, options.referrer ?? "", loc.hostname) : {};
+    const fresh = Object.keys(fromUrl).length > 0;
+    let stored: Touch | undefined = touchInMemory;
+    if (consent === "granted") {
+      try {
+        const raw = session.getItem(K_TOUCH);
+        if (raw) stored = JSON.parse(raw) as Touch;
+      } catch {
+        stored = undefined;
+      }
+    }
+    // a touch with campaign values replaces the stored one; a bare referrer only fills an empty store
+    const storedEmpty = !stored || Object.keys(stored).length === 0;
+    const next = fresh && (fromUrl.referrer_host === undefined || storedEmpty) ? fromUrl : stored ?? {};
+    touchInMemory = next;
+    if (consent === "granted") session.setItem(K_TOUCH, JSON.stringify(next));
+    return next;
+  }
+
+  function cleanProps(props: unknown): QueuedEvent["props"] | undefined | false {
+    if (props === undefined || props === null) return undefined;
+    if (typeof props !== "object" || Array.isArray(props)) return false;
+    const out: Record<string, string | number | boolean | null> = {};
+    for (const [k, v] of Object.entries(props as Record<string, unknown>)) {
+      if (!PROP_KEY_RE.test(k) || looksPersonal(k) || Object.keys(out).length >= 20) {
+        dropped++;
+        continue;
+      }
+      if (v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) out[k] = v;
+      else if (typeof v === "string") out[k] = v.slice(0, 200);
+      else dropped++;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  function build(h: (typeof held)[number]): QueuedEvent {
+    const e: QueuedEvent = { event_id: hex(16), name: h.name, anonymous_id: anonymousId(), ts: h.ts };
+    const uid = local.getItem(K_USER);
+    if (uid) e.user_id = uid;
+    if (h.page_path) e.page_path = h.page_path;
+    if (h.touch && Object.keys(h.touch).length) e.touch = h.touch;
+    if (h.value_minor !== undefined) {
+      e.value_minor = h.value_minor;
+      e.currency = h.currency;
+    }
+    if (h.props) e.props = h.props;
+    return e;
+  }
+
+  function enqueue(h: (typeof held)[number]): void {
+    queue.push(build(h));
+    saveQueue();
+    if (queue.length >= flushAt) void flush();
+    else if (!timerSet) arm(flushIntervalMs);
+  }
+
+  // The latest timer wins: a failed send arms the backoff even when the ordinary flush timer is already waiting, and the older timer then does nothing when it fires.
+  function arm(ms: number): void {
+    const mine = ++timerToken;
+    timerSet = true;
+    schedule(() => {
+      if (mine !== timerToken) return;
+      timerSet = false;
+      void flush();
+    }, ms);
+  }
+
+  function track(name: string, props?: unknown, money?: { valueMinor: number; currency: string }): boolean {
+    try {
+      if (consent === "denied" || typeof name !== "string" || !NAME_RE.test(name)) return false;
+      const clean = cleanProps(props);
+      if (clean === false) return false;
+      // strictly increasing per client: two calls in the same millisecond must still sort in the order they were made, or a funnel would read them backwards
+      lastTs = Math.max(now(), lastTs + 1);
+      const h: (typeof held)[number] = { name, ts: new Date(lastTs).toISOString(), touch: currentTouch() };
+      const path = options.location?.pathname;
+      if (path) h.page_path = path.split("?")[0].split("#")[0].slice(0, 512);
+      if (clean) h.props = clean;
+      if (money) {
+        if (!Number.isInteger(money.valueMinor) || money.valueMinor < 0 || !/^[A-Z]{3}$/.test(money.currency)) return false;
+        h.value_minor = money.valueMinor;
+        h.currency = money.currency;
+      }
+      if (consent === "pending") {
+        if (held.length >= HELD_MAX) held.shift();
+        held.push(h);
+      } else enqueue(h);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function setConsent(next: "granted" | "denied"): void {
+    if (next === consent) return;
+    consent = next;
+    if (next === "denied") {
+      held = [];
+      queue = [];
+      touchInMemory = undefined;
+      for (const k of [K_ANON, K_USER, K_QUEUE]) local.removeItem(k);
+      session.removeItem(K_TOUCH);
+      return;
+    }
+    loadQueue();
+    const pending = held;
+    held = [];
+    for (const h of pending) queue.push(build(h));
+    saveQueue();
+    if (queue.length) void flush();
+  }
+
+  function identify(userId: string): boolean {
+    if (consent !== "granted" || typeof userId !== "string" || !userId.trim() || userId.length > 128) return false;
+    local.setItem(K_USER, userId.trim());
+    return track("identify");
+  }
+
+  function send(url: string, body: string): Promise<{ ok: boolean; status: number }> {
+    const f = options.fetch ?? (globalThis.fetch as unknown as NonNullable<Options["fetch"]>);
+    return f(url, { method: "POST", headers: { "content-type": "text/plain" }, body, keepalive: true });
+  }
+
+  function payload(batch: QueuedEvent[]): string {
+    return JSON.stringify({ write_key: options.writeKey, sent_at: new Date(now()).toISOString(), batch });
+  }
+
+  // One send loop at a time. A call made while one is running waits for it and then sends what was queued meanwhile, so `await flush()` means "everything queued so far has been answered".
+  // After a failure it does not start another at once: the backoff timer owns the retry.
+  function flush(): Promise<void> {
+    if (consent !== "granted") return Promise.resolve();
+    if (current) return current.then(() => (queue.length && failures === 0 ? flush() : undefined));
+    if (!queue.length) return Promise.resolve();
+    current = run().finally(() => {
+      current = null;
+    });
+    return current;
+  }
+
+  async function run(): Promise<void> {
+    while (queue.length) {
+      const batch = queue.slice(0, BATCH);
+      let status = 0;
+      try {
+        status = (await send(options.endpoint, payload(batch))).status;
+      } catch {
+        status = 0;
+      }
+      if ((status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 429)) {
+        if (status >= 400) dropped += batch.length;
+        queue = queue.slice(batch.length);
+        saveQueue();
+        failures = 0;
+        continue;
+      }
+      failures++;
+      arm(Math.round(Math.min(60000, 1000 * 2 ** failures) * (0.5 + rand01())));
+      return;
+    }
+  }
+
+  // for pagehide: sendBeacon cannot be awaited, so a batch is removed only when the browser says it took it
+  function flushOnHide(): void {
+    if (consent !== "granted" || !options.sendBeacon) return;
+    while (queue.length) {
+      const batch = queue.slice(0, BATCH);
+      if (!options.sendBeacon(options.endpoint, payload(batch))) return;
+      queue = queue.slice(batch.length);
+    }
+    saveQueue();
+  }
+
+  return { track, page: () => track("page_view"), identify, setConsent, flush, flushOnHide, queueSize: () => queue.length, heldSize: () => held.length, droppedCount: () => dropped };
+}
+
+export type Client = ReturnType<typeof createClient>;
+
+// The one call a site makes: wires the real browser objects and the two events that mean the page is going away.
+export function init(options: Options, win: any = globalThis): Client {
+  const client = createClient({
+    storage: win.localStorage,
+    sessionStorage: win.sessionStorage,
+    location: win.location,
+    referrer: win.document?.referrer,
+    sendBeacon: win.navigator?.sendBeacon ? (u: string, d: string) => win.navigator.sendBeacon(u, d) : undefined,
+    ...options,
+  });
+  win.addEventListener?.("pagehide", () => client.flushOnHide());
+  win.document?.addEventListener?.("visibilitychange", () => {
+    if (win.document.visibilityState === "hidden") client.flushOnHide();
+  });
+  return client;
+}

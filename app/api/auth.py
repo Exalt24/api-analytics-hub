@@ -35,6 +35,8 @@ class Role(str, Enum):
     VIEWER = "viewer"
     OPERATOR = "operator"
     ADMIN = "admin"
+    #: A write only key for the browser SDK (app/api/events.py). It sits in page source, so it may add events to its own tenant and nothing else.
+    COLLECTOR = "collector"
 
 
 #: What each role may do. A dict rather than inequality checks on an ordered enum,
@@ -45,6 +47,7 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
     Role.OPERATOR: frozenset({"read:kpis", "read:runs", "read:report", "write:sync", "write:report", "read:esign", "sign:esign", "write:esign", "read:jobs", "write:jobs"}),
     Role.ADMIN: frozenset({"read:kpis", "read:runs", "read:report", "write:sync", "write:report",
                            "write:connections", "read:credentials", "read:esign", "sign:esign", "write:esign", "read:jobs", "write:jobs"}),
+    Role.COLLECTOR: frozenset(),
 }
 
 
@@ -54,8 +57,19 @@ _INVENTORY: dict[Role, frozenset[str]] = {
     Role.VIEWER: frozenset({"read:inventory"}),
     Role.OPERATOR: frozenset({"read:inventory", "write:inventory"}),
     Role.ADMIN: frozenset({"read:inventory", "write:inventory"}),
+    Role.COLLECTOR: frozenset(),
 }
 PERMISSIONS = {role: granted | _INVENTORY[role] for role, granted in PERMISSIONS.items()}
+
+
+#: First party event tracking (app/api/events.py): the SDK key only sends events; people with a login read the reports; operators and admins may also send from a server.
+_EVENTS: dict[Role, frozenset[str]] = {
+    Role.VIEWER: frozenset({"read:events"}),
+    Role.OPERATOR: frozenset({"read:events", "write:events"}),
+    Role.ADMIN: frozenset({"read:events", "write:events"}),
+    Role.COLLECTOR: frozenset({"write:events"}),
+}
+PERMISSIONS = {role: granted | _EVENTS[role] for role, granted in PERMISSIONS.items()}
 
 
 @dataclass(frozen=True)

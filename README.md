@@ -88,6 +88,12 @@ Google Ads, TikTok, Square, QuickBooks, Shopmonkey and Salesforce are written fr
 
 ---
 
+## First party event tracking
+
+Besides reading vendors, the hub collects its own events. `sdk/` is a small browser SDK (TypeScript, no dependencies, about 14 KB unminified): nothing is stored or sent before consent, the page path goes without its query string, utm values and ad click ids are read from the landing URL, and events are queued, batched and retried with backoff. `POST /api/events` takes a batch with a write only key (the new `collector` role, which can add events to its own tenant and read nothing), checks each event on its own, stores each event id once, and works out the channel at ingest. Four reports read what was stored: attribution (first touch, last touch and linear over a 30 day window, the credit always adding up to the purchase), a funnel, churn by first channel and revenue per person. Tenant isolation is the same row level security as every other table. Run against Postgres as the request role, and the SDK was driven under Node with the real `fetch`; no browser page has loaded it. Attribution here is rule based, not causal. The rules, the limits and the run are in [docs/events.md](docs/events.md); the 34 deliberate breakages are in [docs/test-runs/2026-12-12-events-tests.txt](docs/test-runs/2026-12-12-events-tests.txt).
+
+---
+
 ## Grounded catalogue copy
 
 `app/ai/catalog_copy.py` is an LLM copywriter for product meta descriptions that refuses to publish a number it was not given: `verify_grounded` rejects any row whose figures are not in the product facts. Against a live model it invented nothing with the rule. 30 tests and four mutation guards: [docs/catalogue-copy.md](docs/catalogue-copy.md).

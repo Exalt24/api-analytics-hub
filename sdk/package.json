@@ -1,0 +1,12 @@
+{
+  "name": "hub-events-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser SDK for the analytics hub's first party event collector. No dependencies: Node strips the types for the tests and for the browser build.",
+  "scripts": {
+    "test": "node --test src/*.test.ts",
+    "build": "node build.mjs"
+  },
+  "engines": { "node": ">=22.18" }
+}
