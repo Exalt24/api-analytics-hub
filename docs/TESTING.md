@@ -34,6 +34,7 @@ python tests/mutation_check_msp_powershell.py   # 446 module and lab guards, eac
 ./msp-powershell/lab/Invoke-WindowsLab.ps1 -Phase All   # the Windows lab: builds the VM, then the VM tests (local only, [windows-lab.md](windows-lab.md))
 python tests/mutation_check_policy_baseline.py  # 62 policy baseline guards, each broken on purpose; use a copy
 python tests/mutation_check_nas_lab.py     # 21 file server lab guards, each broken on purpose in a temporary copy (needs Docker)
+python tests/mutation_check_smsgate.py     # 85 SMS pieces guards, all caught on 2026-12-14; edits app/smsgate in place, so run it in a copy
 python tests/mutation_check_commerce_tools.py  # 236 guards for the Klaviyo, ClickUp, 17TRACK, Meta, Shopify profile, Dropbox and Google Docs code, each broken on purpose; use a copy
 python live_check.py                      # against the real store
 cd web && npm test                        # 240 tests, 11 need the S3 stand-in ([web-reports.md](web-reports.md))

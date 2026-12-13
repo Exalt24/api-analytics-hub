@@ -85,6 +85,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[Analytics engineering](docs/features.md#analytics-engineering).** A dbt project (4 marts, 66 tests) on Postgres and BigQuery, a Cube semantic layer, a reconciliation and an OpenMetadata glossary.
 - **[MSP automation](docs/features.md#msp-automation-a-powershell-module-and-an-entra-policy-baseline).** A PowerShell 7 module (922 Pester tests, 446 breakages caught), a Windows Server lab and an Entra policy baseline checker.
 - **[File server (NAS) lab](docs/features.md#file-server-nas-lab-shares-by-group-snapshots-and-a-proven-restore).** A Samba file server with snapshots, an off site copy and a restore check; 20 SMB tests, 21 breakages caught.
+- **[SMS platform pieces](docs/features.md#sms-platform-pieces-segments-smpp-a2p-10dlc-and-a-rate-limited-dispatcher).** A segment counter, an SMPP 3.4 client, an A2P 10DLC compliance gate and a rate limited dispatcher with failover, tested against a stand-in SMSC (241 tests, 85 breakages caught).
 
 ---
 
