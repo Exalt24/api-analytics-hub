@@ -1,0 +1,19 @@
+{
+  "company_id": "northshore",
+  "code": "NS",
+  "name": "Northshore Guard Co (sample)",
+  "seed": 20261214,
+  "history_start": "2025-12-01",
+  "as_of": "2026-11-30",
+  "lines": ["lifeguard_staffing"],
+  "locations": [
+    {"location_id": "NS-L1", "name": "Northshore Bay", "city": "Long Beach", "state": "CA"},
+    {"location_id": "NS-L2", "name": "Northshore Valley", "city": "Tempe", "state": "AZ"},
+    {"location_id": "NS-L3", "name": "Northshore Lake", "city": "Ogden", "state": "UT"}
+  ],
+  "scale": {"facility_customers": 5, "guards_per_location": 8},
+  "hub": {"tenant_slug": "northshore-guard", "connections": [{"platform": "quickbooks", "external_account": "9130350000000102"}]}
+}
+
+
+

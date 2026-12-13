@@ -1,0 +1,20 @@
+{
+  "company_id": "harbor",
+  "code": "HB",
+  "name": "Harbor Aquatics (sample)",
+  "seed": 20261213,
+  "history_start": "2025-12-01",
+  "as_of": "2026-11-30",
+  "lines": ["swim_school", "lifeguard_staffing", "pool_service"],
+  "locations": [
+    {"location_id": "HB-L1", "name": "Harbor North", "city": "Irvine", "state": "CA"},
+    {"location_id": "HB-L2", "name": "Harbor South", "city": "San Diego", "state": "CA"},
+    {"location_id": "HB-L3", "name": "Harbor Desert", "city": "Mesa", "state": "AZ"},
+    {"location_id": "HB-L4", "name": "Harbor Mountain", "city": "Provo", "state": "UT"}
+  ],
+  "scale": {"families_per_location": 40, "facility_customers": 6, "service_customers_per_location": 14, "technicians": 3, "guards_per_location": 8, "instructors_per_location": 4},
+  "hub": {"tenant_slug": "harbor-aquatics", "connections": [{"platform": "quickbooks", "external_account": "9130350000000101"}]}
+}
+
+
+

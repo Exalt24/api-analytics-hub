@@ -1,0 +1,22 @@
+name: analytics_hub_aquatics
+version: "1.0.0"
+config-version: 2
+profile: ae
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+# A separate project on purpose (like ../dbt_incremental): it reads its own raw schema (aq_raw, or the schema in var aq_raw_schema) and builds into <target schema>_aqua_stg and
+# <target schema>_aqua, so the four marts and 66 tests of ../dbt stay as they were. Run it with `dbt build --profiles-dir ../dbt` (the same profile, the same throwaway warehouse).
+# Every row of every table carries company_id, the tenant: one build holds every company, and aquatics/tenant_access.py gives each company its own schema of views.
+models:
+  analytics_hub_aquatics:
+    staging:
+      +materialized: view
+      +schema: aqua_stg
+    marts:
+      +materialized: table
+      +schema: aqua

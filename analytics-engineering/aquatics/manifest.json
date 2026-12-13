@@ -1,0 +1,134 @@
+{
+ "harbor": {
+  "attendance": {
+   "rows": 5256,
+   "sha256": "90a3077a1020203aaf4ffa3e0ffe0bdd52d39518734e34ef06a698eccf86547e"
+  },
+  "certifications": {
+   "rows": 99,
+   "sha256": "0d00d59ef81c3a28544e015ed4c0d291d60a8ff8ae9855239bc562749b61fc6b"
+  },
+  "chemical_readings": {
+   "rows": 4030,
+   "sha256": "d907a6c49a0223737e7ca479a38c75fba197a67e2579bdaac33adc1c08ed6497"
+  },
+  "children": {
+   "rows": 242,
+   "sha256": "5c3c9323c419dafc6334c0b5980129446e436556e05a5d7edb539a64eb9f39f1"
+  },
+  "class_sessions": {
+   "rows": 1880,
+   "sha256": "8b83ac9d2042765b6beca7e8d82ec75f7b506b78793097eeb270206cb06a0c6c"
+  },
+  "classes": {
+   "rows": 252,
+   "sha256": "272053d0b11699e251c40f17828c7437fc3a6e20d499cd321a651647fe600a5b"
+  },
+  "companies": {
+   "rows": 1,
+   "sha256": "cf31b1b63138dab9f1483b0dc58779f178d12f23764da19df17160819ea90615"
+  },
+  "customers": {
+   "rows": 222,
+   "sha256": "f2e081f76759dda93a7c3102f35222daa805f66b0484aad7c50ea9da3cbd8dda"
+  },
+  "enrolments": {
+   "rows": 722,
+   "sha256": "c5ff7c4e2c91314bbc36af91a170b1a41e0928721923cc899d154464ba4e9a28"
+  },
+  "invoices": {
+   "rows": 1682,
+   "sha256": "bc7a138c22d5cfae50a0771fda81a72a19a3d539a17fa15a7b5203a962ba9eb0"
+  },
+  "locations": {
+   "rows": 4,
+   "sha256": "a3257cf4f1cce9ef5b573b6efcc8bba58bb88297d880989df7e84b7d18ee7feb"
+  },
+  "pools": {
+   "rows": 87,
+   "sha256": "492cebd3c044e624cce3cdba1b83a58147ecccf3d914a8a65031360aa0dd47ad"
+  },
+  "service_visits": {
+   "rows": 4030,
+   "sha256": "741668f1bb226adb954321226e0f9403d9589508f9b7b219f12a1d83838191b4"
+  },
+  "shifts": {
+   "rows": 5630,
+   "sha256": "afa9f545d49a8d8bc154c50ac6c4d6b74fa5e04eb3f10f3fe7459d526b5bc246"
+  },
+  "staff": {
+   "rows": 51,
+   "sha256": "01bbf4c3db77c543acc9fb6b19c8afc5ff0612015c64d3900986e0291882e334"
+  },
+  "waitlist": {
+   "rows": 90,
+   "sha256": "ecf04eefb8d3f14993fb8c69144fa74e219221d9fec1a49d532a2c13aa26a80d"
+  }
+ },
+ "northshore": {
+  "attendance": {
+   "rows": 0,
+   "sha256": "07859826b6828b4690209c6f92f8cc9bcdf94491516c50407a0c39834e668ef2"
+  },
+  "certifications": {
+   "rows": 48,
+   "sha256": "5267251e70db18233babcee76bb146ac46b55f30311a35194f14a1f9a2cb8b15"
+  },
+  "chemical_readings": {
+   "rows": 0,
+   "sha256": "66294d1f904e343e2221857c1bae2aefc4d934b51cab5ec4f09a54da6867dfd6"
+  },
+  "children": {
+   "rows": 0,
+   "sha256": "62a6baf089d54f6a808e1273972a666a86049dc31ab87d64d486459651f33a9a"
+  },
+  "class_sessions": {
+   "rows": 0,
+   "sha256": "9dfb18113f10aef2e7dcc1833648e08dd82507ffb2be57d8f8f730ee038ecf6a"
+  },
+  "classes": {
+   "rows": 0,
+   "sha256": "b853ac70371fa1590b23c573c1306689c3e4bd012ca76722034ca2cb778a97f5"
+  },
+  "companies": {
+   "rows": 1,
+   "sha256": "52897777b03661afe49ad4309f440d1f826034e878e7f411f902c547399c9770"
+  },
+  "customers": {
+   "rows": 5,
+   "sha256": "9843deb292b4310604bf39241a93ed79598b9052fd66ade8171c1a38fb478d8c"
+  },
+  "enrolments": {
+   "rows": 0,
+   "sha256": "9e1cd8994431ab02a98e23d1b9c07754d652220bc23d558e0f379067db0b501c"
+  },
+  "invoices": {
+   "rows": 60,
+   "sha256": "f9e58f9abd38cf0e92f0277be130d53eb13fadb0eab35fd16a7b6e8dcd88caaf"
+  },
+  "locations": {
+   "rows": 3,
+   "sha256": "96fc0ff2bb0104a5878fd4438fbe0dda32a6fb59512ae917591f7396d853a387"
+  },
+  "pools": {
+   "rows": 7,
+   "sha256": "befccab8edd463b372151c3f398ad8dbcfde389458bc8ea0dc680b6669149442"
+  },
+  "service_visits": {
+   "rows": 0,
+   "sha256": "3fc8b064dbc5877067070b7bf39eee95b08cf6e21f0d7357d65cb8753ad253c0"
+  },
+  "shifts": {
+   "rows": 4431,
+   "sha256": "329854194b5e3cdae731013de0e719f5e98c34a2fbe264ef67d692f891d8740c"
+  },
+  "staff": {
+   "rows": 24,
+   "sha256": "f6b494c7a7d041dd4c754c9fc861ea79c147bd364c547e09d27ac83baa242597"
+  },
+  "waitlist": {
+   "rows": 0,
+   "sha256": "f41c18127326ef279766fc776dffc3ad95fcf7e19e3f8e0eb56bc9517dd1182d"
+  }
+ }
+}

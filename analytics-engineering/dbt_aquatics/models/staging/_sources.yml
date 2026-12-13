@@ -1,0 +1,23 @@
+version: 2
+
+# One raw schema, loaded by analytics-engineering/aquatics/load.py. Every row carries company_id (the tenant). All of it is generated sample data.
+sources:
+  - name: aquatics
+    schema: "{{ var('aq_raw_schema', 'aq_raw') }}"
+    tables:
+      - name: companies
+      - name: locations
+      - name: customers
+      - name: pools
+      - name: children
+      - name: staff
+      - name: certifications
+      - name: classes
+      - name: class_sessions
+      - name: enrolments
+      - name: attendance
+      - name: waitlist
+      - name: shifts
+      - name: service_visits
+      - name: chemical_readings
+      - name: invoices

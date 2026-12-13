@@ -1,0 +1,115 @@
+version: 2
+
+# Ten marts over the raw aquatics tables. Every one carries company_id (the tenant), which aquatics/tenant_access.py filters the per company views on.
+models:
+  - name: dim_location
+    description: One row per location, shared by the three business lines.
+    columns:
+      - name: location_id
+        data_tests: [unique, not_null]
+
+  - name: dim_customer
+    description: One row per customer. The swim school's parents, the lifeguard staffing clients and the pool service customers are one table, so is_cross_sell finds a customer that buys more than one line.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_id
+
+  - name: fct_enrolments
+    description: One enrolment of one child in one class for one term. No name and no birth year; the child is an id, a level and an age band.
+    columns:
+      - name: enrolment_id
+        data_tests: [unique, not_null]
+      - name: location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_id
+
+  - name: fct_enrolment_retention
+    description: Enrolment, class capacity, waitlist and retention by location, level and term. Retention is empty for the newest term.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [company_id, location_id, level, term_id]
+    columns:
+      - name: children_enrolled
+        data_tests: [not_null]
+
+  - name: fct_guard_coverage_daily
+    description: One staffed pool and day, hours worked against hours required.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [pool_id, shift_date]
+    columns:
+      - name: hours_required
+        data_tests: [not_null]
+      - name: location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_id
+
+  - name: fct_instructor_coverage_daily
+    description: One location and day with classes scheduled, and how many sessions had no instructor.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [location_id, session_date]
+    columns:
+      - name: sessions_scheduled
+        data_tests: [not_null]
+
+  - name: fct_certifications
+    description: One certification with the days left to its expiry, counted from the company's as-of day.
+    columns:
+      - name: certification_id
+        data_tests: [unique, not_null]
+      - name: days_to_expiry
+        data_tests: [not_null]
+      - name: cert_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['expired', 'expires_in_30_days', 'expires_in_31_to_90_days', 'valid']
+
+  - name: fct_revenue_monthly
+    description: Invoiced, paid and open money by business line, location and month. Void invoices are counted apart.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [company_id, line, location_id, month_start]
+    columns:
+      - name: invoiced_cents
+        data_tests: [not_null]
+      - name: line
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['swim_school', 'lifeguard_staffing', 'pool_service']
+
+  - name: fct_service_visits
+    description: One pool service visit with its chemical reading judged against the usual ranges.
+    columns:
+      - name: visit_id
+        data_tests: [unique, not_null]
+      - name: technician_staff_id
+        data_tests: [not_null]
+
+  - name: fct_technician_monthly
+    description: Visits, repeat visits and visits per working day for each technician and month.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [technician_staff_id, month_start]
+    columns:
+      - name: visits
+        data_tests: [not_null]

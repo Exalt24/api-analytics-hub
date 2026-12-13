@@ -1,0 +1,331 @@
+version: 2
+
+# Staging views over the raw aquatics tables. Every key is unique and present, every foreign key points at a row that exists, and every closed list is checked.
+# The tests below are what dbt_aquatics/mutation_check.py breaks one at a time.
+models:
+  - name: stg_aq__companies
+    columns:
+      - name: company_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_aq__locations
+    columns:
+      - name: location_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_aq__customers
+    columns:
+      - name: customer_id
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['family', 'facility', 'residential', 'commercial']
+      - name: location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__locations')
+                field: location_id
+  - name: stg_aq__pools
+    columns:
+      - name: pool_id
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__locations')
+                field: location_id
+      - name: customer_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__customers')
+                field: customer_id
+      - name: line
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['swim_school', 'lifeguard_staffing', 'pool_service']
+      - name: pool_kind
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['school', 'facility', 'residential', 'commercial']
+  - name: stg_aq__children
+    columns:
+      - name: child_id
+        data_tests:
+          - unique
+          - not_null
+      - name: level
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['water_babies', 'tadpole', 'minnow', 'fish', 'stroke', 'advanced']
+      - name: parent_customer_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__customers')
+                field: customer_id
+  - name: stg_aq__staff
+    columns:
+      - name: staff_id
+        data_tests:
+          - unique
+          - not_null
+      - name: staff_role
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['guard', 'instructor', 'technician']
+      - name: home_location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__locations')
+                field: location_id
+  - name: stg_aq__certifications
+    columns:
+      - name: certification_id
+        data_tests:
+          - unique
+          - not_null
+      - name: staff_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__staff')
+                field: staff_id
+      - name: cert_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['lifeguard', 'cpr_aed', 'wsi', 'cpo']
+  - name: stg_aq__classes
+    columns:
+      - name: class_id
+        data_tests:
+          - unique
+          - not_null
+      - name: location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__locations')
+                field: location_id
+      - name: pool_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__pools')
+                field: pool_id
+      - name: level
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['water_babies', 'tadpole', 'minnow', 'fish', 'stroke', 'advanced']
+      - name: instructor_staff_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__staff')
+                field: staff_id
+  - name: stg_aq__class_sessions
+    columns:
+      - name: session_id
+        data_tests:
+          - unique
+          - not_null
+      - name: class_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__classes')
+                field: class_id
+      - name: instructor_staff_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__staff')
+                field: staff_id
+      - name: session_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['held', 'cancelled_weather', 'cancelled_no_instructor']
+  - name: stg_aq__enrolments
+    columns:
+      - name: enrolment_id
+        data_tests:
+          - unique
+          - not_null
+      - name: child_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_aq__children')
+                field: child_id
+      - name: class_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__classes')
+                field: class_id
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['active', 'completed', 'dropped']
+  - name: stg_aq__attendance
+    columns:
+      - name: attendance_id
+        data_tests:
+          - unique
+          - not_null
+      - name: enrolment_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_aq__enrolments')
+                field: enrolment_id
+      - name: session_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__class_sessions')
+                field: session_id
+      - name: attendance_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['present', 'absent', 'cancelled_by_family', 'school_cancelled']
+  - name: stg_aq__waitlist
+    columns:
+      - name: waitlist_id
+        data_tests:
+          - unique
+          - not_null
+      - name: child_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__children')
+                field: child_id
+      - name: class_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__classes')
+                field: class_id
+      - name: waitlist_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['waiting', 'offered', 'expired']
+  - name: stg_aq__shifts
+    columns:
+      - name: shift_id
+        data_tests:
+          - unique
+          - not_null
+      - name: pool_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_aq__pools')
+                field: pool_id
+      - name: staff_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__staff')
+                field: staff_id
+      - name: shift_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['worked', 'no_show', 'unfilled']
+  - name: stg_aq__service_visits
+    columns:
+      - name: visit_id
+        data_tests:
+          - unique
+          - not_null
+      - name: pool_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__pools')
+                field: pool_id
+      - name: customer_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__customers')
+                field: customer_id
+      - name: technician_staff_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__staff')
+                field: staff_id
+      - name: visit_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['scheduled', 'repeat', 'emergency']
+  - name: stg_aq__chemical_readings
+    columns:
+      - name: reading_id
+        data_tests:
+          - unique
+          - not_null
+      - name: visit_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_aq__service_visits')
+                field: visit_id
+  - name: stg_aq__invoices
+    columns:
+      - name: invoice_id
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_aq__customers')
+                field: customer_id
+      - name: line
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['swim_school', 'lifeguard_staffing', 'pool_service']
+      - name: location_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_aq__locations')
+                field: location_id
+      - name: invoice_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['paid', 'open', 'void']
