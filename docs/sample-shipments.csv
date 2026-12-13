@@ -1,0 +1,13 @@
+order_ref,tracking,carrier,status,shipped_on,last_event_on,delivered_on,promised_days
+#1001,YT0001,YunExpress,Delivered,2026-11-20,2026-12-04,2026-12-04,15
+#1002,YT0002,YunExpress,Delivered,2026-11-22,2026-12-09,2026-12-09,15
+#1003,YT0003,YunExpress,InTransit,2026-12-01,2026-12-12,,15
+#1004,YT0004,YunExpress,InTransit,2026-11-24,2026-12-05,,15
+#1005,CP0005,China Post,Delivered,2026-11-10,2026-12-02,2026-12-02,20
+#1006,CP0006,China Post,NotFound,2026-12-03,,,20
+#1007,CP0007,China Post,Exception,2026-11-28,2026-12-10,,20
+#1008,CP0008,China Post,InTransit,2026-11-15,2026-12-11,,20
+#1009,DH0009,DHL eCommerce,Delivered,2026-12-01,2026-12-07,2026-12-07,10
+#1010,DH0010,DHL eCommerce,Delivered,2026-12-02,2026-12-09,2026-12-09,10
+#1011,DH0011,DHL eCommerce,OutForDelivery,2026-12-09,2026-12-13,,10
+#1012,DH0012,DHL eCommerce,DeliveryFailure,2026-12-06,2026-12-12,,10

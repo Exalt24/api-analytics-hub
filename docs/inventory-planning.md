@@ -107,6 +107,29 @@ An open order whose expected date is before the plan date, with something still 
 
 `GET /api/inventory/orders` (`?status=open`), `POST /api/inventory/orders`, `GET /api/inventory/orders/{id}`, `POST .../status`, `POST .../expected`, `POST .../receipts`, `POST /api/inventory/late-check` and `GET /api/inventory/workbook`. Every role reads; an operator or admin writes. The tenant comes from the key, never from a body, and an order of another tenant answers the same 404 as one that is not there. A refusal of the rules is a 409, a bad quantity a 422.
 
+## Shipment report: what to chase and how each carrier performs
+
+The purchase order tracking above watches what a supplier owes the shop. This is the other end, the parcels already on their way to customers. `app/inventory/shipments.py` is a set of pure rules over a list of shipments (one tracking number each), and `scripts/shipment_report.py` prints them from a CSV:
+
+```
+python scripts/shipment_report.py docs/sample-shipments.csv --as-of 2026-12-13 [--stuck-days 5] [--missing-days 7] [--late-days 14]
+```
+
+The columns are `order_ref, tracking, carrier, status, shipped_on` and optionally `last_event_on, delivered_on, promised_days`. The status words are 17TRACK's, the same ones `app/orchestration/track17.py` reads and `ship_flow.py` acts on. An open shipment (not delivered) gets the first finding that applies:
+
+| Finding | When |
+|---|---|
+| problem | the carrier reports Exception or DeliveryFailure |
+| missing | the status is NotFound and the shipment is at least `missing_days` old (the carrier never scanned it) |
+| stuck | no tracking event for `stuck_days` or more; a shipment with no event at all counts from its ship date |
+| late | older than its own promised days (else `late_days`) and still moving |
+
+Carrier figures use delivered shipments only (delivered minus shipped): the median, the 90th percentile by nearest rank and the share that arrived after the promise. Open shipments already past their promise are printed beside them, so a carrier that loses parcels does not look fast because only its good parcels ever arrived. The recorded run on an invented file of twelve shipments is [here](test-runs/2026-12-13-shipment-report.txt).
+
+A row that cannot be read (a bad date, a Delivered status with no delivery date, a delivery before the ship date, a ship date after the report date) stops the run with its row number: a dropped row is a shipment nobody chases. The tests are hand worked cases for every boundary and a property over 300 seeded random worlds (the answer does not depend on input order, a delivered shipment is never raised, a carrier problem always is); 13 of 13 deliberate breakages (each boundary, the promise, the ordering, the percentile, the late share, the three row checks) turned them red, and one that stayed alive on the first pass (the order's own promise was never told apart from the default) got a test.
+
+Limits: the file is the input. Nothing here reads a carrier or 17TRACK, the hub does not yet store its status pushes in a table this report reads, and the sample is invented orders on made-up carrier data, not a shop's shipments. There is no per-lane or per-destination split, no cost of a delay, and `Expired` and `Undelivered` style statuses are not special cased (a quiet one is caught as stuck).
+
 ## The plan workbook
 
 `GET /api/inventory/workbook`, the page's "Download workbook" button and `workbook --out plan.xlsx` write the stored plan as an Excel file whose figures are live formulas, so a planner can change an assumption and watch the plan move without the hub. The existing CSV, Excel and Google Sheets paste exports of the purchase order drafts are unchanged and hold values only.

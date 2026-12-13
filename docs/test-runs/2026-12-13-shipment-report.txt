@@ -1,0 +1,17 @@
+Shipment report run, 2026-12-13, on docs/sample-shipments.csv (twelve invented shipments; carriers and tracking numbers are made up).
+Command: python scripts/shipment_report.py docs/sample-shipments.csv --as-of 2026-12-13
+Tests: tests/test_shipment_report.py, 24 passed; 13 of 13 deliberate breakages turned them red.
+
+Shipments as of 2026-12-13: 12 in the file, 7 open, 5 to chase.
+
+TO CHASE
+  problem  #1007      China Post     CP0007           the carrier reports Exception
+  problem  #1012      DHL eCommerce  DH0012           the carrier reports DeliveryFailure
+  missing  #1006      China Post     CP0006           the carrier has no record of it 10 days after it shipped
+  stuck    #1004      YunExpress     YT0004           no tracking event for 8 days
+  late     #1008      China Post     CP0008           28 days since it shipped against a promise of 20
+
+CARRIERS (delivered shipments only; transit days are delivered minus shipped)
+  China Post     delivered 1, median 22 days, 90th percentile 22 days, 100% after the promise, 1 open past the promise
+  DHL eCommerce  delivered 2, median 6.5 days, 90th percentile 7 days, 0% after the promise, 0 open past the promise
+  YunExpress     delivered 2, median 15.5 days, 90th percentile 17 days, 50% after the promise, 1 open past the promise
