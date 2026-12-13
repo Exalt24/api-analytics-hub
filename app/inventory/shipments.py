@@ -11,6 +11,10 @@ or a tracking export can feed this report. Open means not delivered. An open shi
 A delivered shipment is never a finding. Carrier performance is read from delivered shipments only (transit days = delivered minus shipped): the median, the 90th percentile by nearest
 rank, and the share that arrived after its promise. Open shipments that are already past their promise are counted beside it, so a carrier that loses parcels does not look fast
 because only its good ones ever arrived.
+
+Shipping spend: a row may carry `shipping_cost` and `currency`. Money is an integer in minor units (4.20 USD is 420), a figure with more digits than the currency has is refused rather
+than rounded, one file never adds two currencies, and a shipment with no cost is left out of the average, never counted as zero. Per carrier the report prints the total and the average
+per costed shipment (rounded half up); the open shipments count too, because the money is spent when the parcel ships.
 """
 from __future__ import annotations
 
@@ -35,6 +39,12 @@ class Shipment:
     last_event_on: date | None = None
     delivered_on: date | None = None
     promised_days: int | None = None
+    shipping_cost_minor: int | None = None   # what the shop paid to ship it, in minor units (cents), with the currency beside it
+    currency: str | None = None
+
+
+#: Digits after the point for each currency the file may use. Any other currency is refused rather than guessed.
+EXPONENT = {"USD": 2, "EUR": 2, "GBP": 2, "AUD": 2, "CAD": 2, "SGD": 2, "PHP": 2, "CNY": 2, "JPY": 0, "KRW": 0}
 
 
 @dataclass(frozen=True)
@@ -61,6 +71,10 @@ class CarrierStats:
     p90_days: int | None
     late_share: float | None
     open_past_promise: int
+    costed: int = 0                      # shipments of this carrier that carry a shipping cost (open ones included: the money is spent when it ships)
+    cost_total_minor: int = 0
+    cost_avg_minor: int | None = None    # per costed shipment, rounded half up
+    currency: str | None = None
 
 
 def promise_of(shipment: Shipment, params: Params) -> int:
@@ -114,16 +128,47 @@ def carrier_stats(shipments: list[Shipment], as_of: date, params: Params = Param
         days = [(s.delivered_on - s.shipped_on).days for s in delivered]
         late = [s for s in delivered if (s.delivered_on - s.shipped_on).days > promise_of(s, params)]
         past = [s for s in mine if is_open(s) and (as_of - s.shipped_on).days > promise_of(s, params)]
+        costs = [s.shipping_cost_minor for s in mine if s.shipping_cost_minor is not None]
+        currencies = {s.currency for s in mine if s.shipping_cost_minor is not None}
+        if len(currencies) > 1:
+            raise ValueError("carrier %s has shipping costs in more than one currency: %s" % (carrier, ", ".join(sorted(currencies))))
         out.append(CarrierStats(
             carrier=carrier, delivered=len(days),
             median_days=statistics.median(days) if days else None,
             p90_days=percentile_nearest_rank(days, 90) if days else None,
             late_share=(len(late) / len(days)) if days else None,
-            open_past_promise=len(past)))
+            open_past_promise=len(past),
+            costed=len(costs), cost_total_minor=sum(costs),
+            cost_avg_minor=((2 * sum(costs) + len(costs)) // (2 * len(costs))) if costs else None,
+            currency=next(iter(currencies)) if currencies else None))
     return out
 
 
-COLUMNS = ("order_ref", "tracking", "carrier", "status", "shipped_on", "last_event_on", "delivered_on", "promised_days")
+COLUMNS = ("order_ref", "tracking", "carrier", "status", "shipped_on", "last_event_on", "delivered_on", "promised_days", "shipping_cost", "currency")
+
+
+def money_minor(text: str, currency: str) -> int:
+    """'4.20' in USD is 420; a currency without cents takes whole units; a figure with more digits than the currency has is refused, never rounded."""
+    if currency not in EXPONENT:
+        raise ValueError("currency %r is not one of %s" % (currency, ", ".join(sorted(EXPONENT))))
+    from decimal import Decimal, InvalidOperation
+    try:
+        value = Decimal(text.strip())
+    except InvalidOperation as exc:
+        raise ValueError("shipping_cost is not a number: %r" % text) from exc
+    if not value.is_finite() or value < 0:
+        raise ValueError("shipping_cost must be zero or more: %r" % text)
+    scaled = value * (10 ** EXPONENT[currency])
+    if scaled != scaled.to_integral_value():
+        raise ValueError("shipping_cost %r has more digits than %s allows" % (text, currency))
+    return int(scaled)
+
+
+def format_money(minor: int, currency: str) -> str:
+    exp = EXPONENT[currency]
+    if exp == 0:
+        return "%d %s" % (minor, currency)
+    return "%d.%0*d %s" % (minor // 10 ** exp, exp, minor % 10 ** exp, currency)
 
 
 def _day(text: str, name: str) -> date | None:
@@ -167,11 +212,22 @@ def parse_csv(text: str, as_of: date) -> list[Shipment]:
             for name, value in (("order_ref", row.get("order_ref")), ("tracking", row.get("tracking")), ("carrier", row.get("carrier")), ("status", status)):
                 if not (value or "").strip():
                     raise ValueError("%s is empty" % name)
-            out.append(Shipment(row["order_ref"].strip(), row["tracking"].strip(), row["carrier"].strip(), status, shipped, last, delivered, promised))
+            cost_text = (row.get("shipping_cost") or "").strip()
+            currency = (row.get("currency") or "").strip().upper()
+            cost = None
+            if cost_text:
+                if not currency:
+                    raise ValueError("shipping_cost has no currency beside it")
+                cost = money_minor(cost_text, currency)
+            out.append(Shipment(row["order_ref"].strip(), row["tracking"].strip(), row["carrier"].strip(), status, shipped, last, delivered, promised,
+                                cost, currency if cost is not None else None))
         except ValueError as exc:
             problems.append("row %d: %s" % (number, exc))
     if problems:
         raise ValueError("; ".join(problems))
+    currencies = {s.currency for s in out if s.currency}
+    if len(currencies) > 1:
+        raise ValueError("the file prices shipping in more than one currency (%s); split it so no total adds two currencies" % ", ".join(sorted(currencies)))
     return out
 
 
@@ -185,10 +241,18 @@ def render(shipments: list[Shipment], as_of: date, params: Params = Params()) ->
     else:
         lines.append("TO CHASE: nothing")
     lines += ["", "CARRIERS (delivered shipments only; transit days are delivered minus shipped)"]
-    for c in carrier_stats(shipments, as_of, params):
+    stats = carrier_stats(shipments, as_of, params)
+    for c in stats:
         if c.delivered:
             lines.append("  %-14s delivered %d, median %s days, 90th percentile %d days, %d%% after the promise, %d open past the promise" % (
                 c.carrier, c.delivered, ("%g" % c.median_days), c.p90_days, round(100 * (c.late_share or 0)), c.open_past_promise))
         else:
             lines.append("  %-14s nothing delivered yet, %d open past the promise" % (c.carrier, c.open_past_promise))
+    if any(c.costed for c in stats):
+        lines += ["", "SHIPPING SPEND (every shipment that carries a cost, open ones included; average is per shipment)"]
+        for c in stats:
+            if c.costed:
+                lines.append("  %-14s %d shipments, %s in all, %s each on average" % (c.carrier, c.costed, format_money(c.cost_total_minor, c.currency), format_money(c.cost_avg_minor, c.currency)))
+            else:
+                lines.append("  %-14s no cost recorded" % c.carrier)
     return "\n".join(lines) + "\n"

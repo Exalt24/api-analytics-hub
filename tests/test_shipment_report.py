@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import random
 import sys
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -18,7 +19,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.inventory.shipments import Params, Shipment, carrier_stats, classify, findings, parse_csv, percentile_nearest_rank, render  # noqa: E402
+from app.inventory.shipments import (  # noqa: E402
+    Params, Shipment, carrier_stats, classify, findings, format_money, money_minor, parse_csv, percentile_nearest_rank, render)
 
 AS_OF = date(2026, 12, 13)
 
@@ -147,6 +149,49 @@ def test_the_sample_file_gives_the_reported_findings():
     text = render(rows, AS_OF)
     assert "12 in the file, 7 open, 5 to chase" in text
     assert "China Post" in text and "YunExpress" in text and "50% after the promise" in text
+
+
+def test_money_is_parsed_to_whole_minor_units_and_never_rounded():
+    assert money_minor("4.20", "USD") == 420
+    assert money_minor("4.2", "USD") == 420
+    assert money_minor("0", "USD") == 0
+    assert money_minor("380", "JPY") == 380
+    assert money_minor("19.99", "USD") == 1999    # a float would carry 19.989999999999998
+    for bad, cur in [("4.205", "USD"), ("4.5", "JPY"), ("-1", "USD"), ("abc", "USD"), ("NaN", "USD"), ("Infinity", "USD"), ("1", "ZZZ")]:
+        with pytest.raises(ValueError):
+            money_minor(bad, cur)
+    assert format_money(420, "USD") == "4.20 USD" and format_money(5, "USD") == "0.05 USD" and format_money(380, "JPY") == "380 JPY"
+
+
+def test_carrier_spend_totals_in_minor_units_and_averages_half_up():
+    rows = [
+        replace(ship(carrier="A", ref="#1", tracking="T1"), shipping_cost_minor=420, currency="USD"),
+        replace(ship(carrier="A", ref="#2", tracking="T2", status="Delivered", delivered=date(2026, 12, 10)), shipping_cost_minor=435, currency="USD"),
+        replace(ship(carrier="A", ref="#3", tracking="T3"), shipping_cost_minor=None, currency=None),
+        replace(ship(carrier="B", ref="#4", tracking="T4"), shipping_cost_minor=101, currency="USD"),
+        replace(ship(carrier="B", ref="#5", tracking="T5"), shipping_cost_minor=100, currency="USD"),
+        ship(carrier="C", ref="#6", tracking="T6"),
+    ]
+    a, b, c = carrier_stats(rows, AS_OF)
+    assert (a.costed, a.cost_total_minor, a.cost_avg_minor, a.currency) == (2, 855, 428, "USD")    # 427.5 rounds up to 428; the uncosted shipment is not a zero
+    assert (b.costed, b.cost_total_minor, b.cost_avg_minor) == (2, 201, 101)                       # 100.5 rounds up to 101
+    assert (c.costed, c.cost_total_minor, c.cost_avg_minor, c.currency) == (0, 0, None, None)
+
+
+def test_a_cost_needs_its_currency_and_one_file_never_mixes_two():
+    with pytest.raises(ValueError, match="no currency beside it"):
+        parse_csv(CSV.strip() + ",shipping_cost,currency\n#1,T1,DHL,InTransit,2026-12-01,,,,4.20,\n", AS_OF)
+    with pytest.raises(ValueError, match="more than one currency"):
+        parse_csv(CSV.strip() + ",shipping_cost,currency\n#1,T1,DHL,InTransit,2026-12-01,,,,4.20,USD\n#2,T2,DHL,InTransit,2026-12-01,,,,380,JPY\n", AS_OF)
+    rows = parse_csv(CSV.strip() + ",shipping_cost,currency\n#1,T1,DHL,InTransit,2026-12-01,,,,4.20,usd\n#2,T2,DHL,InTransit,2026-12-01,,,,,\n", AS_OF)
+    assert (rows[0].shipping_cost_minor, rows[0].currency) == (420, "USD") and (rows[1].shipping_cost_minor, rows[1].currency) == (None, None)
+
+
+def test_the_sample_file_spend_matches_a_hand_sum():
+    rows = parse_csv((Path(__file__).resolve().parents[1] / "docs" / "sample-shipments.csv").read_text(encoding="utf-8"), AS_OF)
+    by = {c.carrier: c for c in carrier_stats(rows, AS_OF)}
+    assert (by["YunExpress"].cost_total_minor, by["China Post"].cost_total_minor, by["DHL eCommerce"].cost_total_minor) == (1735, 865, 2735)
+    assert "YunExpress     4 shipments, 17.35 USD in all, 4.34 USD each on average" in render(rows, AS_OF)
 
 
 def test_the_answer_does_not_depend_on_the_input_order():

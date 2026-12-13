@@ -115,7 +115,7 @@ The purchase order tracking above watches what a supplier owes the shop. This is
 python scripts/shipment_report.py docs/sample-shipments.csv --as-of 2026-12-13 [--stuck-days 5] [--missing-days 7] [--late-days 14]
 ```
 
-The columns are `order_ref, tracking, carrier, status, shipped_on` and optionally `last_event_on, delivered_on, promised_days`. The status words are 17TRACK's, the same ones `app/orchestration/track17.py` reads and `ship_flow.py` acts on. An open shipment (not delivered) gets the first finding that applies:
+The columns are `order_ref, tracking, carrier, status, shipped_on` and optionally `last_event_on, delivered_on, promised_days, shipping_cost, currency`. The status words are 17TRACK's, the same ones `app/orchestration/track17.py` reads and `ship_flow.py` acts on. An open shipment (not delivered) gets the first finding that applies:
 
 | Finding | When |
 |---|---|
@@ -126,9 +126,11 @@ The columns are `order_ref, tracking, carrier, status, shipped_on` and optionall
 
 Carrier figures use delivered shipments only (delivered minus shipped): the median, the 90th percentile by nearest rank and the share that arrived after the promise. Open shipments already past their promise are printed beside them, so a carrier that loses parcels does not look fast because only its good parcels ever arrived. The recorded run on an invented file of twelve shipments is [here](test-runs/2026-12-13-shipment-report.txt).
 
-A row that cannot be read (a bad date, a Delivered status with no delivery date, a delivery before the ship date, a ship date after the report date) stops the run with its row number: a dropped row is a shipment nobody chases. The tests are hand worked cases for every boundary and a property over 300 seeded random worlds (the answer does not depend on input order, a delivered shipment is never raised, a carrier problem always is); 13 of 13 deliberate breakages (each boundary, the promise, the ordering, the percentile, the late share, the three row checks) turned them red, and one that stayed alive on the first pass (the order's own promise was never told apart from the default) got a test.
+Shipping spend is a third block: per carrier, the total and the average per costed shipment. Money is an integer in minor units, so 4.20 USD is 420; a figure with more digits than its currency has is refused rather than rounded, a cost with no currency is refused, a file that mixes two currencies is refused (no total ever adds two), and a shipment with no cost is left out of the average and never counted as zero. Open shipments count, because the money is spent when the parcel ships. The average is rounded half up.
 
-Limits: the file is the input. Nothing here reads a carrier or 17TRACK, the hub does not yet store its status pushes in a table this report reads, and the sample is invented orders on made-up carrier data, not a shop's shipments. There is no per-lane or per-destination split, no cost of a delay, and `Expired` and `Undelivered` style statuses are not special cased (a quiet one is caught as stuck).
+A row that cannot be read (a bad date, a Delivered status with no delivery date, a delivery before the ship date, a ship date after the report date) stops the run with its row number: a dropped row is a shipment nobody chases. The tests are hand worked cases for every boundary and a property over 300 seeded random worlds (the answer does not depend on input order, a delivered shipment is never raised, a carrier problem always is); 22 of 22 deliberate breakages (each boundary, the promise, the ordering, the percentile, the late share, the row checks, and the money rules: minor units, half up average, no extra digits, no negative, one currency, none counted as zero) turned them red, and one that stayed alive on the first pass (the order's own promise was never told apart from the default) got a test.
+
+Limits: the file is the input. Nothing here reads a carrier or 17TRACK, the hub does not yet store its status pushes in a table this report reads, and the sample is invented orders on made-up carrier data, not a shop's shipments. There is no per-lane or per-destination split, no landed cost (duty and freight on the inbound side are still not modelled), no cost of a delay, and `Expired` and `Undelivered` style statuses are not special cased (a quiet one is caught as stuck).
 
 ## The plan workbook
 

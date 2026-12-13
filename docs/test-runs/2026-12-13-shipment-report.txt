@@ -1,6 +1,6 @@
-Shipment report run, 2026-12-13, on docs/sample-shipments.csv (twelve invented shipments; carriers and tracking numbers are made up).
+Shipment report run, 2026-12-13, on docs/sample-shipments.csv (twelve invented shipments; carriers, tracking numbers and costs are made up).
 Command: python scripts/shipment_report.py docs/sample-shipments.csv --as-of 2026-12-13
-Tests: tests/test_shipment_report.py, 24 passed; 13 of 13 deliberate breakages turned them red.
+Tests: tests/test_shipment_report.py, 28 passed; 22 of 22 deliberate breakages turned them red.
 
 Shipments as of 2026-12-13: 12 in the file, 7 open, 5 to chase.
 
@@ -15,3 +15,8 @@ CARRIERS (delivered shipments only; transit days are delivered minus shipped)
   China Post     delivered 1, median 22 days, 90th percentile 22 days, 100% after the promise, 1 open past the promise
   DHL eCommerce  delivered 2, median 6.5 days, 90th percentile 7 days, 0% after the promise, 0 open past the promise
   YunExpress     delivered 2, median 15.5 days, 90th percentile 17 days, 50% after the promise, 1 open past the promise
+
+SHIPPING SPEND (every shipment that carries a cost, open ones included; average is per shipment)
+  China Post     4 shipments, 8.65 USD in all, 2.16 USD each on average
+  DHL eCommerce  4 shipments, 27.35 USD in all, 6.84 USD each on average
+  YunExpress     4 shipments, 17.35 USD in all, 4.34 USD each on average
