@@ -74,8 +74,10 @@ class FakeShopifyAdmin(FakeHTTP):
         customer["orders"].insert(0, o)  # newest first, as `sortKey: CREATED_AT, reverse: true` returns them
         return o
 
-    def add_dispute(self, order: dict[str, Any] | None, *, type: str = "CHARGEBACK", status: str = "NEEDS_RESPONSE", amount: str = "50.00", finalized: str | None = None) -> dict[str, Any]:
-        d = {"id": self._id("ShopifyPaymentsDispute"), "order_id": order["id"] if order else None, "type": type, "status": status, "amount": amount, "finalizedOn": finalized}
+    def add_dispute(self, order: dict[str, Any] | None, *, type: str = "CHARGEBACK", status: str = "NEEDS_RESPONSE", amount: str = "50.00", finalized: str | None = None,
+                    reason: str = "FRAUDULENT", evidence_due_by: str | None = "2026-12-05T00:00:00Z") -> dict[str, Any]:
+        d = {"id": self._id("ShopifyPaymentsDispute"), "order_id": order["id"] if order else None, "type": type, "status": status, "amount": amount, "finalizedOn": finalized,
+             "reason": reason, "evidenceDueBy": evidence_due_by}
         self.disputes.append(d)
         return d
 
@@ -147,5 +149,5 @@ class FakeShopifyAdmin(FakeHTTP):
                      "totalRefundedSet": {"shopMoney": self._money(o["refunded"])}, "risk": {"recommendation": o["recommendation"]}} for o in orders[:50]]}}
 
     def _dispute(self, d: dict[str, Any]) -> dict[str, Any]:
-        return {"id": d["id"], "status": d["status"], "type": d["type"], "initiatedAt": "2026-11-20T00:00:00Z", "evidenceDueBy": "2026-12-05T00:00:00Z", "finalizedOn": d["finalizedOn"],
-                "amount": self._money(d["amount"]), "reasonDetails": {"reason": "FRAUDULENT", "networkReasonCode": "10.4"}, "order": {"id": d["order_id"]} if d["order_id"] else None}
+        return {"id": d["id"], "status": d["status"], "type": d["type"], "initiatedAt": "2026-11-20T00:00:00Z", "evidenceDueBy": d.get("evidenceDueBy"), "finalizedOn": d["finalizedOn"],
+                "amount": self._money(d["amount"]), "reasonDetails": {"reason": d.get("reason", "FRAUDULENT"), "networkReasonCode": "10.4"}, "order": {"id": d["order_id"]} if d["order_id"] else None}

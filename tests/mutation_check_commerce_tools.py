@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 O = ROOT / "app" / "orchestration"
 HTTP, KL, CU, T17, META, FLOW = O / "http.py", O / "klaviyo.py", O / "clickup.py", O / "track17.py", O / "meta_ads_write.py", O / "ship_flow.py"
 PC, AR, SR, DB, GD = O / "meta_page_comments.py", O / "meta_ad_rank.py", O / "shopify_risk.py", O / "dropbox.py", O / "google_docs.py"
+DD, DDT = O / "dispute_desk.py", "tests/test_dispute_desk.py"
 KLT, CUT, T17T, METAT, FLOWT = ("tests/test_klaviyo_client.py", "tests/test_clickup_client.py", "tests/test_track17_client.py", "tests/test_meta_ads_write.py", "tests/test_ship_flow.py")
 PCT, ART, SRT, DBT, GDT = ("tests/test_meta_page_comments.py", "tests/test_meta_ad_rank.py", "tests/test_shopify_risk.py", "tests/test_dropbox_client.py", "tests/test_google_docs.py")
 BASELINE_TIMEOUT_SECONDS = 400
@@ -297,6 +298,23 @@ MUTATIONS = [
     ("docs: a block may hold a newline", GD, 'if "\\n" in text or "\\r" in text or "\\x0b" in text:', "if False:", [GDT], ["empty_or_holds_a_newline"], "one block would become two paragraphs and break every range"),
     ("docs: a heading level of 9 is sent", GD, "if not 1 <= block.level <= 6:", "if False:", [GDT], ["heading_level_outside"], "the vendor would refuse the batch"),
     ("docs: a document with no title is created", GD, "if not title.strip():", "if False:", [GDT], ["create_needs_a_title"], "an untitled document would be made"),
+    # -- the dispute desk
+    ("desk: a dispute under review is queued", DD, "if d.status.upper() != NEEDS_RESPONSE:", "if False:", [DDT], ["only_disputes_that_need_a_response", "random_worlds"], "evidence would be asked for on a dispute that needs none"),
+    ("desk: a late deadline is not overdue", DD, "bucket = OVERDUE if seconds < 0 else", "bucket = OVERDUE if seconds < -3600 else", [DDT], ["each_edge_of_the_hours", "only_disputes_that_need_a_response"], "a dispute an hour late would still read as due soon"),
+    ("desk: the soon window includes its limit", DD, "DUE_SOON if hours < soon_hours else ON_TRACK", "DUE_SOON if hours <= soon_hours else ON_TRACK", [DDT], ["each_edge_of_the_hours", "random_worlds"], "a dispute 72 hours away would be flagged early"),
+    ("desk: hours round up instead of down", DD, "hours = int(seconds // 3600)", "hours = -int(-seconds // 3600)", [DDT], ["each_edge_of_the_hours", "only_disputes_that_need_a_response"], "59 minutes left would read as one whole hour"),
+    ("desk: an unreadable deadline goes last", DD, "_BUCKET_RANK = {BAD_DEADLINE: 0,", "_BUCKET_RANK = {BAD_DEADLINE: 9,", [DDT], ["only_disputes_that_need_a_response", "random_worlds"], "a deadline that does not parse could hide an urgent dispute"),
+    ("desk: a naive clock is accepted", DD, "if now.tzinfo is None:\n        raise ValueError", "if False:\n        raise ValueError", [DDT], ["naive_clock"], "a deadline would be read against a clock in another zone"),
+    ("desk: a date with no offset is refused", DD, "return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)", "return moment", [DDT], ["no_offset_is_read_as_utc", "random_worlds"], "comparing a naive and an aware moment would crash the queue"),
+    ("desk: a bank side claim is ready", DD, "bool(lst.keys) and not missing", "not missing", [DDT], ["empty_list_is_never_ready"], "a claim with nothing of ours to send would read as a finished packet"),
+    ("desk: an unknown reason is called known", DD, "return Checklist(name or \"UNSPECIFIED\", False, _GENERAL, True)", "return Checklist(name or \"UNSPECIFIED\", True, _GENERAL, True)", [DDT], ["unknown_or_missing_reason"], "a new Shopify reason would pass as one we planned for"),
+    ("desk: a fraud claim does not ask for the AVS and CVV check", DD, '"FRAUDULENT": ("order_confirmation", "avs_cvv", "customer_ip",', '"FRAUDULENT": ("order_confirmation", "customer_ip",', [DDT], ["packet_splits", "never_loses_or_repeats", "every_documented_reason"], "the strongest piece of evidence against a fraud claim would be left off the list"),
+    ("desk: the AVS check needs only one of the two", DD, "return bool(self.avs_result) and bool(self.cvv_result)", "return bool(self.avs_result) or bool(self.cvv_result)", [DDT], ["packet_splits"], "half a card check would count as the whole"),
+    ("desk: an accepted dispute is not a loss", DD, "CONCEDED = frozenset({LOST, ACCEPTED})", "CONCEDED = frozenset({LOST})", [DDT], ["stats_count_exactly", "random_worlds"], "a dispute the merchant gave up would be left out of the win rate"),
+    ("desk: the win rate rounds up", DD, "(by_status.get(WON, 0) * 100) // decided if decided else None", "-(-(by_status.get(WON, 0) * 100) // decided) if decided else None", [DDT], ["win_rate_rounds_down", "random_worlds"], "33.3 percent would be reported as 34"),
+    ("desk: money is pooled across currencies", DD, "bucket[d.currency] = bucket.get(d.currency, 0) + d.amount", 'bucket["ANY"] = bucket.get("ANY", 0) + d.amount', [DDT], ["never_mix_currencies", "random_worlds"], "euros and dollars would be added into one figure"),
+    ("desk: a tie in the root causes is not broken by name", DD, "key=lambda kv: (-kv[1], kv[0])", "key=lambda kv: -kv[1]", [DDT], ["tie_in_the_root_causes"], "two reasons with the same count could swap places between runs"),
+    ("desk: a status the page does not list is counted as handled", DD, "[d for d in items if d.status.upper() not in KNOWN_STATUSES]", "[]", [DDT], ["random_worlds", "returns_a_status_it_does_not_know"], "a new Shopify status would vanish from the desk"),
 ]
 
 
