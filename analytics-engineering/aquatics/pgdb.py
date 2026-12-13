@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import os
+import time
 
 try:  # the dbt virtualenv
     import psycopg2 as _pg
@@ -20,9 +21,17 @@ DEFAULT_DSN = os.environ.get("AE_PG_DSN", "postgresql://ae:ae@127.0.0.1:5441/war
 
 
 def connect(dsn: str | None = None, *, autocommit: bool = True):
-    conn = _pg.connect(dsn or DEFAULT_DSN, connect_timeout=5)
-    conn.autocommit = autocommit
-    return conn
+    # A busy Windows machine can run out of local ports for a moment (every closed connection waits in TIME_WAIT), so a refused connect is tried again a few times.
+    last: Exception | None = None
+    for attempt in range(6):
+        try:
+            conn = _pg.connect(dsn or DEFAULT_DSN, connect_timeout=5)
+            conn.autocommit = autocommit
+            return conn
+        except _pg.OperationalError as exc:
+            last = exc
+            time.sleep(0.5 * (attempt + 1))
+    raise last  # type: ignore[misc]
 
 
 def quote_ident(name: str) -> str:

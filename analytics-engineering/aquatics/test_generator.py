@@ -229,3 +229,12 @@ def test_the_sample_holds_what_a_director_would_ask_about(worlds):
     assert {"scheduled", "repeat", "emergency"} == set(col(rows, "service_visits", "visit_type"))
     assert {"paid", "open", "void"} == set(col(rows, "invoices", "invoice_status"))
 
+
+
+def test_the_names_of_a_schema_and_a_role_are_built_only_from_a_valid_company_id():
+    import tenant_access
+
+    assert tenant_access.names("harbor") == ("aq_t_harbor", "aq_t_harbor_reader")
+    for bad in ("Harbor", "x; drop schema public", 'a"b', "", "9lives", "a" * 40):
+        with pytest.raises(ValueError):
+            tenant_access.names(bad)

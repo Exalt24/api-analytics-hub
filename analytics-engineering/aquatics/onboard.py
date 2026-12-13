@@ -25,8 +25,8 @@ import load  # noqa: E402
 import pgdb  # noqa: E402
 import tenant_access  # noqa: E402
 
-DBT_DIR = HERE.parent / "dbt"
-PROJECT = HERE.parent / "dbt_aquatics"
+DBT_DIR = Path(os.environ.get("AQ_DBT_DIR", HERE.parent / "dbt"))  # the two overrides are for mutation_check.py, which runs a copy of this folder
+PROJECT =Path(os.environ.get("AQ_DBT_PROJECT", HERE.parent / "dbt_aquatics"))
 DBT = DBT_DIR / ".venv" / ("Scripts/dbt.exe" if os.name == "nt" else "bin/dbt")
 
 
@@ -50,7 +50,7 @@ def run_dbt(dsn: str | None = None) -> dict[str, int]:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     bad = [r["unique_id"] for r in results if r["status"] not in ("pass", "success")]
     if p.returncode != 0 or bad:
-        raise OnboardingError("dbt build did not pass: " + ", ".join(bad[:5]))
+        raise OnboardingError("dbt build did not pass: " + ", ".join(bad[:5]) + " " + (p.stdout + p.stderr)[-600:])
     return counts
 
 
@@ -100,3 +100,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
