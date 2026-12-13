@@ -12,6 +12,9 @@ dbt Core models, a Cube semantic layer, a natural language query check, a reconc
 | `openmetadata/` | the documented compose (unchanged copy beside the edited one), the ingestion and the glossary script |
 | `looker/` | the report's link and screenshots |
 | `alerts/` | `dbt_alerts.py`, the stand-in Slack webhook and the tests |
+| `aquatics/` | a seeded generator for an invented three-line aquatics company, the loader, per-company access and onboarding scripts, and their tests ([docs/aquatics-mart.md](../docs/aquatics-mart.md), [docs/second-company-onboarding.md](../docs/second-company-onboarding.md)) |
+| `dbt_aquatics/` | the aquatics dbt project (16 staging views, 10 marts, 121 tests) and its `mutation_check.py` |
 | `runs/` | the saved output of each run |
 
 Quick start (Postgres only): start a `postgres:17-alpine` container named `ae-warehouse` on port 5441 with user, password `ae` and database `warehouse`, make the venv in `dbt/.venv`, then `python analytics-engineering/data/load_warehouse.py postgres` and `dbt build --profiles-dir .` from `dbt/`.
+

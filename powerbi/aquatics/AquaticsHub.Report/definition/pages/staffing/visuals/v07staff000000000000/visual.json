@@ -1,0 +1,92 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "v07staff000000000000",
+  "position": {
+    "x": 20,
+    "y": 175,
+    "z": 7,
+    "height": 265,
+    "width": 420,
+    "tabOrder": 7
+  },
+  "visual": {
+    "visualType": "clusteredColumnChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Location"
+                    }
+                  },
+                  "Property": "LocationName"
+                }
+              },
+              "queryRef": "Location.LocationName",
+              "nativeQueryRef": "LocationName"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "GuardCoverage"
+                    }
+                  },
+                  "Property": "Gap Days"
+                }
+              },
+              "queryRef": "GuardCoverage.Gap Days",
+              "nativeQueryRef": "Gap Days"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "GuardCoverage"
+                    }
+                  },
+                  "Property": "Hours Gap"
+                }
+              },
+              "queryRef": "GuardCoverage.Hours Gap",
+              "nativeQueryRef": "Hours Gap"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Guard gap days and hours by location'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

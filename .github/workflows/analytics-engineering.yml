@@ -8,13 +8,13 @@ on:
     paths:
       - "analytics-engineering/**"
       - "powerbi/data/**"
-      - "powerbi/export_data.py"
+      - "powerbi/export_data.py"`n      - "powerbi/aquatics/**"
       - ".github/workflows/analytics-engineering.yml"
   pull_request:
     paths:
       - "analytics-engineering/**"
       - "powerbi/data/**"
-      - "powerbi/export_data.py"
+      - "powerbi/export_data.py"`n      - "powerbi/aquatics/**"
       - ".github/workflows/analytics-engineering.yml"
 
 concurrency:
@@ -65,3 +65,8 @@ jobs:
           analytics-engineering/dbt/.venv/bin/python -m pytest analytics-engineering/reconcile analytics-engineering/alerts analytics-engineering/openmetadata/test_glossary.py::test_every_term_is_well_formed_without_a_server analytics-engineering/openmetadata/test_glossary.py::test_the_terms_agree_with_the_cube_model -q
           analytics-engineering/dbt/.venv/bin/python -m pytest analytics-engineering/nlq/test_harness.py -q -k "not oracle"
           analytics-engineering/dbt/.venv/bin/python analytics-engineering/reconcile/mutation_check.py
+      - name: Aquatics generator, its Power BI files and the second company onboarding (the warehouse part; the hub tests skip here)
+        run: |
+          analytics-engineering/dbt/.venv/bin/python analytics-engineering/aquatics/generate_aquatics.py --check
+          analytics-engineering/dbt/.venv/bin/python -m pytest analytics-engineering/aquatics/test_generator.py analytics-engineering/aquatics/test_powerbi_aquatics.py analytics-engineering/aquatics/test_second_company.py -q
+

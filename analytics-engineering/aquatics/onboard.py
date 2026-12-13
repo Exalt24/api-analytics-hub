@@ -11,6 +11,7 @@ invoices from a stand-in QuickBooks server into the hub's snapshots. No step nam
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -29,6 +30,17 @@ DBT_DIR = Path(os.environ.get("AQ_DBT_DIR", HERE.parent / "dbt"))  # the two ove
 PROJECT =Path(os.environ.get("AQ_DBT_PROJECT", HERE.parent / "dbt_aquatics"))
 DBT = DBT_DIR / ".venv" / ("Scripts/dbt.exe" if os.name == "nt" else "bin/dbt")
 
+def code_hash() -> str:
+    """One sha256 over every source file a company's onboarding runs: these scripts, the dbt project, the hub's app and its migrations. A company file, the manifest and the tests are not code."""
+    repo = Path(os.environ.get("AQ_REPO_ROOT", HERE.parents[1]))
+    h = hashlib.sha256()
+    for root in (HERE, PROJECT, repo / "app", repo / "migrations"):
+        for p in sorted(root.rglob("*")):
+            parts = set(p.relative_to(root).parts)
+            if not p.is_file() or parts & {"__pycache__", "target", "logs", "companies", ".pytest_cache", "dbt_packages"} or p.name == "manifest.json" or p.suffix == ".pyc" or p.name.startswith("test_"):
+                continue
+            h.update((root.name + "/" + str(p.relative_to(root)).replace("\\", "/")).encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()
 
 class OnboardingError(RuntimeError):
     pass
@@ -76,11 +88,17 @@ def onboard(config: Path, dsn: str | None = None, *, build: bool = True, hub_dsn
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--config", required=True)
+    ap.add_argument("--config")
     ap.add_argument("--dsn", help="the warehouse (default: the throwaway container on port 5441)")
     ap.add_argument("--hub-dsn", help="the hub database; when given, the hub tenant, its connection and one sync follow")
     ap.add_argument("--skip-dbt", action="store_true")
+    ap.add_argument("--code-hash", action="store_true", help="print the hash of the source files an onboarding runs, and stop")
     args = ap.parse_args()
+    if args.code_hash:
+        print(code_hash())
+        return 0
+    if not args.config:
+        ap.error("--config is required")
     try:
         report = onboard(Path(args.config), args.dsn, build=not args.skip_dbt, hub_dsn=args.hub_dsn)
     except (gen.ConfigError, OnboardingError) as exc:
@@ -100,5 +118,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
 
 

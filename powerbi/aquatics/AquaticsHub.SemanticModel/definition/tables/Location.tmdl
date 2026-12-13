@@ -1,0 +1,32 @@
+table Location
+
+	column LocationId
+		dataType: string
+		summarizeBy: none
+		sourceColumn: LocationId
+
+	column LocationName
+		dataType: string
+		summarizeBy: none
+		sourceColumn: LocationName
+
+	column City
+		dataType: string
+		summarizeBy: none
+		sourceColumn: City
+
+	column State
+		dataType: string
+		summarizeBy: none
+		sourceColumn: State
+
+	partition Location = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(GetFile("dim_location.csv"), [Delimiter = ",", Columns = 4, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"location_id", type text}, {"location_name", type text}, {"city", type text}, {"state", type text}}, "en-US"),
+				    Renamed = Table.RenameColumns(Typed, {{"location_id", "LocationId"}, {"location_name", "LocationName"}, {"city", "City"}, {"state", "State"}})
+				in
+					Renamed

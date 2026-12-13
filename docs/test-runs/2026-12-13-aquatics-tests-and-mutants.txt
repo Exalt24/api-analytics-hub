@@ -1,0 +1,191 @@
+Aquatics tests and mutants, run 2026-12-13 on generated sample data (warehouse on 5441, hub database on 5433).
+
+== python -m pytest analytics-engineering/aquatics -q
+79 passed, 1 warning in 47.13s
+
+== python analytics-engineering/dbt_aquatics/mutation_check.py --part 1/4
+BASELINE ok: 121 tests run, 0 not passing
+CAUGHT companies: a row twice: wanted ['unique_stg_aq__companies_company_id']; red: 1 test(s) (unique_stg_aq__companies_company_id)
+CAUGHT companies: a row with no key: wanted ['not_null_stg_aq__companies_company_id']; red: 2 test(s) (assert_every_row_has_a_company, not_null_stg_aq__companies_company_id)
+CAUGHT locations: a row twice: wanted ['unique_stg_aq__locations_location_id']; red: 1 test(s) (unique_stg_aq__locations_location_id)
+CAUGHT locations: a row with no key: wanted ['not_null_stg_aq__locations_location_id']; red: 6 test(s) (not_null_stg_aq__locations_location_id, relationships_stg_aq__classes_location_id__location_id__ref_stg_aq__locations_, relationships_stg_aq__customers_location_id__location_id__ref_stg_aq__locations_ ...)
+CAUGHT customers: a row twice: wanted ['unique_stg_aq__customers_customer_id']; red: 1 test(s) (unique_stg_aq__customers_customer_id)
+CAUGHT customers: a row with no key: wanted ['not_null_stg_aq__customers_customer_id']; red: 3 test(s) (not_null_stg_aq__customers_customer_id, relationships_stg_aq__invoices_customer_id__customer_id__ref_stg_aq__customers_, relationships_stg_aq__pools_customer_id__customer_id__ref_stg_aq__customers_)
+CAUGHT pools: a row twice: wanted ['unique_stg_aq__pools_pool_id']; red: 1 test(s) (unique_stg_aq__pools_pool_id)
+CAUGHT pools: a row with no key: wanted ['not_null_stg_aq__pools_pool_id']; red: 2 test(s) (not_null_stg_aq__pools_pool_id, relationships_stg_aq__classes_pool_id__pool_id__ref_stg_aq__pools_)
+CAUGHT children: a row twice: wanted ['unique_stg_aq__children_child_id']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, unique_stg_aq__children_child_id)
+CAUGHT children: a row with no key: wanted ['not_null_stg_aq__children_child_id']; red: 2 test(s) (not_null_stg_aq__children_child_id, relationships_stg_aq__enrolments_child_id__child_id__ref_stg_aq__children_)
+CAUGHT staff: a row twice: wanted ['unique_stg_aq__staff_staff_id']; red: 1 test(s) (unique_stg_aq__staff_staff_id)
+CAUGHT staff: a row with no key: wanted ['not_null_stg_aq__staff_staff_id']; red: 3 test(s) (not_null_stg_aq__staff_staff_id, relationships_stg_aq__certifications_staff_id__staff_id__ref_stg_aq__staff_, relationships_stg_aq__shifts_staff_id__staff_id__ref_stg_aq__staff_)
+CAUGHT certifications: a row twice: wanted ['unique_stg_aq__certifications_certification_id']; red: 1 test(s) (unique_stg_aq__certifications_certification_id)
+CAUGHT certifications: a row with no key: wanted ['not_null_stg_aq__certifications_certification_id']; red: 1 test(s) (not_null_stg_aq__certifications_certification_id)
+CAUGHT classes: a row twice: wanted ['unique_stg_aq__classes_class_id']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, unique_stg_aq__classes_class_id)
+CAUGHT classes: a row with no key: wanted ['not_null_stg_aq__classes_class_id']; red: 3 test(s) (not_null_stg_aq__classes_class_id, relationships_stg_aq__class_sessions_class_id__class_id__ref_stg_aq__classes_, relationships_stg_aq__enrolments_class_id__class_id__ref_stg_aq__classes_)
+CAUGHT class_sessions: a row twice: wanted ['unique_stg_aq__class_sessions_session_id']; red: 1 test(s) (unique_stg_aq__class_sessions_session_id)
+CAUGHT class_sessions: a row with no key: wanted ['not_null_stg_aq__class_sessions_session_id']; red: 2 test(s) (not_null_stg_aq__class_sessions_session_id, relationships_stg_aq__attendance_session_id__session_id__ref_stg_aq__class_sessions_)
+CAUGHT enrolments: a row twice: wanted ['unique_stg_aq__enrolments_enrolment_id']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, unique_stg_aq__enrolments_enrolment_id)
+CAUGHT enrolments: a row with no key: wanted ['not_null_stg_aq__enrolments_enrolment_id']; red: 3 test(s) (assert_one_swim_invoice_per_enrolment, not_null_stg_aq__enrolments_enrolment_id, relationships_stg_aq__attendance_enrolment_id__enrolment_id__ref_stg_aq__enrolments_)
+CAUGHT attendance: a row twice: wanted ['unique_stg_aq__attendance_attendance_id']; red: 1 test(s) (unique_stg_aq__attendance_attendance_id)
+CAUGHT attendance: a row with no key: wanted ['not_null_stg_aq__attendance_attendance_id']; red: 1 test(s) (not_null_stg_aq__attendance_attendance_id)
+CAUGHT waitlist: a row twice: wanted ['unique_stg_aq__waitlist_waitlist_id']; red: 1 test(s) (unique_stg_aq__waitlist_waitlist_id)
+CAUGHT waitlist: a row with no key: wanted ['not_null_stg_aq__waitlist_waitlist_id']; red: 1 test(s) (not_null_stg_aq__waitlist_waitlist_id)
+CAUGHT shifts: a row twice: wanted ['unique_stg_aq__shifts_shift_id']; red: 2 test(s) (assert_staffing_invoices_match_worked_hours, unique_stg_aq__shifts_shift_id)
+CAUGHT shifts: a row with no key: wanted ['not_null_stg_aq__shifts_shift_id']; red: 1 test(s) (not_null_stg_aq__shifts_shift_id)
+CAUGHT service_visits: a row twice: wanted ['unique_stg_aq__service_visits_visit_id']; red: 2 test(s) (assert_pool_invoices_match_visits, unique_stg_aq__service_visits_visit_id)
+CAUGHT service_visits: a row with no key: wanted ['not_null_stg_aq__service_visits_visit_id']; red: 2 test(s) (not_null_stg_aq__service_visits_visit_id, relationships_stg_aq__chemical_readings_visit_id__visit_id__ref_stg_aq__service_visits_)
+CAUGHT chemical_readings: a row twice: wanted ['unique_stg_aq__chemical_readings_reading_id']; red: 1 test(s) (unique_stg_aq__chemical_readings_reading_id)
+CAUGHT chemical_readings: a row with no key: wanted ['not_null_stg_aq__chemical_readings_reading_id']; red: 1 test(s) (not_null_stg_aq__chemical_readings_reading_id)
+CAUGHT invoices: a row twice: wanted ['unique_stg_aq__invoices_invoice_id']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, unique_stg_aq__invoices_invoice_id)
+31 of 31 mutants caught; 121 tests in the project, 0 without a mutant
+
+== python analytics-engineering/dbt_aquatics/mutation_check.py --part 2/4
+BASELINE ok: 121 tests run, 0 not passing
+CAUGHT invoices: a row with no key: wanted ['not_null_stg_aq__invoices_invoice_id']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, not_null_stg_aq__invoices_invoice_id)
+CAUGHT customers.location_id: points at a row that does not exist: wanted ['relationships_stg_aq__customers_location_id__']; red: 2 test(s) (relationships_dim_customer_location_id__location_id__ref_dim_location_, relationships_stg_aq__customers_location_id__location_id__ref_stg_aq__locations_)
+CAUGHT pools.location_id: points at a row that does not exist: wanted ['relationships_stg_aq__pools_location_id__']; red: 1 test(s) (relationships_stg_aq__pools_location_id__location_id__ref_stg_aq__locations_)
+CAUGHT pools.customer_id: points at a row that does not exist: wanted ['relationships_stg_aq__pools_customer_id__']; red: 1 test(s) (relationships_stg_aq__pools_customer_id__customer_id__ref_stg_aq__customers_)
+CAUGHT children.parent_customer_id: points at a row that does not exist: wanted ['relationships_stg_aq__children_parent_customer_id__']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, relationships_stg_aq__children_parent_customer_id__customer_id__ref_stg_aq__customers_)
+CAUGHT staff.home_location_id: points at a row that does not exist: wanted ['relationships_stg_aq__staff_home_location_id__']; red: 1 test(s) (relationships_stg_aq__staff_home_location_id__location_id__ref_stg_aq__locations_)
+CAUGHT certifications.staff_id: points at a row that does not exist: wanted ['relationships_stg_aq__certifications_staff_id__']; red: 1 test(s) (relationships_stg_aq__certifications_staff_id__staff_id__ref_stg_aq__staff_)
+CAUGHT classes.location_id: points at a row that does not exist: wanted ['relationships_stg_aq__classes_location_id__']; red: 2 test(s) (relationships_fct_enrolments_location_id__location_id__ref_dim_location_, relationships_stg_aq__classes_location_id__location_id__ref_stg_aq__locations_)
+CAUGHT classes.pool_id: points at a row that does not exist: wanted ['relationships_stg_aq__classes_pool_id__']; red: 1 test(s) (relationships_stg_aq__classes_pool_id__pool_id__ref_stg_aq__pools_)
+CAUGHT classes.instructor_staff_id: points at a row that does not exist: wanted ['relationships_stg_aq__classes_instructor_staff_id__']; red: 1 test(s) (relationships_stg_aq__classes_instructor_staff_id__staff_id__ref_stg_aq__staff_)
+CAUGHT class_sessions.class_id: points at a row that does not exist: wanted ['relationships_stg_aq__class_sessions_class_id__']; red: 1 test(s) (relationships_stg_aq__class_sessions_class_id__class_id__ref_stg_aq__classes_)
+CAUGHT class_sessions.instructor_staff_id: points at a row that does not exist: wanted ['relationships_stg_aq__class_sessions_instructor_staff_id__']; red: 1 test(s) (relationships_stg_aq__class_sessions_instructor_staff_id__staff_id__ref_stg_aq__staff_)
+CAUGHT enrolments.child_id: points at a row that does not exist: wanted ['relationships_stg_aq__enrolments_child_id__']; red: 1 test(s) (relationships_stg_aq__enrolments_child_id__child_id__ref_stg_aq__children_)
+CAUGHT enrolments.class_id: points at a row that does not exist: wanted ['relationships_stg_aq__enrolments_class_id__']; red: 1 test(s) (relationships_stg_aq__enrolments_class_id__class_id__ref_stg_aq__classes_)
+CAUGHT attendance.enrolment_id: points at a row that does not exist: wanted ['relationships_stg_aq__attendance_enrolment_id__']; red: 1 test(s) (relationships_stg_aq__attendance_enrolment_id__enrolment_id__ref_stg_aq__enrolments_)
+CAUGHT attendance.session_id: points at a row that does not exist: wanted ['relationships_stg_aq__attendance_session_id__']; red: 1 test(s) (relationships_stg_aq__attendance_session_id__session_id__ref_stg_aq__class_sessions_)
+CAUGHT waitlist.child_id: points at a row that does not exist: wanted ['relationships_stg_aq__waitlist_child_id__']; red: 1 test(s) (relationships_stg_aq__waitlist_child_id__child_id__ref_stg_aq__children_)
+CAUGHT waitlist.class_id: points at a row that does not exist: wanted ['relationships_stg_aq__waitlist_class_id__']; red: 1 test(s) (relationships_stg_aq__waitlist_class_id__class_id__ref_stg_aq__classes_)
+CAUGHT shifts.pool_id: points at a row that does not exist: wanted ['relationships_stg_aq__shifts_pool_id__']; red: 2 test(s) (assert_staffing_invoices_match_worked_hours, relationships_stg_aq__shifts_pool_id__pool_id__ref_stg_aq__pools_)
+CAUGHT shifts.staff_id: points at a row that does not exist: wanted ['relationships_stg_aq__shifts_staff_id__']; red: 1 test(s) (relationships_stg_aq__shifts_staff_id__staff_id__ref_stg_aq__staff_)
+CAUGHT service_visits.pool_id: points at a row that does not exist: wanted ['relationships_stg_aq__service_visits_pool_id__']; red: 2 test(s) (assert_pool_invoices_match_visits, relationships_stg_aq__service_visits_pool_id__pool_id__ref_stg_aq__pools_)
+CAUGHT service_visits.technician_staff_id: points at a row that does not exist: wanted ['relationships_stg_aq__service_visits_technician_staff_id__']; red: 1 test(s) (relationships_stg_aq__service_visits_technician_staff_id__staff_id__ref_stg_aq__staff_)
+CAUGHT service_visits.customer_id: points at a row that does not exist: wanted ['relationships_stg_aq__service_visits_customer_id__']; red: 2 test(s) (assert_pool_invoices_match_visits, relationships_stg_aq__service_visits_customer_id__customer_id__ref_stg_aq__customers_)
+CAUGHT chemical_readings.visit_id: points at a row that does not exist: wanted ['relationships_stg_aq__chemical_readings_visit_id__']; red: 1 test(s) (relationships_stg_aq__chemical_readings_visit_id__visit_id__ref_stg_aq__service_visits_)
+CAUGHT invoices.customer_id: points at a row that does not exist: wanted ['relationships_stg_aq__invoices_customer_id__']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, relationships_stg_aq__invoices_customer_id__customer_id__ref_stg_aq__customers_)
+CAUGHT invoices.location_id: points at a row that does not exist: wanted ['relationships_stg_aq__invoices_location_id__']; red: 1 test(s) (relationships_stg_aq__invoices_location_id__location_id__ref_stg_aq__locations_)
+CAUGHT customers.customer_type: a value outside the list: wanted ['accepted_values_stg_aq__customers_customer_type__']; red: 1 test(s) (accepted_values_stg_aq__customers_customer_type__family__facility__residential__commercial)
+CAUGHT pools.line: a value outside the list: wanted ['accepted_values_stg_aq__pools_line__']; red: 1 test(s) (accepted_values_stg_aq__pools_line__swim_school__lifeguard_staffing__pool_service)
+CAUGHT pools.pool_kind: a value outside the list: wanted ['accepted_values_stg_aq__pools_pool_kind__']; red: 1 test(s) (accepted_values_stg_aq__pools_pool_kind__school__facility__residential__commercial)
+CAUGHT staff.staff_role: a value outside the list: wanted ['accepted_values_stg_aq__staff_staff_role__']; red: 1 test(s) (accepted_values_stg_aq__staff_staff_role__guard__instructor__technician)
+CAUGHT certifications.cert_type: a value outside the list: wanted ['accepted_values_stg_aq__certifications_cert_type__']; red: 1 test(s) (accepted_values_stg_aq__certifications_cert_type__lifeguard__cpr_aed__wsi__cpo)
+31 of 31 mutants caught; 121 tests in the project, 0 without a mutant
+
+== python analytics-engineering/dbt_aquatics/mutation_check.py --part 3/4
+BASELINE ok: 121 tests run, 0 not passing
+CAUGHT children.level: a value outside the list: wanted ['accepted_values_stg_aq__children_level__']; red: 1 test(s) (accepted_values_stg_aq__children_level__water_babies__tadpole__minnow__fish__stroke__advanced)
+CAUGHT classes.level: a value outside the list: wanted ['accepted_values_stg_aq__classes_level__']; red: 1 test(s) (accepted_values_stg_aq__classes_level__water_babies__tadpole__minnow__fish__stroke__advanced)
+CAUGHT class_sessions.session_status: a value outside the list: wanted ['accepted_values_stg_aq__class_sessions_session_status__']; red: 1 test(s) (accepted_values_stg_aq__class_sessions_session_status__held__cancelled_weather__cancelled_no_instructor)
+CAUGHT enrolments.status: a value outside the list: wanted ['accepted_values_stg_aq__enrolments_status__']; red: 1 test(s) (accepted_values_stg_aq__enrolments_status__active__completed__dropped)
+CAUGHT attendance.attendance_status: a value outside the list: wanted ['accepted_values_stg_aq__attendance_attendance_status__']; red: 1 test(s) (accepted_values_stg_aq__attendance_attendance_status__present__absent__cancelled_by_family__school_cancelled)
+CAUGHT waitlist.waitlist_status: a value outside the list: wanted ['accepted_values_stg_aq__waitlist_waitlist_status__']; red: 1 test(s) (accepted_values_stg_aq__waitlist_waitlist_status__waiting__offered__expired)
+CAUGHT shifts.shift_status: a value outside the list: wanted ['accepted_values_stg_aq__shifts_shift_status__']; red: 2 test(s) (accepted_values_stg_aq__shifts_shift_status__worked__no_show__unfilled, assert_staffing_invoices_match_worked_hours)
+CAUGHT service_visits.visit_type: a value outside the list: wanted ['accepted_values_stg_aq__service_visits_visit_type__']; red: 2 test(s) (accepted_values_stg_aq__service_visits_visit_type__scheduled__repeat__emergency, assert_pool_invoices_match_visits)
+CAUGHT invoices.invoice_status: a value outside the list: wanted ['accepted_values_stg_aq__invoices_invoice_status__']; red: 1 test(s) (accepted_values_stg_aq__invoices_invoice_status__paid__open__void)
+CAUGHT invoices.line: a value outside the list: wanted ['accepted_values_stg_aq__invoices_line__']; red: 2 test(s) (accepted_values_stg_aq__invoices_line__swim_school__lifeguard_staffing__pool_service, assert_one_swim_invoice_per_enrolment)
+CAUGHT enrolments.child_id: empty: wanted ['not_null_stg_aq__enrolments_child_id']; red: 1 test(s) (not_null_stg_aq__enrolments_child_id)
+CAUGHT attendance.enrolment_id: empty: wanted ['not_null_stg_aq__attendance_enrolment_id']; red: 1 test(s) (not_null_stg_aq__attendance_enrolment_id)
+CAUGHT invoices.customer_id: empty: wanted ['not_null_stg_aq__invoices_customer_id']; red: 2 test(s) (assert_one_swim_invoice_per_enrolment, not_null_stg_aq__invoices_customer_id)
+CAUGHT shifts.pool_id: empty: wanted ['not_null_stg_aq__shifts_pool_id']; red: 2 test(s) (assert_staffing_invoices_match_worked_hours, not_null_stg_aq__shifts_pool_id)
+CAUGHT chemical_readings.visit_id: empty: wanted ['not_null_stg_aq__chemical_readings_visit_id']; red: 1 test(s) (not_null_stg_aq__chemical_readings_visit_id)
+CAUGHT a row with no company: wanted ['assert_every_row_has_a_company']; red: 2 test(s) (assert_every_row_has_a_company, unique_combination_fct_guard_coverage_daily_pool_id__shift_date)
+CAUGHT one customer id under two companies: wanted ['assert_ids_never_cross_companies']; red: 2 test(s) (assert_ids_never_cross_companies, unique_stg_aq__customers_customer_id)
+CAUGHT a column added to a child record: wanted ['assert_a_child_record_holds_only_the_minimal_fields']; red: 1 test(s) (assert_a_child_record_holds_only_the_minimal_fields)
+CAUGHT a real looking child name: wanted ['assert_names_are_synthetic']; red: 1 test(s) (assert_names_are_synthetic)
+CAUGHT a staffing invoice a cent off: wanted ['assert_staffing_invoices_match_worked_hours']; red: 1 test(s) (assert_staffing_invoices_match_worked_hours)
+CAUGHT a pool service invoice a cent off: wanted ['assert_pool_invoices_match_visits']; red: 1 test(s) (assert_pool_invoices_match_visits)
+CAUGHT an enrolment with no invoice: wanted ['assert_one_swim_invoice_per_enrolment']; red: 1 test(s) (assert_one_swim_invoice_per_enrolment)
+CAUGHT a shift after the guard's certification expired: wanted ['assert_no_shift_after_the_lifeguard_certification_expired']; red: 2 test(s) (assert_no_shift_after_the_lifeguard_certification_expired, assert_staffing_invoices_match_worked_hours)
+CAUGHT a class over capacity: wanted ['assert_no_class_is_over_capacity']; red: 1 test(s) (assert_no_class_is_over_capacity)
+CAUGHT a repeat visit that repeats nothing: wanted ['assert_a_repeat_visit_follows_a_visit_of_the_same_pool']; red: 1 test(s) (assert_a_repeat_visit_follows_a_visit_of_the_same_pool)
+CAUGHT a mart loses its company_id: wanted ['assert_every_mart_has_company_id']; red: 1 test(s) (assert_every_mart_has_company_id)
+CAUGHT a mart gains a name column: wanted ['assert_no_mart_names_a_child']; red: 1 test(s) (assert_no_mart_names_a_child)
+CAUGHT void invoices counted as revenue: wanted ['assert_revenue_matches_invoices']; red: 1 test(s) (assert_revenue_matches_invoices)
+CAUGHT hours gap off by one: wanted ['assert_guard_coverage_adds_up']; red: 1 test(s) (assert_guard_coverage_adds_up)
+CAUGHT expiry window one day wider: wanted ['assert_certification_status_follows_the_days_left']; red: 1 test(s) (assert_certification_status_follows_the_days_left)
+CAUGHT a certification with no days left counted as expired: wanted ['assert_certification_status_follows_the_days_left']; red: 1 test(s) (assert_certification_status_follows_the_days_left)
+31 of 31 mutants caught; 121 tests in the project, 0 without a mutant
+
+== python analytics-engineering/dbt_aquatics/mutation_check.py --part 4/4
+BASELINE ok: 121 tests run, 0 not passing
+CAUGHT expired one day late: wanted ['assert_certification_status_follows_the_days_left']; red: 1 test(s) (assert_certification_status_follows_the_days_left)
+CAUGHT the 90 day window one day wider: wanted ['assert_certification_status_follows_the_days_left']; red: 1 test(s) (assert_certification_status_follows_the_days_left)
+CAUGHT retention counted twice: wanted ['assert_retention_is_a_share_of_the_children_enrolled']; red: 1 test(s) (assert_retention_is_a_share_of_the_children_enrolled)
+CAUGHT attendance counted twice: wanted ['assert_attendance_rate_is_a_share']; red: 1 test(s) (assert_attendance_rate_is_a_share)
+CAUGHT dim_location.location_id: a row twice: wanted ['unique_dim_location_location_id']; red: 1 test(s) (unique_dim_location_location_id)
+CAUGHT dim_location.location_id: empty: wanted ['not_null_dim_location_location_id']; red: 1 test(s) (not_null_dim_location_location_id)
+CAUGHT dim_customer.customer_id: a row twice: wanted ['unique_dim_customer_customer_id']; red: 1 test(s) (unique_dim_customer_customer_id)
+CAUGHT dim_customer.customer_id: empty: wanted ['not_null_dim_customer_customer_id']; red: 1 test(s) (not_null_dim_customer_customer_id)
+CAUGHT dim_customer.location_id: a made up value: wanted ['relationships_dim_customer_location_id__']; red: 2 test(s) (relationships_dim_customer_location_id__location_id__ref_dim_location_, unique_dim_customer_customer_id)
+CAUGHT fct_enrolments.enrolment_id: a row twice: wanted ['unique_fct_enrolments_enrolment_id']; red: 1 test(s) (unique_fct_enrolments_enrolment_id)
+CAUGHT fct_enrolments.enrolment_id: empty: wanted ['not_null_fct_enrolments_enrolment_id']; red: 1 test(s) (not_null_fct_enrolments_enrolment_id)
+CAUGHT fct_enrolments.location_id: a made up value: wanted ['relationships_fct_enrolments_location_id__']; red: 2 test(s) (relationships_fct_enrolments_location_id__location_id__ref_dim_location_, unique_fct_enrolments_enrolment_id)
+CAUGHT fct_enrolment_retention.term_id: a row twice: wanted ['unique_combination_fct_enrolment_retention']; red: 1 test(s) (unique_combination_fct_enrolment_retention_company_id__location_id__level__term_id)
+CAUGHT fct_enrolment_retention.children_enrolled: empty: wanted ['not_null_fct_enrolment_retention_children_enrolled']; red: 2 test(s) (not_null_fct_enrolment_retention_children_enrolled, unique_combination_fct_enrolment_retention_company_id__location_id__level__term_id)
+CAUGHT fct_guard_coverage_daily.pool_id: a row twice: wanted ['unique_combination_fct_guard_coverage_daily']; red: 1 test(s) (unique_combination_fct_guard_coverage_daily_pool_id__shift_date)
+CAUGHT fct_guard_coverage_daily.hours_required: empty: wanted ['not_null_fct_guard_coverage_daily_hours_required']; red: 2 test(s) (not_null_fct_guard_coverage_daily_hours_required, unique_combination_fct_guard_coverage_daily_pool_id__shift_date)
+CAUGHT fct_guard_coverage_daily.location_id: a made up value: wanted ['relationships_fct_guard_coverage_daily_location_id__']; red: 2 test(s) (relationships_fct_guard_coverage_daily_location_id__location_id__ref_dim_location_, unique_combination_fct_guard_coverage_daily_pool_id__shift_date)
+CAUGHT fct_instructor_coverage_daily.location_id: a row twice: wanted ['unique_combination_fct_instructor_coverage_daily']; red: 1 test(s) (unique_combination_fct_instructor_coverage_daily_location_id__session_date)
+CAUGHT fct_instructor_coverage_daily.sessions_scheduled: empty: wanted ['not_null_fct_instructor_coverage_daily_sessions_scheduled']; red: 2 test(s) (not_null_fct_instructor_coverage_daily_sessions_scheduled, unique_combination_fct_instructor_coverage_daily_location_id__session_date)
+CAUGHT fct_certifications.certification_id: a row twice: wanted ['unique_fct_certifications_certification_id']; red: 1 test(s) (unique_fct_certifications_certification_id)
+CAUGHT fct_certifications.certification_id: empty: wanted ['not_null_fct_certifications_certification_id']; red: 1 test(s) (not_null_fct_certifications_certification_id)
+CAUGHT fct_certifications.days_to_expiry: empty: wanted ['not_null_fct_certifications_days_to_expiry']; red: 2 test(s) (not_null_fct_certifications_days_to_expiry, unique_fct_certifications_certification_id)
+CAUGHT fct_certifications.cert_status: a made up value: wanted ['accepted_values_fct_certifications_cert_status__']; red: 2 test(s) (accepted_values_fct_certifications_cert_status__expired__expires_in_30_days__expires_in_31_to_90_days__valid, unique_fct_certifications_certification_id)
+CAUGHT fct_revenue_monthly.month_start: a row twice: wanted ['unique_combination_fct_revenue_monthly']; red: 2 test(s) (assert_revenue_matches_invoices, unique_combination_fct_revenue_monthly_company_id__line__location_id__month_start)
+CAUGHT fct_revenue_monthly.invoiced_cents: empty: wanted ['not_null_fct_revenue_monthly_invoiced_cents']; red: 2 test(s) (not_null_fct_revenue_monthly_invoiced_cents, unique_combination_fct_revenue_monthly_company_id__line__location_id__month_start)
+CAUGHT fct_revenue_monthly.line: a made up value: wanted ['accepted_values_fct_revenue_monthly_line__']; red: 2 test(s) (accepted_values_fct_revenue_monthly_line__swim_school__lifeguard_staffing__pool_service, assert_revenue_matches_invoices)
+CAUGHT fct_service_visits.visit_id: a row twice: wanted ['unique_fct_service_visits_visit_id']; red: 1 test(s) (unique_fct_service_visits_visit_id)
+CAUGHT fct_service_visits.visit_id: empty: wanted ['not_null_fct_service_visits_visit_id']; red: 1 test(s) (not_null_fct_service_visits_visit_id)
+CAUGHT fct_service_visits.technician_staff_id: empty: wanted ['not_null_fct_service_visits_technician_staff_id']; red: 2 test(s) (not_null_fct_service_visits_technician_staff_id, unique_fct_service_visits_visit_id)
+CAUGHT fct_technician_monthly.month_start: a row twice: wanted ['unique_combination_fct_technician_monthly']; red: 1 test(s) (unique_combination_fct_technician_monthly_technician_staff_id__month_start)
+CAUGHT fct_technician_monthly.visits: empty: wanted ['not_null_fct_technician_monthly_visits']; red: 2 test(s) (not_null_fct_technician_monthly_visits, unique_combination_fct_technician_monthly_technician_staff_id__month_start)
+31 of 31 mutants caught; 121 tests in the project, 0 without a mutant
+
+== python analytics-engineering/aquatics/mutation_check.py --group offline
+BASELINE offline: green: 36 passed, 1 deselected, 1 warning in 0.37s
+CAUGHT [offline] company id accepts any text: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>0]
+CAUGHT [offline] history may start on any weekday: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>9]
+CAUGHT [offline] a short history is accepted: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>10]
+CAUGHT [offline] a location id may belong to another company: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>12]
+CAUGHT [offline] a location id may repeat: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>13]
+CAUGHT [offline] a scale value may be negative: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>15]
+CAUGHT [offline] a scale value may be a fraction: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>16]
+CAUGHT [offline] an unknown scale name is accepted: FAILED test_generator.py::test_a_bad_company_file_is_refused_with_a_reason[<lambda>17]
+CAUGHT [offline] a guard works after the certification expired: FAILED test_generator.py::test_no_guard_works_a_shift_after_the_lifeguard_certification_expired
+CAUGHT [offline] an emergency visit is billed once: FAILED test_generator.py::test_pool_service_invoices_bill_scheduled_once_emergency_twice_and_repeat_never
+CAUGHT [offline] a repeat visit is billed: FAILED test_generator.py::test_pool_service_invoices_bill_scheduled_once_emergency_twice_and_repeat_never
+CAUGHT [offline] no invoice is ever void: FAILED test_generator.py::test_the_sample_holds_what_a_director_would_ask_about
+CAUGHT [offline] no class is cancelled for weather: FAILED test_generator.py::test_the_sample_holds_what_a_director_would_ask_about
+CAUGHT [offline] no certification sits on a status boundary: FAILED test_generator.py::test_some_certifications_sit_on_each_boundary_of_the_status_rule
+CAUGHT [offline] a child carries a surname field: ERROR test_generator.py::test_there_are_two_companies_and_both_build_with_every_table
+CAUGHT [offline] a child gets a real looking name: FAILED test_generator.py::test_a_child_record_holds_only_the_minimal_fields
+CAUGHT [offline] the tenant names accept any company id: FAILED test_generator.py::test_the_names_of_a_schema_and_a_role_are_built_only_from_a_valid_company_id
+17 of 17 mutants caught
+
+== python analytics-engineering/aquatics/mutation_check.py --group db --part 1/3
+BASELINE db: green: 19 passed, 1 warning in 42.01s
+CAUGHT [db] a company view stops filtering by company: FAILED test_second_company.py::test_a_reader_sees_only_its_own_company_in_every_mart[harbor-northshore]
+CAUGHT [db] a reader may read the shared marts and the raw rows: FAILED test_second_company.py::test_a_reader_cannot_open_the_other_companys_schema_the_shared_marts_or_the_raw_rows[harb
+CAUGHT [db] every company schema is open to everyone: FAILED test_second_company.py::test_a_reader_cannot_open_the_other_companys_schema_the_shared_marts_or_the_raw_rows[harb
+CAUGHT [db] a reader may change its views: FAILED test_second_company.py::test_a_reader_cannot_write_through_its_views_or_change_the_schema[harbor-northshore]
+4 of 4 mutants caught
+
+== python analytics-engineering/aquatics/mutation_check.py --group db --part 2/3
+BASELINE db: green: 19 passed, 1 warning in 40.28s
+CAUGHT [db] only the first company gets its schema: FAILED test_second_company.py::test_company_b_had_no_rows_and_no_schema_before_and_has_its_own_after
+CAUGHT [db] the views are not rebuilt after the models: FAILED test_second_company.py::test_company_b_had_no_rows_and_no_schema_before_and_has_its_own_after
+CAUGHT [db] the checksum reads the other companies: FAILED test_second_company.py::test_company_a_is_onboarded_with_every_check_green_and_rows_of_its_own
+CAUGHT [db] a load deletes every company's rows: FAILED test_second_company.py::test_company_b_had_no_rows_and_no_schema_before_and_has_its_own_after
+4 of 4 mutants caught
+
+== python analytics-engineering/aquatics/mutation_check.py --group db --part 3/3
+BASELINE db: green: 19 passed, 1 warning in 42.23s
+CAUGHT [db] every company gets the same hub tenant: FAILED test_second_company.py::test_company_a_in_the_hub_is_unchanged_by_company_b
+CAUGHT [db] a credential is bound to nothing in particular: FAILED test_second_company.py::test_a_connection_credential_opens_only_with_its_own_tenant_and_connection
+CAUGHT [db] the sync window skips the first months: ERROR test_second_company.py::test_company_a_is_onboarded_with_every_check_green_and_rows_of_its_own
+CAUGHT [db] void invoices are served as live: ERROR test_second_company.py - RuntimeError: AQ_REQUIRE_SERVICES is set but t...
+CAUGHT [db] invoice totals are served a tenth too high: ERROR test_second_company.py - RuntimeError: AQ_REQUIRE_SERVICES is set but t...
+5 of 5 mutants caught
+

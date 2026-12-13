@@ -1,0 +1,39 @@
+relationship guardcoverage_date
+	fromColumn: GuardCoverage.ShiftDate
+	toColumn: Date.Date
+
+relationship instructorcoverage_date
+	fromColumn: InstructorCoverage.SessionDate
+	toColumn: Date.Date
+
+relationship retention_date
+	fromColumn: Retention.TermStart
+	toColumn: Date.Date
+
+relationship revenue_date
+	fromColumn: Revenue.MonthStart
+	toColumn: Date.Date
+
+relationship technician_date
+	fromColumn: Technician.MonthStart
+	toColumn: Date.Date
+
+relationship guardcoverage_location
+	fromColumn: GuardCoverage.LocationId
+	toColumn: Location.LocationId
+
+relationship instructorcoverage_location
+	fromColumn: InstructorCoverage.LocationId
+	toColumn: Location.LocationId
+
+relationship retention_location
+	fromColumn: Retention.LocationId
+	toColumn: Location.LocationId
+
+relationship revenue_location
+	fromColumn: Revenue.LocationId
+	toColumn: Location.LocationId
+
+relationship certification_location
+	fromColumn: Certification.LocationId
+	toColumn: Location.LocationId

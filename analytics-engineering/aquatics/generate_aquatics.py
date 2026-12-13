@@ -46,6 +46,8 @@ DEFAULT_SCALE = {"families_per_location": 40, "facility_customers": 6, "service_
 GUARD_MAX_SHIFTS_PER_WEEK = 5
 SHIFT_START_HOUR, SHIFT_END_HOUR = 9, 17
 CERT_DAYS = {"lifeguard": 730, "cpr_aed": 730, "wsi": 730, "cpo": 1825}
+#: days left on the certifications placed on a boundary of the status rule (30 and 31, 0 and -1, 90 and 91)
+BOUNDARY_DAYS = (30, 31, 0, -1, 90, 91)
 
 
 class ConfigError(ValueError):
@@ -193,6 +195,7 @@ def build(cfg: dict) -> dict[str, list[list]]:
     instructors: dict[str, list[str]] = {l: [] for l in locs}
     technicians: list[str] = []
     n_staff = n_cert = 0
+    pins = [0]
 
     def add_staff(role: str, loc: str, kinds: tuple[str, ...]) -> str:
         nonlocal n_staff, n_cert
@@ -203,6 +206,11 @@ def build(cfg: dict) -> dict[str, list[list]]:
         for kind in kinds:
             n_cert += 1
             issued, expires = _cert_dates(rng, as_of, kind)
+            if kind != kinds[0]:  # a person's second certification: one in four sits exactly on a status boundary, so a rule moved by a day changes an answer
+                pins[0] += 1
+                if pins[0] % 4 == 0:
+                    expires = as_of + timedelta(days=BOUNDARY_DAYS[(pins[0] // 4 - 1) % len(BOUNDARY_DAYS)])
+                    issued = expires - timedelta(days=CERT_DAYS[kind])
             out["certifications"].append([cid, f"{code}-Q{n_cert:04d}", sid, kind, issued, expires])
             if kind == kinds[0]:
                 valid_until[sid] = expires
@@ -503,3 +511,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

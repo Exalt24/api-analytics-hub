@@ -1,0 +1,119 @@
+table Retention
+
+	column LocationId
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: LocationId
+
+	column Level
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Level
+
+	column TermId
+		dataType: string
+		summarizeBy: none
+		sourceColumn: TermId
+
+	column TermStart
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isHidden
+		summarizeBy: none
+		sourceColumn: TermStart
+
+	column Classes
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Classes
+
+	column Capacity
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Capacity
+
+	column ChildrenEnrolled
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: ChildrenEnrolled
+
+	column ChildrenWaitlisted
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: ChildrenWaitlisted
+
+	column DroppedMidTerm
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: DroppedMidTerm
+
+	column FeesCents
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: FeesCents
+
+	column NextTermExists
+		dataType: boolean
+		isHidden
+		summarizeBy: none
+		sourceColumn: NextTermExists
+
+	column ReturnedNextTerm
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: ReturnedNextTerm
+
+	/// Children enrolled, counted once per location, level and term.
+	measure 'Children Enrolled' = SUM ( Retention[ChildrenEnrolled] )
+		formatString: #,0
+		displayFolder: Swim school
+
+	/// Children on a waitlist for a class of that level and term.
+	measure 'Children Waitlisted' = SUM ( Retention[ChildrenWaitlisted] )
+		formatString: #,0
+		displayFolder: Swim school
+
+	measure 'Class Capacity' = SUM ( Retention[Capacity] )
+		formatString: #,0
+		displayFolder: Swim school
+
+	/// Children enrolled over places offered.
+	measure 'Fill Rate' = DIVIDE ( [Children Enrolled], [Class Capacity] )
+		formatString: 0.0%
+		displayFolder: Swim school
+
+	/// The share of a term's children who enrolled again the next term. The newest term has no next term yet and is left out, never counted as zero.
+	measure 'Retention Rate' = DIVIDE ( CALCULATE ( SUM ( Retention[ReturnedNextTerm] ), Retention[NextTermExists] = TRUE () ), CALCULATE ( SUM ( Retention[ChildrenEnrolled] ), Retention[NextTermExists] = TRUE () ) )
+		formatString: 0.0%
+		displayFolder: Swim school
+
+	/// Class fees by enrolment, in dollars; invoiced revenue is in the Revenue table.
+	measure 'Swim School Fees' = DIVIDE ( SUM ( Retention[FeesCents] ), 100 )
+		formatString: "$"#,0
+		displayFolder: Swim school
+
+	partition Retention = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(GetFile("fct_enrolment_retention.csv"), [Delimiter = ",", Columns = 12, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"location_id", type text}, {"level", type text}, {"term_id", type text}, {"term_start", type date}, {"classes", Int64.Type}, {"capacity", Int64.Type}, {"children_enrolled", Int64.Type}, {"children_waitlisted", Int64.Type}, {"dropped_mid_term", Int64.Type}, {"fees_cents", Int64.Type}, {"next_term_exists", type logical}, {"returned_next_term", Int64.Type}}, "en-US"),
+				    Renamed = Table.RenameColumns(Typed, {{"location_id", "LocationId"}, {"level", "Level"}, {"term_id", "TermId"}, {"term_start", "TermStart"}, {"classes", "Classes"}, {"capacity", "Capacity"}, {"children_enrolled", "ChildrenEnrolled"}, {"children_waitlisted", "ChildrenWaitlisted"}, {"dropped_mid_term", "DroppedMidTerm"}, {"fees_cents", "FeesCents"}, {"next_term_exists", "NextTermExists"}, {"returned_next_term", "ReturnedNextTerm"}})
+				in
+					Renamed

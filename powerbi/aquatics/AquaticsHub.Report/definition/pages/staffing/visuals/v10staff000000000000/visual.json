@@ -1,0 +1,116 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "v10staff000000000000",
+  "position": {
+    "x": 20,
+    "y": 450,
+    "z": 10,
+    "height": 260,
+    "width": 620,
+    "tabOrder": 10
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Certification"
+                    }
+                  },
+                  "Property": "StaffId"
+                }
+              },
+              "queryRef": "Certification.StaffId",
+              "nativeQueryRef": "StaffId"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Certification"
+                    }
+                  },
+                  "Property": "CertType"
+                }
+              },
+              "queryRef": "Certification.CertType",
+              "nativeQueryRef": "CertType"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Certification"
+                    }
+                  },
+                  "Property": "ExpiresOn"
+                }
+              },
+              "queryRef": "Certification.ExpiresOn",
+              "nativeQueryRef": "ExpiresOn"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Certification"
+                    }
+                  },
+                  "Property": "DaysToExpiry"
+                }
+              },
+              "queryRef": "Certification.DaysToExpiry",
+              "nativeQueryRef": "DaysToExpiry"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Certification"
+                    }
+                  },
+                  "Property": "Needs Renewal Flag"
+                }
+              },
+              "queryRef": "Certification.Needs Renewal Flag",
+              "nativeQueryRef": "Needs Renewal Flag"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Certifications to renew (expired or within 30 days)'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

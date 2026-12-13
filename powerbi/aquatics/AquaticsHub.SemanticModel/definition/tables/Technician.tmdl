@@ -1,0 +1,93 @@
+table Technician
+
+	column TechnicianId
+		dataType: string
+		summarizeBy: none
+		sourceColumn: TechnicianId
+
+	column MonthStart
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isHidden
+		summarizeBy: none
+		sourceColumn: MonthStart
+
+	column Visits
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Visits
+
+	column ScheduledVisits
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: ScheduledVisits
+
+	column RepeatVisits
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: RepeatVisits
+
+	column EmergencyVisits
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: EmergencyVisits
+
+	column WorkingDays
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: WorkingDays
+
+	column OutOfRangeVisits
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: OutOfRangeVisits
+
+	measure 'Service Visits' = SUM ( Technician[Visits] )
+		formatString: #,0
+		displayFolder: Pool service
+
+	/// Second visits made because the first reading was out of range.
+	measure 'Repeat Visits' = SUM ( Technician[RepeatVisits] )
+		formatString: #,0
+		displayFolder: Pool service
+
+	measure 'Repeat Rate' = DIVIDE ( [Repeat Visits], [Service Visits] )
+		formatString: 0.0%
+		displayFolder: Pool service
+
+	/// Days a technician made at least one visit.
+	measure 'Technician Days' = SUM ( Technician[WorkingDays] )
+		formatString: #,0
+		displayFolder: Pool service
+
+	measure 'Visits Per Working Day' = DIVIDE ( [Service Visits], [Technician Days] )
+		formatString: 0.0
+		displayFolder: Pool service
+
+	/// Visits where a chlorine, pH or alkalinity reading was outside its range.
+	measure 'Out Of Range Visits' = SUM ( Technician[OutOfRangeVisits] )
+		formatString: #,0
+		displayFolder: Pool service
+
+	partition Technician = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(GetFile("fct_technician_monthly.csv"), [Delimiter = ",", Columns = 8, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"technician_staff_id", type text}, {"month_start", type date}, {"visits", Int64.Type}, {"scheduled_visits", Int64.Type}, {"repeat_visits", Int64.Type}, {"emergency_visits", Int64.Type}, {"working_days", Int64.Type}, {"out_of_range_visits", Int64.Type}}, "en-US"),
+				    Renamed = Table.RenameColumns(Typed, {{"technician_staff_id", "TechnicianId"}, {"month_start", "MonthStart"}, {"visits", "Visits"}, {"scheduled_visits", "ScheduledVisits"}, {"repeat_visits", "RepeatVisits"}, {"emergency_visits", "EmergencyVisits"}, {"working_days", "WorkingDays"}, {"out_of_range_visits", "OutOfRangeVisits"}})
+				in
+					Renamed

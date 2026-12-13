@@ -1,0 +1,76 @@
+table InstructorCoverage
+
+	column LocationId
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: LocationId
+
+	column SessionDate
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isHidden
+		summarizeBy: none
+		sourceColumn: SessionDate
+
+	column SessionsScheduled
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SessionsScheduled
+
+	column SessionsHeld
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SessionsHeld
+
+	column SessionsCancelledWeather
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SessionsCancelledWeather
+
+	column SessionsCancelledNoInstructor
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SessionsCancelledNoInstructor
+
+	column HasGap
+		dataType: boolean
+		isHidden
+		summarizeBy: none
+		sourceColumn: HasGap
+
+	measure 'Sessions Scheduled' = SUM ( InstructorCoverage[SessionsScheduled] )
+		formatString: #,0
+		displayFolder: Swim school
+
+	measure 'Sessions Held' = SUM ( InstructorCoverage[SessionsHeld] )
+		formatString: #,0
+		displayFolder: Swim school
+
+	/// Lessons cancelled because no instructor could cover them (weather cancellations are separate).
+	measure 'Sessions Cancelled No Instructor' = SUM ( InstructorCoverage[SessionsCancelledNoInstructor] )
+		formatString: #,0
+		displayFolder: Swim school
+
+	measure 'Instructor Gap Days' = COALESCE ( CALCULATE ( COUNTROWS ( InstructorCoverage ), InstructorCoverage[HasGap] = TRUE () ), 0 )
+		formatString: #,0
+		displayFolder: Swim school
+
+	partition InstructorCoverage = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(GetFile("fct_instructor_coverage_daily.csv"), [Delimiter = ",", Columns = 7, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"location_id", type text}, {"session_date", type date}, {"sessions_scheduled", Int64.Type}, {"sessions_held", Int64.Type}, {"sessions_cancelled_weather", Int64.Type}, {"sessions_cancelled_no_instructor", Int64.Type}, {"has_gap", type logical}}, "en-US"),
+				    Renamed = Table.RenameColumns(Typed, {{"location_id", "LocationId"}, {"session_date", "SessionDate"}, {"sessions_scheduled", "SessionsScheduled"}, {"sessions_held", "SessionsHeld"}, {"sessions_cancelled_weather", "SessionsCancelledWeather"}, {"sessions_cancelled_no_instructor", "SessionsCancelledNoInstructor"}, {"has_gap", "HasGap"}})
+				in
+					Renamed

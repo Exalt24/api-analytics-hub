@@ -114,6 +114,10 @@ A small separate dbt project (so the four marts and the 66 tests above stay as t
 
 What it does not do: a raw row that lands later than the lookback behind the newest row is not picked up until a `--full-refresh`; the delete+insert strategy and the interval syntax are Postgres only (not run on BigQuery); the data is the invented sample store.
 
+## 9. Aquatics mart and a second company (`analytics-engineering/aquatics`, `dbt_aquatics`)
+
+A second dbt project, built and tested on generated sample data: a seeded generator for a company with three lines of business that share one customer and location table (a swim school, lifeguard staffing and pool service), 10 marts, 121 tests with a mutant for each, and a Power BI project over the marts. The same code then onboards a second company from its JSON file alone and proves that the first company's rows, checksums and permissions are unchanged. [Aquatics mart](aquatics-mart.md), [second company onboarding](second-company-onboarding.md).
+
 ## Tests and CI
 
 | Suite | Count | Needs |
@@ -125,6 +129,11 @@ What it does not do: a raw row that lands later than the lookback behind the new
 | `reconcile/test_reconcile.py` and `mutation_check.py` | 14 tests, 17 mutants | warehouse |
 | `alerts/test_alerts.py` | 10 | warehouse |
 | `openmetadata/test_glossary.py` | 4 (2 offline) | OpenMetadata |
+| `aquatics/test_generator.py` | 37 | nothing |
+| `aquatics/test_powerbi_aquatics.py` | 23 | nothing (one test needs the warehouse) |
+| `aquatics/test_second_company.py` | 19 | warehouse and the hub database |
+| `dbt_aquatics` build, and its `mutation_check.py` | 121 tests, 124 mutants | warehouse, about 18 minutes |
+| `aquatics/mutation_check.py` | 30 mutants | 17 offline, 13 need both databases |
 
 `.github/workflows/analytics-engineering.yml` is a separate Linux workflow with a timeout, run only when this folder changes: a Postgres service, the loader, `dbt build` and source freshness, and the reconciliation, alert, glossary-offline and NLQ-offline tests. It does not start Cube, OpenMetadata, BigQuery or Ollama and does not run the 8 minute dbt mutation check.
 
@@ -136,3 +145,5 @@ What it does not do: a raw row that lands later than the lookback behind the new
 - Cube and OpenMetadata ran locally in Docker, with throwaway credentials that exist only in those containers.
 - The Looker Studio report is private and one table deep; QuickSight was not attempted.
 - The Slack webhook is a stand-in written from Slack's documentation.
+
+

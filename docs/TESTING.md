@@ -18,3 +18,25 @@ Of the 300 hand matched guards, 91 are new; the 97 aimed at the report, the serv
 
 **2026-11-29, the MSP connectors (ConnectWise Manage, Autotask, NinjaOne) and the backlog analysis.** 626 tests in seven files, run against stand-in servers on 127.0.0.1 and, for the sync runner, real Postgres ([output](test-runs/2026-11-29-msp-pytest.txt)): 127 for the ConnectWise connector, 138 for Autotask and 129 for NinjaOne (each a request, answer, refusal and retry file with a positive control before every refusal, a fault for 429, 5xx, a dropped connection, a body cut short and a changed cursor, and 40 seeded random worlds compared with a brute force oracle that shares no code with the connector), 33 for the records and the ledger file, 158 for the analysis (hand worked edges, 60 seeded worlds against an oracle for every ranking, and properties: the order of the input changes nothing, a record outside the window or opened after the time of judgement changes nothing, every second of time is accounted for once), 24 for the command line, the sync scripts' --ledger, and the path from three stand-ins to one ranked report, and 17 through the sync runner into Postgres as the request role. 260 deliberate breakages of the code (`tests/mutation_check_msp.py`: 45 for ConnectWise, 73 for Autotask, 53 for NinjaOne, 15 for the shared helpers, 3 for the records, 14 for the ledger and 57 for the analysis), each run in a copy and each caught by a test it names ([output](test-runs/2026-11-29-msp-mutation.txt)). The first pass over the analysis left three alive: two because the alert rankings had no oracle (the seeded test now has one) and one that was equivalent because every record is already in UTC (the redundant conversion was removed and a guard put on the conversion that does the work). Every vendor fact, the page it came from and what the pages leave unstated is in [MSP_SOURCES.md](MSP_SOURCES.md); no ConnectWise, Autotask or NinjaOne account was used, and ConnectWise's own documentation could not be read, so its connector rests on third party descriptions.
 
+## Commands
+
+Moved from the README. Several of these edit source on purpose, so run them in a copy.
+
+```bash
+python -m pytest tests/ -q                # 9,146 passed, 117 skipped, 5 known limits marked
+python tests/mutation_check.py            # all 300 hand matched guards; edits source, so use a copy
+python tests/mutation_check_jobs.py       # the job pipeline's guards, run in a temporary copy
+python tests/mutation_check_inventory.py  # 114 inventory guards, each broken on purpose; use a copy
+python tests/mutation_check_fulfillment.py  # 182 portal guards (bank debit, invoices, roles, fulfilment); use a copy
+python tests/mutation_check_msp.py         # the MSP connectors, records, ledger and backlog analysis: every guard broken on purpose; use a copy
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1   # 922 Pester tests of the PowerShell module and the pure parts of the Windows Server builder
+python tests/mutation_check_msp_powershell.py   # 446 module and lab guards, each broken on purpose; use a copy
+./msp-powershell/lab/Invoke-WindowsLab.ps1 -Phase All   # the Windows lab: builds the VM, then the VM tests (local only, [windows-lab.md](windows-lab.md))
+python tests/mutation_check_policy_baseline.py  # 62 policy baseline guards, each broken on purpose; use a copy
+python tests/mutation_check_nas_lab.py     # 21 file server lab guards, each broken on purpose in a temporary copy (needs Docker)
+python tests/mutation_check_commerce_tools.py  # 236 guards for the Klaviyo, ClickUp, 17TRACK, Meta, Shopify profile, Dropbox and Google Docs code, each broken on purpose; use a copy
+python live_check.py                      # against the real store
+cd web && npm test                        # 240 tests, 11 need the S3 stand-in ([web-reports.md](web-reports.md))
+cd web && npm run build && npx playwright test    # 21 browser tests in Chromium, Firefox and WebKit
+cd web && node scripts/mutation_check.mjs # 158 guards broken one at a time; use a copy
+```

@@ -85,3 +85,47 @@ def company_fingerprint(cur, company_id: str, marts_schema: str = MARTS_SCHEMA, 
         digest = hashlib.md5("|".join(f"{t}:{n}:{c}" for t, (n, c) in sorted(out[part].items())).encode()).hexdigest()
         out[part + "_total"] = (sum(n for n, _ in out[part].values()), digest)
     return out
+
+
+def main() -> int:
+    import argparse
+    import json
+
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--fingerprint", metavar="COMPANY", help="print the row count and checksum of one company's raw tables and marts")
+    ap.add_argument("--tables", action="store_true", help="with --fingerprint: every table, not only the two totals")
+    ap.add_argument("--as-reader", metavar="COMPANY", help="run --query as that company's reader role and print the rows (or the refusal)")
+    ap.add_argument("--query")
+    ap.add_argument("--dsn")
+    args = ap.parse_args()
+    conn = pgdb.connect(args.dsn)
+    try:
+        with conn.cursor() as cur:
+            if args.as_reader:
+                try:
+                    cur.execute(f"set role {q(names(args.as_reader)[1])}")
+                    cur.execute(args.query)
+                    for row in cur.fetchall():
+                        print(row)
+                except Exception as exc:  # the point of the command is to show a refusal
+                    print(str(exc).strip().splitlines()[0])
+                    return 1
+            elif args.fingerprint:
+                names(args.fingerprint)
+                fp = company_fingerprint(cur, args.fingerprint)
+                if args.tables:
+                    print(json.dumps({k: v for k, v in fp.items() if k in ("raw", "marts")}, indent=1))
+                print("%s raw   rows %6d  checksum %s" % ((args.fingerprint,) + tuple(fp["raw_total"])))
+                print("%s marts rows %6d  checksum %s" % ((args.fingerprint,) + tuple(fp["marts_total"])))
+            else:
+                for company, tables in expose_all(cur).items():
+                    print(f"{company}: {len(tables)} views in {names(company)[0]}, role {names(company)[1]}")
+    finally:
+        conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+

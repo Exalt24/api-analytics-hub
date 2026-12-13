@@ -135,3 +135,19 @@ def hub_fingerprint(dsn: str, tenant_id: uuid.UUID | str) -> list:
     finally:
         conn.close()
     return [int(n), checksum]
+
+
+def main() -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Print the row count and checksum of one hub tenant's stored snapshots.")
+    ap.add_argument("--fingerprint", metavar="TENANT_SLUG", required=True)
+    ap.add_argument("--dsn", default=os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics"))
+    args = ap.parse_args()
+    n, checksum = hub_fingerprint(args.dsn, tenant_id_for(args.fingerprint))
+    print("%s snapshots rows %6d  checksum %s" % (args.fingerprint, n, checksum or "-"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

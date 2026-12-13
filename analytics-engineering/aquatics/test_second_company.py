@@ -72,16 +72,7 @@ def sql(dsn: str, query: str, params: tuple = ()):
 
 
 def code_hash() -> str:
-    """One sha256 over every source file the scenario runs: the aquatics scripts, the dbt project, the hub's app and its migrations. A company file and the manifest are not code."""
-    h = hashlib.sha256()
-    roots = [HERE, HERE.parent / "dbt_aquatics", REPO / "app", REPO / "migrations"]
-    for root in roots:
-        for p in sorted(root.rglob("*")):
-            parts = set(p.relative_to(root).parts)
-            if not p.is_file() or parts & {"__pycache__", "target", "logs", "companies", ".pytest_cache"} or p.name in ("manifest.json",) or p.suffix in (".pyc",) or p.name.startswith("test_"):
-                continue
-            h.update((root.name + "/" + str(p.relative_to(root)).replace("\\", "/")).encode() + b"\0" + p.read_bytes() + b"\0")
-    return h.hexdigest()
+    return onboard.code_hash()
 
 
 def reset_warehouse() -> None:
@@ -351,6 +342,7 @@ def test_a_third_company_goes_through_the_same_code_and_leaves_the_others_alone(
                 tenant_access.expose_all(cur)
         finally:
             conn.close()
+
 
 
 

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "v09staff000000000000",
+  "position": {
+    "x": 860,
+    "y": 175,
+    "z": 9,
+    "height": 265,
+    "width": 400,
+    "tabOrder": 9
+  },
+  "visual": {
+    "visualType": "clusteredColumnChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Technician"
+                    }
+                  },
+                  "Property": "TechnicianId"
+                }
+              },
+              "queryRef": "Technician.TechnicianId",
+              "nativeQueryRef": "TechnicianId"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Technician"
+                    }
+                  },
+                  "Property": "Visits Per Working Day"
+                }
+              },
+              "queryRef": "Technician.Visits Per Working Day",
+              "nativeQueryRef": "Visits Per Working Day"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Visits per working day by technician'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

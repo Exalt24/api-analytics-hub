@@ -1,0 +1,58 @@
+Second company onboarding, measured on 2026-12-13 on generated sample data. Fresh warehouse (postgres:17-alpine on 5441) and fresh hub database (docker compose, 5433, all 32 migrations applied).
+Commands are in docs/second-company-onboarding.md. Lines starting with > name the step.
+
+> onboard harbor (company A)
+company harbor: loaded 24278 raw rows
+dbt build: pass 121, success 26
+tenant schemas: harbor
+raw   rows 24278  checksum 1c2bc2375955df93a5ff4ef3229d0279
+marts rows 9953  checksum 12e62d9488b23fe3b0fc2d3a60a942c5
+hub: {"connections": {"9130350000000101": "20a23c12-cf98-5c81-b931-3658fb45a31c"}, "fingerprint": [1095, "12cee7dfb5b4b1942208d4b5e83c1b2e"], "slug": "harbor-aquatics", "syncs": {"9130350000000101": {"api_calls": 2, "error": null, "rows_written": 1095, "status": "succeeded"}}, "tenant_id": "e544e04a-550c-5c7e-9f3e-50b739430fe2"}
+seconds: 9
+
+> BEFORE company B: fingerprints
+harbor raw   rows  24278  checksum 1c2bc2375955df93a5ff4ef3229d0279
+harbor marts rows   9953  checksum 12e62d9488b23fe3b0fc2d3a60a942c5
+northshore raw   rows      0  checksum 10be7f935b44693bf869508674d324f2
+northshore marts rows      0  checksum 160b1cab658bb0214511f4ddb7656816
+harbor-aquatics snapshots rows   1095  checksum 12cee7dfb5b4b1942208d4b5e83c1b2e
+northshore-guard snapshots rows      0  checksum -
+f37c0d9450faefc804e64aba004c0bd63bd0fb6bf64156be98e755f929853920
+
+> onboard northshore (company B)
+company northshore: loaded 4579 raw rows
+dbt build: pass 121, success 26
+tenant schemas: harbor, northshore
+raw   rows 4579  checksum 2ec7a9c69865656502d78f2b80f59a30
+marts rows 2647  checksum 2e66ea2f0fd95c2543b785977b19920b
+hub: {"connections": {"9130350000000102": "7fb641eb-2265-5ca4-9264-4dd750b0c9a7"}, "fingerprint": [1095, "b437ae711966d68f089bd88a05942bd1"], "slug": "northshore-guard", "syncs": {"9130350000000102": {"api_calls": 1, "error": null, "rows_written": 1095, "status": "succeeded"}}, "tenant_id": "76018728-c9d7-5a55-90e4-700e8589fa2c"}
+seconds: 9
+
+> AFTER company B: fingerprints
+harbor raw   rows  24278  checksum 1c2bc2375955df93a5ff4ef3229d0279
+harbor marts rows   9953  checksum 12e62d9488b23fe3b0fc2d3a60a942c5
+northshore raw   rows   4579  checksum 2ec7a9c69865656502d78f2b80f59a30
+northshore marts rows   2647  checksum 2e66ea2f0fd95c2543b785977b19920b
+harbor-aquatics snapshots rows   1095  checksum 12cee7dfb5b4b1942208d4b5e83c1b2e
+northshore-guard snapshots rows   1095  checksum b437ae711966d68f089bd88a05942bd1
+f37c0d9450faefc804e64aba004c0bd63bd0fb6bf64156be98e755f929853920
+
+> A's reader reads A
+(135, 1, 'harbor')
+
+> A's reader asks for B's schema
+permission denied for schema aq_t_northshore
+
+> A's reader asks for the shared marts
+permission denied for schema analytics_aqua
+
+> A's reader asks for the raw rows
+permission denied for schema aq_raw
+
+> A's reader names B in its own view
+(0,)
+
+> B's reader reads B, then asks for A
+(36, 1, 'northshore')
+permission denied for schema aq_t_harbor
+

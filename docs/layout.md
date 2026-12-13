@@ -159,7 +159,7 @@ web/                 Next.js dashboard
   components/ui/     shadcn/ui style components on Radix primitives; ReportForm.tsx is the export form
   tests/             Vitest suites (database, formats, guard, summary, S3, search, compiler, mutation script)
   e2e/               Playwright test and the Anthropic stand-in server; scripts/mutation_check.mjs breaks 65 guards; lint/ holds ESLint (docs/web-reports.md)
-powerbi/             the Power BI report (docs/powerbi.md)
+powerbi/             the Power BI report (docs/powerbi.md); powerbi/aquatics/ is a second project over the aquatics marts (docs/aquatics-mart.md)
   AnalyticsHub.pbix  the report with its data inside; AnalyticsHub.pbip, .SemanticModel/ (TMDL) and .Report/ (PBIR) are the same report as text
   data/              the four CSV files the model reads, written by export_data.py
   export_data.py     invented figures through the hub's migrations and upsert function, read back out as CSV; --check needs no database
@@ -172,3 +172,4 @@ lakehouse/           PySpark and Delta Lake medallion pipeline over the hub's da
   stand_in.py, rest_client.py                 stand-in Salesforce style REST server and the paged reader for it
   tuning.py          the query tuning benchmark; tests/ holds the stage tests, the seeded property test and mutation_check.py
 ```
+

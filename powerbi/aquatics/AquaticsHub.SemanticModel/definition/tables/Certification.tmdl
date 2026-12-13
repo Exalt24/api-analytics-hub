@@ -1,0 +1,84 @@
+table Certification
+
+	column CertificationId
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: CertificationId
+
+	column StaffId
+		dataType: string
+		summarizeBy: none
+		sourceColumn: StaffId
+
+	column StaffRole
+		dataType: string
+		summarizeBy: none
+		sourceColumn: StaffRole
+
+	column LocationId
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: LocationId
+
+	column CertType
+		dataType: string
+		summarizeBy: none
+		sourceColumn: CertType
+
+	column IssuedOn
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: IssuedOn
+
+	column ExpiresOn
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: ExpiresOn
+
+	column DaysToExpiry
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: DaysToExpiry
+
+	column CertStatus
+		dataType: string
+		summarizeBy: none
+		sourceColumn: CertStatus
+
+	measure 'Certifications' = COUNTROWS ( Certification )
+		formatString: #,0
+		displayFolder: Certifications
+
+	/// Certifications still valid today that run out within 30 days.
+	measure 'Expiring In 30 Days' = COALESCE ( CALCULATE ( COUNTROWS ( Certification ), Certification[CertStatus] = "expires_in_30_days" ), 0 )
+		formatString: #,0
+		displayFolder: Certifications
+
+	measure 'Expired' = COALESCE ( CALCULATE ( COUNTROWS ( Certification ), Certification[CertStatus] = "expired" ), 0 )
+		formatString: #,0
+		displayFolder: Certifications
+
+	measure 'Expiring In 31 To 90 Days' = COALESCE ( CALCULATE ( COUNTROWS ( Certification ), Certification[CertStatus] = "expires_in_31_to_90_days" ), 0 )
+		formatString: #,0
+		displayFolder: Certifications
+
+	/// One when a certification is expired or expires within 30 days. Blank otherwise, so a table lists only the ones to chase.
+	measure 'Needs Renewal Flag' = IF ( [Expiring In 30 Days] + [Expired] > 0, 1 )
+		formatString: 0
+		displayFolder: Certifications
+
+	partition Certification = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(GetFile("fct_certifications.csv"), [Delimiter = ",", Columns = 9, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"certification_id", type text}, {"staff_id", type text}, {"staff_role", type text}, {"location_id", type text}, {"cert_type", type text}, {"issued_on", type date}, {"expires_on", type date}, {"days_to_expiry", Int64.Type}, {"cert_status", type text}}, "en-US"),
+				    Renamed = Table.RenameColumns(Typed, {{"certification_id", "CertificationId"}, {"staff_id", "StaffId"}, {"staff_role", "StaffRole"}, {"location_id", "LocationId"}, {"cert_type", "CertType"}, {"issued_on", "IssuedOn"}, {"expires_on", "ExpiresOn"}, {"days_to_expiry", "DaysToExpiry"}, {"cert_status", "CertStatus"}})
+				in
+					Renamed

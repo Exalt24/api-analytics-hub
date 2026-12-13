@@ -1,0 +1,87 @@
+table Revenue
+
+	column Line
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Line
+
+	column LocationId
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: LocationId
+
+	column MonthStart
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isHidden
+		summarizeBy: none
+		sourceColumn: MonthStart
+
+	column Invoices
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Invoices
+
+	column InvoicedCents
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: InvoicedCents
+
+	column PaidCents
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: PaidCents
+
+	column OpenCents
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: OpenCents
+
+	column VoidedInvoices
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: VoidedInvoices
+
+	/// Invoiced amount without the voided invoices, in dollars.
+	measure 'Invoiced' = DIVIDE ( SUM ( Revenue[InvoicedCents] ), 100 )
+		formatString: "$"#,0
+		displayFolder: Revenue
+
+	measure 'Paid' = DIVIDE ( SUM ( Revenue[PaidCents] ), 100 )
+		formatString: "$"#,0
+		displayFolder: Revenue
+
+	/// Invoiced and not yet paid.
+	measure 'Open Balance' = DIVIDE ( SUM ( Revenue[OpenCents] ), 100 )
+		formatString: "$"#,0
+		displayFolder: Revenue
+
+	measure 'Invoice Count' = SUM ( Revenue[Invoices] )
+		formatString: #,0
+		displayFolder: Revenue
+
+	measure 'Voided Invoices' = SUM ( Revenue[VoidedInvoices] )
+		formatString: #,0
+		displayFolder: Revenue
+
+	partition Revenue = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(GetFile("fct_revenue_monthly.csv"), [Delimiter = ",", Columns = 8, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"line", type text}, {"location_id", type text}, {"month_start", type date}, {"invoices", Int64.Type}, {"invoiced_cents", Int64.Type}, {"paid_cents", Int64.Type}, {"open_cents", Int64.Type}, {"voided_invoices", Int64.Type}}, "en-US"),
+				    Renamed = Table.RenameColumns(Typed, {{"line", "Line"}, {"location_id", "LocationId"}, {"month_start", "MonthStart"}, {"invoices", "Invoices"}, {"invoiced_cents", "InvoicedCents"}, {"paid_cents", "PaidCents"}, {"open_cents", "OpenCents"}, {"voided_invoices", "VoidedInvoices"}})
+				in
+					Renamed

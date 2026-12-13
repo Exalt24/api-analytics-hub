@@ -99,7 +99,9 @@ EDITS = [
     M("void invoices counted as revenue", ["assert_revenue_matches_invoices"], edit=("models/marts/fct_revenue_monthly.sql", "sum(case when invoice_status <> 'void' then amount_cents else 0 end) as invoiced_cents", "sum(amount_cents) as invoiced_cents")),
     M("hours gap off by one", ["assert_guard_coverage_adds_up"], edit=("models/marts/fct_guard_coverage_daily.sql", "hours_required - hours_worked as hours_gap", "hours_required - hours_worked - 1 as hours_gap")),
     M("expiry window one day wider", ["assert_certification_status_follows_the_days_left"], edit=("models/marts/fct_certifications.sql", "when days_to_expiry <= 30 then", "when days_to_expiry <= 31 then")),
-    M("retention counted twice", ["assert_retention_is_a_share_of_the_children_enrolled"], edit=("models/marts/fct_enrolment_retention.sql", "'e.children_enrolled') }} end as retention_rate", "'e.children_enrolled') }} * 2 end as retention_rate")),
+    M("a certification with no days left counted as expired", ["assert_certification_status_follows_the_days_left"], edit=("models/marts/fct_certifications.sql", "when days_to_expiry < 0 then", "when days_to_expiry <= 0 then")),
+    M("expired one day late", ["assert_certification_status_follows_the_days_left"], edit=("models/marts/fct_certifications.sql", "when days_to_expiry < 0 then", "when days_to_expiry < -1 then")),
+    M("the 90 day window one day wider", ["assert_certification_status_follows_the_days_left"], edit=("models/marts/fct_certifications.sql", "when days_to_expiry <= 90 then", "when days_to_expiry <= 91 then")),    M("retention counted twice", ["assert_retention_is_a_share_of_the_children_enrolled"], edit=("models/marts/fct_enrolment_retention.sql", "'e.children_enrolled') }} end as retention_rate", "'e.children_enrolled') }} * 2 end as retention_rate")),
     M("attendance counted twice", ["assert_attendance_rate_is_a_share"], edit=("models/marts/fct_enrolments.sql", "aq_safe_divide('sessions_present', 'sessions_offered')", "aq_safe_divide('sessions_present * 2', 'sessions_offered')")),
 ]
 
@@ -253,5 +255,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 

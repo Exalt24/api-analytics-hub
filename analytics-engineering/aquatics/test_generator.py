@@ -238,3 +238,11 @@ def test_the_names_of_a_schema_and_a_role_are_built_only_from_a_valid_company_id
     for bad in ("Harbor", "x; drop schema public", 'a"b', "", "9lives", "a" * 40):
         with pytest.raises(ValueError):
             tenant_access.names(bad)
+
+
+def test_some_certifications_sit_on_each_boundary_of_the_status_rule(worlds):
+    """Days left of 30 and 31, 0 and -1, 90 and 91 each occur, in every company that has certifications, so a rule moved by one day changes an answer."""
+    for cfg, rows in worlds.values():
+        as_of = date.fromisoformat(cfg["as_of"])
+        left = {(c["expires_on"] - as_of).days for c in records(rows, "certifications")}
+        assert set(gen.BOUNDARY_DAYS) <= left, (cfg["company_id"], sorted(set(gen.BOUNDARY_DAYS) - left))

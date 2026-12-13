@@ -1,0 +1,116 @@
+table GuardCoverage
+
+	column PoolId
+		dataType: string
+		summarizeBy: none
+		sourceColumn: PoolId
+
+	column LocationId
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: LocationId
+
+	column ShiftDate
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isHidden
+		summarizeBy: none
+		sourceColumn: ShiftDate
+
+	column SlotsRequired
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SlotsRequired
+
+	column SlotsWorked
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SlotsWorked
+
+	column SlotsNoShow
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SlotsNoShow
+
+	column SlotsUnfilled
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SlotsUnfilled
+
+	column HoursRequired
+		dataType: double
+		formatString: 0.00
+		isHidden
+		summarizeBy: none
+		sourceColumn: HoursRequired
+
+	column HoursWorked
+		dataType: double
+		formatString: 0.00
+		isHidden
+		summarizeBy: none
+		sourceColumn: HoursWorked
+
+	column HoursGap
+		dataType: double
+		formatString: 0.00
+		isHidden
+		summarizeBy: none
+		sourceColumn: HoursGap
+
+	column HasGap
+		dataType: boolean
+		isHidden
+		summarizeBy: none
+		sourceColumn: HasGap
+
+	measure 'Hours Required' = SUM ( GuardCoverage[HoursRequired] )
+		formatString: #,0
+		displayFolder: Lifeguard staffing
+
+	measure 'Hours Worked' = SUM ( GuardCoverage[HoursWorked] )
+		formatString: #,0
+		displayFolder: Lifeguard staffing
+
+	/// Hours that were scheduled and not worked, from no shows and unfilled shifts.
+	measure 'Hours Gap' = SUM ( GuardCoverage[HoursGap] )
+		formatString: #,0
+		displayFolder: Lifeguard staffing
+
+	/// Hours worked over hours required.
+	measure 'Guard Coverage' = DIVIDE ( [Hours Worked], [Hours Required] )
+		formatString: 0.0%
+		displayFolder: Lifeguard staffing
+
+	/// Pool days with at least one hour not covered.
+	measure 'Gap Days' = COALESCE ( CALCULATE ( COUNTROWS ( GuardCoverage ), GuardCoverage[HasGap] = TRUE () ), 0 )
+		formatString: #,0
+		displayFolder: Lifeguard staffing
+
+	measure 'No Shows' = SUM ( GuardCoverage[SlotsNoShow] )
+		formatString: #,0
+		displayFolder: Lifeguard staffing
+
+	measure 'Unfilled Shifts' = SUM ( GuardCoverage[SlotsUnfilled] )
+		formatString: #,0
+		displayFolder: Lifeguard staffing
+
+	partition GuardCoverage = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(GetFile("fct_guard_coverage_daily.csv"), [Delimiter = ",", Columns = 11, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Typed = Table.TransformColumnTypes(Promoted, {{"pool_id", type text}, {"location_id", type text}, {"shift_date", type date}, {"slots_required", Int64.Type}, {"slots_worked", Int64.Type}, {"slots_no_show", Int64.Type}, {"slots_unfilled", Int64.Type}, {"hours_required", type number}, {"hours_worked", type number}, {"hours_gap", type number}, {"has_gap", type logical}}, "en-US"),
+				    Renamed = Table.RenameColumns(Typed, {{"pool_id", "PoolId"}, {"location_id", "LocationId"}, {"shift_date", "ShiftDate"}, {"slots_required", "SlotsRequired"}, {"slots_worked", "SlotsWorked"}, {"slots_no_show", "SlotsNoShow"}, {"slots_unfilled", "SlotsUnfilled"}, {"hours_required", "HoursRequired"}, {"hours_worked", "HoursWorked"}, {"hours_gap", "HoursGap"}, {"has_gap", "HasGap"}})
+				in
+					Renamed

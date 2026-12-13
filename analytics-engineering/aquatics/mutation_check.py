@@ -47,6 +47,7 @@ MUTANTS = [
     ("a repeat visit is billed", "generate_aquatics.py", '"repeat": 0, "emergency"', '"repeat": pool["rate"], "emergency"', "offline"),
     ("no invoice is ever void", "generate_aquatics.py", '("open" if r < 0.97 else "void")', '("open" if r < 0.97 else "open")', "offline"),
     ("no class is cancelled for weather", "generate_aquatics.py", "if rng.random() < 0.015:", "if rng.random() < 0.0:", "offline"),
+    ("no certification sits on a status boundary", "generate_aquatics.py", "if pins[0] % 4 == 0:", "if False:", "offline"),
     ("a child carries a surname field", "schema.py", '"first_name", "birth_year", "level", "parent_customer_id")', '"first_name", "last_name", "birth_year", "level", "parent_customer_id")', "offline"),
     ("a child gets a real looking name", "generate_aquatics.py", "f\"Child {int(kid['id'].rsplit('C', 1)[1]):04d}\"", "\"Olivia\"", "offline"),
     ("the tenant names accept any company id", "tenant_access.py", "    if not gen.COMPANY_ID_RE.match(company_id):", "    if False:", "offline"),
@@ -133,3 +134,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

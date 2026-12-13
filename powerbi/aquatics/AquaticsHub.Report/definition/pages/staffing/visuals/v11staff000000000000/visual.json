@@ -1,0 +1,116 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "v11staff000000000000",
+  "position": {
+    "x": 650,
+    "y": 450,
+    "z": 11,
+    "height": 260,
+    "width": 610,
+    "tabOrder": 11
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Technician"
+                    }
+                  },
+                  "Property": "TechnicianId"
+                }
+              },
+              "queryRef": "Technician.TechnicianId",
+              "nativeQueryRef": "TechnicianId"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Technician"
+                    }
+                  },
+                  "Property": "Service Visits"
+                }
+              },
+              "queryRef": "Technician.Service Visits",
+              "nativeQueryRef": "Service Visits"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Technician"
+                    }
+                  },
+                  "Property": "Repeat Rate"
+                }
+              },
+              "queryRef": "Technician.Repeat Rate",
+              "nativeQueryRef": "Repeat Rate"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Technician"
+                    }
+                  },
+                  "Property": "Visits Per Working Day"
+                }
+              },
+              "queryRef": "Technician.Visits Per Working Day",
+              "nativeQueryRef": "Visits Per Working Day"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Technician"
+                    }
+                  },
+                  "Property": "Out Of Range Visits"
+                }
+              },
+              "queryRef": "Technician.Out Of Range Visits",
+              "nativeQueryRef": "Out Of Range Visits"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Service visits per technician'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}
