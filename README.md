@@ -50,7 +50,7 @@ npm start -- -p 3100
 
 ## Layout
 
-`app/` holds the connectors, sync runner, API, change detection and monthly report; `migrations/` holds the SQL in order; `deploy/` holds a Caddyfile and four systemd units that a test boots under a real systemd in a Debian container ([docs/deploy.md](docs/deploy.md)). Backups: [docs/backups.md](docs/backups.md); metrics: [docs/observability.md](docs/observability.md). File by file: [docs/layout.md](docs/layout.md).
+`app/` holds the connectors, sync runner, API, change detection and monthly report; `migrations/` holds the SQL in order; `deploy/` holds a Caddyfile and four systemd units that a test boots under a real systemd in a Debian container ([docs/deploy.md](docs/deploy.md)). `deploy/digitalocean/` is a Terraform setup for one DigitalOcean droplet with a firewall, a backup volume and monitor alerts; it was applied twice on a real DigitalOcean account and destroyed each time, and the run found and fixed two defects ([saved run](docs/test-runs/2026-11-06-digitalocean-apply.txt)). The application itself, DNS and TLS were not run on it. Backups: [docs/backups.md](docs/backups.md); metrics: [docs/observability.md](docs/observability.md). File by file: [docs/layout.md](docs/layout.md).
 
 ---
 
