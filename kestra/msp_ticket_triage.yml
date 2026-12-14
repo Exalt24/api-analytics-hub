@@ -1,0 +1,114 @@
+id: msp_ticket_triage
+namespace: msp.automation
+
+description: |
+  Reads the open ConnectWise Manage tickets that have no priority, sorts them by the words in the summary, sets the priority with a JSON Patch and leaves a note saying why.
+  Built against the ConnectWise stand-in in app/connectors/connectwise_fake.py (written from ConnectWise's published API pages), run by kestra/run_flow_test.py.
+  The two secrets come from the environment as SECRET_CW_BASIC and SECRET_CW_CLIENT_ID (Kestra reads them base64 encoded), the base address is an input.
+
+labels:
+  team: msp-automation
+  stage: stand-in
+
+inputs:
+  - id: base_url
+    type: STRING
+    defaults: http://localhost:8080/v4_6_release/apis/3.0
+  - id: urgent_pattern
+    type: STRING
+    defaults: down|outage|urgent|ransomware|cannot work|all users
+
+concurrency:
+  limit: 1
+  behavior: FAIL
+
+tasks:
+  - id: fetch_tickets
+    type: io.kestra.plugin.core.http.Request
+    uri: "{{ inputs.base_url }}/service/tickets?pageSize=100"
+    method: GET
+    headers:
+      Authorization: "Basic {{ secret('CW_BASIC') }}"
+      clientId: "{{ secret('CW_CLIENT_ID') }}"
+    retry:
+      type: constant
+      interval: PT2S
+      maxAttempts: 3
+
+  - id: plan
+    type: io.kestra.plugin.core.output.OutputValues
+    values:
+      urgent: "{{ fetch_tickets.body | jq('[.[] | select(.priority == null) | select(.summary | ascii_downcase | test(\"' ~ inputs.urgent_pattern ~ '\")) | .id]') | first | json }}"
+      normal: "{{ fetch_tickets.body | jq('[.[] | select(.priority == null) | select(.summary | ascii_downcase | test(\"' ~ inputs.urgent_pattern ~ '\") | not) | .id]') | first | json }}"
+
+  - id: urgent_tickets
+    type: io.kestra.plugin.core.flow.ForEach
+    values: "{{ outputs.plan.values.urgent }}"
+    concurrencyLimit: 1
+    tasks:
+      - id: set_priority_high
+        type: io.kestra.plugin.core.http.Request
+        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}"
+        method: PATCH
+        contentType: application/json
+        body: '[{"op": "replace", "path": "/priority", "value": {"id": 2}}]'
+        headers:
+          Authorization: "Basic {{ secret('CW_BASIC') }}"
+          clientId: "{{ secret('CW_CLIENT_ID') }}"
+        retry:
+          type: constant
+          interval: PT2S
+          maxAttempts: 3
+      - id: note_high
+        type: io.kestra.plugin.core.http.Request
+        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}/notes"
+        method: POST
+        contentType: application/json
+        body: '{"text": "Set to Priority 2 - High by the Kestra flow msp_ticket_triage: the summary matched an urgent word.", "internalAnalysisFlag": true}'
+        headers:
+          Authorization: "Basic {{ secret('CW_BASIC') }}"
+          clientId: "{{ secret('CW_CLIENT_ID') }}"
+
+  - id: normal_tickets
+    type: io.kestra.plugin.core.flow.ForEach
+    values: "{{ outputs.plan.values.normal }}"
+    concurrencyLimit: 1
+    tasks:
+      - id: set_priority_normal
+        type: io.kestra.plugin.core.http.Request
+        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}"
+        method: PATCH
+        contentType: application/json
+        body: '[{"op": "replace", "path": "/priority", "value": {"id": 3}}]'
+        headers:
+          Authorization: "Basic {{ secret('CW_BASIC') }}"
+          clientId: "{{ secret('CW_CLIENT_ID') }}"
+        retry:
+          type: constant
+          interval: PT2S
+          maxAttempts: 3
+      - id: note_normal
+        type: io.kestra.plugin.core.http.Request
+        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}/notes"
+        method: POST
+        contentType: application/json
+        body: '{"text": "Set to Priority 3 - Normal by the Kestra flow msp_ticket_triage: no urgent word in the summary.", "internalAnalysisFlag": true}'
+        headers:
+          Authorization: "Basic {{ secret('CW_BASIC') }}"
+          clientId: "{{ secret('CW_CLIENT_ID') }}"
+
+  - id: summary
+    type: io.kestra.plugin.core.log.Log
+    message: "triaged {{ outputs.plan.values.urgent | length }} urgent and {{ outputs.plan.values.normal | length }} normal tickets"
+
+errors:
+  - id: report_failure
+    type: io.kestra.plugin.core.log.Log
+    level: ERROR
+    message: "msp_ticket_triage failed in {{ errorLogs()[0]['taskId'] ?? 'an unknown task' }}"
+
+triggers:
+  - id: every_fifteen_minutes
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "*/15 * * * *"
+    disabled: true
