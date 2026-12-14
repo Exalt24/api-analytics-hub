@@ -1,0 +1,57 @@
+---
+# Brings up two iSCSI targets (a "production" datastore and its "replica") with tgt.
+# Every task reads the current state first and changes only what differs, so a second
+# run reports changed=0 for the setup tasks.
+- name: iSCSI target lab
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    lab_dir: /srv/lab
+    initiator_address: 127.0.0.1
+    targets:
+      - { tid: 1, iqn: "iqn.2026-12.lab.drlab:prod", image: prod.img, size: 32M }
+      - { tid: 2, iqn: "iqn.2026-12.lab.drlab:replica", image: replica.img, size: 32M }
+  tasks:
+    - name: Backing image files exist
+      ansible.builtin.command: "truncate -s {{ item.size }} {{ lab_dir }}/{{ item.image }}"
+      args:
+        creates: "{{ lab_dir }}/{{ item.image }}"
+      loop: "{{ targets }}"
+
+    - name: tgtd is running
+      ansible.builtin.shell: |
+        if pgrep -x tgtd >/dev/null; then echo already-running; else
+          nohup tgtd -f >/var/log/tgtd.log 2>&1 &
+          echo started
+        fi
+      register: tgtd_state
+      changed_when: "'started' in tgtd_state.stdout"
+
+    - name: tgtd answers
+      ansible.builtin.command: tgtadm --lld iscsi --op show --mode target
+      register: shown
+      retries: 20
+      delay: 1
+      until: shown.rc == 0
+      changed_when: false
+
+    - name: Targets exist
+      ansible.builtin.command: "tgtadm --lld iscsi --op new --mode target --tid {{ item.tid }} -T {{ item.iqn }}"
+      when: item.iqn not in shown.stdout
+      loop: "{{ targets }}"
+
+    - name: Read the state again
+      ansible.builtin.command: tgtadm --lld iscsi --op show --mode target
+      register: shown2
+      changed_when: false
+
+    - name: Each target carries its backing image as LUN 1
+      ansible.builtin.command: "tgtadm --lld iscsi --op new --mode logicalunit --tid {{ item.tid }} --lun 1 -b {{ lab_dir }}/{{ item.image }}"
+      when: (lab_dir ~ '/' ~ item.image) not in shown2.stdout
+      loop: "{{ targets }}"
+
+    - name: Only the initiator address may log in
+      ansible.builtin.command: "tgtadm --lld iscsi --op bind --mode target --tid {{ item.tid }} -I {{ initiator_address }}"
+      when: initiator_address not in shown2.stdout.split('ACL information:')[item.tid]
+      loop: "{{ targets }}"

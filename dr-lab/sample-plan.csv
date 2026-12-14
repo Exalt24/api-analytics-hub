@@ -1,0 +1,7 @@
+vpg,vms,rpoSeconds,journalHours,testIntervalMinutes,failoverNetwork
+web-tier,web-01;web-02;web-03,300,48,43200,net-recovery-web
+app-tier,app-01;app-02;app-03,300,48,43200,net-recovery-app
+db-tier,db-01;db-02,60,168,43200,net-recovery-db
+identity,dc-01;dc-02,120,72,43200,net-recovery-core
+files,file-01,900,24,43200,net-recovery-core
+mail,mail-01,300,48,43200,net-recovery-core

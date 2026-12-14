@@ -1,0 +1,87 @@
+---
+# A replication and failover test drill over iSCSI, run from the initiator side only:
+# nothing here reads the backing files directly, every read and write goes through a login.
+- name: Replicate, test failover and prove production was not touched
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    prod: "iscsi://127.0.0.1/iqn.2026-12.lab.drlab:prod/1"
+    replica: "iscsi://127.0.0.1/iqn.2026-12.lab.drlab:replica/1"
+    work: /srv/lab/drill
+  tasks:
+    - name: Discovery lists both targets
+      ansible.builtin.command: iscsi-ls iscsi://127.0.0.1
+      register: discovery
+      changed_when: false
+      failed_when: "'iqn.2026-12.lab.drlab:prod' not in discovery.stdout or 'iqn.2026-12.lab.drlab:replica' not in discovery.stdout"
+
+    - name: Scratch folder
+      ansible.builtin.file: { path: "{{ work }}", state: directory }
+
+    - name: Write a known pattern to production through the initiator
+      ansible.builtin.command: "qemu-io -f raw -c 'write -P 0x5a 0 4M' -c 'write -P 0xc3 8M 4M' {{ prod }}"
+      register: wrote
+      changed_when: "'wrote 4194304/4194304' in wrote.stdout"
+
+    - name: Replicate production to the replica LUN (initiator to initiator, nothing on the local disk)
+      ansible.builtin.command: "qemu-img convert -f raw -O raw {{ prod }} {{ replica }}"
+      changed_when: true
+
+    - name: Production and replica are identical when both are read over iSCSI
+      ansible.builtin.command: "qemu-img compare -f raw -F raw {{ prod }} {{ replica }}"
+      register: same
+      changed_when: false
+      failed_when: "'Images are identical' not in same.stdout"
+
+    - name: Failover test, step 1, a throwaway overlay on top of the replica
+      ansible.builtin.command: "qemu-img create -f qcow2 -b {{ replica }} -F raw {{ work }}/test-overlay.qcow2"
+      args:
+        creates: "{{ work }}/test-overlay.qcow2"
+
+    - name: Failover test, step 2, run a workload by writing to the overlay only
+      ansible.builtin.command: "qemu-io -f qcow2 -c 'write -P 0xee 0 1M' {{ work }}/test-overlay.qcow2"
+      changed_when: true
+
+    - name: Failover test, step 3, the test changed the overlay
+      ansible.builtin.command: "qemu-img compare -f qcow2 -F raw {{ work }}/test-overlay.qcow2 {{ replica }}"
+      register: differs
+      changed_when: false
+      failed_when: differs.rc != 1
+
+    - name: Failover test, step 4, the replica is still identical to production
+      ansible.builtin.command: "qemu-img compare -f raw -F raw {{ prod }} {{ replica }}"
+      register: still_same
+      changed_when: false
+      failed_when: "'Images are identical' not in still_same.stdout"
+
+    - name: Failover test, step 5, stop the test by dropping the overlay
+      ansible.builtin.file: { path: "{{ work }}/test-overlay.qcow2", state: absent }
+
+    - name: Live failover, writes now go to the replica
+      ansible.builtin.command: "qemu-io -f raw -c 'write -P 0x77 0 1M' {{ replica }}"
+      changed_when: true
+
+    - name: After failover the replica carries the new write and production keeps the old state
+      ansible.builtin.command: "qemu-img compare -f raw -F raw {{ prod }} {{ replica }}"
+      register: diverged
+      changed_when: false
+      failed_when: diverged.rc != 1
+
+    - name: Read back the first megabyte of each LUN against its expected pattern
+      ansible.builtin.shell: |
+        set -u
+        for spec in "{{ prod }} 0x5a" "{{ replica }} 0x77"; do
+          set -- $spec
+          out=$(qemu-io -f raw -c "read -P $2 0 1M" "$1" 2>&1)
+          if echo "$out" | grep -q 'Pattern verification failed'; then echo "BAD $1 expected $2"; exit 1; fi
+          echo "OK $1 $2"
+        done
+      args:
+        executable: /bin/bash
+      register: readback
+      changed_when: false
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: "replicated and identical; test failover left the replica untouched; live failover diverged the replica from production as expected; read back 0x5a on prod and 0x77 on replica"

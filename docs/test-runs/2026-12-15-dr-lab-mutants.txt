@@ -1,0 +1,32 @@
+BASELINE passes
+CAUGHT      stand-in accepts any password
+CAUGHT      stand-in skips the session check
+CAUGHT      stand-in lets RPO go to 0
+CAUGHT      stand-in lets RPO go past a day
+CAUGHT      stand-in lets the journal be 0 hours
+CAUGHT      stand-in allows a machine in two groups
+CAUGHT      stand-in allows a duplicate group name
+CAUGHT      stand-in allows two tests at once
+CAUGHT      stand-in records every test as passed
+CAUGHT      stand-in accepts a stop with no start
+CAUGHT      factory exits 0 on a failed sign-in
+CAUGHT      factory accepts RPO of 10
+CAUGHT      factory accepts a 0 hour journal
+CAUGHT      factory ignores a machine another group protects
+CAUGHT      factory ignores a machine claimed twice in the CSV
+CAUGHT      factory re-creates a group that exists
+CAUGHT      factory counts a group verified without the read back
+CAUGHT      factory exits 0 when a group did not verify
+CAUGHT      factory exits 0 with conflicts in a plan
+CAUGHT      assess reads RPO the wrong way round
+CAUGHT      assess never calls an old test old
+CAUGHT      assess ignores a failed test
+CAUGHT      assess ignores a short journal
+CAUGHT      assess ignores unprotected machines
+CAUGHT      failover test treats every group as recent
+CAUGHT      failover test calls a busy group a failure
+CAUGHT      as-built leaves out the rollback step
+CAUGHT      as-built shows the wrong recovery network in the summary line
+CAUGHT      as-built shows the wrong recovery network in the test step
+CAUGHT      as-built table drops the journal column value
+caught 30 of 30

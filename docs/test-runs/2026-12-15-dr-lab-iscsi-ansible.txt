@@ -1,0 +1,73 @@
+dr-lab/iscsi: Ansible sets up two tgt iSCSI targets, qemu-io and qemu-img act as the initiator, 2026-12-15, Docker Desktop on Windows 11 (the WSL2 kernel has no iSCSI initiator module, so the initiator is userspace libiscsi)
+
+--- docker run drlab-iscsi (setup twice, then the drill) ---
+== setup, first run ==
+https://docs.ansible.com/ansible-
+TASK [Each target carries its backing image as LUN 1] **************************
+changed: [localhost] => (item={'tid': 1, 'iqn': 'iqn.2026-12.lab.drlab:prod', 'image': 'prod.img', 'size': '32M'})
+changed: [localhost] => (item={'tid': 2, 'iqn': 'iqn.2026-12.lab.drlab:replica', 'image': 'replica.img', 'size': '32M'})
+TASK [Only the initiator address may log in] ***********************************
+changed: [localhost] => (item={'tid': 1, 'iqn': 'iqn.2026-12.lab.drlab:prod', 'image': 'prod.img', 'size': '32M'})
+changed: [localhost] => (item={'tid': 2, 'iqn': 'iqn.2026-12.lab.drlab:replica', 'image': 'replica.img', 'size': '32M'})
+PLAY RECAP *********************************************************************
+localhost                  : ok=7    changed=5    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+== setup, second run (must change nothing) ==
+https://docs.ansible.com/ansible-
+skipping: [localhost] => (item={'tid': 1, 'iqn': 'iqn.2026-12.lab.drlab:prod', 'image': 'prod.img', 'size': '32M'}) 
+skipping: [localhost] => (item={'tid': 2, 'iqn': 'iqn.2026-12.lab.drlab:replica', 'image': 'replica.img', 'size': '32M'}) 
+skipping: [localhost]
+TASK [Only the initiator address may log in] ***********************************
+skipping: [localhost] => (item={'tid': 1, 'iqn': 'iqn.2026-12.lab.drlab:prod', 'image': 'prod.img', 'size': '32M'}) 
+skipping: [localhost] => (item={'tid': 2, 'iqn': 'iqn.2026-12.lab.drlab:replica', 'image': 'replica.img', 'size': '32M'}) 
+skipping: [localhost]
+PLAY RECAP *********************************************************************
+localhost                  : ok=4    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+second run changed=0
+== drill ==
+https://docs.ansible.com/ansible-
+TASK [Failover test, step 2, run a workload by writing to the overlay only] ****
+changed: [localhost]
+TASK [Failover test, step 3, the test changed the overlay] *********************
+ok: [localhost]
+TASK [Failover test, step 4, the replica is still identical to production] *****
+ok: [localhost]
+TASK [Failover test, step 5, stop the test by dropping the overlay] ************
+changed: [localhost]
+TASK [Live failover, writes now go to the replica] *****************************
+changed: [localhost]
+TASK [After failover the replica carries the new write and production keeps the old state] ***
+ok: [localhost]
+TASK [Read back the first megabyte of each LUN against its expected pattern] ***
+ok: [localhost]
+TASK [Summary] *****************************************************************
+ok: [localhost] => {
+    "msg": "replicated and identical; test failover left the replica untouched; live failover diverged the replica from production as expected; read back 0x5a on prod and 0x77 on replica"
+}
+PLAY RECAP *********************************************************************
+localhost                  : ok=14   changed=7    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+localhost                  : ok=14   changed=7    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+== target as seen by tgtadm ==
+Target 1: iqn.2026-12.lab.drlab:prod
+            Size: 0 MB, Block size: 1
+            Backing store path: None
+            Size: 34 MB, Block size: 512
+            Backing store path: /srv/lab/prod.img
+    ACL information:
+        127.0.0.1
+Target 2: iqn.2026-12.lab.drlab:replica
+            Size: 0 MB, Block size: 1
+            Backing store path: None
+            Size: 34 MB, Block size: 512
+            Backing store path: /srv/lab/replica.img
+    ACL information:
+        127.0.0.1
+
+--- mutants.sh ---
+BASELINE passes
+CAUGHT    replication step skipped
+CAUGHT    test writes to the replica, not the overlay
+CAUGHT    ACL allows another address only
+CAUGHT    replica LUN is smaller than production
+CAUGHT    production pattern is never written
+CAUGHT    live failover writes to production
+caught 6 of 6
