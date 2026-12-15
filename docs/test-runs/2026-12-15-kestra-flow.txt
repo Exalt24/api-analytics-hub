@@ -1,0 +1,15 @@
+python kestra/run_flow_test.py   (Docker Desktop, kestra/kestra:latest pulled on 2026-12-03, a Python 3.12 container running the ConnectWise stand-in)
+
+stand-ins up, ConnectWise on loopback port 39999
+Kestra up, API at /api/v1/main
+validate: 200 [{"index":0,"namespace":"msp.automation","flow":"msp_ticket_triage","outdated":false,"deprecationPaths":[],"warnings":[],"infos":[]}]
+run 1: SUCCESS (4zvAehUxp8vQESVLo0ahF8)
+run 1 writes: patched [101, 102, 103, 104] noted [101, 102, 103, 104] priorities {101: 2, 102: 3, 103: 2, 104: 3, 105: 3}
+run 2: SUCCESS (1Li3h5OrpVWhLA7lLcejDc)
+run 2 writes: patched [101, 102, 103, 104] noted [101, 102, 103, 104] priorities {101: 2, 102: 3, 103: 2, 104: 3, 105: 3}
+PASS: first run triaged four tickets and left the prioritised one alone; the second run wrote nothing more
+
+Two earlier attempts the same day failed and were fixed in the flow file, which was first written for an older Kestra:
+1. The validator refused the flow: "Invalid type: io.kestra.plugin.core.flow.ForEach". The current image names the loop task io.kestra.plugin.core.flow.Loop, takes `values`, and reads the current value as {{ item.value }}.
+2. Run 1 FAILED: "Filter [json] does not exist" (the jq filter already returns a list, so the filter was removed), then "Unable to find `fetch_tickets`" (a task's output is read as outputs.fetch_tickets.body).
+The "writes" line is the stand-in's whole write log, so run 2 showing the same list as run 1 means run 2 added no write.

@@ -38,17 +38,17 @@ tasks:
   - id: plan
     type: io.kestra.plugin.core.output.OutputValues
     values:
-      urgent: "{{ fetch_tickets.body | jq('[.[] | select(.priority == null) | select(.summary | ascii_downcase | test(\"' ~ inputs.urgent_pattern ~ '\")) | .id]') | first | json }}"
-      normal: "{{ fetch_tickets.body | jq('[.[] | select(.priority == null) | select(.summary | ascii_downcase | test(\"' ~ inputs.urgent_pattern ~ '\") | not) | .id]') | first | json }}"
+      urgent: "{{ outputs.fetch_tickets.body | jq('[.[] | select(.priority == null) | select(.summary | ascii_downcase | test(\"' ~ inputs.urgent_pattern ~ '\")) | .id]') | first }}"
+      normal: "{{ outputs.fetch_tickets.body | jq('[.[] | select(.priority == null) | select(.summary | ascii_downcase | test(\"' ~ inputs.urgent_pattern ~ '\") | not) | .id]') | first }}"
 
   - id: urgent_tickets
-    type: io.kestra.plugin.core.flow.ForEach
+    type: io.kestra.plugin.core.flow.Loop
     values: "{{ outputs.plan.values.urgent }}"
     concurrencyLimit: 1
     tasks:
       - id: set_priority_high
         type: io.kestra.plugin.core.http.Request
-        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}"
+        uri: "{{ inputs.base_url }}/service/tickets/{{ item.value }}"
         method: PATCH
         contentType: application/json
         body: '[{"op": "replace", "path": "/priority", "value": {"id": 2}}]'
@@ -61,7 +61,7 @@ tasks:
           maxAttempts: 3
       - id: note_high
         type: io.kestra.plugin.core.http.Request
-        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}/notes"
+        uri: "{{ inputs.base_url }}/service/tickets/{{ item.value }}/notes"
         method: POST
         contentType: application/json
         body: '{"text": "Set to Priority 2 - High by the Kestra flow msp_ticket_triage: the summary matched an urgent word.", "internalAnalysisFlag": true}'
@@ -70,13 +70,13 @@ tasks:
           clientId: "{{ secret('CW_CLIENT_ID') }}"
 
   - id: normal_tickets
-    type: io.kestra.plugin.core.flow.ForEach
+    type: io.kestra.plugin.core.flow.Loop
     values: "{{ outputs.plan.values.normal }}"
     concurrencyLimit: 1
     tasks:
       - id: set_priority_normal
         type: io.kestra.plugin.core.http.Request
-        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}"
+        uri: "{{ inputs.base_url }}/service/tickets/{{ item.value }}"
         method: PATCH
         contentType: application/json
         body: '[{"op": "replace", "path": "/priority", "value": {"id": 3}}]'
@@ -89,7 +89,7 @@ tasks:
           maxAttempts: 3
       - id: note_normal
         type: io.kestra.plugin.core.http.Request
-        uri: "{{ inputs.base_url }}/service/tickets/{{ taskrun.value }}/notes"
+        uri: "{{ inputs.base_url }}/service/tickets/{{ item.value }}/notes"
         method: POST
         contentType: application/json
         body: '{"text": "Set to Priority 3 - Normal by the Kestra flow msp_ticket_triage: no urgent word in the summary.", "internalAnalysisFlag": true}'
