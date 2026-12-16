@@ -1,0 +1,17 @@
+{
+  "what": "The DORA calculator (app/orchestration/dora.py) run on this repository's own GitHub Actions history for the ci.yml workflow, last 30 days, run 2026-12-17.",
+  "command": "python -m app.orchestration.dora --repo Exalt24/api-analytics-hub --workflow ci.yml --git-dir . --days 30",
+  "caveat": "ci.yml is the CI workflow, not a production deploy: this repo has no deploy workflow, so the four numbers describe CI runs. The calculator takes any workflow name.",
+  "output": {
+    "window_days": 30,
+    "deployments": 119,
+    "deployment_frequency_per_day": 3.966666666666667,
+    "lead_time_median_seconds": 1032.0,
+    "lead_time_runs_measured": 97,
+    "change_failure_rate": 0.19594594594594594,
+    "failed_deployments": 29,
+    "time_to_restore_median_seconds": 1807.0,
+    "failures_still_open": 0
+  },
+  "tests": "tests/test_orch_dora.py: 9 passed (hand-computed history, empty history, open failure, ignored run states, window ends, timed out, unknown commit, commit-time parsing, 60 seeded random histories)"
+}

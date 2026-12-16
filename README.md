@@ -102,6 +102,8 @@ Every other command (the mutation harnesses for each part, the Pester suite, the
 
 **Load test.** A k6 run of the dashboard's read paths against the real API and Postgres found that `select max(synced_at)` on every `/api/kpis` call, and the `/api/runs` sync log, each read a tenant's whole history; two indexes ([030](migrations/030_read_path_indexes.sql)) cut the database's execution time of the same load by about three quarters and raised requests per second by 13 to 37 percent, on one machine with generated data. Method, numbers and limits: [docs/load-testing.md](docs/load-testing.md), [runs](docs/test-runs/2026-12-09-load-test-before-after-summary.txt).
 
+**Delivery numbers.** [`app/orchestration/dora.py`](app/orchestration/dora.py) computes the four DORA numbers (deployment frequency, lead time for changes, change failure rate and time to restore) from a workflow's run history and the commit times. Run on this repository's own `ci.yml` history for 30 days it printed about 4 green runs a day, a median of about 17 minutes from commit to a green run, about one run in five failing, and a median of about 30 minutes to the next green run ([record](docs/test-runs/2026-12-17-dora-on-own-ci-history.json)). Those are CI runs, not production deploys: this repository has no deploy workflow. Tests: [tests/test_orch_dora.py](tests/test_orch_dora.py), nine cases including 60 seeded random histories.
+
 ---
 
 Open items, in the order I would do them: [docs/roadmap.md](docs/roadmap.md).
