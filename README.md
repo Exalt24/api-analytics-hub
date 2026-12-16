@@ -104,6 +104,8 @@ Every other command (the mutation harnesses for each part, the Pester suite, the
 
 **Delivery numbers.** [`app/orchestration/dora.py`](app/orchestration/dora.py) computes the four DORA numbers (deployment frequency, lead time for changes, change failure rate and time to restore) from a workflow's run history and the commit times. Run on this repository's own `ci.yml` history for 30 days it printed about 4 green runs a day, a median of about 17 minutes from commit to a green run, about one run in five failing, and a median of about 30 minutes to the next green run ([record](docs/test-runs/2026-12-17-dora-on-own-ci-history.json)). Those are CI runs, not production deploys: this repository has no deploy workflow. Tests: [tests/test_orch_dora.py](tests/test_orch_dora.py), nine cases including 60 seeded random histories.
 
+**Azure Monitor as code.** [`devops/azure-monitor/monitoring.bicep`](devops/azure-monitor/monitoring.bicep) describes an Application Insights resource on a Log Analytics workspace, an availability test of the health endpoint, an alert when availability drops under 90 percent, an email action group and a Cost Management budget. It compiles with the Bicep compiler with no warning, and a planted type error is reported as one; the compiler did not check an invalid alert operator, and nothing was deployed because creating an Azure subscription asks for a card ([record](docs/test-runs/2026-12-17-azure-monitor-bicep-compile.txt), [tests](tests/test_azure_monitor_bicep.py)).
+
 ---
 
 Open items, in the order I would do them: [docs/roadmap.md](docs/roadmap.md).

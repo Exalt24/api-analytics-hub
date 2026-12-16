@@ -1,0 +1,19 @@
+Azure Monitor, Application Insights and a Cost Management budget as Bicep: compiled, not deployed. Run 2026-12-17.
+
+File: devops/azure-monitor/monitoring.bicep
+Compiler: Bicep CLI version 0.50.24 (release binary from github.com/Azure/bicep, no Azure account needed to compile)
+Command: bicep build devops/azure-monitor/monitoring.bicep --stdout
+
+Result for the file as written:
+  exit code 0, 0 warnings, 0 errors
+  six resources: Microsoft.OperationalInsights/workspaces 2023-09-01, Microsoft.Insights/components 2020-02-02,
+  Microsoft.Insights/actionGroups 2023-01-01, Microsoft.Insights/webtests 2022-06-15 (a standard availability test, every 5 minutes from 3 places),
+  Microsoft.Insights/metricAlerts 2018-03-01 (availability percentage below 90 over 10 minutes), Microsoft.Consumption/budgets 2023-05-01 (80 percent actual and 100 percent forecast).
+
+What the compiler does and does not check (read before claiming "validated"):
+  A planted type error (retentionInDays: 'thirty' instead of a number) printed "Warning BCP036 ... expected a value of type int" and the exit code was STILL 0.
+  A planted invalid alert operator ('Smaller' instead of 'LessThan') printed nothing: the compiler did not check that value.
+  So the claim is "compiles with zero warnings, and a wrongly typed property is reported as a warning", never "validated against Azure". Azure itself would still reject a bad operator at deployment.
+
+Not run: no deployment, no Azure subscription (creating one asks for a card), so no alert has ever fired and no availability test has ever run.
+Tests: tests/test_azure_monitor_bicep.py (4 cases; skipped when the compiler is not installed).
