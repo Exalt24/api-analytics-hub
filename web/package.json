@@ -52,7 +52,7 @@
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "7.0.2",
-    "unpdf": "^2.2.3",
+    "unpdf": "^3.0.0",
     "vitest": "^5.1.2"
   },
   "overrides": {
