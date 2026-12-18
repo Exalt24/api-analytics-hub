@@ -1,0 +1,196 @@
+URL: https://docs.sumsub.com/docs/webhooks
+STATUS: 200
+
+Jump to Content
+Product Videos
+API Reference
+Changelog
+FAQ
+Dashboard
+English
+Home
+User verification
+Fraud prevention
+Transaction monitoring
+Travel rule
+Business verification
+Case Management
+Developer tools
+Search
+CTRL-K
+Ask AI
+Get started
+Overview
+Account
+Verification levels
+Web and Mobile SDK customization
+Supported SDK and Dashboard languages
+Source keys
+Test in Sandbox
+Go live
+Migrate to Sumsub from other platforms
+Sumsub Partner Hub
+Dashboard navigation update
+User Verification
+About User Verification
+Supported documents and countries
+ID verification
+Non-Doc Verification
+Biometric verification
+NFC-based ID verification
+German eID Verification
+Real-time Identification Recording
+Video identification
+Qualified Electronic Signature (QES) Verification
+Address verification
+AML screening and monitoring
+Email and phone verification
+Questionnaire
+AllDocs Verification
+Periodic verification
+Fastfail
+Additional checks
+Prevent SMS pumping fraud
+Bank Account Verification
+Payment Method Check Advanced
+Penny Drop Verification
+TIN Validation
+KYC settings wizard
+Cross-check rules
+Manage Database Products and Solutions
+Handle verification results
+Sumsub Insights
+UK FinProm Regime
+Reusable Identity
+About Reusable Identity
+Reusable KYC
+Sumsub ID
+Special cases
+Fraud Prevention
+About Fraud Prevention
+Solutions
+Services
+Guides
+Transaction Monitoring
+About Transaction Monitoring
+Transaction Monitoring Quick Start Guide
+Use cases
+About transactions
+Rules
+Transactions and Travel Rule settings
+Transaction Monitoring analytics
+Travel Rule
+Overview
+Set up Travel Rule
+VASP directory
+Protocols
+Travel Rule data exchange flows
+Special cases
+Travel Rule FAQ
+Crypto Monitoring
+About Crypto Monitoring
+Providers
+Test Crypto Monitoring
+Crypto Monitoring FAQ
+Business Verification
+About Business Verification
+How Business Verification works
+Get started with Business Verification
+Business verification sources
+Company Address Verification
+Web Presence Check
+Manual Company Review verification process
+Case Management
+About Case Management
+Migrate to Case Management 2.0
+Set up blueprints
+Create case
+Add transactions to case
+Case management webhooks
+Adjust case status
+Review cases
+Export case data
+Distribute workload
+Case Management analytics
+Automate regulatory reporting
+Developer tools
+Overview
+Webhooks
+Webhook manager
+Explore webhook types
+Check webhook logs
+App tokens
+MCP server
+Build on Sumsub with AI
+Domain management
+WebSDK
+About WebSDK
+WebSDK accessibility statement (WCAG 2.2 AA)
+Migrate from WebSDK 1.0 to WebSDK 2.0
+Get started with WebSDK integration
+Get production key
+Customize links and notifications
+WebSDK settings
+MobileSDK
+About MobileSDK
+iOS SDK
+Android SDK
+Framework plugins
+MSDK updates policy
+Automation
+About automation in Sumsub
+Local Data Processing
+Summy AI Copilot
+Self-purchase
+Self-service
+Workflow Automation
+Integrations
+Verification links
+SDK text
+Custom lists
+Webhooks
+
+Receive automatic notifications about verification events, delivered to an HTTP endpoint, Slack, Telegram, or email.
+
+Sumsub’s Webhooks is a tool that allows you to automatically receive notifications for various events and changes related to your applicants’ verification process. When creating a webhook, you can customize the updates you want to receive (such as application creation, review, or being placed on hold), as well as other important events or triggers. Notifications are sent via your preferred method:
+
+HTTP address
+Slack
+Telegram
+Email address
+
+All four delivery methods go through the same pipeline: every notification is logged, retried automatically on failure, and can be resent manually, regardless of which method you choose. You can set up your preferred delivery method in the Webhook manager and track and analyze every event using webhook logs.
+
+Note
+
+Some HTTP webhook payloads include a tags field containing the applicant’s current tags. The field is omitted if the applicant has no tags. Slack, Telegram, and email notifications do not include this field.
+
+Get started with webhooks
+Manage webhooks
+Explore webhook settings for customized notifications on your applicants.
+Study webhook logs
+Monitor webhook logs in real-time to track and resolve issues.
+Explore webhook types
+User Verification
+Explore key events within our User Verification and stay informed on every change.
+Transaction Monitoring and Travel Rule
+Track transaction events and stay updated on transaction status changes with webhooks.
+Case Management
+Enable webhooks for real-time monitoring of AML and transaction-related cases.
+Fraud Network Detection
+Track new and updated Fraud Network events to stay informed on suspicious activities.
+
+Updated 18 days ago
+
+Overview
+Webhook manager
+Did this page help you?
+Yes
+No
+
+Cookie Break Time
+
+We use cookies to enhance the functionality of our website and its subdomains, and to personalize content and ads, always prioritizing your privacy and data security. You have the control to enable or disable optional cookies as you wish. For a deeper dive into our cookie usage, do check out our Cookie Policy.
+
+Manage cookies
+Accept all cookies

@@ -1,0 +1,1348 @@
+URL: https://docs.sumsub.com/reference/create-applicant
+STATUS: 200
+
+Jump to Content
+Product Videos
+API Reference
+Changelog
+FAQ
+Dashboard
+English
+Home
+User verification
+Fraud prevention
+Transaction monitoring
+Travel rule
+Business verification
+Case Management
+Developer tools
+Search
+CTRL-K
+Ask AI
+CTRL-/
+Integration
+About Sumsub API
+Authentication
+Rate limits
+Get started with API
+Generate access token
+POST
+Generate external WebSDK link
+POST
+Manage domains to host WebSDK
+Get audit trail events (new)
+GET
+Get audit trail events
+GET
+Get API health status
+GET
+Error codes
+Applicants
+Create applicant
+POST
+Add verification documents
+POST
+Request applicant check
+POST
+Reusable identity
+Profile data
+Verification levels and steps
+Questionnaires
+AML (Anti-Money Laundering)
+Check results
+Review monitoring
+Applicant status
+Rejection clarification
+Applicant consents
+Document images
+Applicant notes
+Applicant tags
+Applicant import
+Re-run OCR for applicant
+POST
+Applicant actions
+Create applicant action
+POST
+Request action check
+POST
+Approve applicant action
+POST
+Reject applicant action
+POST
+Get applicant actions
+GET
+Get action information
+GET
+Images
+Add applicant action questionnaire
+POST
+Submit bank check details for action
+POST
+Mark crypto wallet ownership as verified
+POST
+Check results
+Business Verification
+Сompany beneficiaries
+Change extracted company data
+PATCH
+Change provided company data
+PATCH
+Manage company address
+Get additional company check data
+GET
+Get company tax check results
+GET
+Get OCR fields from company documents
+Search companies for applicant
+POST
+Perform company check by search item ID
+POST
+Automated KYB API examples
+Mock company data
+Non-Doc Verification
+Submit applicant data for Non-Doc Verification
+POST
+Confirm applicant data for Non-Doc Verification
+POST
+Get applicant data from Non-Doc Verification
+GET
+Error codes
+Transaction Monitoring
+Transaction creation
+Import transaction history
+POST
+Review and decisioning
+Search and retrieval
+Transaction tags
+Transaction notes
+Crypto transactions
+Payment method
+Reference data
+Travel Rule
+How to submit Travel Rule transactions via API
+Search for existing Travel Rule transaction
+POST
+Initiate SDK for Travel Rule transaction
+POST
+Cancel Travel Rule transaction
+POST
+Confirm wallet ownership
+POST
+Reject wallet ownership
+POST
+Import wallet addresses
+POST
+Get wallet address record
+GET
+Remove wallet address record
+DEL
+Update wallet address
+PATCH
+Standalone Wallet Attribution
+POST
+Get available VASPs
+GET
+Get VASP information
+GET
+Wallet address and transaction hash validation
+Device Intelligence integration
+Get started with Device Intelligence
+Enable Device Intelligence simulation
+Use Device Intelligence for pre-KYC check
+Generate Device Intelligence access token
+POST
+Send applicant platform event with captured device
+Send financial transaction with captured device
+Get device information
+Case Management
+Create case
+POST
+Get available case filters
+GET
+Get cases by filters
+POST
+Manage case assignees
+POST
+Update case status
+POST
+Update case priority
+POST
+Case notes
+Get case events
+GET
+Create applicant
+POST
+https://api.sumsub.com/resources/applicants
+Recent Requests
+Log in to see full request history
+TIME	STATUS	USER AGENT	
+
+Make a request to see history.
+0 Requests This Month
+Table of contents
+Overview
+Required permissions
+Specifics of creating company applicants
+Request examples
+Response explained
+Response examples
+Applicant life-cycle
+Overview
+
+Use this method to create a new applicant profile of either of the following types:
+
+individual — if the applicant is a physical person.
+company — if the applicant is a legal entity.
+
+The type of the applicant (individual or company) is set by the verification level in levelName. This method does not create a level.
+
+🚧
+Important
+
+Applicants have a limit on document uploads during verification. Exceeding this limit will result in an automatic rejection for SPAM.
+
+📘
+Notes
+The maximum number of applicant profiles that you can create in Sandbox mode is limited to 500 per 24 hours.
+For tin and taxId fields, the required format depends on the country. For example:
+USA: ###-##-####, for example, 123-45-6789
+Colombia: #.###.###.###, for example, 1.123.456.789
+Malaysia: ######-##-####, for example, 010101-11-1234
+Hong Kong: [A-Z]{1,2}[0-9]{6}[0-9A], for example, AZ123456A
+Japan: 11-12 digits, for example, 123456789012
+Chile: ########-[0-9A-Za-z], for example, 12345678-9
+Kazakhstan: 12 digits, for example, 123456789012
+
+In the constructor above, you can see the parameters that can be provided when creating an individual applicant. Find out the specifics of creating a company applicant in the section below.
+
+When creating a new applicant profile, you do not always have to send us pre-filled applicant data, such as the applicant name, date of birth, address, and so on. You only need to send images and get the recognized document data using this method. It is the best way to increase your conversion because rejects of mismatches in names and typos will be excluded.
+
+Each applicant may have several ID documents (as well as additional photos of different documents) attached, such as, for example, an ID card or a passport.
+
+See Applicant life-cycle to view the way an applicant profile goes through from creation to verification.
+
+👍
+Tips
+If you have requirements to perform data cross-validation and have no possibility to do it on your side, use the fixedInfo object to fill data like names, date of birth, and address.
+When using the fixedInfo object, mind that a verification level specified for a particular applicant should include the Applicant data step.
+Make sure to save the applicant ID. You may need it for future requests.
+Required permissions
+
+To use this method, your app token must have the Create applicants permission.
+
+Specifics of creating company applicants
+
+When creating a company applicant, make sure to provide a fixedInfo.companyInfo object within the request. The fixedInfo.companyInfo object attributes are required to validate the company data during verification. It should cover all steps enabled in the level. This information should be provided before requesting a check.
+
+The info.companyInfo object in the response is used to gather and generate the Extracted Company Data output which is based on the data from documents and Company checks. It's not provided at the moment of applicant creation, unless you have already collected some verified data.
+
+📘
+Note
+
+For KYB 2.0, embed companyInfo inside the fixedInfo object. See the request examples below.
+
+companyInfo arguments
+
+The following table explains the companyInfo object attributes representing general data about the company, such as the company name, location, and country of registration, legal entity type, contacts, and other details.
+
+Field	Type	Required	Description
+companyName	String	Yes	The name of the company. There is no length limit for this field.
+registrationNumber	String	No	Unique number assigned to the company when it was registered as a legal entity.
+country	String	Yes	ISO 3166-1 alpha-3 code of the country where the company is legally registered (for example, DEU or GBR).
+alternativeNames	Array of strings	No	List of alternative names of the company: a brand name, business trademark, name in a local language, and so on. For example, "Megacorp" instead of "The Megacorp ABC Inc."
+legalAddress	String	No	Address a legal entity uses to register with a legal authority.
+incorporatedOn	Date	No	Date of company incorporation (ISO 8601 format yyyy-MM-dd, for example,2001-09-25).
+type	String	No	Type of legal entity. For example, Private Company Limited by Shares, Public Limited Company, Limited Partnership, and so on.
+email	String	No	Company email address (RFC 5321/5322 format).
+phone	String	No	Company phone number (ITU-T E.164 format).
+controlScheme	String	No	Description of the control scheme of the company ownership or a group of entities.
+taxId	String	No	Taxpayer registration number/Code of taxpayer registration.
+
+⚠️This field has a country-specific format.
+leiCode	String	No	Legal Entity Identifier (LEI) code. Refers to the public identifier from the financial entities registry.
+registrationLocation	String	No	City, town, or another location where the company was registered.
+website	String	No	Website URL of the company.
+postalAddress	String	No	Company postal address.
+address	Object	No	Represents the company address.
+skippedTypes	Array of strings	No	Includes the required values to verify a company applicant without the corresponding entities specified in the company profile.
+
+Available values: shareholder, ubo, representative, director, companyOfficer, investor, secretary, founder, legalAdvisor, authorizedSignatory, trustee, trustBeneficiary, trustSettlor, trustProtector, managingPartner, equityPartner, fundInvestor, fundManager, investmentManager, investmentAdviser, fundAdministrator, depositary, custodian, primeBroker, accountUser.
+
+⚠️ Applicable to the fixedInfo object only.
+noDocs	Boolean	No	Indicates whether company documents must be uploaded to proceed verification.
+true — uploading company documents is optional.
+false (default) — at least one document must be uploaded.
+address arguments
+
+The following table explains the available details of the company address.
+
+Field	Type	Required	Description
+country	String	No	ISO 3166-1 alpha-3 code of the country where the company is incorporated (for example, DEU, GBR, ARG).
+postCode	String	No	Address postal code.
+state	String	No	State, region, district, county, or another territorial entity within a country where the company is incorporated.
+
+Specify the state of incorporation as an ISO code (for example, DE for Delaware or ON for Ontario). For federally incorporated Canadian companies, use FE.
+
+⚠️ Required for companies from the USA or Canada when the selected verification level includes a Registry check.
+town	String	No	City, town, or another settlement.
+street	String	No	Street name.
+subStreet	String	No	Additional information related to the street. This could be a house number or any other details.
+Request examples
+Create an individual applicant
+Create a company applicant
+Create a company applicant (data only)
+curl -X POST \
+     'https://api.sumsub.com/resources/applicants?levelName=basic-kyc-level' \
+     -H 'Content-Type: application/json' \
+     -H 'X-App-Token: <your-app-token>' \
+     -H 'X-App-Access-Sig: <your-signature>' \
+     -H 'X-App-Access-Ts: <unix-timestamp>' \
+     -d '{
+             "externalUserId": "someUniqueUserId",
+             "email": "john.smith@example.com",
+             "phone": "+449112081223",
+             "fixedInfo": {
+                 "country": "GBR",
+                 "placeOfBirth": "London"
+             }
+         }'
+Response explained
+
+The response is a JSON object representing the applicant profile that you created (or that Sumsub created for you, for example via the WebSDK), enriched with structured data.
+
+The presence of certain fields depends on the documents and data submitted for verification, applicable verification rules, and the permissions assigned to the app token at creation time.
+
+Below, you can see the response structure, possible content with descriptions, and examples of response:
+
+Root variables
+info
+fixedInfo
+companyInfo
+beneficiaries
+beneficiaryInfo
+address, addresses
+agreement
+requiredIdDocs
+docSets
+fields
+customFields
+companyBeneficiaryDefinitions
+individual, company
+companyDocsGroupDefinitions
+review
+reviewResult
+assessment
+scores
+rules
+questionnaires
+sections
+items
+notes
+memberOf
+Response examples
+Root variables
+
+Root variables are the core applicant profile data items. Some of them may include nested attributes and element fields.
+
+Field	Type	Description
+id	String	
+
+Unique applicant identifier in the Sumsub system (applicantId).
+
+This identifier is a random combination of 24 digits and lowercase Latin characters. It is automatically generated when the applicant profile is created on the Sumsub side.
+
+
+createdAt	Date	Date and time (GMT) when the applicant profile was created in the Sumsub system, in the format: YYYY-MM-DD HH:MI:SS.
+clientId	String	
+
+Unique identifier of you as our client in the Sumsub system.
+
+This identifier is assigned to you when you are registered in and get access to the Sumsub system. It usually resembles your name or your company name. clientId is automatically added to the applicant profile when it is created.
+
+
+inspectionId	String	Unique combination of digits and characters to identify all actions with the applicant’s ID documents. Added automatically when the applicant is created.
+externalUserId	String	
+
+Unique applicant identifier as registered on your side.
+
+When creating an applicant, you can generate and add the externalUserId manually, or it will be automatically generated and added to the applicant profile by Sumsub.
+
+This field supports up to 512 characters.
+
+The identifier must not start or end with a space, a tab, or a line break, and must not consist of spaces only.
+
+
+sourceKey	String	Source key that helps you group clients that send applicants.
+structuredMetadata	Object	
+
+Includes the readOnlySettings array, which may contain the dashboard value indicating that the applicant is read-only in the Dashboard but remains editable via the API and SDK.
+
+If readOnlySettings is null, the structuredMetadata field is not returned.
+
+
+info	Object	
+
+General applicant information recognized from the documents that Sumsub cross-validates with the applicant data provided (fixedInfo).
+
+Note that info and fixedInfo objects have the same attributes.
+
+
+fixedInfo	Object	
+
+General applicant information that is submitted by the applicant via the Web or Mobile SDK or by you via this API method. Sumsub should not change this information but use it to cross-validate with the data recognized from the applicant documents.
+
+Note that info and fixedInfo objects have the same attributes.
+
+
+email	String	
+
+Applicant email address.
+
+It is mandatory if the email verification is required. If not provided, the applicant cannot receive verification status emails.
+
+This field must contain a valid email address in an RFC 5321/5322 format with TLD verification.
+
+
+phone	String	
+
+Applicant phone number.
+
+It is mandatory if the phone verification is required.
+
+This field must contain a valid phone number in ITU-T E.164 format.
+
+
+applicantPlatform	String	The platform from which the applicant registered in the system and/or provided profile data (API, Web, Android, iOS).
+ipCountry	String	Alpha-3 country code (for example, DEU, GBR, ARE) of the country that owns the IP address from which the applicant got registered and/or submitted the data.
+authCode	String	
+
+JWT token to sign in a user.
+
+For more details, refer to WebSDK Settings.
+
+
+agreement	Object	Contains information about the applicant consent to submitting and processing the personal data.
+requiredIdDocs	Object	
+
+Configuration of steps for the applicant to complete verification.
+
+It includes step types (for example, IDENTITY, SELFIE) and the documents appropriate for each step (for example, PASSPORT, ID_CARD, RESIDENCE_PERMIT), or necessary data fields to be filled in.
+
+For example, the APPLICANT_DATA step type includes a list of fields the applicant must fill in, so we could proceed with verification.
+
+
+deleted	Boolean	Indicates whether the applicant profile has ever been deactivated.
+true — applicant profile is currently deactivated.
+false — applicant profile was previously deactivated but has since been reactivated.
+
+review	Object	Explains the details of the current applicant verification status and check result.
+lang	String	
+
+Two-letter code of the language (ISO 639-1 format, for example, en, fr, de) for the SDK and emails sent to the applicant.
+
+The verification results should be displayed to the applicant in this language as well. As a rule, it is detected by the applicant IP address. You can set the language when initializing the SDK (MSDK), or via API when creating an applicant.
+
+
+metadata	Array of objects	The metadata field contains additional information in the form of key-value pairs (keys must not be null). This data is not displayed to the end-user. For example: [{"key": "keyFromClient", "value": "valueFromClient"}].
+type	Enum	
+
+Defines the applicant type. Added automatically when the applicant is created.
+
+The following entity types are available:
+individual — for applicants registered and checked as individuals.
+company — for applicants registered and checked as legal entities.
+
+
+registrationDate	Date	Date and time when the applicant was initially registered in your system. Format: YYYY-MM-DD hh:mm:ss (for example, 2025-01-15 10:20:35).
+riskLabels	Object	Contains information on the applicant risk labels.
+assessment	Object	Includes applicant assessment data, such as the total score, scores based on specific factors, scoring tags, score weights, whether scores are included in the total score, related transactions with dates, and other assessment details.
+questionnaires	Array of objects	Includes the objects describing questionnaires that the applicant is given to complete during (or after) verification. If the applicant has already filled a questionnaire, you can see the submitted answers in the value fields.
+notes	Array of objects	Includes the objects representing notes added to the applicant profile by you or by Sumsub operators.
+tags	Array of strings	Contains tags that you have created and then assigned to the applicant.
+memberOf	Array of objects	Includes data objects with the applicant companies' IDs the beneficiary of which the applicant is and which are registered in the Sumsub system.
+creationTrackingData	Object	Tracking data captured at applicant creation. Present only when it was submitted in the request or resolved from a behavioral access token.
+info attributes
+📘
+Note
+
+In the response to this API call, the info object is returned empty. You can retrieve this data using this method once the applicant profile contains information recognized from documents. See possible info content on this page.
+
+fixedInfo attributes
+
+The following table explains the fixedInfo object attributes — general applicant information that is submitted by the applicant via the Web or Mobile SDK or by you via this API method. Sumsub should not change this information but use it to cross-validate with the data recognized from the applicant documents (info).
+
+Field	Type	Description
+companyInfo	Object	The object contains general information about the company, such as the company name, location and country of registration, legal entity type, contacts and other details.
+firstName	String	Applicant first name in the original language. There is no length limit for this field.
+firstNameEn	String	Automatic transliteration of the applicant first name into Latin characters. There is no length limit for this field.
+middleName	String	Applicant middle name in the original language. There is no length limit for this field.
+middleNameEn	String	Automatic transliteration of the applicant middle name into Latin characters. There is no length limit for this field.
+lastName	String	Applicant last name in the original language. There is no length limit for this field.
+lastNameEn	String	Automatic transliteration of the applicant last name into Latin characters. There is no length limit for this field.
+aliasName	String	Alternative first/last name.
+parentName1	String	Applicant's parent name in the original language. There is no length limit for this field.
+parentName2	String	Applicant's parent name in the original language. There is no length limit for this field.
+legalName	String	
+
+Legal name of the company the applicant is related to (UBO or shareholder). You can keep this information and use it for your personal navigation.
+
+Note that the legalName field is not checked and you might need it just in case.
+
+There is no length limit for this field.
+
+
+gender	String	Gender of the applicant (M, F, or X). This field is omitted if gender is not specified in the applicant profile.
+dob	Date	Applicant date of birth (ISO 8601 format yyyy-MM-dd, for example, 2001-09-25).
+
+⚠️ The date of birth cannot be in the future or earlier than 150 years before the current date.
+placeOfBirth	String	Applicant place of birth. This can be a city, a town or another settlement type. There is no length limit for this field.
+placeOfBirthEn	String	Automatic transliteration of the applicant place of birth. There is no length limit for this field.
+countryOfBirth	String	Applicant country of birth. Presented as an ISO 3166-1 alpha-3 country code (for example, DEU, GBR, ARG).
+stateOfBirth	String	State, region, district, county or another territorial entity of birth inside a country, if applicable.
+country	String	Applicant country as provided by you or by the applicant. Presented as an ISO 3166-1 alpha-3 country code (for example, DEU, GBR, ARG). It may differ from the country of birth.
+residenceCountry	String	Country of residence. Presented as an alpha-3 code (for example, DEU, GBR, ARG).
+nationality	String	Applicant country of origin. Presented as an ISO 3166-1 alpha-3 country code (for example, DEU, GBR, ARG).
+addresses	Array of objects	Includes data objects containing the applicant address details provided by the applicant.
+tin	String	Taxpayer identification number that is unique to each taxpayer. Required if the company tax check is enabled for the applicant's country.
+taxResidenceCountry	String	Country where the applicant pays taxes. Presented as an ISO 3166-1 alpha-3 code (for example, DEU, GBR, ARG).
+tins	Array of objects	List of the applicant taxpayer identification numbers, present when the applicant has more than one TIN. Each entry carries its own country (see sub-table). The single tin / taxResidenceCountry pair mirrors the first entry (tins[0]).
+
+⚠️ This option is currently available only upon request to our support team or your CSM.
+tins element fields
+
+List of the applicant's taxpayer identification numbers, present when the applicant has more than one TIN.
+
+⚠️ This option is currently available only upon request to our support team or your CSM.
+
+Field	Type	Description
+tin	string	Taxpayer identification number.
+country	string	Country where this TIN applies, as an ISO 3166-1 alpha-3 code (for example, DEU, GBR, ARG).
+companyInfo attributes
+
+The following table explains the companyInfo object attributes representing the company applicant data.
+
+⚠️ This object is only available for company applicants.
+
+Field	Type	Description
+companyName	String	The name of the company. There is no length limit for this field.
+registrationNumber	String	Unique number that is assigned to the company when it was registered as a legal entity.
+country	String	ISO 3166-1 alpha-3 code of the country where the company is legally registered (for example, DEU, GBR).
+alternativeNames	Array of strings	List of alternative names of the company: a brand name, business trademark, name in a local language, and so on. For example, "Megacorp" instead of "The Megacorp ABC Inc." These names also undergo AML screening.
+legalAddress	String	Address a legal entity uses to register with a legal authority.
+incorporatedOn	Date	Date of company incorporation (ISO 8601 format yyyy-MM-dd, for example, 2001-09-25).
+applicantPosition	String	Applicant position in regards to the company.
+type	String	Type of legal entity. For example, private company limited by shares, public limited company, state-owned enterprise, and so on.
+email	String	Company email address (RFC 5321/5322 format).
+phone	String	Company phone number (ITU-T E.164 format).
+taxId	String	Taxpayer registration number/Code of taxpayer registration.
+⚠️This field has a country-specific format.
+leiCode	String	Legal Entity Identifier (LEI) code. Refers to the public identifier from the financial entities registry.
+registrationLocation	String	City, town, or another location where the company was registered.
+website	String	Website URL of the company.
+postalAddress	String	Company postal address.
+address	Object	Represents the company address.
+companyAddresses	Array of objects	List of the company structured addresses.
+controlScheme	String	Description of the control scheme of the company ownership or group of entities.
+skippedTypes	Array of strings	Includes the required values to verify a company applicant without the corresponding entities specified in the company profile.
+
+Available values: shareholder, ubo, representative, director, companyOfficer, investor, secretary, founder, legalAdvisor, authorizedSignatory, trustee, trustBeneficiary, trustSettlor, trustProtector, managingPartner, equityPartner, fundInvestor, fundManager, investmentManager, investmentAdviser, fundAdministrator, depositary, custodian, primeBroker, accountUser.
+
+⚠️ Applicable to the fixedInfo object only.
+noDocs	Boolean	Indicates whether company documents must be uploaded to proceed verification.
+true — uploading company documents is optional.
+false (default) — at least one document must be uploaded.
+
+beneficiaries	Array of objects	Contains applicantIds of beneficiaries and additional information such as position and type.
+industries	Object	Business activity of the company: one classification standard and a list of industry codes in it.
+companyAddresses[] element fields
+Field	Type	Description
+id	String	Address identifier. Generated by the service when the address is created.
+addressTypes	Array of strings	Address types assigned to this address. Possible values:
+trade — trade point address.
+legal — legal registration address.
+postal — postal or office address.
+
+main	Boolean	Indicates whether this address is the main one within its address type.
+imageId	Integer	Identifier of an uploaded proof-of-address image, if one was attached.
+address	Object	Structured company address. See address attributes below.
+companyAddresses[].address attributes
+Field	Type	Description
+street	String	Street and building.
+town	String	Town or city.
+postCode	String	Postal code.
+stateCode	String	State code based on the address, in the ISO 3166-2 format (for example, TR-34, AD-07).
+country	String	3-letter ISO 3166-1 alpha-3 country code (for example, FIN).
+formattedAddress	String	Full address as a single string.
+beneficiaries element fields
+
+The following table describes the beneficiaries array of objects containing applicantIds of beneficiaries and additional information such as their position and type within the company.
+
+⚠️ The beneficiaries array is only available for company applicants.
+
+Field	Type	Description
+id	String	Beneficiary identifier that is autogenerated for all KYB beneficiaries when they are added to the company structure.
+⚠️ Beneficiary identifier is not the equivalent of applicantId.
+applicant	Object	Applicant profile data.
+applicantId	String	Applicant identifier of the beneficiary in the Sumsub system.
+beneficiaryInfo	Object	Structure that contains the beneficiary contact data.
+types	Array of strings	Beneficiary roles for the new data structure, where a single entity can have multiple roles.
+
+See Available values for types array.
+shareSize	Double	Percentage of ownership if the beneficiary is a shareholder of the company.
+beneficiaryInfo attributes
+
+The following table explains the beneficiaryInfo attributes representing the beneficiary contact data.
+
+⚠️ Available for company applicants only.
+
+Field	Type	Description
+firstName	String	First name of the beneficiary. There is no length limit for this field.
+lastName	String	Last name of the beneficiary. There is no length limit for this field.
+dob	Date	Beneficiary date of birth.
+email	String	Beneficiary email address (RFC 5321/5322format).
+taxResidenceCountry	String	Country where the beneficiary pays taxes. Presented as an alpha-3 code (for example, DEU, GBR, ARG).
+shareSize	Double	Percentage of ownership if the beneficiary is a shareholder of the company.
+Available values for types array
+
+The following table describes the available types array values, which represent beneficiary roles in the new data structure, where a single entity can have multiple roles.
+
+Value	Role description
+ubo	Ultimate beneficial owner of the company.
+shareholder	Owns shares in the company stock.
+representative	Authorized to act or speak for or in support of the company.
+director	Appointed to manage the company business and affairs.
+companyOfficer	Holds an executive position within the company (e.g., CEO, CFO, COO).
+
+⚠️ Not verifiable by Sumsub, for your internal use only.
+investor	Provides capital to the company without necessarily holding controlling shares.
+
+⚠️ Not verifiable by Sumsub, for your internal use only.
+secretary	Responsible for administrative tasks and regulatory compliance of the company.
+founder	Established the company or contributed to its initial creation.
+legalAdvisor	Professionally provides legal counsel or representation for the company.
+authorizedSignatory	Officially authorized to sign documents and contracts on behalf of the company.
+trustee	Holds assets in a trust for the benefit of beneficiaries. Should be used exclusively for Trust flows.
+trustBeneficiary	Entitled to benefit from assets held in a trust. Should be used exclusively for Trust flows.
+trustSettlor	Creates a trust and transfers assets into it. Should be used exclusively for Trust flows.
+trustProtector	Appointed to oversee the administration of a trust to safeguard the interests of beneficiaries. Should be used exclusively for Trust flows.
+managingPartner	Exercises management or decision-making authority over the partnership (for example, General Partner or Designated Partner).
+equityPartner	Holds an interest in the partnership, including rights to its profits, assets, or capital (for example, Limited Partner, Member, or Partner).
+fundInvestor	Holds an ownership, investment, economic, or equivalent interest in the fund.
+fundManager	Exercises management or decision-making authority over the fund.
+investmentManager	Manages the fund's investments or portfolio in accordance with the fund's investment strategy and applicable mandate, with authority to make investment decisions.
+investmentAdviser	Provides investment advice or recommendations concerning the fund's investments or portfolio, and may have authority to make investment decisions on the fund's behalf.
+fundAdministrator	Performs administrative and operational functions for the fund, including maintaining fund records and supporting accounting, reporting, and investor servicing.
+depositary	Oversees the safekeeping and custody of the fund's assets and performs the oversight functions required under the applicable regulatory framework. Company only.
+custodian	Provides custody and safekeeping services for the fund's assets. Company only.
+primeBroker	Provides brokerage, financing, custody, and related services to the fund, typically in connection with its investment activities. Company only.
+accountUser	Is granted access to the account to be opened.
+industries attributes
+
+The following table explains the companyInfo.industries object. It holds the company's industry codes in one classification standard.
+
+Field	Type	Description
+standard	String	Classification standard of the codes. Possible values: isic, naics, nace, sic, ukSic, cnae, wz2008, naf.
+codes	Array of objects	Industry codes in the selected standard.
+industries.codes[] element fields
+Field	Type	Description
+code	String	Industry code in normalized form — separators removed, upper case (for example, 6201 for nace 62.01, 47421 for ukSic 47.42/1, 5829A for naf 58.29A). Must be a code in the selected standard's code list.
+description	String	English description of the code from the standard's code list. Sumsub always sets this value; a description sent in a request is ignored.
+source	String	Where the code came from. Set by the server and ignored if sent in a request. See possible values.
+industries.codes[].source possible values
+Value	Description
+registry	The company registry returned the code already in this classification standard.
+mapping	The code was deterministically converted from a registry code in a different standard.
+llm	An AI model selected the code from the registry data when no deterministic conversion was available. The Dashboard marks these codes as AI.
+manual	A user entered or changed the code, for example through the API, the Dashboard, or the SDK.
+address attributes and addresses element fields
+
+The following table explains the address attributes and addresses element fields containing the applicant address details.
+
+Field	Type	Description
+buildingName	String	Building name.
+flatNumber	String	Flat or apartment number.
+subStreet	String	Additional information related to the street. This could be a house number or any other details.
+subStreetEn	String	Automatic transliteration of the additional information related to the street into Latin characters.
+street	String	Street name.
+streetEn	String	Automatic transliteration of the street name into Latin characters.
+state	String	State, region, district, county or another territorial entity inside a country.
+stateEn	String	Automatic transliteration of the territorial entity into Latin characters.
+stateCode	String	Applicant state code based on the address. A list of state codes is based on the ISO 3166-2 format (for example, TR-34, AD-07).
+buildingNumber	String	Building number.
+town	String	City, town, or another settlement.
+townEn	String	Automatic transliteration of the settlement into Latin characters.
+postCode	String	Address postal code.
+country	String	ISO 3166-1 alpha-3 country code (for example, DEU, GBR, ARG).
+formattedAddress	String	Address in a human-readable format. For example, Design Offices, Philipsbornstraße 2, 30165 Hannover, Germany.
+locationPosition	Object	Contains theformattedAddress field and the locationCoords object with the geographical coordinates of the specified address.
+providedLocationPosition	Object	Contains the locationCoords object with the geographical coordinates of the specified address.
+For example:
+"providedLocationPosition": { "locationCoords": { "lat": 30.436224, "lon": -97.742058 } }.
+source	String	Indicates the source of the address data.
+manual — The user manually entered the address (for example, in the applicant data form).
+gps — The address was derived from GPS coordinates (Geolocation as PoA).
+externalDb — The address was retrieved from an external database (Non-Doc Verification).
+proofOfAddress — The address was extracted from a proof of address document (for example, a utility bill or bank statement).
+proofOfIdentity — The address was extracted from an identity document (for example, a passport, ID card, residence permit, or driver's license).
+
+autoComplete — The address was filled using autocomplete.
+
+⚠️ This is a rare case, as autoComplete is not currently assigned automatically by the system.
+
+locationPosition attributes
+Field	Type	Description
+formattedAddress	String	Address in a human-readable format. For example, Design Offices, Philipsbornstraße 2, 30165 Hannover, Germany.
+locationCoords	Object	Contains the geographical coordinates of the specified address.
+locationCoords attributes
+Field	Type	Description
+lat	Double	Latitude of the position in decimal degrees.
+lon	Double	Longitude of the position in decimal degrees.
+agreement attributes
+🚧
+Attention
+
+A new data format for the agreement object has been introduced (see the following response examples for details). The old format will be deprecated and no longer be supported starting June 10, 2025.
+
+Update your integration accordingly to ensure continued compatibility.
+
+The following table explains the details of the applicant consent to the submitting and processing of personal data. Mind that the new agreement object includes an items array, where each object represents an individual consent event and may contain multiple agreements.
+
+Objects in the items array are sorted chronologically, from oldest to newest.
+
+Since an applicant can accept the same agreement multiple times, such instances are grouped within the same item.
+
+Grouping logic:
+
+If you send different sets of agreements in separate requests, each set will be returned as a separate item in the response.
+If you send the same set of agreements more than once, a new item will not be created. Instead, the response will include the original item with the earliest acceptedAt timestamp.
+Field	Type	Description
+id	String	Consent identifier.
+createdAt	Date	Date and time (GMT) when Sumsub received and stored the acceptance. For WebSDK and MobileSDK sessions, it matches acceptedAt. For acceptances recorded through the API, it can be later than acceptedAt, because the applicant accepted the agreement in your interface before you sent it to us.
+acceptedAt	Date	Date and time (GMT) when the applicant confirmed their consent for the submission and processing of personal data.
+source	String	Specifies the source from which the applicant confirmed the agreement WebSDK, msdk2, API). Acceptances recorded with Add accepted applicant consents or with the acceptedAgreements object have API.
+type	String	Indicates the way the agreement was obtained (for example, during onboarding, via reusable KYC, and so on).
+recordIds	Array of strings	Each recordId corresponds to an individual accepted agreement text.
+ip	String	IP address the applicant accepted the agreement from. Returned for WebSDK and MobileSDK sessions, and for acceptances recorded with Add accepted applicant consents.
+requiredIdDocs attributes
+
+The requiredIdDocs object represents the configuration of steps for the applicant to complete verification. It includes a set of required documents and data to provide.
+
+Field	Type	Description
+videoIdent	Boolean	Specifies if the video identification is required (true) or not required (false) to pass verification.
+videoIdentSettings	Object	Contains the resetAllStepsOnEachAttempt boolean field that indicates whether each new video identification resubmission must start from the beginning with all required steps defined for the verification level, regardless of which steps were previously completed successfully.
+If enabled (true) — the applicant must repeat all verification steps on every new attempt from the beginning.
+If disabled (false) — only incomplete or failed steps must be repeated.
+⚠️ This field is available only if the setting is configured for the level.
+videoIdentUploadTypes	Array of strings	
+
+Lists the document types that can be uploaded during a video interview, if such documents are specified in the level settings.
+
+The field is available if the video identification is required on the level.
+
+
+stepsOutsideVideoId	Array of strings	
+
+Lists the verification steps that can be passed outside the video identification.
+
+The field is available if the video identification is required on the level.
+
+
+includedCountries	Array of strings	Countries (in ISO 3166-1 alpha-3 country code, for example, DEU, GBR, ARG) that are included in the list of supported.
+excludedCountries	Array of strings	Countries (in ISO 3166-1 alpha-3 country code, for example, DEU, GBR, ARG) that are excluded from the list of supported.
+docSets	Array of objects	Includes the objects representing specific document sets and their attributes.
+kybSettings	Object	
+
+Available for company applicants.
+
+Includes the settings that are used to identify the types of company beneficiaries, to enable/disable company search in selected registry databases and automatic verification of the company's ownership and control structure.
+
+docSets element fields
+
+The following table explains the element fields of the docSets array representing specific document sets and their attributes.
+
+Field	Type	Description
+idDocSetType	String	A human-readable identifier of the document set type (for example, IDENTITY, SELFIE, PROOF_OF_RESIDENCE).
+types	Array of strings	Includes the types of documents that are required for a particular idDocSetType to pass verification.
+subTypes	Array of strings	List of document subtypes required for verification (applicable only to company documents).
+videoRequired	String	Method of passing the document upload step that can be set up when configuring a verification level.
+disabled — selfie with a document.
+enabled — video selfie with a phrase.
+photoRequired — web camera photo (still face image).
+passiveLiveness — liveness check.
+docapture — enables the camera for the steps with ID documents, so applicants can take pictures of their documents in real time.
+
+captureMode	String	Applicable only when videoRequired=docapture.
+manualAndAuto — allows both to automatically capture the photo of a document when the camera is initialized, and for the applicant to hit a button to take a photo.
+manualOnly — allows only manually hitting a button to take a photo.
+seamless — Seamless ID Capture mode for QES.
+
+uploaderMode	String	Applicable only when videoRequired=docapture.
+always — always allows uploading a ready-made photo instead of using a camera.
+never — does not allow uploading a ready-made photo.
+fallback — allows uploading a ready-made photo only if a camera is not available.
+
+fields	Array of objects	Contains objects that define the document data fields to be populated with personal information for verifying the applicant during the Applicant data verification step.
+customFields	Array of objects	Contains objects that describe custom fields if they are created for the Applicant data verification step.
+questionnaireDefId	String	Identifier of the questionnaire that is added to the verification level and is to be or has already been filled by the applicant.
+questionnaireProcessingSettings	Object	Contains configuration parameters for the QUESTIONNAIRE step that modify how previously submitted questionnaire answers are handled.
+skipIfFilled	Boolean	Defines whether the QUESTIONNAIRE step should be automatically accepted (true) or not (false) if the applicant has previously completed the same questionnaire.
+poaStepSettingsId	String	Identifier of the selected Proof of Address preset.
+companyBeneficiaryDefinitions	Array of objects	
+
+Specification of level steps to be fulfilled. Stands for Associated parties.
+
+Available for company applicants.
+
+
+companyDocsGroupDefinitions	Array of objects	
+
+Definitions of the required document groups for verification.
+
+Available for company applicants.
+
+
+captureParams	Object	
+
+Describes the capture method and related settings for this step.
+
+Contains the inputType enum attribute, which defines how data is captured. Possible values:
+fileUpload — upload a file.
+cameraStream — capture a web camera photo or a short video fragment.
+liveness — perform an advanced liveness check.
+docapture — perform live document capture.
+If inputType=cameraStream, the cameraStream.contentType field is returned:
+image — for web camera photo
+video — for short video fragment.
+If inputType=docapture, the docapture.captureMode and docapture.uploaderMode fields are returned.
+ekycAllowed	Boolean	Indicates if Non-Doc Verification for the step is allowed (true) or not (false).
+checkSourceSettings	Object	Describes the configuration of the Database Validation setting for the verification level.
+esignSettings	Object	Contains configuration for the E-sign verification step, including objects that define the document to be signed (ID and name) and signature settings.
+restrictCountries	Boolean	Returns true if the verification step restricts applicants from specific countries. Otherwise the field is not returned.
+skipAllowed	Boolean	
+
+Indicates whether this verification step can be skipped (true) or not (false).
+
+Available only for steps that support the skip option.
+
+
+nfcVerificationSettings	Object	Contains the mode parameter that defines NFC-based ID verification behavior. Possible values:
+
+disabled — NFC chip reading is not requested from applicants.
+optional — if the document contains an NFC chip, the system requests a chip reading. Applicants may complete or skip this step. If skipped or if scanning fails, verification continues using the standard document-based flow.
+required — if the document contains an NFC chip, the system requires a successful chip reading. Skipping or fallback to document-based verification is not allowed.
+
+phoneVerificationSettings	Object	Contains the immutablePhoneIfPresent boolean field, which controls whether applicants can edit their pre-filled phone number.
+true — editing is disabled.
+false — editing is allowed.
+not returned — editing is allowed, or the setting is not supported for the verification step.
+
+emailVerificationSettings	Object	Contains the immutableEmailIfPresent boolean field, which controls whether applicants can edit their pre-filled email address.
+true — editing is disabled.
+false — editing is allowed.
+not returned — editing is allowed, or the setting is not supported for the verification step.
+
+selfieProcessingSettings	Object	Contains the skipLivenessCheck boolean field, which indicates whether the Skip liveness check setting is enabled.
+true — enabled.
+false — disabled.
+not returned — disabled, or the setting is not supported for the verification step.
+
+applicantDataSettings	Object	Contains the prefill boolean field, which indicates whether the applicant data form is prefilled in the SDK step.
+true — pre-fill is enabled.
+false — pre-fill is disabled.
+not returned — pre-fill is disabled, or the setting is not supported for the verification step.
+fields element fields
+
+The following table explains the fields element fields.
+
+Field	Type	Description
+name	String	Field name (for example, firstName, lastName, email).
+required	Boolean	true if the field is required for verification, false if not (still, it can be optionally filled in the SDK).
+prefill	Boolean	true if the field is pre-populated in the SDK, false if not.
+immutableIfPresent	Boolean	true if the field is locked and cannot be edited by the applicant; false otherwise.
+customFields element fields
+
+The following table explains the customFields element fields.
+
+Field	Type	Description
+name	String	System name of the custom field.
+displayName	String	Name of the field as it is shown to the applicant.
+required	Boolean	Returns true if the field is required for verification, false if not (still, it can be optionally filled in the SDK).
+companyBeneficiaryDefinitions element fields
+
+The following table explains the companyBeneficiaryDefinitions element fields.
+
+Field	Type	Description
+category	String	Beneficiary role name (ubos, shareholders, directors).
+canSkip	Boolean	Indicates if it is skippable via SDK: true — yes, false — no.
+individual	Object	Contains information on the associated party as an individual applicant.
+company	Object	Contains information on the associated party as a company applicant.
+individual and company attributes
+
+the following table explains the individual and company attributes.
+
+Field	Type	Description
+enabled	Boolean	Nested KYC (for individuals) or KYB (for companies) verification enabled for this role: true — yes, false — no.
+levelName	String	Name of the verification level. There is no length limit for this field.
+fields	Array of objects	Includes the objects describing the data fields that should be filled with personal information to verify the applicant.
+customFields	Array of objects	Includes the objects each of those represents an additional custom field (applicantIdDocSetCustomField) that should be filled for verification.
+companyDocsGroupDefinitions element fields
+
+The following table explains the companyDocsGroupDefinitions element fields.
+
+Field	Type	Description
+label	String	Label of the document group. Available labels: legalPresence, companyDetails, ownershipStructure, controlStructure, representativesAuthorization, constitutionalDocuments, proofOfStatus, other1, other2, other3.
+subTypes	Array of strings	List of document types included into the verification group.
+required	Boolean	Indicates if this is required (true) or optional (false).
+kybSettings attributes
+
+The following table explains the kybSettings attributes.
+
+Field	Type	Description
+shareholderThreshold	Integer	
+
+Ownership percentage threshold used to classify an individual beneficiary as a shareholder.
+
+If shareholderThreshold is less and uboThreshold is greater than the ownership percentage, then the individual is a shareholder.
+
+Companies are always classified as shareholders.
+
+
+uboThreshold	Integer	
+
+Ownership percentage threshold used to classify an individual beneficiary as a UBO (Ultimate Beneficial Owner).
+
+If the ownership percentage is greater than or equal to uboThreshold, then the individual is a UBO.
+
+Companies are always classified as shareholders.
+
+
+disableCompanySearchAndPrefill	Boolean	Indicates whether company search in selected corporate registry databases for pre-filling company and associated parties’ data is disabled (true) or enabled (false).
+enableBeneficiariesAutoCheck	Boolean	Indicates whether automatic verification of the company’s ownership and control structure against selected corporate registries is enabled.
+When enabled (true), the system compares the applicant-provided ownership and management information (for example, shareholders and directors) with official registry data and flags discrepancies.
+When disabled (false), this verification is not performed.
+review attributes
+
+The following table explains the review object attributes that represent the details of the current applicant verification status and check result.
+
+Field	Type	Description
+reviewId	String	Unique identifier of the applicant profile review in the Sumsub system.
+levelName	String	Name of the verification level the applicant has to go through. There is no length limit for this field.
+attemptId	String	
+
+Unique identifier of the current verification attempt.
+
+Applicants may initiate several attempts to get verified if, for example, they failed once or changed/added the documents, or you could change the verification level to start another check.
+
+
+attemptCnt	Integer	Counting number of the current verification attempt on the same verification level.
+elapsedSincePendingMs	Long	Elapsed time since the applicant verification passed to the pending status.
+createDate	Date	Date and time (UTC) when the applicant profile was created in the Sumsub system.
+reviewDate	Date	Date and time (UTC) when the current applicant check was completed.
+reviewResult	Object	Contains extra details of the applicant verification result.
+reviewStatus	String	Indicates the applicant review status.
+reviewResult attributes
+
+The following table explains the reviewResult attributes representing the applicant verification result details.
+
+Field	Type	Description
+reviewAnswer	String	Explains the review result.
+GREEN — the applicant is approved.
+RED — the applicant is declined.
+
+rejectLabels	Array of strings	
+
+Includes one or more reasons for rejection. The field is available if reviewAnswer returns RED.
+
+For more information, see Resubmission requested and Rejected .
+
+
+reviewRejectType	String	Indicates the type of rejection.
+FINAL — Rejected status in case of major violations. For example, an attempt of fraud was detected during identification, the applicant is found in the list of persons under sanctions, and so on. The applicant in this status will not be able to resubmit the documents for verification.
+RETRY — Resubmission requested status in case of minor violations. For example, a name or address mismatch, incorrect TIN was provided, and so on. The applicant is sent a resubmission request. Thus the applicant has a chance to upload new documents or resubmit correct data.
+
+
+
+For more information, see Resubmission requested and Rejected .
+
+
+clientComment	String	Human-readable comment that explains the reasons for rejection in detail, and that must not be shown to the applicant.
+moderationComment	String	Human-readable comment that explains the reasons for rejection in detail, and that can be shown to the applicant.
+buttonIds	Array of strings	
+
+Button identifiers that have been used for applicant rejection.
+
+A specific buttonId is automatically assigned to each rejection type. For more information, see Resubmission requested and Rejected .
+
+assessment attributes
+
+The following table explains the assessment attributes.
+
+Note
+
+The assessment object is populated only if the app token has the View check results permission; otherwise, it is null.
+
+Field	Type	Description
+totalScore	Float	Final aggregated assessment score calculated from all scores included in the total score. Manually excluded tags (with the excluded object) are not counted.
+scores	Array of objects	Each object represents an individual assessment score based on a specific factor contributing to the overall evaluation.
+riskLevel	Object	Risk level currently assigned to the applicant. The object is absent until a level is assigned, either automatically based on the total score (requires risk levels to be configured in the Dashboard) or through an override.
+riskLevelOverride	Object	Present when the current risk level was set by an override (via the Dashboard, API, or workflow) instead of being calculated from the score. The object is removed the next time the risk level is recalculated automatically, which cannot happen while the level is frozen.
+riskLevelFrozen	Boolean	true if riskLevelOverride.freezeUntil is in the future, which means the risk level is currently locked; otherwise, false.
+riskLevel attributes
+
+The following table explains the riskLevel attributes.
+
+Field	Type	Description
+label	String	Name of the risk level as configured in the Dashboard risk level settings (for example, Low). Max 256 characters.
+styleClass	String	Color tag of the risk level in the Dashboard UI. Max 128 characters.
+riskLevelOverride attributes
+
+The following table explains the riskLevelOverride attributes.
+
+Field	Type	Description
+freezeUntil	Date	Date until which the risk level is excluded from automatic recalculation, in the YYYY-MM-DD hh:mm:ss+0000 format. Absent if the override was made without a lock. After this date, the lock no longer applies.
+type	String (Enum)	How the override was made. Possible values:
+manual — in the Dashboard.
+api — via the Override applicant risk level method.
+workflow — by a workflow action.
+
+created	Object	Who made the most recent override, and when.
+created attributes
+
+The following table explains the riskLevelOverride.created attributes.
+
+Field	Type	Description
+date	Date	Date and time of the override.
+clientSubject	String	Name of who made the override: the Dashboard user name for manual, Service for workflow, or the app token's technical name for api. May be absent.
+scores element fields
+
+The following table explains the scores element fields.
+
+Field	Type	Description
+tag	String	Tag associated with the score, indicating the factor it relates to.
+createdAt	Date	Date and time when the score was generated, in the format YYYY-MM-DD hh:mm:ss+0000 (for example, 2025-12-12 13:04:59+0000).
+score	Float	Raw score value produced by the evaluation logic.
+scoreWeight	Float	Weight applied to the score when calculating the total score.
+includeInTotalScore	Boolean	true if the score is included in totalScore. Otherwise, the field is absent (false is never returned).
+txnId	String	Unique identifier of the transaction in the Sumsub system related to this score, if applicable.
+rules	Array of objects	List of rules that contributed to this score.
+includeOwnershipPercentage	Boolean	Defines whether the ownership percentage must be taken into account when calculating the Associated Parties score for this type of beneficiary.
+
+⚠️ Returned only for Associated Parties scores of company applicants.
+aggregateFunction	String (Enum)	Aggregate function used when calculating the Associated Parties score. Possible values:
+sum — sum of beneficiary risk scores.
+avg — average of beneficiary risk scores.
+max — highest beneficiary risk score.
+⚠️ Returned only for Associated Parties scores of company applicants.
+excluded	Object	Present if the tag was manually excluded from the total score in the Dashboard. Absent once the tag is restored or triggered again.
+
+⚠️ The excluded tag keeps its original score and includeInTotalScore: true, but it does not count toward totalScore. A parent tag whose dependent tags are all excluded gets excluded too, and its score is 0. If only some dependent tags are excluded, the parent has no excluded, and its score is calculated without them.
+excluded attributes
+
+The following table explains the excluded attributes.
+
+Field	Type	Description
+date	Date	Date and time when the tag was excluded.
+clientSubject	String	Name of the Dashboard user who excluded the tag. Service if the tag was excluded by Sumsub. May be absent.
+rules element fields
+
+The following table explains the rules element fields.
+
+Field	Type	Description
+id	String	Unique identifier of the rule.
+name	String	System name of the rule.
+title	String	Human-readable title of the rule.
+revision	Integer	Revision number of the rule definition.
+tags	Array of strings	Tags associated with the rule for categorization and filtering.
+questionnaires element fields
+
+The following table includes the data objects explaining the questionnaires that the applicant is given to complete during (or after) verification. If the applicant has already filled in a questionnaire, in the value fields, you can see the answers provided and the score assigned to them.
+
+Field	Type	Description
+id	String	Unique identifier of the questionnaire. You give this ID to the questionnaire when creating it.
+sections	Object	
+
+Includes the objects each of those is a separate group of questions added to the questionnaire.
+
+A section object has an ID representing the section given when the questionnaire was created. Each section consists of items (single questions), and has its own score based on the score of the items included.
+
+
+score	Double	
+
+When setting up a questionnaire, you have the option to set up the risk scoring. It means that you can add a value to each possible answer. When the applicant selects this answer, the assigned value is added to the score. You can set up the score for the following question types: dropdown, checkboxes, multiple choice, country (countrySelect or countryMultiSelect).
+
+The section score depends on the score values given to the items it contains. Upon completion of the questionnaire, the system sums up the section score values which results in the entire questionnaire score.
+
+📘
+Note
+
+Each questionnaire ID attribute should be unique. If you intend to change the questionnaire structure, IDs should not be reused.
+
+sections element fields
+
+The following table describes the sections attributes.
+
+Name	Type	Description
+id	String	Unique section identifier.
+condition	String	Condition that makes a section visible, depending on the value of the specified sectionId.itemId={options.value}.
+score	Double	Score that is an estimation of the sum of all scores in one section.
+items	Object	Includes the objects each of those stands for a single question added to the questionnaire, and has an ID—item identifier—representing this question.
+items element fields
+
+The items object contains internal objects each of those stands for a single question added to the questionnaire, and has the attributes described in the table below.
+
+Field	Type	Description	Supported values
+id	String	Unique item identification number.	Any unique item identifier.
+condition	String	Condition that makes the item show up.	sectionId.itemId={options.value} ( Example: 1-Section.1-2=someValue )
+value	String	Contains the value that represents an answer to a question.	Any string value.
+values	Array of strings	Contains the values that represent multiple answers to a question (for example, for checkboxes).	Any string values.
+score	Double	Score that is an estimation of the sum of all answers in one question.	Double value.
+dataScores	Array of objects	Compartmentalized information about risk scoring for each answer (for example, a question may have multiple answers to choose from in the checkboxes).	Each object includes the following:
+value — represents the given answer.
+score — represents the estimation of the answer.
+notes element fields
+
+The following table explains the data objects representing the notes added to the applicant profile by you or Sumsub operators.
+
+Field	Type	Description
+note	String	Contains the text of the note added.
+moderatorName	String	Identifier of the one who created the note in the applicant profile.
+createdAt	Date	Date and time (GMT) when the note was created.
+memberOf element fields
+
+The following table explains the element fields in the memberOf array which contains the objects representing the companies the beneficiary of which is this applicant, and which are registered in the Sumsub system.
+
+Field	Type	Description
+applicantId	String	Unique identifier of the company registered as an applicant in the Sumsub system.
+fullName	String	Full name of the company applicant.
+creationTrackingData attributes
+
+Tracking data captured at applicant creation. Present only when it was submitted in the request or resolved from a behavioral access token.
+
+Field	Type	Description
+ip	String	Applicant's IP address. Used for Advanced IP Check.
+byokDeviceRequestId	String	The requestId of a device fingerprint event that you have already collected via your own Fingerprint Pro integration, outside of Sumsub's WebSDK/MobileSDK. When provided, Sumsub retrieves this event from your Fingerprint Pro account and links it to the applicant instead of waiting for an SDK-based device check. Requires a BYOK Fingerprint Pro integration configured for your account.
+Response examples
+
+If the request is successfully sent and processed, you will get a response like one of those below.
+
+For individual applicants (KYC)
+For company applicants (KYB)
+{
+  "id": "5b594ade0a975a36c9349e66",
+  "createdAt": "2020-06-24 05:05:14",
+  "clientId": "your_cool_id",
+  "inspectionId": "5b594ade0a975a36c9379e67",
+  "externalUserId": "SomeExternalUserId",
+  "info": {}, // Returned empty.
+  "fixedInfo": {
+    "firstName": "Daniel",
+    "lastName": "Brooks",
+    "aliasName": "Dan Brooks"
+  },
+  "agreement": { // Present when the SDK was initialized with Agreement screen enabled.
+    "items": [
+      {
+        "id": "aea6411c-4a34-4d16-9e2c-62bd2c850011",
+        "acceptedAt": "2024-03-25 06:56:47",
+        "source": "WebSDK",
+        "type": "onboarding",
+        "recordIds": [
+          "6401202f39c56ebefd4497b9",
+          "67f0c31bf26d8087f14d133d"
+        ],
+      }
+    ],
+  },  
+  "email": "dan.brooks@gmail.com",
+  "applicantPlatform": "Android",
+  "requiredIdDocs": {
+    "docSets": [
+      {
+        "idDocSetType": "IDENTITY",
+        "types": [
+          "PASSPORT",
+          "ID_CARD"
+        ]
+      },
+      {
+        "idDocSetType": "SELFIE",
+        "types": [
+          "SELFIE"
+        ]
+      }
+    ]
+  },
+  "review": {
+    "reviewId": "QtIxN",
+    "attemptId": "zlZlO",
+    "attemptCnt": 0,
+    "levelName": "test_level",
+    "createDate": "2020-06-24 05:05:14",
+    "reviewStatus": "init"
+  },
+  "lang": "de",
+  "type": "individual"
+}
+
+If the request fails, you will receive an HTTP response containing an error code along with a message explaining the error. For example:
+
+JSON
+{
+   "code": 400,
+   "correlationId": "78f4988e0d611cb0ba6fa52603f4b2b0",
+   "description": “Existing level should be specified to create an applicant”
+}
+Applicant life-cycle
+
+The following is a typical applicant life-cycle:
+
+When you create an applicant, they receive an init status.
+After uploading all required documents, the status changes to pending.
+You must then let us know that the applicant is ready to be reviewed.
+After the verification process is complete, the applicant status changes to completed.
+Query Params
+levelName
+string
+required
+
+Verification level name. The level determines the verification steps the applicant must complete and the documents that are required for verification.
+
+For example, use basic-kyb-level for a default KYB level, or company-data-only to create a company applicant without paid KYB checks (company data only, watchlists off, no paid AML or registry checks).
+
+⚠️ Mind the following:
+
+A level has to be created in the same environment. For example, in the Sandbox mode, you may not be able to use a level configured to be only available in the Production environment.
+
+A level name is case-sensitive. Kyc-level and kyc-level are considered as completely different level names. The system does not allow creating an applicant with the level name that does not exist.
+
+If a level name contains reserved characters (for example, @, +, white spaces as %20), it should be URL-encoded, otherwise you may get a signature mismatch.
+
+The system does not allow creating a company profile with a level for individuals and vice versa.
+
+To create an applicant without specifying a level, submit a transaction for a non-existing applicant. See Submit transaction for non-existing applicant.
+
+accessToken
+string
+
+Access token previously generated for the Device Intelligence flow.
+
+Body Params
+externalUserId
+string
+required
+
+Unique applicant identifier as registered on your side.
+
+This identifier can be used to get the applicant data in case the applicantId in the Sumsub system is unknown to you.
+When creating an applicant, you can generate and add the externalUserId manually, or it will be automatically generated and added by Sumsub. If it is generated by Sumsub, the preview-random-someUniqueUserId format will be used.
+Max 512 characters.
+The identifier must not start or end with a space, a tab, or a line break, and must not consist of spaces only.
+
+acceptedAgreements
+object
+
+Confirms that the applicant has already accepted the Sumsub mandatory consents in your own interface. Use it to create the applicant and record the acceptance in a single request. You can also add accepted applicant consents by calling this API method.
+
+The consents are validated before the applicant is created. If the object is invalid, the request returns 400 and no applicant is created.
+acceptedAgreements is not returned in the response. To read the recorded consents, use Get applicant facing consents
+ACCEPTEDAGREEMENTS OBJECT
+sourceKey
+string
+
+Source key that helps you group clients that send applicants.
+
+structuredMetadata
+object
+
+Container for structured applicant metadata and configuration settings.
+
+STRUCTUREDMETADATA OBJECT
+fixedInfo
+object
+
+Contains information submitted by the applicant. Used for cross-validation with the data Sumsub extracts from the applicant documents.
+
+FIXEDINFO OBJECT
+email
+string
+
+Applicant email address.
+
+It is mandatory if the email verification is required. If not provided, the applicant cannot receive verification status emails.
+
+phone
+string
+
+Applicant phone number.
+
+It is mandatory if the phone verification is required.
+
+lang
+string
+
+Two-letter code of the language (ISO 639-1 format, for example, en, fr, de) for the SDK and emails sent to the applicant.
+
+The verification results should be displayed to the applicant in this language as well. As a rule, it is detected by the applicant IP address. You can set the language when creating an applicant or initializing the SDK (MSDK).
+
+creationTrackingData
+object
+
+Allows to submit the applicant's IP address for Advanced IP Check.
+
+CREATIONTRACKINGDATA OBJECT
+type
+string
+enum
+
+Applicant type.
+
+This field is not a mandatory one when creating an applicant. It will be automatically added depending on the level you assign.
+
+company
+individual
+Allowed:
+company
+individual
+registrationDate
+date-time
+
+Date and time when the applicant was initially registered in your system. Format: YYYY-MM-DD hh:mm:ss (for example, 2025-01-15 10:20:35).
+
+metadata
+array
+
+Additional information not displayed to the end-user. For example: [{"key": "keyFromClient", "value": "valueFromClient"}].
+
+Updated yesterday
+
+Error codes
+Add verification documents
+Did this page help you?
+Yes
+No
+LANGUAGE
+Shell
+Node
+Ruby
+PHP
+Python
+CREDENTIALS
+HEADER
+cURL Request
+Examples
+1
+curl --request POST \
+2
+     --url https://api.sumsub.com/resources/applicants \
+3
+     --header 'content-type: application/json'
+Try It!
+RESPONSE
+Click Try It! to start a request and see the response here!
+
+Cookie Break Time
+
+We use cookies to enhance the functionality of our website and its subdomains, and to personalize content and ads, always prioritizing your privacy and data security. You have the control to enable or disable optional cookies as you wish. For a deeper dive into our cookie usage, do check out our Cookie Policy.
+
+Manage cookies
+Accept all cookies

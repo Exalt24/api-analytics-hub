@@ -1,0 +1,29 @@
+date: 2026-12-18
+command: python mutants.py (edits the source in place and restores it; each breakage must turn the suite red)
+
+caught   signature: method before timestamp
+caught   signature: body left out
+caught   signature: method not upper cased
+caught   digest: any digest accepted
+caught   digest: sha1 always accepted
+caught   digest: unknown algorithm not refused
+caught   client: retries every 4xx
+caught   client: 429 and 500 not retried
+caught   client: first signature reused
+caught   client: 409 raises instead of lookup
+caught   client: level name not quoted
+caught   client: ids not checked
+caught   receiver: test events applied
+caught   receiver: sandbox events applied
+caught   receiver: store failure answers 200
+caught   receiver: bad signature answers a retryable code
+caught   receiver: unreadable body not kept as a dead letter
+caught   receiver: GREEN not approved
+caught   receiver: FINAL and RETRY swapped
+caught   receiver: answer applied before completed
+caught   receiver: delivery key unstable, duplicates applied
+caught   store: stale event overwrites a newer one
+caught   store: duplicate reported as applied
+caught   store: duplicate key not looked up first
+caught   store: failed delivery stays claimed
+25 of 25 breakages caught

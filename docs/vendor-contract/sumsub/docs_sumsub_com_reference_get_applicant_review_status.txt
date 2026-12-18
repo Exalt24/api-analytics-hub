@@ -1,0 +1,342 @@
+URL: https://docs.sumsub.com/reference/get-applicant-review-status
+STATUS: 200
+
+Jump to Content
+Product Videos
+API Reference
+Changelog
+FAQ
+Dashboard
+English
+Home
+User verification
+Fraud prevention
+Transaction monitoring
+Travel rule
+Business verification
+Case Management
+Developer tools
+Search
+CTRL-K
+Ask AI
+CTRL-/
+Integration
+About Sumsub API
+Authentication
+Rate limits
+Get started with API
+Generate access token
+POST
+Generate external WebSDK link
+POST
+Manage domains to host WebSDK
+Get audit trail events (new)
+GET
+Get audit trail events
+GET
+Get API health status
+GET
+Error codes
+Applicants
+Create applicant
+POST
+Add verification documents
+POST
+Request applicant check
+POST
+Reusable identity
+Profile data
+Verification levels and steps
+Questionnaires
+AML (Anti-Money Laundering)
+Check results
+Review monitoring
+Get applicant review status
+GET
+Get applicant review history
+GET
+Applicant status
+Rejection clarification
+Applicant consents
+Document images
+Applicant notes
+Applicant tags
+Applicant import
+Re-run OCR for applicant
+POST
+Applicant actions
+Create applicant action
+POST
+Request action check
+POST
+Approve applicant action
+POST
+Reject applicant action
+POST
+Get applicant actions
+GET
+Get action information
+GET
+Images
+Add applicant action questionnaire
+POST
+Submit bank check details for action
+POST
+Mark crypto wallet ownership as verified
+POST
+Check results
+Business Verification
+Сompany beneficiaries
+Change extracted company data
+PATCH
+Change provided company data
+PATCH
+Manage company address
+Get additional company check data
+GET
+Get company tax check results
+GET
+Get OCR fields from company documents
+Search companies for applicant
+POST
+Perform company check by search item ID
+POST
+Automated KYB API examples
+Mock company data
+Non-Doc Verification
+Submit applicant data for Non-Doc Verification
+POST
+Confirm applicant data for Non-Doc Verification
+POST
+Get applicant data from Non-Doc Verification
+GET
+Error codes
+Transaction Monitoring
+Transaction creation
+Import transaction history
+POST
+Review and decisioning
+Search and retrieval
+Transaction tags
+Transaction notes
+Crypto transactions
+Payment method
+Reference data
+Travel Rule
+How to submit Travel Rule transactions via API
+Search for existing Travel Rule transaction
+POST
+Initiate SDK for Travel Rule transaction
+POST
+Cancel Travel Rule transaction
+POST
+Confirm wallet ownership
+POST
+Reject wallet ownership
+POST
+Import wallet addresses
+POST
+Get wallet address record
+GET
+Remove wallet address record
+DEL
+Update wallet address
+PATCH
+Standalone Wallet Attribution
+POST
+Get available VASPs
+GET
+Get VASP information
+GET
+Wallet address and transaction hash validation
+Device Intelligence integration
+Get started with Device Intelligence
+Enable Device Intelligence simulation
+Use Device Intelligence for pre-KYC check
+Generate Device Intelligence access token
+POST
+Send applicant platform event with captured device
+Send financial transaction with captured device
+Get device information
+Case Management
+Create case
+POST
+Get available case filters
+GET
+Get cases by filters
+POST
+Manage case assignees
+POST
+Update case status
+POST
+Update case priority
+POST
+Case notes
+Get case events
+GET
+Get applicant review status
+GET
+https://api.sumsub.com/resources/applicants/{applicantId}/status
+Recent Requests
+Log in to see full request history
+TIME	STATUS	USER AGENT	
+
+Make a request to see history.
+0 Requests This Month
+Overview
+
+Use this method when utilizing the WebSDK or MobileSDK to get the review status. Both SDKs will show the rejection reasons and associated moderation comments.
+
+To fetch the rejection comments, use this method.
+
+Required permissions
+
+To use this method, your app token must have the View applicants permission.
+
+Note
+
+The method returns 404 Not Found if your permissions and settings do not allow access to a specific group of applicants, or if a restriction excludes them from the result. For example, accessing approved applicants requires the View approved applicants permission.
+
+For details, see Applicant visibility.
+
+Request example
+cURL
+curl -X GET \
+     'https://api.sumsub.com/resources/applicants/applicantId/status' \
+     -H 'X-App-Token: <your-app-token>' \
+     -H 'X-App-Access-Sig: <your-signature>' \
+     -H 'X-App-Access-Ts: <unix-timestamp>'
+Response explained
+
+The response is a JSON file which includes the details of the current applicant verification status and check result.
+
+Root variables
+
+Root variables are the core applicant review data items. Some of them may include their own attributes and element fields.
+
+Field	Type	Description
+reviewId	String	Unique identifier of the applicant review in the Sumsub system.
+levelName	String	Name of the verification level an applicant has to go through.
+attemptId	String	Unique identifier of the current verification attempt.
+Applicants may initiate several attempts to get verified if, for example, they failed once or changed/added the documents, or you could change the verification level to start another check.
+attemptCnt	Integer	Counting number of the current verification attempt on the same verification level.
+elapsedSincePendingMs	Long	Elapsed time since the applicant verification passed to the pending status.
+createDate	Date	Date and time (UTC) the applicant check was initiated in the Sumsub system.
+reviewDate	Date	Date and time (UTC) the applicant check was completed.
+reviewResult	Object	Contains extra details of the applicant verification result.
+reviewStatus	String	Indicates the applicant review status.
+reviewResult attributes
+
+The following table includes the reviewResult attributes explaining the applicant verification result details.
+
+Field	Type	Description
+reviewAnswer	String	Explains the review result.
+GREEN — the applicant is approved.
+RED — the applicant is declined.
+
+rejectLabels	Array of strings	Includes one or more reasons for rejection. The field is available if reviewAnswer returns RED.
+For more details, see Resubmission requested and Rejected clarification.
+reviewRejectType	String	Indicates the type of rejection.
+FINAL — Rejected status in case of major violations. For example, an attempt of fraud was detected during identification, the applicant is found in the list of persons under sanctions, and so on. The applicant rejected with a final rejection status will not be able to resubmit the documents for verification.
+RETRY — Resubmission requested status in case of minor violations. For example, a name or address mismatch, incorrect TIN was provided, and so on. An applicant is sent a resubmission request. Thus the applicant has a chance to upload new documents or resubmit correct data.
+
+For more details, see Resubmission requested and Rejected clarification.
+clientComment	String	Human-readable comment that explains the reasons for rejection in detail, and that must not be shown to the applicant.
+moderationComment	String	Human-readable comment that explains the reasons for rejection in detail, and that can be shown to the applicant.
+buttonIds	Array of strings	List of button IDs that have been used for applicant rejection.
+A specific buttonId is automatically assigned to each rejection. For more details, see Resubmission requested and Rejected clarification.
+📘
+Note
+
+Mind that reviewAnswer affects the applicant only when reviewStatus: completed.
+
+Review statuses
+
+The following table explains possible statuses for the reviewStatus attribute.
+
+Value	Description
+init	The applicant is created and the verification process is launched. At this moment, the initial registration has started but not all required documents are uploaded.
+For example, the applicant started to fill in a registration form on your web site or you have just added the applicant in the Dashboard.
+pending	The applicant is ready to be processed. It means that required documents are uploaded, the applicant profile contains necessary information and is now in a queue, waiting to be checked.
+prechecked	An intermediate state. The automated check could not reach a final decision and is waiting for one or more verification checks to complete. Once they finish, the applicant moves to pending or completed.
+queued	The checks are in progress.
+completed	The check has been completed, and the review answer is given whether the applicant is approved or declined.
+onHold	Assistance from a compliance expert is required, and/or the applicant profile has been delegated to an administrator for manual check based on the criteria set by you.
+For example, certain data is incorrect or there are documents of the type you want to check on your side only and so on.
+awaitingService	Verification is on pause due to a long-running external process, such as receiving a database response or completing a service operation.
+awaitingUser	Verification requires user action other than document submission, such as completion of associated parties’ verification.
+⚠️ Only Company applicants can have the awaitingUser status.
+Response example
+JSON
+{
+  "reviewId": "anGLu",
+  "attemptId": "MAnCa",
+  "attemptCnt": 0,
+  "elapsedSincePendingMs": 19244,
+  "levelName": "basic-kyc-level",
+  "createDate": "2024-09-10 13:58:20+0000",
+  "reviewDate": "2024-09-10 13:58:39+0000",
+  "reviewResult": {
+    "moderationComment": "We could not verify your profile. If you have any questions, please contact the Company where you try to verify your profile",
+    "clientComment": "Suspected fraudulent account.",
+    "reviewAnswer": "RED",
+    "rejectLabels": [
+      "GRAPHIC_EDITOR",
+      "UNSATISFACTORY_PHOTOS",
+      "FORGERY"
+    ],
+    "reviewRejectType": "FINAL",
+    "buttonIds": [
+      "fraudulentPatterns",
+      "badPhoto",
+      "badPhoto_imageEditor",
+      "regulationsViolations",
+      "fraudulentPatterns_fake",
+      "videoIdentFinalRejection",
+      "regulationsViolations_age"
+    ]
+  },
+  "reviewStatus": "completed",
+  "priority": 0
+}
+Path Params
+applicantId
+string
+required
+
+Unique applicant identifier in the Sumsub system.
+
+This identifier is a random combination of 24 digits and lowercase Latin characters. It is automatically generated when the applicant is created on the Sumsub side, and can be found in the Dashboard.
+
+If the applicantId is unknown to you, use the Get applicant data (externalUserId) method to fetch it.
+
+Updated 23 days ago
+
+Get signed document (QES)
+Get applicant review history
+Did this page help you?
+Yes
+No
+LANGUAGE
+Shell
+Node
+Ruby
+PHP
+Python
+CREDENTIALS
+HEADER
+cURL Request
+1
+curl --request GET \
+2
+     --url https://api.sumsub.com/resources/applicants/applicantId/status
+Try It!
+RESPONSE
+Click Try It! to start a request and see the response here!
+
+Cookie Break Time
+
+We use cookies to enhance the functionality of our website and its subdomains, and to personalize content and ads, always prioritizing your privacy and data security. You have the control to enable or disable optional cookies as you wish. For a deeper dive into our cookie usage, do check out our Cookie Policy.
+
+Manage cookies
+Accept all cookies

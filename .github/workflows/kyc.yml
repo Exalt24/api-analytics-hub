@@ -1,0 +1,41 @@
+name: KYC connector
+
+# The Sumsub connector in kyc/: signed client, webhook receiver and SQLite store, tested against a stand-in server on localhost. One Linux job, only when its files change,
+# never on a schedule; a newer run of the same branch cancels the old one. No account, no key, no network beyond localhost.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kyc/**"
+      - ".github/workflows/kyc.yml"
+  pull_request:
+    paths:
+      - "kyc/**"
+      - ".github/workflows/kyc.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kyc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kyc:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kyc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - run: pip install pytest
+      - name: Suite against the stand-in server
+        run: python -m pytest -q
+      - name: Every guard has a mutant that the tests catch
+        run: python mutants.py
+      - name: The mutation check left the source as it found it
+        run: git diff --exit-code

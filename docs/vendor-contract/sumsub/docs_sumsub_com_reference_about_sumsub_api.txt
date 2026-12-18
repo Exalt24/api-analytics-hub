@@ -1,0 +1,208 @@
+URL: https://docs.sumsub.com/reference/about-sumsub-api
+STATUS: 200
+
+Jump to Content
+Product Videos
+API Reference
+Changelog
+FAQ
+Dashboard
+English
+Home
+User verification
+Fraud prevention
+Transaction monitoring
+Travel rule
+Business verification
+Case Management
+Developer tools
+Search
+CTRL-K
+Ask AI
+CTRL-/
+Integration
+About Sumsub API
+Authentication
+Rate limits
+Get started with API
+Generate access token
+POST
+Generate external WebSDK link
+POST
+Manage domains to host WebSDK
+Get audit trail events (new)
+GET
+Get audit trail events
+GET
+Get API health status
+GET
+Error codes
+Applicants
+Create applicant
+POST
+Add verification documents
+POST
+Request applicant check
+POST
+Reusable identity
+Profile data
+Verification levels and steps
+Questionnaires
+AML (Anti-Money Laundering)
+Check results
+Review monitoring
+Applicant status
+Rejection clarification
+Applicant consents
+Document images
+Applicant notes
+Applicant tags
+Applicant import
+Re-run OCR for applicant
+POST
+Applicant actions
+Create applicant action
+POST
+Request action check
+POST
+Approve applicant action
+POST
+Reject applicant action
+POST
+Get applicant actions
+GET
+Get action information
+GET
+Images
+Add applicant action questionnaire
+POST
+Submit bank check details for action
+POST
+Mark crypto wallet ownership as verified
+POST
+Check results
+Business Verification
+Сompany beneficiaries
+Change extracted company data
+PATCH
+Change provided company data
+PATCH
+Manage company address
+Get additional company check data
+GET
+Get company tax check results
+GET
+Get OCR fields from company documents
+Search companies for applicant
+POST
+Perform company check by search item ID
+POST
+Automated KYB API examples
+Mock company data
+Non-Doc Verification
+Submit applicant data for Non-Doc Verification
+POST
+Confirm applicant data for Non-Doc Verification
+POST
+Get applicant data from Non-Doc Verification
+GET
+Error codes
+Transaction Monitoring
+Transaction creation
+Import transaction history
+POST
+Review and decisioning
+Search and retrieval
+Transaction tags
+Transaction notes
+Crypto transactions
+Payment method
+Reference data
+Travel Rule
+How to submit Travel Rule transactions via API
+Search for existing Travel Rule transaction
+POST
+Initiate SDK for Travel Rule transaction
+POST
+Cancel Travel Rule transaction
+POST
+Confirm wallet ownership
+POST
+Reject wallet ownership
+POST
+Import wallet addresses
+POST
+Get wallet address record
+GET
+Remove wallet address record
+DEL
+Update wallet address
+PATCH
+Standalone Wallet Attribution
+POST
+Get available VASPs
+GET
+Get VASP information
+GET
+Wallet address and transaction hash validation
+Device Intelligence integration
+Get started with Device Intelligence
+Enable Device Intelligence simulation
+Use Device Intelligence for pre-KYC check
+Generate Device Intelligence access token
+POST
+Send applicant platform event with captured device
+Send financial transaction with captured device
+Get device information
+Case Management
+Create case
+POST
+Get available case filters
+GET
+Get cases by filters
+POST
+Manage case assignees
+POST
+Update case status
+POST
+Update case priority
+POST
+Case notes
+Get case events
+GET
+About Sumsub API
+
+The Sumsub API lets you integrate identity verification directly into your product, giving you full control over the verification flow — from collecting applicant data and documents to receiving results programmatically. Rather than relying on the Sumsub Dashboard, you handle each step through REST API calls, making it straightforward to embed verification into your onboarding pipeline, automate applicant management, and react to outcomes in real time.
+
+Both Production and Sandbox environments are available via api.sumsub.com. All requests are authenticated using the X-App-Token header — see Authentication for details.
+
+Production mode access is granted after we verify that your integration works as expected.
+
+All breaking API changes are versioned and will not affect existing endpoints. However, we may add fields to JSON responses at any time without notice or versioning — avoid object mappers in your integration code that fail on unknown properties.
+
+Header names are case-insensitive and may vary depending on your implementation. Unless otherwise specified, the API returns JSON payloads.
+
+🚧
+Important
+To receive real-time updates on verification statuses, it is necessary to configure webhooks (primarily applicantReviewed).
+If you use JS in your backend deployment, make sure to always pass the Content-Type: application/json header unless otherwise specified, even if the actual JSON body payload is empty.
+Try API with Postman
+
+Use the following collections for Postman:
+
+Sumsub API. This collection includes a pre-script that throws an error every time form-data is used. For example, the client will not be able to add an ID document image in that case.
+Transaction Monitoring and Travel Rule
+
+Updated 2 months ago
+
+Authentication
+Did this page help you?
+Yes
+No
+
+Cookie Break Time
+
+We use cookies to enhance the functionality of our website and its subdomains, and to personalize content and ads, always prioritizing your privacy and data security. You have the control to enable or disable optional cookies as you wish. For a deeper dive into our cookie usage, do check out our Cookie Policy.
+
+Manage cookies
+Accept all cookies

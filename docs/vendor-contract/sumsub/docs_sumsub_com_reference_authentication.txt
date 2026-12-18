@@ -1,0 +1,271 @@
+URL: https://docs.sumsub.com/reference/authentication
+STATUS: 200
+
+Jump to Content
+Product Videos
+API Reference
+Changelog
+FAQ
+Dashboard
+English
+Home
+User verification
+Fraud prevention
+Transaction monitoring
+Travel rule
+Business verification
+Case Management
+Developer tools
+Search
+CTRL-K
+Ask AI
+CTRL-/
+Integration
+About Sumsub API
+Authentication
+Rate limits
+Get started with API
+Generate access token
+POST
+Generate external WebSDK link
+POST
+Manage domains to host WebSDK
+Get audit trail events (new)
+GET
+Get audit trail events
+GET
+Get API health status
+GET
+Error codes
+Applicants
+Create applicant
+POST
+Add verification documents
+POST
+Request applicant check
+POST
+Reusable identity
+Profile data
+Verification levels and steps
+Questionnaires
+AML (Anti-Money Laundering)
+Check results
+Review monitoring
+Applicant status
+Rejection clarification
+Applicant consents
+Document images
+Applicant notes
+Applicant tags
+Applicant import
+Re-run OCR for applicant
+POST
+Applicant actions
+Create applicant action
+POST
+Request action check
+POST
+Approve applicant action
+POST
+Reject applicant action
+POST
+Get applicant actions
+GET
+Get action information
+GET
+Images
+Add applicant action questionnaire
+POST
+Submit bank check details for action
+POST
+Mark crypto wallet ownership as verified
+POST
+Check results
+Business Verification
+Сompany beneficiaries
+Change extracted company data
+PATCH
+Change provided company data
+PATCH
+Manage company address
+Get additional company check data
+GET
+Get company tax check results
+GET
+Get OCR fields from company documents
+Search companies for applicant
+POST
+Perform company check by search item ID
+POST
+Automated KYB API examples
+Mock company data
+Non-Doc Verification
+Submit applicant data for Non-Doc Verification
+POST
+Confirm applicant data for Non-Doc Verification
+POST
+Get applicant data from Non-Doc Verification
+GET
+Error codes
+Transaction Monitoring
+Transaction creation
+Import transaction history
+POST
+Review and decisioning
+Search and retrieval
+Transaction tags
+Transaction notes
+Crypto transactions
+Payment method
+Reference data
+Travel Rule
+How to submit Travel Rule transactions via API
+Search for existing Travel Rule transaction
+POST
+Initiate SDK for Travel Rule transaction
+POST
+Cancel Travel Rule transaction
+POST
+Confirm wallet ownership
+POST
+Reject wallet ownership
+POST
+Import wallet addresses
+POST
+Get wallet address record
+GET
+Remove wallet address record
+DEL
+Update wallet address
+PATCH
+Standalone Wallet Attribution
+POST
+Get available VASPs
+GET
+Get VASP information
+GET
+Wallet address and transaction hash validation
+Device Intelligence integration
+Get started with Device Intelligence
+Enable Device Intelligence simulation
+Use Device Intelligence for pre-KYC check
+Generate Device Intelligence access token
+POST
+Send applicant platform event with captured device
+Send financial transaction with captured device
+Get device information
+Case Management
+Create case
+POST
+Get available case filters
+GET
+Get cases by filters
+POST
+Manage case assignees
+POST
+Update case status
+POST
+Update case priority
+POST
+Case notes
+Get case events
+GET
+Authentication
+
+All Sumsub API requests require authentication using an app token and a signed request signature. The app token identifies your integration, while the signature — generated with HMAC-SHA256 — ensures each request is tamper-proof and tied to a specific timestamp. Together, they are passed as HTTP headers on every call.
+
+Generate app token
+
+An app token authenticates your requests to the Sumsub API. You can create one in the Dashboard — see App Tokens for instructions. For Web and Mobile SDK integrations, see Generate Access Token.
+
+📘
+Note
+
+The full-sized app token and secret key values are shown in the Dashboard only once — at the moment you create the token; make sure to save it to a secure location on your device. Once created, you will not be able to make any changes.
+
+Make requests
+
+All requests must contain the following headers:
+
+X-App-Token — an app token that you generate in the Dashboard.
+X-App-Access-Sig — a request signature in the HEX format and lowercase.
+X-App-Access-Ts — a number of seconds since Unix Epoch in UTC.
+🚧
+Attention
+
+All API requests must be sent over HTTPS; plain HTTP requests will be refused. You must include your X-App-Token header in all requests.
+
+Sign requests
+
+The X-App-Access-Sig header value is an HMAC-SHA256 signature computed using your secret key (provided upon app token generation) over the concatenation of the following:
+
+The value of the X-App-Access-Ts header as a string.
+An HTTP method in uppercase, for example, GET or POST.
+The request URI, excluding the host, starting with a slash, and including all query parameters, for example, /resources/applicants/123?fields=info.
+The request body exactly as sent. Omit if there is no body, for example, for GET requests.
+
+The following is an example of the string to be signed to get an access token:
+
+cURL
+1607551635POST/resources/accessTokens/sdk{"ttlInSecs": 600, "userId": "johndoeID", "levelName": "basic-kyc-level"}
+📘
+Note
+
+Your timestamp must be within 1 minute of the API server time. Make sure the time on your servers is correct.
+
+Examples of how you can sign your requests:
+
+JS
+Java
+PHP (Guzzle)
+Python
+Ruby
+GO
+C#
+Applicant visibility
+
+The applicants that API methods return depend on the permissions and restrictions of the app token or team member that sends the request. Some settings widen the set of visible applicants, others narrow it.
+
+Settings that affect visibility
+
+The following table describes a few examples of settings that can widen or narrow the set of applicants returned in the response.
+
+Setting	Effect
+View approved applicants permission	Widens the set. Without it, approved applicants (the review is completed with the GREEN answer) are hidden.
+Source keys on the app token or team member	Narrows the set. If source keys are set, only applicants with one of these source keys are visible.
+View only applicants created by this account access limitation	Narrows the set. The team member sees only the applicants they created themselves or that came through links they generated.
+Note
+
+For the full list of settings that restrict functionality and visibility, see User roles.
+
+Error when access is not allowed
+
+If the permissions of the app token or team member do not allow access to the applicant, or if a restriction excludes it, the method returns 404 Not Found, not 403 Forbidden. For example, Get applicant data returns 404 Not Found for an approved applicant if the View approved applicants permission is not assigned. The same applies to methods that update an applicant.
+
+If you get 404 Not Found for an applicant that exists, check the settings above.
+
+Sandbox-only access
+
+The Sandbox-only access role setting does not filter applicants. In the production environment, it blocks the request completely with 403 Forbidden. In Sandbox, nothing changes. For app tokens, the environment is defined by where the token was created: a Sandbox token works with Sandbox data only.
+
+Updated 9 days ago
+
+About Sumsub API
+Rate limits
+Did this page help you?
+Yes
+No
+Generate app token
+Make requests
+Sign requests
+Applicant visibility
+Settings that affect visibility
+Error when access is not allowed
+Sandbox-only access
+
+Cookie Break Time
+
+We use cookies to enhance the functionality of our website and its subdomains, and to personalize content and ads, always prioritizing your privacy and data security. You have the control to enable or disable optional cookies as you wish. For a deeper dive into our cookie usage, do check out our Cookie Policy.
+
+Manage cookies
+Accept all cookies

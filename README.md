@@ -88,6 +88,8 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[Disaster recovery lab](docs/features.md#disaster-recovery-lab-protection-groups-in-bulk-and-an-iscsi-failover-drill).** A PowerShell script that builds, assesses and failover tests protection groups in bulk from a CSV through a replication manager REST API, then writes an as-built document with a runbook per group (a stand-in for Zerto written from the public module's calls), and an Ansible set iSCSI target drill; 20 tests, 30 breakages caught, 6 more on the drill.
 - **[SMS platform pieces](docs/features.md#sms-platform-pieces-segments-smpp-a2p-10dlc-and-a-rate-limited-dispatcher).** A segment counter, an SMPP 3.4 client, an A2P 10DLC compliance gate and a rate limited dispatcher with failover, tested against a stand-in SMSC (241 tests, 85 breakages caught).
 
+- **[KYC vendor connector](docs/features.md#kyc-vendor-connector-signed-requests-applicants-and-a-webhook-receiver-sumsub).** A Sumsub client and webhook receiver written from the vendor's saved documentation: signed requests, applicants by your own id, a digest checked over the raw bytes and each delivery applied once; 109 tests, 25 of 25 breakages caught, run only against a stand-in server.
+
 ---
 
 ## Testing
