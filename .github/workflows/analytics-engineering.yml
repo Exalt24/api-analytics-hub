@@ -8,13 +8,15 @@ on:
     paths:
       - "analytics-engineering/**"
       - "powerbi/data/**"
-      - "powerbi/export_data.py"`n      - "powerbi/aquatics/**"
+      - "powerbi/export_data.py"
+      - "powerbi/aquatics/**"
       - ".github/workflows/analytics-engineering.yml"
   pull_request:
     paths:
       - "analytics-engineering/**"
       - "powerbi/data/**"
-      - "powerbi/export_data.py"`n      - "powerbi/aquatics/**"
+      - "powerbi/export_data.py"
+      - "powerbi/aquatics/**"
       - ".github/workflows/analytics-engineering.yml"
 
 concurrency:
