@@ -1,0 +1,14 @@
+{
+  "before_policy_tenants": [
+    "t01",
+    "t02",
+    "t03",
+    "t04",
+    "t05"
+  ],
+  "after_policy_tenants": [
+    "t07"
+  ],
+  "after_policy_rows": 1592,
+  "after_drop_tenants_seen": 40
+}
