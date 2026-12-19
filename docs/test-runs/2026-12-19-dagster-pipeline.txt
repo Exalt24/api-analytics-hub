@@ -1,0 +1,9 @@
+
+test_pipeline.py::test_the_graph_is_a_line_raw_then_dbt_then_reconciliation PASSED [ 16%]
+test_pipeline.py::test_the_schedule_runs_the_job_daily_at_22_utc PASSED  [ 33%]
+test_pipeline.py::test_failed_nodes_names_only_what_did_not_succeed PASSED [ 50%]
+test_pipeline.py::test_a_full_run_loads_builds_and_reconciles PASSED     [ 66%]
+test_pipeline.py::test_a_duplicate_raw_order_fails_the_dbt_asset_and_names_the_test PASSED [ 83%]
+test_pipeline.py::test_a_planted_912_dollar_variance_fails_the_reconciliation_asset PASSED [100%]
+============================= 6 passed in 33.44s ==============================
+

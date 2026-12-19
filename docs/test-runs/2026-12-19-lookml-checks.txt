@@ -1,0 +1,11 @@
+
+test_lookml.py::test_every_view_file_parses_and_the_model_includes_them PASSED [ 12%]
+test_lookml.py::test_every_field_type_is_one_looker_knows PASSED         [ 25%]
+test_lookml.py::test_each_view_has_exactly_one_primary_key PASSED        [ 37%]
+test_lookml.py::test_every_reference_inside_a_view_resolves_to_a_field_of_that_view PASSED [ 50%]
+test_lookml.py::test_every_explore_join_names_a_real_view_and_real_fields PASSED [ 62%]
+test_lookml.py::test_every_table_and_column_exists_in_the_warehouse PASSED [ 75%]
+test_lookml.py::test_every_dimension_and_measure_runs_as_sql PASSED      [ 87%]
+test_lookml.py::test_net_revenue_in_lookml_equals_the_mart_total_and_the_hand_written_query PASSED [100%]
+============================== 8 passed in 0.16s ==============================
+

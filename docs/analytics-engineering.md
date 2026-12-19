@@ -118,10 +118,22 @@ What it does not do: a raw row that lands later than the lookback behind the new
 
 A second dbt project, built and tested on generated sample data: a seeded generator for a company with three lines of business that share one customer and location table (a swim school, lifeguard staffing and pool service), 10 marts, 121 tests with a mutant for each, and a Power BI project over the marts. The same code then onboards a second company from its JSON file alone and proves that the first company's rows, checksums and permissions are unchanged. [Aquatics mart](aquatics-mart.md), [second company onboarding](second-company-onboarding.md).
 
+## 10. Dagster pipeline (`analytics-engineering/orchestration`)
+
+Three Dagster assets in a line, `raw_tables`, `dbt_marts` and `reconciliation`, a job over all three and a daily schedule at 22:00 UTC (six in the morning in Manila). `dbt_marts` runs `dbt build` and then reads `run_results.json`: any node that is not a success fails the asset and the failure lists the node ids. `reconciliation` fails when the script exits 1. [Asset table, commands and limits](../analytics-engineering/orchestration/README.md).
+
+`test_pipeline.py` runs the real assets on the throwaway Postgres warehouse: the graph is a line, a full run gives 77 passing dbt nodes and a reconciliation, a duplicated raw order fails `dbt_marts`, and a $912 variance planted in `fct_orders` fails `reconciliation`, each put back by a fresh run afterwards. Four breakages made by hand in `pipeline.py` (dbt failures ignored, the dependency edge removed, the reconciliation exit code ignored, a failed test counted as a success) each turned a test red, 4 of 4 caught ([passing run](test-runs/2026-12-19-dagster-pipeline.txt)). Dagster 1.13, Python 3.13.
+
+## 11. LookML (`analytics-engineering/looker/lookml`)
+
+A model with two explores (`orders`, `ad_spend`) and four views over the marts, in LookML: dimensions, time dimension groups, joins with relationships, and measures that turn cents into dollars (net revenue, gross, refunds, new customers, ROAS, click through rate). Looker is not installed here (it needs a licensed instance), so `test_lookml.py` stands in: it parses the files with the `lkml` library, resolves every `${}` reference and join field, looks each column up in the warehouse, turns every dimension and measure into SQL and runs it on Postgres, and checks that the net revenue measure equals a hand written sum over `fct_orders` and that new customers equals a direct distinct count. 8 tests pass ([run](test-runs/2026-12-19-lookml-checks.txt)); four breakages made by hand (a renamed column, a misspelled join field, a removed primary key, the net revenue measure pointed at gross) each failed at least one test, 4 of 4 caught. This shows the files parse and compute the right figures on Postgres, and it does not show them rendering in Looker.
+
 ## Tests and CI
 
 | Suite | Count | Needs |
 |---|---|---|
+| `orchestration/test_pipeline.py` | 6 | warehouse and the dbt virtualenv |
+| `looker/lookml/test_lookml.py` | 8 | warehouse with the marts built |
 | dbt build, Postgres and BigQuery | 66 tests each | warehouse |
 | `dbt/mutation_check.py` | 66 mutants | warehouse, about 8 minutes |
 | `cube/test_cube_api.py` | 8 | Cube and Cube Store |
