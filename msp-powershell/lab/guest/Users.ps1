@@ -67,9 +67,22 @@ if ($Mode -eq 'Apply') {
         $existing = Get-ADUser -Filter "SamAccountName -eq '$($u.SamAccountName)'" -Properties Title, Department -ErrorAction SilentlyContinue
         $enabled = ($u.Ou -notlike '*/Disabled')
         if (-not $existing) {
-            New-ADUser -SamAccountName $u.SamAccountName -Name $u.DisplayName -GivenName $u.GivenName -Surname $u.Surname -DisplayName $u.DisplayName `
-                -UserPrincipalName "$($u.SamAccountName)@$($domain.DNSRoot)" -Title $u.Title -Department $u.Department -Description "$tag seed $($seedHash.Substring(0, 8))" `
-                -Path (ConvertTo-LabDn -Path $u.Ou) -AccountPassword (Get-LabRandomSecret) -ChangePasswordAtLogon $true -Enabled $enabled
+            # The domain's complexity rule refuses a password that holds three letters in a row of the user's own name, which a random string now and then does by chance (the undo test of 2026-12-19 hit it
+            # once). New-ADUser has already made the account by then, disabled and without a password, so that half-made account is removed and the same call is tried again with a new random
+            # password, up to five times.
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+                try {
+                    New-ADUser -SamAccountName $u.SamAccountName -Name $u.DisplayName -GivenName $u.GivenName -Surname $u.Surname -DisplayName $u.DisplayName `
+                        -UserPrincipalName "$($u.SamAccountName)@$($domain.DNSRoot)" -Title $u.Title -Department $u.Department -Description "$tag seed $($seedHash.Substring(0, 8))" `
+                        -Path (ConvertTo-LabDn -Path $u.Ou) -AccountPassword (Get-LabRandomSecret) -ChangePasswordAtLogon $true -Enabled $enabled
+                    break
+                }
+                catch {
+                    if ($attempt -ge 5 -or $_.Exception.Message -notmatch 'password does not meet') { throw }
+                    $half = Get-ADUser -Filter "SamAccountName -eq '$($u.SamAccountName)'" -ErrorAction SilentlyContinue
+                    if ($half) { Remove-ADUser -Identity $half -Confirm:$false }
+                }
+            }
             $done.Add("user $($u.SamAccountName)")
         }
         else {

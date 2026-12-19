@@ -1,0 +1,133 @@
+URL: https://learn.microsoft.com/en-us/graph/api/resources/messageruleactions?view=graph-rest-1.0
+STATUS: 200
+
+Skip to main content
+Skip to Ask Learn chat experience
+Learn
+Documentation
+Training & Labs
+Q&A
+Topics
+Sign in
+Microsoft Graph
+Guides
+API reference
+Resources
+Open Graph Explorer
+Version
+Microsoft Graph REST API v1.0
+Search
+Overview of Microsoft Graph
+What's new
+API changelog
+Quick start
+Authentication and authorization
+Permissions reference
+Use the API
+Use SDKs
+Use the toolkit
+Deploy with Bicep
+Known issues
+Errors
+API v1.0 reference
+Overview
+Users
+Groups
+Applications
+Agents
+Backup and recovery
+Calendars
+Change notifications
+Compliance
+Cross-device experiences
+Customer booking
+Device and app management
+Education
+Employee experience
+Extensions
+External data connections
+Files
+Identity and access
+Mail
+Mailbox import and export
+Notes
+People and workplace intelligence
+Personal contacts
+Reports
+Partner billing reports
+Search
+Security
+Sites and lists
+Tasks and plans
+Teamwork and communications
+Tenants
+To-do tasks
+Workbooks and charts
+Download PDF
+
+Documentation index: https://learn.microsoft.com/llms.txt
+
+LearnMicrosoft Graph
+Ask Learn
+messageRuleActions resource type
+Summarize this article for me
+
+Namespace: microsoft.graph
+
+Represents the set of actions that are available to a rule.
+
+Properties
+Expand table
+Property	Type	Description
+assignCategories	String collection	A list of categories to be assigned to a message.
+copyToFolder	String	The ID of a folder that a message is to be copied to.
+delete	Boolean	Indicates whether a message should be moved to the Deleted Items folder.
+forwardAsAttachmentTo	recipient collection	The email addresses of the recipients to which a message should be forwarded as an attachment.
+forwardTo	recipient collection	The email addresses of the recipients to which a message should be forwarded.
+markAsRead	Boolean	Indicates whether a message should be marked as read.
+markImportance	importance	Sets the importance of the message, which can be: low, normal, high.
+moveToFolder	String	The ID of the folder that a message will be moved to.
+permanentDelete	Boolean	Indicates whether a message should be permanently deleted and not saved to the Deleted Items folder.
+redirectTo	recipient collection	The email addresses to which a message should be redirected.
+stopProcessingRules	Boolean	Indicates whether subsequent rules should be evaluated.
+JSON representation
+
+The following JSON representation shows the resource type.
+
+JSON
+Copy
+{
+  "assignCategories": ["String"],
+  "copyToFolder": "String",
+  "delete": "Boolean",
+  "forwardAsAttachmentTo": [{"@odata.type": "microsoft.graph.recipient"}],
+  "forwardTo": [{"@odata.type": "microsoft.graph.recipient"}],
+  "markAsRead": "Boolean",
+  "markImportance": "String",
+  "moveToFolder": "String",
+  "permanentDelete": "Boolean",
+  "redirectTo": [{"@odata.type": "microsoft.graph.recipient"}],
+  "stopProcessingRules": "Boolean"
+}
+
+
+Reading mode disabled
+Last updated on 04/04/2024
+In this article
+Properties
+JSON representation
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

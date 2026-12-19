@@ -1,0 +1,218 @@
+URL: https://learn.microsoft.com/en-us/graph/api/messagerule-update?view=graph-rest-1.0
+STATUS: 200
+
+Skip to main content
+Skip to Ask Learn chat experience
+Learn
+Documentation
+Training & Labs
+Q&A
+Topics
+Sign in
+Microsoft Graph
+Guides
+API reference
+Resources
+Open Graph Explorer
+Version
+Microsoft Graph REST API v1.0
+Search
+Overview of Microsoft Graph
+What's new
+API changelog
+Quick start
+Authentication and authorization
+Permissions reference
+Use the API
+Use SDKs
+Use the toolkit
+Deploy with Bicep
+Known issues
+Errors
+API v1.0 reference
+Overview
+Users
+Groups
+Applications
+Agents
+Backup and recovery
+Calendars
+Change notifications
+Compliance
+Cross-device experiences
+Customer booking
+Device and app management
+Education
+Employee experience
+Extensions
+External data connections
+Files
+Identity and access
+Mail
+Overview
+Message
+Attachment
+Outlook category
+Mail folder
+Mail search folder
+Message rule
+Message rule
+List rules
+Get rule
+Create rule
+Update rule
+Delete rule
+note
+Message trace
+Focused Inbox
+Extended properties
+Mailbox import and export
+Notes
+People and workplace intelligence
+Personal contacts
+Reports
+Partner billing reports
+Search
+Security
+Sites and lists
+Tasks and plans
+Teamwork and communications
+Tenants
+To-do tasks
+Workbooks and charts
+Download PDF
+
+Documentation index: https://learn.microsoft.com/llms.txt
+
+LearnMicrosoft Graph
+Ask Learn
+Update rule
+Summarize this article for me
+
+Namespace: microsoft.graph
+
+Change writable properties on a messageRule object and save the changes.
+
+API availability
+
+This API is available in the following national cloud deployments.
+
+Expand table
+Global service	US Government L4	US Government L5 (DOD)	China operated by 21Vianet
+✅	✅	✅	❌
+Permissions
+
+Choose the permission or permissions marked as least privileged for this API. Use a higher privileged permission or permissions only if your app requires it. For details about delegated and application permissions, see Permission types. To learn more about these permissions, see the permissions reference.
+
+Expand table
+Permission type	Least privileged permissions	Higher privileged permissions
+Delegated (work or school account)	MailboxSettings.ReadWrite	Not available.
+Delegated (personal Microsoft account)	MailboxSettings.ReadWrite	Not available.
+Application	MailboxSettings.ReadWrite	Not available.
+HTTP request
+HTTP
+Copy
+PATCH /me/mailFolders/inbox/messageRules/{id}
+PATCH /users/{id | userPrincipalName}/mailFolders/inbox/messageRules/{id}
+
+Request headers
+Expand table
+Name	Description
+Authorization	Bearer {token}. Required. Learn more about authentication and authorization.
+Content-Type	application/json. Required.
+Request body
+
+In the request body, supply the values for relevant fields that should be updated. Existing properties that are not included in the request body will maintain their previous values or be recalculated based on changes to other property values. For best performance you shouldn't include existing values that haven't changed.
+
+Expand table
+Property	Type	Description
+actions	messageRuleActions	Actions to be taken on a message when the corresponding conditions are fulfilled.
+conditions	messageRulePredicates	Conditions that when fulfilled, will trigger the corresponding actions for that rule.
+displayName	String	The display name of the rule.
+exceptions	messageRulePredicates	Exception conditions for the rule.
+isEnabled	Boolean	Indicates whether the rule is enabled to be applied to messages.
+isReadOnly	Boolean	Indicates if the rule is read-only and cannot be modified or deleted by the rules REST API.
+sequence	Int32	Indicates the order in which the rule is executed, among other rules.
+Response
+
+If successful, this method returns a 200 OK response code and updated messageRule object in the response body.
+
+Example
+Request
+
+The following example changes the name of the rule, and the actions to be taken for that rule in the example in Get rule, from forwarding to an address to marking its importance as high.
+
+HTTP
+C#
+Go
+Java
+JavaScript
+PHP
+PowerShell
+Python
+HTTP
+Copy
+PATCH https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messageRules/AQAAAJ5dZqA=
+Content-type: application/json
+
+{
+    "displayName": "Important from partner",
+    "actions": {
+        "markImportance": "high"
+     }
+}
+
+Response
+
+The following example shows the response.
+
+Note: The response object shown here might be shortened for readability.
+
+HTTP
+Copy
+HTTP/1.1 200 OK
+Content-type: application/json
+
+{
+  "@odata.context":"https://graph.microsoft.com/v1.0/$metadata#Me/mailFolders('inbox')/messageRules/$entity",
+  "id":"AQAAAJ5dZqA=",
+  "displayName":"Important from partner",
+  "sequence":2,
+  "isEnabled":true,
+  "hasError":false,
+  "isReadOnly":false,
+  "conditions":{
+    "senderContains":[
+      "ADELE"
+    ]
+  },
+  "actions":{
+    "markImportance": "high"
+  }
+}
+
+Reading mode disabled
+Last updated on 04/04/2024
+In this article
+API availability
+Permissions
+HTTP request
+Request headers
+Request body
+Response
+Example
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

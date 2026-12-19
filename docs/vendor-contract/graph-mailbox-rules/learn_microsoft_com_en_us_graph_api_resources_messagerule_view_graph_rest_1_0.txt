@@ -1,0 +1,158 @@
+URL: https://learn.microsoft.com/en-us/graph/api/resources/messagerule?view=graph-rest-1.0
+STATUS: 200
+
+Skip to main content
+Skip to Ask Learn chat experience
+Learn
+Documentation
+Training & Labs
+Q&A
+Topics
+Sign in
+Microsoft Graph
+Guides
+API reference
+Resources
+Open Graph Explorer
+Version
+Microsoft Graph REST API v1.0
+Search
+Overview of Microsoft Graph
+What's new
+API changelog
+Quick start
+Authentication and authorization
+Permissions reference
+Use the API
+Use SDKs
+Use the toolkit
+Deploy with Bicep
+Known issues
+Errors
+API v1.0 reference
+Overview
+Users
+Groups
+Applications
+Agents
+Backup and recovery
+Calendars
+Change notifications
+Compliance
+Cross-device experiences
+Customer booking
+Device and app management
+Education
+Employee experience
+Extensions
+External data connections
+Files
+Identity and access
+Mail
+Overview
+Message
+Attachment
+Outlook category
+Mail folder
+Mail search folder
+Message rule
+Message rule
+List rules
+Get rule
+Create rule
+Update rule
+Delete rule
+note
+Message trace
+Focused Inbox
+Extended properties
+Mailbox import and export
+Notes
+People and workplace intelligence
+Personal contacts
+Reports
+Partner billing reports
+Search
+Security
+Sites and lists
+Tasks and plans
+Teamwork and communications
+Tenants
+To-do tasks
+Workbooks and charts
+Download PDF
+
+Documentation index: https://learn.microsoft.com/llms.txt
+
+LearnMicrosoft Graph
+Ask Learn
+messageRule resource type
+Summarize this article for me
+
+Namespace: microsoft.graph
+
+Represents a rule that applies to messages in the Inbox of a user.
+
+In Outlook, you can set up rules for incoming messages in the Inbox to carry out specific actions upon certain conditions.
+
+Programmatically, you can access rules through the messageRules navigation property of the Inbox folder. Each rule is represented by this messageRule resource, available rule actions are represented by the messageRuleActions complex type, and available rule conditions and exceptions are represented by the messageRulePredicates complex type.
+
+Methods
+Expand table
+Method	Return Type	Description
+List rules	messageRule collection	Get all the messageRule objects defined for the user's Inbox.
+Get rule	messageRule	Read the properties and relationships of a messageRule object.
+Create rule	messageRule	Create a messageRule object by specifying a set of conditions and actions.
+Update rule	messageRule	Change writable properties on a messageRule object and save the changes.
+Delete rule	None	Delete the specified messageRule object.
+Properties
+Expand table
+Property	Type	Description
+actions	messageRuleActions	Actions to be taken on a message when the corresponding conditions are fulfilled.
+conditions	messageRulePredicates	Conditions that when fulfilled trigger the corresponding actions for that rule.
+displayName	String	The display name of the rule.
+exceptions	messageRulePredicates	Exception conditions for the rule.
+hasError	Boolean	Indicates whether the rule is in an error condition. Read-only.
+id	String	The unique identifier of the rule. Read-only.
+isEnabled	Boolean	Indicates whether the rule is enabled to be applied to messages.
+isReadOnly	Boolean	Indicates if the rule is read-only and cannot be modified or deleted by the rules REST API.
+sequence	Int32	Indicates the order in which the rule is executed, among other rules.
+JSON representation
+
+The following JSON representation shows the resource type.
+
+JSON
+Copy
+{
+  "actions": {"@odata.type": "microsoft.graph.messageRuleActions"},
+  "conditions": {"@odata.type": "microsoft.graph.messageRulePredicates"},
+  "displayName": "String",
+  "exceptions": {"@odata.type": "microsoft.graph.messageRulePredicates"},
+  "hasError": "Boolean",
+  "id": "String",
+  "isEnabled": "Boolean",
+  "isReadOnly": "Boolean",
+  "sequence": "Int32"
+}
+
+Reading mode disabled
+Last updated on 05/23/2024
+In this article
+Methods
+Properties
+JSON representation
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

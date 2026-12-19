@@ -1,0 +1,25 @@
+Windows lab, phase Recovery, run 2026-12-19 on the Windows Server 2022 Evaluation guest (build 20348, the guest of 2026-11-29, restarted).
+Command: lab/Invoke-WindowsLab.ps1 -Phase Recovery, then -Phase Verify. Guest script: lab/guest/Recovery.ps1. VM tests: lab/tests/Recovery.Vm.Tests.ps1.
+
+FIRST RUN (17:51), the script as first written: it damaged C:\Windows\System32\notepad.exe by writing zeros INTO the file.
+  sfc /verifyfile before: "Windows Resource Protection did not find any integrity violations."
+  sfc /verifyfile after the damage: "Windows Resource Protection found integrity violations."
+  sfc /scanfile: "Windows Resource Protection found corrupt files but was unable to fix some of them."
+  CBS.log: "[SR] Cannot repair member file notepad.exe of Microsoft-Windows-notepad ... in the store, hash mismatch" and "[SR] Could not reproject corrupted file \??\C:\Windows\System32\\notepad.exe; source file in store is also corrupted"
+  DISM /Online /Cleanup-Image /ScanHealth: "The component store is repairable."
+  Facts: 4 of 6 Verified, sha256 read back DIFFERENT from the original (2F351938B970... against B65079972E88...).
+  Cause, found from the CBS lines: a file in System32 is a hard link to its copy in the component store (WinSxS), so a write into the file damaged the store's copy as well and sfc had no good copy to repair from. The test had broken the machine more than it meant to.
+
+FIX: the script now REPLACES the file (writes a damaged copy beside it, deletes the name, moves the copy in), which breaks the hard link and leaves the store's copy good, and before every run it heals an earlier in-place damage by writing the kept original back into the same file (the first run's damage was healed that way: HealedFromEarlierRun = True).
+
+SECOND RUN (17:54), after the fix:
+  File: C:\Windows\System32\notepad.exe, 225,280 bytes. SHA256 original B65079972E88691FE19B5D4D5EB3159F6CD627FB6C4F09AE9B9DF959330082DF; damaged 2F351938B970836013D58A76A85FFB5B2551CA5C018917E2280DD1B6843FD8CC (first 4,096 bytes zero).
+  sfc /verifyfile before: no integrity violations. After the damage: "found integrity violations".
+  sfc /scanfile: "Windows Resource Protection found corrupt files and successfully repaired them." CBS.log: "[SR] Repairing file \??\C:\Windows\System32\\notepad.exe from store".
+  Read back: SHA256 B65079972E88691FE19B5D4D5EB3159F6CD627FB6C4F09AE9B9DF959330082DF, equal to the original; size 225,280 bytes; owner NT SERVICE\TrustedInstaller again (sfc restored it). 6 of 6 facts Verified, 8 seconds.
+  DISM /Online /Cleanup-Image /CheckHealth: exit 0, printed "The component store is repairable." (it reads a flag left by the first run's damage). DISM /Online /Cleanup-Image /ScanHealth: exit 0, "No component store corruption detected." after 95 seconds, which is the re-scan that clears it. 3 of 3 facts Verified.
+
+VERIFY (18:05): 125 VM tests passed, 0 failed (119 before, 6 new in Recovery.Vm.Tests.ps1).
+  An earlier Verify at 17:59 had 124 passed and 1 failed: the Users undo test hit "The password does not meet the length, complexity, or history requirement of the domain" (the random password held three letters in a row of the user's name; the half made account was left disabled, which a Users run then reported as Mismatch). lab/guest/Users.ps1 now removes the half made account and tries again with a new random password, up to five times. That retry path has not run on a failing password since the fix; it was written from the one failure seen.
+Not run: sfc /scannow over the whole system (the phase has -FullScan for it), DISM /RestoreHealth (it needs an install image or Windows Update as a source, and the store was never damaged beyond the first run's single file), a boot failure, a Hyper-V host.
+Module tests run on this Windows PC the same day (CI on Linux runs on push): Pester 1,020 passed, 0 failed, 1 skipped; PSScriptAnalyzer 0 findings over 91 files; the 17 new mutation guards for the ransomware triage and the inbox rule functions all turned a test red.

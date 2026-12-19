@@ -29,7 +29,7 @@ One short runbook per function of the `MspAutomation` PowerShell module ([docs/m
 
 ## Permissions, from the saved pages
 
-NinjaOne: the app needs the `monitoring` scope to read and `management` to patch or schedule maintenance (the module refuses before sending when the session lacks it). Microsoft Graph, application permissions: `User.Create` (create), `User.ReadWrite.All` (update, manager), `User.EnableDisableAccount.All` with `User.Read.All` (block sign in), `LicenseAssignment.ReadWrite.All` and `LicenseAssignment.Read.All` (licences and subscriptions), `User.RevokeSessions.All` (revoke), `GroupMember.ReadWrite.All` (group add and remove), `Directory.Read.All` (a user's groups), `MailboxSettings.Read` (the mailbox check). Policy baseline: `Policy.Read.All`, `DeviceManagementConfiguration.Read.All` (and `DeviceManagementEndpointSecurity.Read.All` for the policy list). ConnectWise: an API member allowed to read and write tickets and company configurations.
+NinjaOne: the app needs the `monitoring` scope to read and `management` to patch or schedule maintenance (the module refuses before sending when the session lacks it). Microsoft Graph, application permissions: `User.Create` (create), `User.ReadWrite.All` (update, manager), `User.EnableDisableAccount.All` with `User.Read.All` (block sign in), `LicenseAssignment.ReadWrite.All` and `LicenseAssignment.Read.All` (licences and subscriptions), `User.RevokeSessions.All` (revoke), `GroupMember.ReadWrite.All` (group add and remove), `Directory.Read.All` (a user's groups), `MailboxSettings.Read` (the mailbox check and the inbox rule audit), `MailboxSettings.ReadWrite` (switching an inbox rule). Policy baseline: `Policy.Read.All`, `DeviceManagementConfiguration.Read.All` (and `DeviceManagementEndpointSecurity.Read.All` for the policy list). ConnectWise: an API member allowed to read and write tickets and company configurations.
 
 ## Alerts
 
@@ -60,6 +60,17 @@ Read only. The first shows what the policy would do with a patch list, the secon
 
 ### `Get-NinjaDevice`, `Get-NinjaDevicePatch`, `Set-NinjaDeviceMaintenance`, `Clear-NinjaDeviceMaintenance`
 The calls the orchestration is built from. The two writes need the `management` scope and take `-WhatIf`.
+
+## Incidents
+
+### `Invoke-MspRansomwareTriage`
+Read only. Walks a folder (a share, a profile, a test tree) and reports what it can prove: files whose content no longer matches their extension and whose first bytes have an entropy of at least 7.2 bits per byte (`EncryptedContent`), a known extension followed by an unknown one (`DoubleExtension`), a ransom note found by name and confirmed by its words, the busiest ten minutes of flagged writes (`Burst`), and the earliest flagged write (`RestorePoint`, restore from the newest backup taken before it). `Verdict` is `Likely` (five or more encrypted files, or one and a note), `Possible` or `None`; `NextSteps` lists the five containment steps in order (isolate, stop the spread, scope, protect the backups and name the restore point, escalate and record). A real `.docx`, `.zip`, `.pdf` or `.png` is high entropy too and starts with its signature, so it is not flagged; a file under 512 bytes is counted as `TooSmall` and never judged. **Dry run:** nothing to roll back, it writes nothing. **Check after:** compare `Flagged` against a listing of the share by hand before acting on `Likely`. Not run against real ransomware or a real share, only against files the tests write.
+
+### `Get-MspInboxRuleFinding`
+Read only. Reads a mailbox's inbox rules from `GET /users/{id}/mailFolders/inbox/messageRules`, resolves a move to a folder id into the folder's name, and rates each rule `High` (forward, forward as attachment or redirect to an address outside `-InternalDomain`; permanent delete; delete with no conditions or with security or payment words; move to a hidden folder such as RSS Subscriptions, Archive or Conversation History), `Medium` (mark as read or sensitive words without a hiding action) or `Low`. `Verdict` is `Suspicious` when any rule is `High`, `Review` when any is `Medium`, otherwise `Clear`. **Check after:** read the rule's `Reasons`, then ask the user.
+
+### `Set-MspInboxRuleEnabled`
+Switches one rule off (or back on) with `PATCH /users/{id}/mailFolders/inbox/messageRules/{rule}` and `isEnabled`, then reads the rule again; `Complete` only when the fresh read shows the wanted state. A rule already in that state is `NoChange` and nothing is written. **Dry run:** `-WhatIf`. **Roll back:** the same call with `-Enabled $true`. It disables, it never deletes a rule, so the rule and its `Reasons` stay as evidence. The Graph side is a stand-in written from the saved pages ([docs/vendor-contract/graph-mailbox-rules](vendor-contract/graph-mailbox-rules)), never a live mailbox. Pair it with the offboarding runbook's `revokeSignInSessions` step when an account is compromised.
 
 ## Inventory
 

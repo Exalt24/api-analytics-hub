@@ -38,6 +38,9 @@
         'Compare-MspInventory'
         'Undo-MspInventoryFix'
         'Get-MspAutomationReport'
+        'Invoke-MspRansomwareTriage'
+        'Get-MspInboxRuleFinding'
+        'Set-MspInboxRuleEnabled'
     )
     CmdletsToExport       = @()
     VariablesToExport     = @()

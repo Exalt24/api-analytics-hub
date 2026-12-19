@@ -1,0 +1,216 @@
+URL: https://learn.microsoft.com/en-us/graph/api/user-revokesigninsessions?view=graph-rest-1.0
+STATUS: 200
+
+Skip to main content
+Skip to Ask Learn chat experience
+Learn
+Documentation
+Training & Labs
+Q&A
+Topics
+Sign in
+Microsoft Graph
+Guides
+API reference
+Resources
+Open Graph Explorer
+Version
+Microsoft Graph REST API v1.0
+Search
+Overview of Microsoft Graph
+What's new
+API changelog
+Quick start
+Authentication and authorization
+Permissions reference
+Use the API
+Use SDKs
+Use the toolkit
+Deploy with Bicep
+Known issues
+Errors
+API v1.0 reference
+Overview
+Users
+Overview
+User
+User
+List
+Create
+Get
+Update
+Delete
+Get delta
+Change password
+Retry service provisioning
+Revoke sign-in sessions
+Export personal data
+Lifecycle policies
+App role assignments
+Calendar
+Cloud PC
+Data security and governance
+Delegated permission grants
+Directory objects
+Drive
+Employee experience
+Groups
+Insights
+License management
+Mail
+Notes
+Org hierarchy
+Outlook settings
+People
+Personal contacts
+Personal distribution lists
+Profile photo
+Planner
+Sponsors
+Teamwork
+Terms of use agreements
+To-do tasks
+User settings
+Invitation
+Groups
+Applications
+Agents
+Backup and recovery
+Calendars
+Change notifications
+Compliance
+Cross-device experiences
+Customer booking
+Device and app management
+Education
+Employee experience
+Extensions
+External data connections
+Files
+Identity and access
+Mail
+Mailbox import and export
+Notes
+People and workplace intelligence
+Personal contacts
+Reports
+Partner billing reports
+Search
+Security
+Sites and lists
+Tasks and plans
+Teamwork and communications
+Tenants
+To-do tasks
+Workbooks and charts
+Download PDF
+
+Documentation index: https://learn.microsoft.com/llms.txt
+
+LearnMicrosoft Graph
+Ask Learn
+user: revokeSignInSessions
+Summarize this article for me
+
+Namespace: microsoft.graph
+
+Invalidates all the refresh tokens issued to applications for a user (and session cookies in a user's browser), by resetting the signInSessionsValidFromDateTime user property to the current date-time. Typically, this operation is performed (by the user or an administrator) if the user has a lost or stolen device. This operation prevents access to the organization's data through applications on the device by requiring the user to sign in again to all applications that they consented to previously, independent of device.
+
+If the application attempts to redeem a delegated access token for this user by using an invalidated refresh token, the application will get an error. If this happens, the application will need to acquire a new refresh token by making a request to the authorize endpoint, which will force the user to sign in.
+
+ Note
+
+After you call revokeSignInSessions, there might be a small delay of a few minutes before tokens are revoked.
+
+This API doesn't revoke sign-in sessions for external users, because external users sign in through their home tenant.
+
+This API is available in the following national cloud deployments.
+
+Expand table
+Global service	US Government L4	US Government L5 (DOD)	China operated by 21Vianet
+✅	✅	✅	✅
+Permissions
+
+Choose the permission or permissions marked as least privileged for this API. Use a higher privileged permission or permissions only if your app requires it. For details about delegated and application permissions, see Permission types. To learn more about these permissions, see the permissions reference.
+
+Expand table
+Permission type	Least privileged permissions	Higher privileged permissions
+Delegated (work or school account)	User.RevokeSessions.All	AgentIdUser.ReadWrite.All, AgentIdUser.ReadWrite.IdentityParentedBy, Directory.ReadWrite.All, User.ReadWrite.All
+Delegated (personal Microsoft account)	Not supported.	Not supported.
+Application	User.RevokeSessions.All	Not available.
+HTTP request
+HTTP
+Copy
+POST /me/revokeSignInSessions
+POST /users/{id | userPrincipalName}/revokeSignInSessions
+
+
+ Note
+
+Calling the /me endpoint requires a signed-in user and therefore a delegated permission. Application permissions aren't supported when using the /me endpoint.
+
+Request headers
+Expand table
+Header	Value
+Authorization	Bearer {token}. Required. Learn more about authentication and authorization.
+Content-Type	application/json
+Request body
+
+This operation has no request content.
+
+Response
+
+If successful, this method returns a 2xx series response code.
+
+Example
+
+The following example shows how to call this API.
+
+Request
+HTTP
+C#
+Go
+Java
+JavaScript
+PHP
+PowerShell
+Python
+HTTP
+Copy
+POST https://graph.microsoft.com/v1.0/me/revokeSignInSessions
+
+Response
+HTTP
+Copy
+HTTP/1.1 200 OK
+Content-type: application/json
+
+{
+    "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Edm.Boolean",
+    "value": true
+}
+
+Reading mode disabled
+Last updated on 07/23/2025
+In this article
+Permissions
+HTTP request
+Request headers
+Request body
+Response
+Example
+
+Was this page helpful?
+
+English (United States)
+Your Privacy Choices
+Theme
+AI Disclaimer
+Previous Versions
+Blog
+Contribute
+Privacy
+Consumer Health Privacy
+Terms of Use
+Trademarks
+© Microsoft 2026

@@ -17,10 +17,12 @@
       Users      the seed users and groups from data/lab_users.csv, a drift check and the completion report.
       Migration  seeds a legacy OU tree (staff, groups, two accounts that clash with a move), plans the move into a new OU tree from data/lab_migration.yaml (the dry run), applies it with a journal and
                  reads every moved account back. Starts from a clean seed, so it is safe to run again. Leaves the accounts migrated; the VM tests undo and remove them.
+      Recovery   repairs a broken Windows Server with the tools Windows ships: damages one protected system file on purpose (a copy is kept), names it with sfc /verifyfile, repairs it with sfc /scanfile from the component
+                 store and reads the file back (SHA256 equal to the original); then DISM /CheckHealth and /ScanHealth on the component store. -FullScan adds sfc /scannow over every protected file.
       Executor   copies the MspAutomation module into the guest with PowerShell 7 and runs Invoke-MspWindowsAction's four actions (five scenarios) for real, with readings before and after, then the remediation runbook against stand-in NinjaOne and ConnectWise servers.
       Verify     runs the Pester tests in lab/tests against the running guest.
       Stop       shuts the guest down.
-      All        Download, Install, Domain, Dns, Dhcp, Gpo, Users, Migration, Executor, Verify.
+      All        Download, Install, Domain, Dns, Dhcp, Gpo, Users, Migration, Recovery, Executor, Verify.
 .PARAMETER Phase
     One or more phases.
 .PARAMETER LabRoot
@@ -36,14 +38,15 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)][ValidateSet('Download', 'Install', 'Start', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Executor', 'Verify', 'Stop', 'All')][string[]]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Download', 'Install', 'Start', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Recovery', 'Executor', 'Verify', 'Stop', 'All')][string[]]$Phase,
     [string]$LabRoot = $(if ($env:WINDOWS_LAB_ROOT) { $env:WINDOWS_LAB_ROOT } else { Join-Path $HOME 'windows-lab' }),
     [string]$SecretFile = $(if ($env:WINDOWS_LAB_SECRET_FILE) { $env:WINDOWS_LAB_SECRET_FILE } else { Join-Path $PSScriptRoot '../../.secrets/windows_lab_admin.txt' }),
     [ValidateSet('whpx', 'tcg')][string]$Accelerator = 'whpx',
     [ValidateRange(2048, 65536)][int]$MemoryMb = 6144,
     [ValidateRange(1, 32)][int]$Cpus = 4,
     [ValidateRange(1, 600)][int]$InstallTimeoutMinutes = 180,
-    [switch]$KeepDisk
+    [switch]$KeepDisk,
+    [switch]$FullScan
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -53,7 +56,7 @@ $isoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195280&clcid=0x409&culture
 $qemuIndexUrl = 'https://qemu.weilnetz.de/w64/'
 $config = Read-LabConfig -Path (Join-Path $PSScriptRoot 'data/lab.json')
 $settings = [pscustomobject]@{
-    SecretFile = $SecretFile; Accelerator = $Accelerator; MemoryMb = $MemoryMb; Cpus = $Cpus; InstallTimeoutMinutes = $InstallTimeoutMinutes; KeepDisk = [bool]$KeepDisk
+    SecretFile = $SecretFile; Accelerator = $Accelerator; MemoryMb = $MemoryMb; Cpus = $Cpus; InstallTimeoutMinutes = $InstallTimeoutMinutes; KeepDisk = [bool]$KeepDisk; FullScan = [bool]$FullScan
 }
 $paths = [pscustomobject]@{
     Download  = Join-Path $LabRoot 'dl'
@@ -372,6 +375,22 @@ function Invoke-LabPhaseMigration {
     Save-LabResult -Name 'migration' -Result $result
 }
 
+function Invoke-LabPhaseRecovery {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $quick = Invoke-LabGuestScript -Script 'Recovery.ps1' -Arguments @{ Mode = 'Quick' }
+    if ($WhatIfPreference) { return }
+    Write-LabStatus "Recovery: $($quick.Summary)"
+    $dism = Invoke-LabGuestScript -Script 'Recovery.ps1' -Arguments @{ Mode = 'Dism' }
+    Write-LabStatus "Recovery: $($dism.Summary)"
+    $scan = $null
+    if ($settings.FullScan) {
+        $scan = Invoke-LabGuestScript -Script 'Recovery.ps1' -Arguments @{ Mode = 'Scan' }
+        Write-LabStatus "Recovery: $($scan.Summary)"
+    }
+    Save-LabResult -Name 'recovery' -Result ([pscustomobject]@{ Phase = 'Recovery'; Quick = $quick; Dism = $dism; Scan = $scan })
+}
+
 function Invoke-LabPhaseExecutor {
     [CmdletBinding(SupportsShouldProcess)]
     param()
@@ -403,7 +422,7 @@ function Invoke-LabPhaseVerify {
     if ($run.FailedCount -gt 0) { throw "$($run.FailedCount) VM test(s) failed." }
 }
 
-$order = if ($Phase -contains 'All') { @('Download', 'Install', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Executor', 'Verify') } else { @($Phase) }
+$order = if ($Phase -contains 'All') { @('Download', 'Install', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Recovery', 'Executor', 'Verify') } else { @($Phase) }
 foreach ($name in $order) {
     Write-LabStatus "Phase $name"
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
@@ -417,6 +436,7 @@ foreach ($name in $order) {
         'Gpo' { Invoke-LabPhaseSimple -Name 'Gpo' -Script 'Gpo.ps1' }
         'Users' { Invoke-LabPhaseUser }
         'Migration' { Invoke-LabPhaseMigration }
+        'Recovery' { Invoke-LabPhaseRecovery }
         'Executor' { Invoke-LabPhaseExecutor }
         'Verify' { Invoke-LabPhaseVerify }
         'Stop' { Invoke-LabPhaseStop }

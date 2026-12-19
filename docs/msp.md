@@ -126,6 +126,8 @@ Each refusal test runs a positive control first (the same call without the defec
 | `Get-ConnectWiseConfiguration`, `New-ConnectWiseConfiguration`, `Update-ConnectWiseConfiguration` | read (forward-only paging), create and patch a company configuration |
 | `Compare-MspInventory`, `Undo-MspInventoryFix` | NinjaOne devices against ConnectWise configurations per client, an optional fix with a read back, and its undo |
 | `Get-MspAutomationReport` | success rate, alerts auto-resolved against ticketed, failed attempts, a minutes estimate and the service levels, from the run log |
+| `Invoke-MspRansomwareTriage` | reads a folder and reports encrypted files (signature mismatch plus high entropy), double extensions, ransom notes, the burst of changes and the last clean time to restore from, with the five containment steps; changes nothing |
+| `Get-MspInboxRuleFinding`, `Set-MspInboxRuleEnabled` | rates a mailbox's inbox rules (forward or redirect outside the domain, permanent delete, hidden folders) from Graph `messageRules`; switches one rule off or on with `isEnabled` and reads it back |
 
 All HTTP goes through one function: a 429, 500, 502, 503 or 504 and a refused connection are tried again up to four attempts in all, waiting the server's `Retry-After` (seconds or an HTTP date) or a doubling delay, and a wait over 60 seconds is thrown, not slept. An error message carries the status and the API's name, never a header, a body or a token.
 

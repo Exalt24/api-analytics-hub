@@ -69,6 +69,14 @@ Added 2026-12-01. An account migration inside the lab's one domain: accounts mov
 
 **Not tested on, and not claimed:** a migration **between two domains or two forests**. The lab has one domain controller and one domain, so there was no second domain to migrate from or to, no trust, no SID history, no password migration and no ADMT-style tooling; the engine moves and renames accounts inside one domain only. No second domain controller and no replication between domain controllers: a migration was never watched replicate. No Azure AD Connect or Microsoft Entra ID sync of the migrated accounts. No mailbox or Exchange move. Group scope changes (a global group into a universal one) and nested groups were not exercised: the seed uses direct memberships of global groups. Windows Server 2016 and 2019 were not run.
 
+## Repairing a damaged system file (`-Phase Recovery`)
+
+The phase does what an escalation call about a server with broken system files does, with the tools Windows ships ([guest/Recovery.ps1](../msp-powershell/lab/guest/Recovery.ps1), [test-runs/2026-12-19-windows-lab-recovery.txt](test-runs/2026-12-19-windows-lab-recovery.txt)). It keeps a copy of `C:\Windows\System32\notepad.exe`, damages the file, names it with `sfc /verifyfile`, repairs it with `sfc /scanfile` from the component store and reads the file back; then it reads the component store with `DISM /Online /Cleanup-Image /CheckHealth` and `/ScanHealth`. `-FullScan` adds `sfc /scannow` over every protected file (not run yet).
+
+- **Result:** `sfc /verifyfile` said "found integrity violations", `sfc /scanfile` said "found corrupt files and successfully repaired them", the CBS log said `[SR] Repairing file \??\C:\Windows\System32\\notepad.exe from store`, and the SHA256 read back equal to the original (`B65079972E88...`), 225,280 bytes, owned by TrustedInstaller again; 6 of 6 facts Verified in 8 seconds. `DISM /ScanHealth` (95 seconds) said "No component store corruption detected." 6 VM tests read all of this back.
+- **What the first run got wrong:** the script wrote zeros into the file, and `sfc /scanfile` answered "found corrupt files but was unable to fix some of them"; the CBS log said "source file in store is also corrupted" and `DISM /ScanHealth` said "The component store is repairable". A file in System32 is a hard link to its copy in the component store, so writing into it damaged the store's copy as well: the test had broken the machine more than intended. The script now replaces the file (a damaged copy is moved in over the deleted name), which leaves the store's copy intact, and it heals an earlier in-place damage from the kept original first.
+- **Not run:** `DISM /RestoreHealth` (it needs an install image or Windows Update, and the store was only ever damaged in that one file), `sfc /scannow`, a machine that does not boot, a Hyper-V host.
+
 ## What the first real run found
 
 The executor had never run before this lab. Running it on a real Windows Server found two defects that no Linux test could see, both fixed in `MspAutomation` and both pinned:
@@ -82,6 +90,8 @@ The executor had never run before this lab. Running it on a real Windows Server 
 - **A restart of the guest inside one QEMU process stopped it** with `WHPX: Unexpected VP exit code 4`. The lab starts QEMU with `-no-reboot`, so QEMU exits when Windows restarts, and a watchdog in the script starts a new QEMU process on the same disk. Every intervention is counted in the phase result.
 - **WinRM Basic authentication with `DOMAIN\user` was refused** on the guest (`Access is denied`), while the bare name before the promotion and the user principal name after it worked.
 - **The module's `-ComputerName` path needs Kerberos credentials.** From a Basic-authenticated remoting session it fails with `A specified logon session does not exist`, so the direct run of the executor happens from a scheduled task of the domain administrator, as an agent on the machine would run it.
+- **A pipe on the script keeps it open.** QEMU is started from the script and inherits its output handle, so `Invoke-WindowsLab.ps1 -Phase Start | Select-Object -Last 5` never returns while the guest runs. Redirect the output to a file (`*> lab.log`) instead.
+- **A random password can fail the domain's complexity rule.** The domain refuses a password with three letters in a row of the user's own name; `New-ADUser` has already made the disabled account by then. `guest/Users.ps1` removes that half made account and tries again, up to five times.
 - **`Get-DhcpServerv4Lease` lists a reservation as `InactiveReservation`.** The script counts a lease only for the states `Active` and `ActiveReservation`, so the reservation is not reported as a lease.
 
 ## Run it
@@ -97,7 +107,7 @@ Set-Content .secrets/windows_lab_admin.txt 'ADMIN_PASSWORD=<a lab-only password>
 ./msp-powershell/lab/Invoke-WindowsLab.ps1 -Phase Stop
 ```
 
-Phases: `Download`, `Install`, `Start`, `Domain`, `Dns`, `Dhcp`, `Gpo`, `Users`, `Migration`, `Executor`, `Verify`, `Stop`, `All`. Every phase after `Install` is safe to run again.
+Phases: `Download`, `Install`, `Start`, `Domain`, `Dns`, `Dhcp`, `Gpo`, `Users`, `Migration`, `Recovery`, `Executor`, `Verify`, `Stop`, `All`. Every phase after `Install` is safe to run again.
 
 **Runbook**
 
@@ -130,6 +140,7 @@ The Linux job runs the pure parts: reading and refusing `lab.json` and the users
 | `msp-powershell/lab/WindowsLab.Lib.ps1`, `LabVmStatus.Lib.ps1` | the answer file, the QEMU command line, the WinRM session, the monitor |
 | `msp-powershell/lab/Invoke-LabExecutor.ps1` | the Executor phase, host side |
 | `msp-powershell/lab/guest/` | the scripts that run inside the guest, and `LabConfig.Lib.ps1` (the pure part) |
+| `msp-powershell/lab/guest/Recovery.ps1` | the system file repair (sfc and DISM) run on the guest |
 | `msp-powershell/lab/guest/AdMigration.Lib.ps1`, `Migration.ps1` | the migration engine (pure, tested on Linux) and the guest script that runs it against Active Directory |
 | `msp-powershell/lab/data/` | `lab.json`, `lab_users.csv`, `lab_migration.yaml` (the mapping) and `lab_migration_seed.json` (what the migration phase seeds) |
 | `msp-powershell/lab/tests/` | the VM tests (local only) |

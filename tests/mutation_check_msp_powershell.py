@@ -778,6 +778,39 @@ mutations("lab_migration", [
     ("undo: a second undo acts on entries again", [("if ($entry.State -notin 'Applied', 'Failed') { continue }", "")], ["a second undo changes nothing"], "an undone account must not be undone twice"),
 ])
 
+# ---------------------------------------------------------------------- incident response: ransomware triage and inbox rules
+TARGETS.update({
+    "ransomware": (MOD / "Public" / "Invoke-MspRansomwareTriage.ps1", [TESTS + "Incident.Tests.ps1"]),
+    "inbox_private": (MOD / "Private" / "InboxRules.ps1", [TESTS + "Incident.Tests.ps1"]),
+    "inbox_enable": (MOD / "Public" / "Set-MspInboxRuleEnabled.ps1", [TESTS + "Incident.Tests.ps1"]),
+    "inbox_finding": (MOD / "Public" / "Get-MspInboxRuleFinding.ps1", [TESTS + "Incident.Tests.ps1"]),
+})
+mutations("ransomware", [
+    ("triage: the entropy threshold is zero", [("$threshold = if ($isText) { 7.0 } else { 7.2 }", "$threshold = if ($isText) { 0.0 } else { 0.0 }")], ["flags nothing in a clean tree", "renamed encrypted file"], "a clean tree of real documents must not be flagged"),
+    ("triage: the signature is never trusted", [("$signatureOk = (-not $isText) -and", "$signatureOk = $false -and")], ["flags nothing in a clean tree", "agrees with a count made in the test"], "a real docx, pdf, jpg or png is high entropy too and must pass on its signature"),
+    ("triage: five encrypted files are not enough for Likely", [("$encrypted -ge 5 -or", "$encrypted -ge 50 -or")], ["agrees with a count made in the test"], "the verdict threshold is what separates Likely from Possible"),
+    ("triage: a tiny file is judged on content", [("if ($entry.Length -lt 512) { $tooSmall++ }", "if ($entry.Length -lt 1) { $tooSmall++ }")], ["counts a file under 512 bytes as too small"], "a file with no usable entropy must not be flagged"),
+    ("triage: a note is accepted without its words", [("if ($hits -ge 2)", "if ($hits -ge 0)")], ["does not call a note-named text file a note"], "a readme.txt is not a ransom note"),
+    ("triage: the burst window is far too wide", [(".TotalMinutes -gt 10)", ".TotalMinutes -gt 100000)")], ["reports the busiest 10 minute burst"], "the burst is the busiest ten minutes, not the whole tree"),
+    ("triage: the restore point is the last flagged write", [("$restorePoint = $times[0]", "$restorePoint = $times[-1]")], ["reports the busiest 10 minute burst"], "restore from before the FIRST flagged write"),
+    ("triage: two known extensions count as a double extension", [("($known -contains $innerExt) -and $ext -and ($known -notcontains $ext)", "($known -contains $innerExt) -and $ext")], ["does not call a known extension followed by another known one"], "report.tar.gz style names are not ransomware"),
+])
+mutations("inbox_private", [
+    ("inbox: a forward to the own domain is outside", [("if ($internal -notcontains $domain)", "if ($internal -contains $domain)")], ["gives each kind of rule the risk the table says", "names the outside address"], "only an outside address is a High forward"),
+    ("inbox: RSS Subscriptions is not a hidden folder", [("'rss feeds', 'rss subscriptions', ", "'rss feeds', ")], ["gives each kind of rule the risk the table says"], "attackers hide mail in RSS Subscriptions"),
+    ("inbox: delete with no condition is not High", [("if (-not $hasCondition) { $reasons.Add('delete-all-mail'); $high = $true }", "if ($false) { $reasons.Add('delete-all-mail'); $high = $true }")], ["gives each kind of rule the risk the table says"], "a rule that deletes everything is High"),
+    ("inbox: the invoice and payment words are dropped", [("'invoice', 'payment', ", "")], ["gives each kind of rule the risk the table says", "agrees with the table"], "business email compromise hides invoice and payment mail"),
+    ("inbox: mark as read on sensitive words is not rated", [("if ($sensitive) { $reasons.Add('mark-read-sensitive-words')", "if ($false) { $reasons.Add('mark-read-sensitive-words')")], ["gives each kind of rule the risk the table says"], "marking security mail as read is a Medium finding"),
+])
+mutations("inbox_enable", [
+    ("inbox switch: a rule already in the wanted state is written", [("if ($before -eq $Enabled) {", "if ($false) {")], ["says NoChange without writing"], "no write when nothing changes"),
+    ("inbox switch: a refused write is called Complete", [("'Complete' } else { 'Mismatch' }", "'Complete' } else { 'Complete' }")], ["does not call a write Complete when the fresh read"], "Complete means the fresh read shows the wanted state"),
+    ("inbox switch: the body always says true", [("[ordered]@{ isEnabled = $Enabled }", "[ordered]@{ isEnabled = $true }")], ["switches a rule off, reads it back"], "the write must carry the wanted value"),
+])
+mutations("inbox_finding", [
+    ("inbox audit: a Medium rule is not a Review", [("elseif (@($judged | Where-Object Risk -EQ 'Medium').Count -gt 0) { 'Review' }", "elseif ($false) { 'Review' }")], ["says Clear for a mailbox with only harmless rules and Review"], "the verdict must follow the worst rule"),
+])
+
 
 # ---------------------------------------------------------------------- runner
 def pwsh() -> str:

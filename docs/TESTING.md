@@ -29,8 +29,8 @@ python tests/mutation_check_jobs.py       # the job pipeline's guards, run in a 
 python tests/mutation_check_inventory.py  # 114 inventory guards, each broken on purpose; use a copy
 python tests/mutation_check_fulfillment.py  # 182 portal guards (bank debit, invoices, roles, fulfilment); use a copy
 python tests/mutation_check_msp.py         # the MSP connectors, records, ledger and backlog analysis: every guard broken on purpose; use a copy
-pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1   # 922 Pester tests of the PowerShell module and the pure parts of the Windows Server builder
-python tests/mutation_check_msp_powershell.py   # 446 module and lab guards, each broken on purpose; use a copy
+pwsh -NoProfile -File msp-powershell/tests/Invoke-Tests.ps1   # 1,020 Pester tests of the PowerShell module and the pure parts of the Windows Server builder
+python tests/mutation_check_msp_powershell.py   # 463 module and lab guards, each broken on purpose; use a copy
 ./msp-powershell/lab/Invoke-WindowsLab.ps1 -Phase All   # the Windows lab: builds the VM, then the VM tests (local only, [windows-lab.md](windows-lab.md))
 python tests/mutation_check_policy_baseline.py  # 62 policy baseline guards, each broken on purpose; use a copy
 python tests/mutation_check_nas_lab.py     # 21 file server lab guards, each broken on purpose in a temporary copy (needs Docker)
