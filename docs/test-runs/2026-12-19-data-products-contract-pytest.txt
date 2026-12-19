@@ -1,0 +1,16 @@
+# python -m pytest analytics-engineering/logistics/data_products -v (against postgres:17-alpine on localhost:5452, generated data), 2026-12-19
+============================= test session starts =============================
+platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Projects\Professional\Projects\Apps\api-analytics-hub\analytics-engineering\dbt\.venv\Scripts\python.exe
+rootdir: C:\Projects\Professional\Projects\Apps\api-analytics-hub
+plugins: anyio-4.16.0, platformdirs-4.14.9
+collecting ... collected 7 items
+
+analytics-engineering/logistics/data_products/test_contracts.py::test_each_product_holds_its_contract_on_generated_data[shipping.shipment_cycle] PASSED [ 14%]
+analytics-engineering/logistics/data_products/test_contracts.py::test_each_product_holds_its_contract_on_generated_data[inventory.stock_reconciliation] PASSED [ 28%]
+analytics-engineering/logistics/data_products/test_contracts.py::test_every_product_has_a_domain_an_owner_and_its_own_domain_prefix PASSED [ 42%]
+analytics-engineering/logistics/data_products/test_contracts.py::test_a_renamed_column_in_the_mart_breaks_the_contract PASSED [ 57%]
+analytics-engineering/logistics/data_products/test_contracts.py::test_a_changed_type_is_reported PASSED [ 71%]
+analytics-engineering/logistics/data_products/test_contracts.py::test_quality_rules_catch_duplicates_nulls_and_values_outside_the_list PASSED [ 85%]
+analytics-engineering/logistics/data_products/test_contracts.py::test_breaking_change_detection_separates_additions_from_breaks PASSED [100%]
+
+============================== 7 passed in 2.67s ==============================

@@ -1,3 +1,4 @@
+# python analytics-engineering/logistics/mutation_check.py (21 breakages, including the domain, contract and Kubernetes ones), 2026-12-19
 KILLED  signature check removed
 KILLED  stale timestamp check removed
 KILLED  shipment status may move backwards
@@ -9,4 +10,14 @@ KILLED  a failed post is recorded as sent
 KILLED  freshness check removed
 KILLED  valid events are acked without being loaded
 KILLED  variances reported as matches
-11 of 11 breakages turned the suite red
+KILLED  a redelivered event is applied again
+KILLED  a late event overwrites a newer status
+KILLED  an illegal status jump is accepted
+KILLED  a pick can take stock below zero
+KILLED  a movement id is counted every time it arrives
+KILLED  an unknown carrier status is guessed
+KILLED  a changed column type passes the contract
+KILLED  nulls in a not-null column pass the contract
+KILLED  the loader CronJob may overlap itself
+KILLED  a container gets a writable root filesystem
+21 of 21 breakages turned the suite red

@@ -1,0 +1,42 @@
+# python -m pytest analytics-engineering/logistics/domain -v (pure Python, no database), 2026-12-19
+============================= test session starts =============================
+platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Projects\Professional\Projects\Apps\api-analytics-hub\analytics-engineering\dbt\.venv\Scripts\python.exe
+rootdir: C:\Projects\Professional\Projects\Apps\api-analytics-hub
+plugins: anyio-4.16.0, platformdirs-4.14.9
+collecting ... collected 33 items
+
+analytics-engineering/logistics/domain/test_domain.py::test_shipment_moves_forward_and_raises_domain_events PASSED [  3%]
+analytics-engineering/logistics/domain/test_domain.py::test_an_illegal_jump_is_refused PASSED [  6%]
+analytics-engineering/logistics/domain/test_domain.py::test_a_redelivered_event_is_a_no_op_and_a_late_one_is_ignored PASSED [  9%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[0] PASSED [ 12%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[1] PASSED [ 15%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[2] PASSED [ 18%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[3] PASSED [ 21%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[4] PASSED [ 24%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[5] PASSED [ 27%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[6] PASSED [ 30%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[7] PASSED [ 33%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[8] PASSED [ 36%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[9] PASSED [ 39%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[10] PASSED [ 42%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[11] PASSED [ 45%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[12] PASSED [ 48%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[13] PASSED [ 51%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[14] PASSED [ 54%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[15] PASSED [ 57%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[16] PASSED [ 60%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[17] PASSED [ 63%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[18] PASSED [ 66%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[19] PASSED [ 69%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[20] PASSED [ 72%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[21] PASSED [ 75%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[22] PASSED [ 78%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[23] PASSED [ 81%]
+analytics-engineering/logistics/domain/test_domain.py::test_property_any_event_order_ends_legal_and_replays_change_nothing[24] PASSED [ 84%]
+analytics-engineering/logistics/domain/test_domain.py::test_stock_never_goes_negative_through_a_pick_and_counts_a_movement_once PASSED [ 87%]
+analytics-engineering/logistics/domain/test_domain.py::test_receipts_and_picks_must_be_positive[0] PASSED [ 90%]
+analytics-engineering/logistics/domain/test_domain.py::test_receipts_and_picks_must_be_positive[-1] PASSED [ 93%]
+analytics-engineering/logistics/domain/test_domain.py::test_the_acl_translates_a_carrier_payload_and_rejects_what_it_cannot PASSED [ 96%]
+analytics-engineering/logistics/domain/test_domain.py::test_the_contexts_do_not_import_each_other_or_the_carrier_vocabulary PASSED [100%]
+
+============================= 33 passed in 0.08s ==============================

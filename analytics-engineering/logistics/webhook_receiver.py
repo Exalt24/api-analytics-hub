@@ -68,6 +68,11 @@ def make_server(port: int, secret: str, dsn: str | None = None) -> ThreadingHTTP
             self.end_headers()
             self.wfile.write(out)
 
+        def do_GET(self):  # noqa: N802
+            if self.path == "/healthz":  # liveness and readiness probe target
+                return self._reply(200, {"status": "ok"})
+            self._reply(404, {"error": "not_found"})
+
         def do_POST(self):  # noqa: N802
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             ts, sig, delivery = self.headers.get("X-Timestamp", ""), self.headers.get("X-Signature", ""), self.headers.get("X-Delivery-Id", "")

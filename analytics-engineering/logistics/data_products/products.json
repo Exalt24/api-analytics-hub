@@ -1,0 +1,46 @@
+{
+  "contract_version": "1.0.0",
+  "products": [
+    {
+      "name": "shipping.shipment_cycle",
+      "domain": "shipping",
+      "owner": "shipping domain data owner (Daniel Alexis Cruz)",
+      "relation": "logi.mart_shipment_cycle",
+      "description": "Shipments and average hours to deliver per tenant and carrier.",
+      "sla": {"refresh": "computed on read from logi.shipments", "max_staleness_minutes": 30},
+      "columns": [
+        {"name": "tenant_id", "type": "text", "nullable": false},
+        {"name": "carrier", "type": "text", "nullable": false},
+        {"name": "shipments", "type": "bigint", "nullable": false},
+        {"name": "delivered", "type": "bigint", "nullable": false},
+        {"name": "avg_hours_to_deliver", "type": "numeric", "nullable": true}
+      ],
+      "quality": [
+        {"rule": "unique", "columns": ["tenant_id", "carrier"]},
+        {"rule": "min", "column": "shipments", "value": 1},
+        {"rule": "at_most_column", "column": "delivered", "other": "shipments"}
+      ]
+    },
+    {
+      "name": "inventory.stock_reconciliation",
+      "domain": "inventory",
+      "owner": "inventory domain data owner (Daniel Alexis Cruz)",
+      "relation": "logi.mart_inventory_reconciliation",
+      "description": "Ledger on hand against the WMS count per tenant, sku and warehouse, with a status.",
+      "sla": {"refresh": "computed on read from logi.inventory_movements and logi.wms_snapshot", "max_staleness_minutes": 30},
+      "columns": [
+        {"name": "tenant_id", "type": "text", "nullable": false},
+        {"name": "sku", "type": "text", "nullable": false},
+        {"name": "warehouse", "type": "text", "nullable": false},
+        {"name": "ledger_on_hand", "type": "integer", "nullable": true},
+        {"name": "wms_on_hand", "type": "integer", "nullable": true},
+        {"name": "variance", "type": "integer", "nullable": false},
+        {"name": "status", "type": "text", "nullable": false}
+      ],
+      "quality": [
+        {"rule": "unique", "columns": ["tenant_id", "sku", "warehouse"]},
+        {"rule": "accepted_values", "column": "status", "values": ["match", "variance", "missing_in_wms", "missing_in_ledger"]}
+      ]
+    }
+  ]
+}

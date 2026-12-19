@@ -1,0 +1,6 @@
+# gcp/run_dev.ps1: fake-gcs-server (Cloud Storage emulator), Apache Beam DirectRunner, Airflow 2.10.5 DagBag parse, 2026-12-19
+.....ss                                                                  [100%]
+5 passed, 2 skipped in 4.81s
+Really destroying service at localhost:59961 with cmd: ('/root/.apache_beam/cache/prism/bin/apache_beam-v2.78.0-prism-linux-amd64', '--job_port', '59961', '--log_level', 'info', '--log_kind', 'json', '--serve_http=false')
+..                                                                       [100%]
+2 passed, 5 deselected in 0.58s

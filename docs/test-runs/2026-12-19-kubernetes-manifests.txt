@@ -1,0 +1,17 @@
+# Kubernetes manifests: pytest and kubeconform v0.8.0 against the 1.31 schemas (not applied to a cluster), 2026-12-19
+============================= test session starts =============================
+platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Projects\Professional\Projects\Apps\api-analytics-hub\analytics-engineering\dbt\.venv\Scripts\python.exe
+rootdir: C:\Projects\Professional\Projects\Apps\api-analytics-hub
+plugins: anyio-4.16.0, platformdirs-4.14.9
+collecting ... collected 5 items
+
+analytics-engineering/logistics/k8s/test_k8s.py::test_manifests_validate_against_the_kubernetes_schemas PASSED [ 20%]
+analytics-engineering/logistics/k8s/test_k8s.py::test_kubeconform_really_rejects_a_broken_manifest PASSED [ 40%]
+analytics-engineering/logistics/k8s/test_k8s.py::test_every_container_has_limits_requests_nonroot_and_no_privilege_escalation PASSED [ 60%]
+analytics-engineering/logistics/k8s/test_k8s.py::test_the_loader_cronjob_cannot_overlap_itself_and_is_bounded PASSED [ 80%]
+analytics-engineering/logistics/k8s/test_k8s.py::test_no_secret_value_is_in_the_file_and_the_receiver_has_probes PASSED [100%]
+
+============================== 5 passed in 0.51s ==============================
+
+# kubeconform -strict -summary -kubernetes-version 1.31.0 logistics.yaml
+Summary: 5 resources found in 1 file - Valid: 5, Invalid: 0, Errors: 0, Skipped: 0

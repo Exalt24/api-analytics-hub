@@ -23,6 +23,16 @@ MUTATIONS = [
     ("monitor.py", "if now - newest > lim.fresh:", "if False:", "freshness check removed"),
     ("stream_consumer.py", "        sink.merge(SPECS[\"stream_events\"], rows)  # raises on failure, before any ack is returned", "        pass", "valid events are acked without being loaded"),
     ("common.py", "when l.ledger_on_hand = w.on_hand then 'match'", "when true then 'match'", "variances reported as matches"),
+    ("domain/shipping.py", "        if event_id in self.applied:\n            return []\n", "", "a redelivered event is applied again"),
+    ("domain/shipping.py", "if self.updated_at is not None and at < self.updated_at:", "if False:", "a late event overwrites a newer status"),
+    ("domain/shipping.py", "        if new_status not in LEGAL[self.status]:\n            raise IllegalTransition(f\"{self.status} -> {new_status}\")\n", "", "an illegal status jump is accepted"),
+    ("domain/inventory.py", "        if qty > self.on_hand:", "        if False:", "a pick can take stock below zero"),
+    ("domain/inventory.py", "        if movement_id in self.seen:\n            return False\n", "", "a movement id is counted every time it arrives"),
+    ("domain/acl.py", "CARRIER_STATUS[str(payload[\"status\"]).upper()]", "CARRIER_STATUS.get(str(payload[\"status\"]).upper(), \"in_transit\")", "an unknown carrier status is guessed"),
+    ("data_products/contract_check.py", "elif actual[name] != col[\"type\"]:", "elif False:", "a changed column type passes the contract"),
+    ("data_products/contract_check.py", "if not c[\"nullable\"]:", "if False:", "nulls in a not-null column pass the contract"),
+    ("k8s/logistics.yaml", "concurrencyPolicy: Forbid", "concurrencyPolicy: Allow", "the loader CronJob may overlap itself"),
+    ("k8s/logistics.yaml", "readOnlyRootFilesystem: true", "readOnlyRootFilesystem: false", "a container gets a writable root filesystem"),
 ]
 
 
@@ -40,7 +50,7 @@ def main() -> int:
                 survived += 1
                 continue
             (work / fname).write_text(src.replace(old, new, 1), encoding="utf-8")
-            r = subprocess.run([sys.executable, "-m", "pytest", str(work), "-q", "-x", "-p", "no:cacheprovider", "--ignore", str(work / "test_stream_emulator.py")],
+            r = subprocess.run([sys.executable, "-m", "pytest", str(work), "-q", "-x", "-p", "no:cacheprovider", "--ignore", str(work / "test_stream_emulator.py"), "--ignore", str(work / "gcp")],
                                capture_output=True, text=True)
             red = r.returncode != 0
             survived += not red

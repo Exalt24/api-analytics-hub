@@ -1,0 +1,114 @@
+# Kubernetes manifests for the logistics slice: the webhook receiver (a Deployment and a Service) and the Postgres to BigQuery loader (a CronJob).
+# They are validated with kubeconform against the Kubernetes 1.31 schemas and checked by test_k8s.py; they have NOT been applied to a cluster.
+# Secrets are referenced by name (secretKeyRef) and are not in this file. The image name is a placeholder: nothing here is pushed to a registry.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: logistics
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: logistics-config
+  namespace: logistics
+data:
+  BQ_DATASET: logi_demo
+  RECEIVER_PORT: "9120"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webhook-receiver
+  namespace: logistics
+  labels: {app: webhook-receiver}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: webhook-receiver}
+  template:
+    metadata:
+      labels: {app: webhook-receiver}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: receiver
+          image: registry.example.com/logistics/receiver:1.0.0
+          command: ["python", "webhook_receiver.py", "--port", "9120", "--secret", "$(WEBHOOK_SECRET)"]
+          ports:
+            - containerPort: 9120
+              name: http
+          env:
+            - name: WEBHOOK_SECRET
+              valueFrom: {secretKeyRef: {name: logistics-secrets, key: webhook-secret}}
+            - name: LOGI_DSN
+              valueFrom: {secretKeyRef: {name: logistics-secrets, key: source-dsn}}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webhook-receiver
+  namespace: logistics
+spec:
+  selector: {app: webhook-receiver}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-to-bq-loader
+  namespace: logistics
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: loader
+              image: registry.example.com/logistics/receiver:1.0.0
+              command: ["python", "pg_to_bq.py", "--project", "$(GCP_PROJECT)", "--dataset", "$(BQ_DATASET)"]
+              env:
+                - name: GCP_PROJECT
+                  valueFrom: {secretKeyRef: {name: logistics-secrets, key: gcp-project}}
+                - name: BQ_DATASET
+                  valueFrom: {configMapKeyRef: {name: logistics-config, key: BQ_DATASET}}
+                - name: LOGI_DSN
+                  valueFrom: {secretKeyRef: {name: logistics-secrets, key: source-dsn}}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {cpu: 500m, memory: 512Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
