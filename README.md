@@ -75,6 +75,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[Orchestration](docs/features.md#orchestration-asana-linear-azure-devops-approval-gates-and-a-spend-throttle).** One deduplicated ticket per pipeline failure, signed webhooks, an approval gate and a budget throttle; 1,650 tests and 143 breakages caught.
 - **[Order shipped to tracking, customer event and task](docs/features.md#order-shipped-to-tracking-customer-event-and-task-klaviyo-clickup-17track-meta-shopify-dropbox-and-google-docs).** Seven more vendor clients and one order-shipped flow, with 636 new tests and 252 breakages caught.
 - **[Odoo and Amazon connectors](docs/COMMERCE_ERP_SOURCES.md).** An Odoo connector that has run against a stand-in server and against a real Odoo 19 Community server in Docker, and an Amazon Selling Partner API connector that has run only against its stand-in, both written from the vendors' saved documentation.
+- **[Field service clients and receipt reading](docs/features.md#field-service-clients-and-receipt-reading-servicem8-servicetitan-and-aws-textract).** ServiceM8, ServiceTitan and AWS Textract clients written from the vendors' documentation: cursor and page walking, token refresh, a SigV4 signer, and a receipt check that flags a discount counted twice; 128 tests, 21 of 21 breakages caught, run only against stand-in servers.
 - **[Monthly report](docs/features.md#monthly-report).** One month of stored snapshots as a PowerPoint deck, built per tenant by an n8n workflow.
 - **[Report export from the dashboard](docs/features.md#report-export-from-the-dashboard).** CSV, Excel and PDF export from the Next.js Reports page: 156 tests, 12 browser tests, 76 breakages caught.
 - **[Inventory planning](docs/features.md#inventory-planning).** Stockout-adjusted forecasts, reorder points, purchase order tracking and an Excel model with live formulas, run against a Shopify development store.
@@ -90,7 +91,6 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[SMS platform pieces](docs/features.md#sms-platform-pieces-segments-smpp-a2p-10dlc-and-a-rate-limited-dispatcher).** A segment counter, an SMPP 3.4 client, an A2P 10DLC compliance gate and a rate limited dispatcher with failover, tested against a stand-in SMSC (241 tests, 85 breakages caught).
 
 - **[KYC vendor connector](docs/features.md#kyc-vendor-connector-signed-requests-applicants-and-a-webhook-receiver-sumsub).** A Sumsub client and webhook receiver written from the vendor's saved documentation: signed requests, applicants by your own id, a digest checked over the raw bytes and each delivery applied once; 109 tests, 25 of 25 breakages caught, run only against a stand-in server.
-- **[Field service clients and receipt reading](docs/features.md#field-service-clients-and-receipt-reading-servicem8-servicetitan-and-aws-textract).** ServiceM8, ServiceTitan and AWS Textract clients written from the vendors' documentation: cursor and page walking, token refresh, a SigV4 signer, and a receipt check that flags a discount counted twice; 128 tests, 21 of 21 breakages caught, run only against stand-in servers.
 
 ---
 
