@@ -22,7 +22,8 @@
       Executor   copies the MspAutomation module into the guest with PowerShell 7 and runs Invoke-MspWindowsAction's four actions (five scenarios) for real, with readings before and after, then the remediation runbook against stand-in NinjaOne and ConnectWise servers.
       Verify     runs the Pester tests in lab/tests against the running guest.
       Stop       shuts the guest down.
-      All        Download, Install, Domain, Dns, Dhcp, Gpo, Users, Migration, Recovery, Executor, Verify.
+      Rds        installs the Remote Desktop Session Host role, requires network level authentication on the RDP listener, sets the encryption level and the session limits, and reads each back (no connection broker or collection).
+      All        Download, Install, Domain, Dns, Dhcp, Gpo, Users, Migration, Recovery, Rds, Executor, Verify.
 .PARAMETER Phase
     One or more phases.
 .PARAMETER LabRoot
@@ -38,7 +39,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)][ValidateSet('Download', 'Install', 'Start', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Recovery', 'Executor', 'Verify', 'Stop', 'All')][string[]]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Download', 'Install', 'Start', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Recovery', 'Rds', 'Executor', 'Verify', 'Stop', 'All')][string[]]$Phase,
     [string]$LabRoot = $(if ($env:WINDOWS_LAB_ROOT) { $env:WINDOWS_LAB_ROOT } else { Join-Path $HOME 'windows-lab' }),
     [string]$SecretFile = $(if ($env:WINDOWS_LAB_SECRET_FILE) { $env:WINDOWS_LAB_SECRET_FILE } else { Join-Path $PSScriptRoot '../../.secrets/windows_lab_admin.txt' }),
     [ValidateSet('whpx', 'tcg')][string]$Accelerator = 'whpx',
@@ -391,6 +392,27 @@ function Invoke-LabPhaseRecovery {
     Save-LabResult -Name 'recovery' -Result ([pscustomobject]@{ Phase = 'Recovery'; Quick = $quick; Dism = $dism; Scan = $scan })
 }
 
+function Invoke-LabPhaseRemoteDesktop {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $rds = Invoke-LabGuestScript -Script 'Rds.ps1' -Arguments @{}
+    if ($WhatIfPreference) { return }
+    Write-LabStatus "Rds: $($rds.Summary)"
+    $afterRestart = $null
+    if ($rds.RebootRequired) {
+        Write-LabStatus 'The guest restarts to finish the role install; waiting for it to come back.'
+        $script:LabSession = $null
+        Start-Sleep -Seconds 20   # fixed-wait-ok: the restart is scheduled 15 s out, so polling earlier would reach the old session, same as the Domain phase
+        $password = Read-LabSecret -Path $settings.SecretFile
+        $domainEndpoint = Get-LabGuestEndpoint -Config $config -DomainJoined
+        $script:LabSession = Wait-LabGuest -Endpoint @($domainEndpoint) -Password $password -TimeoutMinutes 40 -OnPoll { Invoke-LabVmWatchdog }
+        $null = Invoke-LabGuestScript -Script 'Wait-DomainReady.ps1' -Arguments @{ TimeoutMinutes = 20 }
+        $afterRestart = Invoke-LabGuestScript -Script 'Rds.ps1' -Arguments @{}
+        Write-LabStatus "Rds after the restart: $($afterRestart.Summary)"
+    }
+    Save-LabResult -Name 'rds' -Result ([pscustomobject]@{ Phase = 'Rds'; SessionHost = $rds; AfterRestart = $afterRestart })
+}
+
 function Invoke-LabPhaseExecutor {
     [CmdletBinding(SupportsShouldProcess)]
     param()
@@ -422,7 +444,7 @@ function Invoke-LabPhaseVerify {
     if ($run.FailedCount -gt 0) { throw "$($run.FailedCount) VM test(s) failed." }
 }
 
-$order = if ($Phase -contains 'All') { @('Download', 'Install', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Recovery', 'Executor', 'Verify') } else { @($Phase) }
+$order = if ($Phase -contains 'All') { @('Download', 'Install', 'Domain', 'Dns', 'Dhcp', 'Gpo', 'Users', 'Migration', 'Recovery', 'Rds', 'Executor', 'Verify') } else { @($Phase) }
 foreach ($name in $order) {
     Write-LabStatus "Phase $name"
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
@@ -437,6 +459,7 @@ foreach ($name in $order) {
         'Users' { Invoke-LabPhaseUser }
         'Migration' { Invoke-LabPhaseMigration }
         'Recovery' { Invoke-LabPhaseRecovery }
+        'Rds' { Invoke-LabPhaseRemoteDesktop }
         'Executor' { Invoke-LabPhaseExecutor }
         'Verify' { Invoke-LabPhaseVerify }
         'Stop' { Invoke-LabPhaseStop }

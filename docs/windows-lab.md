@@ -77,6 +77,13 @@ The phase does what an escalation call about a server with broken system files d
 - **What the first run got wrong:** the script wrote zeros into the file, and `sfc /scanfile` answered "found corrupt files but was unable to fix some of them"; the CBS log said "source file in store is also corrupted" and `DISM /ScanHealth` said "The component store is repairable". A file in System32 is a hard link to its copy in the component store, so writing into it damaged the store's copy as well: the test had broken the machine more than intended. The script now replaces the file (a damaged copy is moved in over the deleted name), which leaves the store's copy intact, and it heals an earlier in-place damage from the kept original first.
 - **Not run:** `DISM /RestoreHealth` (it needs an install image or Windows Update, and the store was only ever damaged in that one file), `sfc /scannow`, a machine that does not boot, a Hyper-V host.
 
+## A Remote Desktop Session Host (`-Phase Rds`)
+
+[guest/Rds.ps1](../msp-powershell/lab/guest/Rds.ps1) installs the session host role with `Install-WindowsFeature RDS-RD-Server`, then sets and reads back the RDP-Tcp listener through the TerminalServices WMI provider (`Win32_TSGeneralSetting`: network level authentication required, minimum encryption level High) and the session limits in the policy keys the Group Policy setting writes (disconnected 60 minutes, idle 120 minutes). [test-runs/2026-12-19-windows-lab-rds.txt](test-runs/2026-12-19-windows-lab-rds.txt) holds the run.
+
+- **Result:** `RDS-RD-Server` read back as Installed (the install asks for a restart, which was not taken), NLA required, encryption level High, both limits read back; 6 of 6 facts Verified in 35 seconds, and 4 VM tests read them again.
+- **Not claimed:** no Remote Desktop connection broker deployment, no session collection, no RD Web Access, no licence server and no client connection. This is the role and its security settings on the one server of the lab, which is also the domain controller; a production deployment keeps the roles on separate servers.
+
 ## What the first real run found
 
 The executor had never run before this lab. Running it on a real Windows Server found two defects that no Linux test could see, both fixed in `MspAutomation` and both pinned:
@@ -107,7 +114,7 @@ Set-Content .secrets/windows_lab_admin.txt 'ADMIN_PASSWORD=<a lab-only password>
 ./msp-powershell/lab/Invoke-WindowsLab.ps1 -Phase Stop
 ```
 
-Phases: `Download`, `Install`, `Start`, `Domain`, `Dns`, `Dhcp`, `Gpo`, `Users`, `Migration`, `Recovery`, `Executor`, `Verify`, `Stop`, `All`. Every phase after `Install` is safe to run again.
+Phases: `Download`, `Install`, `Start`, `Domain`, `Dns`, `Dhcp`, `Gpo`, `Users`, `Migration`, `Recovery`, `Rds`, `Executor`, `Verify`, `Stop`, `All`. Every phase after `Install` is safe to run again.
 
 **Runbook**
 
@@ -141,6 +148,7 @@ The Linux job runs the pure parts: reading and refusing `lab.json` and the users
 | `msp-powershell/lab/Invoke-LabExecutor.ps1` | the Executor phase, host side |
 | `msp-powershell/lab/guest/` | the scripts that run inside the guest, and `LabConfig.Lib.ps1` (the pure part) |
 | `msp-powershell/lab/guest/Recovery.ps1` | the system file repair (sfc and DISM) run on the guest |
+| `msp-powershell/lab/guest/Rds.ps1` | the Remote Desktop Session Host role, listener and session limits set and read back on the guest |
 | `msp-powershell/lab/guest/AdMigration.Lib.ps1`, `Migration.ps1` | the migration engine (pure, tested on Linux) and the guest script that runs it against Active Directory |
 | `msp-powershell/lab/data/` | `lab.json`, `lab_users.csv`, `lab_migration.yaml` (the mapping) and `lab_migration_seed.json` (what the migration phase seeds) |
 | `msp-powershell/lab/tests/` | the VM tests (local only) |

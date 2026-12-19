@@ -1,0 +1,18 @@
+Windows lab, phase Rds, run 2026-12-19 on the Windows Server 2022 Evaluation guest (build 20348, the guest of 2026-11-29).
+Command: lab/Invoke-WindowsLab.ps1 -Phase Stop,Start,Rds,Verify,Stop, then -Phase Verify again. Guest script: lab/guest/Rds.ps1. VM tests: lab/tests/Rds.Vm.Tests.ps1.
+
+FIRST RUN (18:58), the guest as it was:
+  Rds: RDS-RD-Server Installed (restart needed: Yes), NLA required, encryption level High, disconnected limit 60 min and idle limit 120 min read back; 6 of 6 facts Verified (35 seconds).
+  VM tests: passed 125, failed 4. All four failures were the Recovery phase test (sfc /verifyfile before the damage read as not intact). sfc refuses to run while a restart is pending, and the role install had left one.
+  Fix: Rds.ps1 now schedules the restart the install asks for (shutdown.exe /r /t 15, same as the Domain phase) and Invoke-LabPhaseRemoteDesktop waits for the guest to come back, waits for the domain, and runs the script a second time.
+
+SECOND RUN (19:11), after the fix, the guest started from a stopped state:
+  Rds: RDS-RD-Server Installed (restart needed: No), NLA required, encryption level High, disconnected limit 60 min and idle limit 120 min read back; 6 of 6 facts Verified (23 seconds).
+  The role was already installed from the first run and the guest had restarted since, so the restart and wait path in the phase was NOT exercised in this run.
+  Verify started 6 minutes after boot, before Active Directory Web Services answered: 104 passed, 25 failed (the Domain test file could not connect, "Server instance not found on the given port", and two Recovery reads failed behind it).
+
+THIRD RUN (19:18), Verify alone against the same running guest, 3 minutes later:
+  VM tests: passed 129, failed 0, skipped 0, including the four tests in Rds.Vm.Tests.ps1 (role Installed, NLA required with encryption level High, session limits 60 and 120 minutes in the policy keys, every fact Verified).
+
+What the facts are: Get-WindowsFeature RDS-RD-Server reads Installed; Win32_TSGeneralSetting for RDP-Tcp reads UserAuthenticationRequired 1 and MinEncryptionLevel 3; the policy keys MaxDisconnectionTime and MaxIdleTime under HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services read 3600000 and 7200000 milliseconds.
+What it is not: no connection broker, no session collection, no RD Web Access, no licence server and no client connection; one server that is also the domain controller. The Windows evaluation edition is used, so no licence is involved.

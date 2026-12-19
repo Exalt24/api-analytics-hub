@@ -43,6 +43,7 @@
         'Set-MspInboxRuleEnabled'
         'Get-MspRetentionLabel'
         'Get-MspEDiscoveryCase'
+        'Get-MspVeeamBackupHealth'
     )
     CmdletsToExport       = @()
     VariablesToExport     = @()
