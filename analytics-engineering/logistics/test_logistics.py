@@ -77,7 +77,8 @@ def test_valid_delivery_is_stored_and_projected(conn, hook):
 def test_a_redelivered_event_is_a_duplicate_not_a_second_row(conn, hook):
     tpl, _ = hook
     body = json.dumps(shipment_event()).encode()
-    assert tpl.post_raw("d-1", body) == 200 and tpl.post_raw("d-1", body) == 200
+    assert tpl.post_raw("d-1", body) == 200 and json.loads(tpl.last_body) == {"status": "stored"}
+    assert tpl.post_raw("d-1", body) == 200 and json.loads(tpl.last_body) == {"status": "duplicate"}  # told so, not silently re-applied
     assert count(conn, "select count(*) from logi.raw_3pl_events") == 1
     assert count(conn, "select count(*) from logi.shipments") == 1
 

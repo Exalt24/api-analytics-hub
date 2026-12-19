@@ -1,0 +1,48 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Projects\Professional\Projects\Apps\api-analytics-hub\analytics-engineering\dbt\.venv\Scripts\python.exe
+rootdir: C:\Projects\Professional\Projects\Apps\api-analytics-hub
+plugins: anyio-4.16.0, platformdirs-4.14.9
+collecting ... collected 40 items
+
+analytics-engineering/logistics/test_logistics.py::test_valid_delivery_is_stored_and_projected PASSED [  2%]
+analytics-engineering/logistics/test_logistics.py::test_a_redelivered_event_is_a_duplicate_not_a_second_row PASSED [  5%]
+analytics-engineering/logistics/test_logistics.py::test_bad_signature_is_refused_and_writes_nothing PASSED [  7%]
+analytics-engineering/logistics/test_logistics.py::test_a_body_changed_after_signing_is_refused PASSED [ 10%]
+analytics-engineering/logistics/test_logistics.py::test_a_stale_timestamp_is_refused_even_with_a_valid_signature PASSED [ 12%]
+analytics-engineering/logistics/test_logistics.py::test_an_invalid_event_is_a_400_and_not_stored[event0] PASSED [ 15%]
+analytics-engineering/logistics/test_logistics.py::test_an_invalid_event_is_a_400_and_not_stored[event1] PASSED [ 17%]
+analytics-engineering/logistics/test_logistics.py::test_an_invalid_event_is_a_400_and_not_stored[event2] PASSED [ 20%]
+analytics-engineering/logistics/test_logistics.py::test_out_of_order_status_never_moves_a_shipment_backwards PASSED [ 22%]
+analytics-engineering/logistics/test_logistics.py::test_inventory_events_are_idempotent_by_movement_id PASSED [ 25%]
+analytics-engineering/logistics/test_logistics.py::test_the_sender_retries_a_5xx_with_the_same_delivery_id PASSED [ 27%]
+analytics-engineering/logistics/test_logistics.py::test_a_database_failure_is_a_500_and_leaves_no_half_written_event PASSED [ 30%]
+analytics-engineering/logistics/test_logistics.py::test_reconciliation_mart_finds_exactly_the_planted_variances PASSED [ 32%]
+analytics-engineering/logistics/test_logistics.py::test_reconciliation_mart_flags_rows_missing_on_either_side PASSED [ 35%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[0] PASSED [ 37%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[1] PASSED [ 40%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[2] PASSED [ 42%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[3] PASSED [ 45%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[4] PASSED [ 47%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[5] PASSED [ 50%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[6] PASSED [ 52%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[7] PASSED [ 55%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[8] PASSED [ 57%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[9] PASSED [ 60%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[10] PASSED [ 62%]
+analytics-engineering/logistics/test_logistics.py::test_after_any_history_the_warehouse_equals_the_source[11] PASSED [ 65%]
+analytics-engineering/logistics/test_logistics.py::test_a_second_run_with_nothing_new_loads_only_the_overlap_and_changes_nothing PASSED [ 67%]
+analytics-engineering/logistics/test_logistics.py::test_mutation_control_without_the_lookback_a_late_commit_is_lost PASSED [ 70%]
+analytics-engineering/logistics/test_logistics.py::test_a_failed_load_does_not_move_the_watermark_and_is_logged PASSED [ 72%]
+analytics-engineering/logistics/test_logistics.py::test_a_healthy_pipeline_posts_nothing PASSED [ 75%]
+analytics-engineering/logistics/test_logistics.py::test_breaking_the_pipeline_is_seen_as_an_alert PASSED [ 77%]
+analytics-engineering/logistics/test_logistics.py::test_warehouse_lag_alerts_when_the_watermark_trails_the_source PASSED [ 80%]
+analytics-engineering/logistics/test_logistics.py::test_the_same_alert_is_not_repeated_inside_the_cooldown_but_returns_after_it PASSED [ 82%]
+analytics-engineering/logistics/test_logistics.py::test_an_alert_that_could_not_be_posted_is_retried_next_run PASSED [ 85%]
+analytics-engineering/logistics/test_logistics.py::test_alert_keys_are_per_tenant_so_one_tenants_alert_does_not_hide_another PASSED [ 87%]
+analytics-engineering/logistics/test_logistics.py::test_batch_loads_valid_dedupes_and_dead_letters_the_rest PASSED [ 90%]
+analytics-engineering/logistics/test_logistics.py::test_a_sink_failure_acks_nothing_and_a_replay_does_not_duplicate PASSED [ 92%]
+analytics-engineering/logistics/test_logistics.py::test_specs_cover_every_column_the_sinks_load PASSED [ 95%]
+analytics-engineering/logistics/test_stream_emulator.py::test_stream_loads_unique_events_dead_letters_bad_ones_and_leaves_nothing_behind PASSED [ 97%]
+analytics-engineering/logistics/test_stream_emulator.py::test_a_sink_failure_leaves_the_messages_to_be_redelivered_then_loaded PASSED [100%]
+
+============================= 40 passed in 38.91s =============================

@@ -128,10 +128,15 @@ Three Dagster assets in a line, `raw_tables`, `dbt_marts` and `reconciliation`, 
 
 A model with two explores (`orders`, `ad_spend`) and four views over the marts, in LookML: dimensions, time dimension groups, joins with relationships, and measures that turn cents into dollars (net revenue, gross, refunds, new customers, ROAS, click through rate). Looker is not installed here (it needs a licensed instance), so `test_lookml.py` stands in: it parses the files with the `lkml` library, resolves every `${}` reference and join field, looks each column up in the warehouse, turns every dimension and measure into SQL and runs it on Postgres, and checks that the net revenue measure equals a hand written sum over `fct_orders` and that new customers equals a direct distinct count. 8 tests pass ([run](test-runs/2026-12-19-lookml-checks.txt)); four breakages made by hand (a renamed column, a misspelled join field, a removed primary key, the net revenue measure pointed at gross) each failed at least one test, 4 of 4 caught. This shows the files parse and compute the right figures on Postgres, and it does not show them rendering in Looker.
 
+## 12. Logistics slice (`analytics-engineering/logistics`)
+
+Shipments, inventory movements and a WMS count snapshot (invented, seeded), with a reconciliation mart that compares the ledger's on hand quantity with the WMS count and finds exactly the six variances planted in it. Around it: a signed 3PL webhook receiver (HMAC over timestamp and body, stale and forged deliveries refused, dedupe by delivery id, raw event and projection in one transaction), an incremental Postgres to BigQuery load (watermark plus lookback overlap, watermark moved only after the sink accepted the batch), a Pub/Sub micro-batch consumer (acknowledge after load, dead letter with a reason) and a pipeline monitor that posts freshness, volume, failed run and load lag alerts once per cooldown. The BigQuery part ran on the free sandbox: 400,000 events in a flat table and in one partitioned by day and clustered by tenant and event type, the same query reading 10.6 MB against 0.82 MB, a query with no partition filter refused and a byte cap that stops a runaway query ([partitioning run](test-runs/2026-12-19-bigquery-partitioning.txt), [end to end run](test-runs/2026-12-19-logistics-end-to-end.txt)). The 3PL sender, Pub/Sub (emulator) and Slack are stand-ins, the source Postgres is a local container standing in for AlloyDB, and the sandbox refuses DML so the BigQuery upsert is a rewrite, not a MERGE. 40 tests, and 11 guards broken one at a time each turned the suite red. [Details and limits](../analytics-engineering/logistics/README.md).
+
 ## Tests and CI
 
 | Suite | Count | Needs |
 |---|---|---|
+| `logistics/test_logistics.py` and `test_stream_emulator.py` | 38 and 2 | local Postgres, and the Pub/Sub emulator for the 2 |
 | `orchestration/test_pipeline.py` | 6 | warehouse and the dbt virtualenv |
 | `looker/lookml/test_lookml.py` | 8 | warehouse with the marts built |
 | dbt build, Postgres and BigQuery | 66 tests each | warehouse |

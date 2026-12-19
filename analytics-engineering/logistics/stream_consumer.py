@@ -1,8 +1,8 @@
 """Pub/Sub to warehouse micro-batch consumer.
 
 It pulls messages until a batch holds `max_batch` of them or `max_age` seconds have passed, validates each one, merges the valid ones into the warehouse
-in ONE load job plus MERGE, and acknowledges the batch only AFTER the merge succeeded. So:
-  - a sink failure leaves the messages unacknowledged and Pub/Sub redelivers them (nothing is lost, the MERGE keeps the redelivery from duplicating rows);
+in ONE load job plus a keep-newest-per-key upsert, and acknowledges the batch only AFTER the upsert succeeded. So:
+  - a sink failure leaves the messages unacknowledged and Pub/Sub redelivers them (nothing is lost, the upsert keeps the redelivery from duplicating rows);
   - a duplicate message (same event_id, which Pub/Sub's at least once delivery produces) collapses to one row;
   - a message that is not a valid event is published to a dead letter topic with the reason and then acknowledged, so one bad message cannot block the stream.
 The tests run it against the Pub/Sub EMULATOR (Docker image thekevjames/gcloud-pubsub-emulator, PUBSUB_EMULATOR_HOST), not the real service.

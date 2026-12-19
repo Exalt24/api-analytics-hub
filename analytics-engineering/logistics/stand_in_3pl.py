@@ -18,6 +18,7 @@ class StandIn3PL:
     def __init__(self, url: str, secret: str, retries: int = 3, backoff: float = 0.05):
         self.url, self.secret, self.retries, self.backoff = url, secret, retries, backoff
         self.log: list[tuple[str, int]] = []  # (delivery_id, http status) for every attempt
+        self.last_body = ""
 
     def post_raw(self, delivery_id: str, body: bytes, timestamp: str | None = None, signature: str | None = None) -> int:
         ts = timestamp or str(int(time.time()))
@@ -26,9 +27,9 @@ class StandIn3PL:
             "X-Signature": signature if signature is not None else sign(self.secret, ts, body)})
         try:
             with urllib.request.urlopen(req, timeout=5) as r:
-                code = r.status
+                code, self.last_body = r.status, r.read().decode()
         except urllib.error.HTTPError as e:
-            code = e.code
+            code, self.last_body = e.code, e.read().decode()
         except (urllib.error.URLError, TimeoutError):
             code = 0
         self.log.append((delivery_id, code))

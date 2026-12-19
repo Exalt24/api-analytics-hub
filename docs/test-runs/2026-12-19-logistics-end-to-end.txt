@@ -1,0 +1,10 @@
+1 source      shipments=400 movements=893 wms_rows=120; reconciliation mart: [('match', 114), ('variance', 6)]
+2 webhooks    http codes: {200: 60, 401: 3}; raw events landed=50 (50 unique deliveries, 10 redeliveries, 3 forged)
+3 pg to bq    first load rows={'shipments': 400, 'inventory_movements': 893}; postgres={'shipments': 400, 'inventory_movements': 893}; bigquery={'shipments': 400, 'inventory_movements': 893}; match=True
+3 pg to bq    second run re-read the overlap rows={'shipments': 55, 'inventory_movements': 2}; bigquery counts={'shipments': 400, 'inventory_movements': 893} (unchanged); the updated row reads 'returned' in BigQuery
+4 stream      messages handled=334 in 4 micro-batches; bigquery stream_events rows=300 (300 unique, 30 duplicates collapsed); dead letters=4 reasons=["missing ['event_id', 'tenant_id', 'event_type', 'event_ts']", 'not an object', 'not json', 'not json']
+5 monitor     healthy pipeline: alerts=[]
+5 monitor     broken pipeline: alerts=['fresh:acme', 'run:pg_to_bq:shipments']
+              slack> [pipeline health] No 3PL event for acme since 2026-12-19 05:52 UTC, limit 30 min.
+              slack> [pipeline health] pg_to_bq:shipments failed: RuntimeError: sink unavailable.
+5 monitor     second run inside the cooldown: alerts=[]

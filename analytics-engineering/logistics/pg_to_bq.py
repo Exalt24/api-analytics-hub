@@ -1,8 +1,8 @@
 """Incremental load from the operational Postgres to the warehouse: a watermark on (updated_at, key), a lookback overlap and an idempotent MERGE.
 
 Why this shape: the source is an operational database, so a full copy every run costs too much and a plain `updated_at > watermark` misses a row whose
-transaction committed after a later row did. The loader re-reads a short lookback window behind the watermark every run, and the sink's MERGE makes the
-overlap harmless. The watermark moves only AFTER the sink accepted the batch, so a failed load is retried from the same place, never skipped.
+transaction committed after a later row did. The loader re-reads a short lookback window behind the watermark every run, and the sink's keep-newest-per-key
+upsert makes the overlap harmless. The watermark moves only AFTER the sink accepted the batch, so a failed load is retried from the same place, never skipped.
 
 What it is not: change data capture. It does not read the write ahead log, so a row deleted at the source is not deleted in the warehouse, and a row
 updated without touching updated_at is invisible. The source in the tests is a local Postgres standing in for AlloyDB (same wire protocol and SQL).

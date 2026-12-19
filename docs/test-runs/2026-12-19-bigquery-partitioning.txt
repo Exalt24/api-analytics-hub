@@ -1,0 +1,75 @@
+{
+  "rows_loaded": 400000,
+  "query": "select event_type, count(*) as n from {t} where event_ts >= timestamp('{d0}') and event_ts < timestamp('{d1}') and tenant_id = '{tenant}' group by 1 order by 1",
+  "flat": {
+    "dry_run_bytes": 10598513,
+    "billed_bytes": 11534336,
+    "processed_bytes": 10598513,
+    "rows": [
+      [
+        "customs_hold",
+        121
+      ],
+      [
+        "delivered",
+        129
+      ],
+      [
+        "in_transit",
+        145
+      ],
+      [
+        "label_created",
+        142
+      ],
+      [
+        "out_for_delivery",
+        143
+      ],
+      [
+        "picked_up",
+        125
+      ]
+    ],
+    "usd_estimate": 6.557e-05
+  },
+  "partitioned_clustered": {
+    "dry_run_bytes": 824800,
+    "billed_bytes": 10485760,
+    "processed_bytes": 824800,
+    "rows": [
+      [
+        "customs_hold",
+        121
+      ],
+      [
+        "delivered",
+        129
+      ],
+      [
+        "in_transit",
+        145
+      ],
+      [
+        "label_created",
+        142
+      ],
+      [
+        "out_for_delivery",
+        143
+      ],
+      [
+        "picked_up",
+        125
+      ]
+    ],
+    "usd_estimate": 5.96e-05
+  },
+  "same_answer": true,
+  "dry_run_ratio": 12.8,
+  "billed_ratio": 1.1,
+  "no_filter_refused": true,
+  "no_filter_error": "400 Cannot query over table 'analytics-hub-aeng-5921.logi_demo.events_pc' without a filter over column(s) 'event_ts' that can be used for partition elimination;",
+  "byte_cap_refused": true,
+  "byte_cap_error": "500 Query exceeded limit for bytes billed: 1000000. 11534336 or higher required.; reason: bytesBilledLimitExceeded, message: Query exceeded limit for bytes bill"
+}

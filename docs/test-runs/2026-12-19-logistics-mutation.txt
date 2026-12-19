@@ -1,0 +1,12 @@
+KILLED  signature check removed
+KILLED  stale timestamp check removed
+KILLED  shipment status may move backwards
+KILLED  redelivery overwrites instead of being detected
+KILLED  duplicate is projected a second time
+KILLED  rows never reach the sink
+KILLED  cooldown removed
+KILLED  a failed post is recorded as sent
+KILLED  freshness check removed
+KILLED  valid events are acked without being loaded
+KILLED  variances reported as matches
+11 of 11 breakages turned the suite red

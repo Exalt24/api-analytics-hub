@@ -1,4 +1,4 @@
-"""Warehouse sinks for the logistics loaders: a BigQuery sink (load job into a staging table, then MERGE) and an in memory sink for tests.
+"""Warehouse sinks for the logistics loaders: a BigQuery sink (load job into a staging table, then a keep-newest-per-key rewrite) and an in memory sink.
 
 A sink has one job: `merge(table, rows)` upserts rows by the table's key and keeps the row with the newer `ts_field`, so loading the same rows twice,
 or a batch that overlaps the last one, changes nothing. That is what lets the loaders replay safely after a failure.
@@ -109,11 +109,16 @@ class BigQuerySink:
         try:
             cfg = bq.LoadJobConfig(schema=stg_table.schema, source_format=bq.SourceFormat.NEWLINE_DELIMITED_JSON, write_disposition="WRITE_TRUNCATE")
             self.client.load_table_from_json([_jsonable(r) for r in rows], stg_table, job_config=cfg).result()
-            cols = [c for c, _ in spec.columns]
-            sets = ", ".join(f"T.{c} = S.{c}" for c in cols)
-            sql = (f"MERGE {self.fq(spec.name)} T USING {self.fq(stg)} S ON T.{spec.key} = S.{spec.key} "
-                   f"WHEN MATCHED AND S.{spec.ts_field} >= T.{spec.ts_field} THEN UPDATE SET {sets} WHEN NOT MATCHED THEN INSERT ROW")
-            self.client.query(sql).result()
+            # The free sandbox refuses DML ("DML queries are not allowed in the free tier"), so MERGE is not available here. The upsert is a query that
+            # keeps the newest row per key from the target plus the staged batch and writes the result back over the target (WRITE_TRUNCATE, same partitioning
+            # and clustering). It rewrites the whole table on every batch: fine for a sandbox demo, and with billing on a MERGE is the cheaper choice.
+            cols = ", ".join(c for c, _ in spec.columns)
+            sql = (f"SELECT * EXCEPT(_rn, _src) FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY {spec.key} ORDER BY {spec.ts_field} DESC, _src DESC) AS _rn FROM "
+                   f"(SELECT {cols}, 0 AS _src FROM {self.fq(spec.name)} UNION ALL SELECT {cols}, 1 AS _src FROM {self.fq(stg)})) WHERE _rn = 1")
+            cfg = bq.QueryJobConfig(destination=f"{self.project}.{self.dataset}.{spec.name}", write_disposition="WRITE_TRUNCATE",
+                                    time_partitioning=bq.TimePartitioning(type_=bq.TimePartitioningType.DAY, field=spec.ts_field),
+                                    clustering_fields=spec.cluster or None)
+            self.client.query(sql, job_config=cfg).result()
         finally:
             self.client.delete_table(stg_table, not_found_ok=True)
         return len(rows)
