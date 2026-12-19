@@ -71,6 +71,18 @@ These three are in the `.pbip` text project (the `.pbix` above is the two page b
 
 What was not checked: the right click drill through itself was not clicked through (Desktop opened the page file and listed all four pages, with the phone layout marker on the first), and nobody was added to a role in the service.
 
+## A paginated report
+
+![Page one of the statement: six months at a glance, then the first month's page](powerbi/monthly-statement-summary.png)
+
+`powerbi/paginated/MonthlyStatement.rdlc` is a paginated report over the same four CSV files, the kind built for print and PDF: a letter page with a title header and a footer carrying "Page 2 of 7", a summary table of the six months with a grand total row, then a table of every day grouped by month with a page break between months, a column header row that repeats at the top of each page, a banner and a total row for each month and a ROAS column worked out in the report from the money columns. The PDF has a bookmark for each month. [docs/powerbi/monthly-statement.pdf](powerbi/monthly-statement.pdf) is the output (7 pages).
+
+![One month's page: the repeating header, a month banner, one row per day and the month total](powerbi/monthly-statement-month.png)
+
+It is an `.rdlc` file (the report definition language Power BI Report Builder writes, with the data supplied by code instead of a connection string). `powerbi/paginated/Render.cs` reads the CSV files, fills the report's two datasets and renders it with the Report Viewer engine (NuGet `ReportViewerCore.NETCore`, .NET 8). `python powerbi/paginated/check_paginated.py` renders it and reads the PDF back: 34 of 34 comparisons match figures worked out from the CSV files (each month's total row, each summary row, the grand totals, the page numbers, the repeated header, the bookmarks); against a copy of the data with one dollar added to one day in August it fails three, so it can fail. `tests/test_paginated_report.py` checks the definition without .NET and runs the render when the SDK is there.
+
+What was not done: the file was not opened in Power BI Report Builder and not published to a workspace (a paginated report in the Power BI service needs a Premium or Fabric capacity and a work or school account), and it has no drill through to another report, which needs a report server to resolve the link.
+
 ## Limits
 
-Built against sample figures loaded through the hub's own tables. The source is four CSV files written from Postgres, and the report runs in Desktop. Publishing to the Power BI service, adding people to the roles there and scheduling a refresh are separate steps (Fabric needs a work or school account), and the model would not change for them. There is no paginated report.
+Built against sample figures loaded through the hub's own tables. The source is four CSV files written from Postgres, and the report runs in Desktop. Publishing to the Power BI service, adding people to the roles there and scheduling a refresh are separate steps (Fabric needs a work or school account), and the model would not change for them. The paginated report is rendered by the Report Viewer engine, not by the service.

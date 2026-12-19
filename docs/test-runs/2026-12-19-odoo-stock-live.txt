@@ -1,0 +1,29 @@
+Odoo Inventory read through the JSON-2 API against a real Odoo server, 2026-12-19
+server: Odoo Server 19.0-20261215 (Docker image odoo:19.0, Community, demo data off, modules sale_management and stock) with postgres:17; database proof; run on a throwaway local container
+command: ODOO_BASE_URL=http://127.0.0.1:18069 ODOO_DATABASE=proof ODOO_API_KEY=<a key made in odoo shell> python scripts/odoo_stock_check.py
+
+warehouses: My Company (WH), Stock proof second warehouse (W2)
+OK   | two warehouses, each with its own stock location
+OK   | quant Stock proof widget in MAIN is 40
+OK   | quant Stock proof widget in W2 is 15
+OK   | quant Stock proof gadget in MAIN is 7
+OK   | quant Stock proof gadget in W2 is 0
+OK   | quant Stock proof sprocket in MAIN is 0
+OK   | quant Stock proof sprocket in W2 is 120
+OK   | qty_available per warehouse MAIN agrees with the plan
+OK   | qty_available per warehouse W2 agrees with the plan
+OK   | moves into MAIN for Stock proof widget net to 40
+OK   | moves into W2 for Stock proof widget net to 15
+OK   | moves into MAIN for Stock proof gadget net to 7
+OK   | moves into W2 for Stock proof sprocket net to 120
+OK   | a wrong key is HTTP 401
+odoo stock check: PASS
+
+Can it fail: after the run, one quantity was changed through the API (the widget in the second warehouse from 15 to 14, an inventory adjustment), and the script was run again with --no-seed so it only reads:
+FAIL | quant Stock proof widget in W2 is 15  [read 14.0]
+FAIL | qty_available per warehouse W2 agrees with the plan  [{'Stock proof gadget': 0.0, 'Stock proof sprocket': 120.0, 'Stock proof widget': 14.0}]
+FAIL | moves into W2 for Stock proof widget net to 15  [read 14.0]
+odoo stock check: FAIL (3)
+A normal run then counted the stock back to 15 and passed again.
+
+What the runs found: the first version of the moves check summed only moves into a location, so a second run (which counts the stock again, and Odoo books each correction as another move) read 16 against a plan of 15. The check now adds moves into a location and subtracts moves out of it.

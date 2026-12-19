@@ -41,6 +41,10 @@ UNVERIFIED: that the day of `PurchaseDate` is its UTC day (the page says only "T
 - Odoo 19 has no `done` state on a sales order: a locked order stays in `sale`. The connector still asks for both so an older server works;
 - a confirmation stamps `date_order` with the time it happens. `amount_total` is a JSON number, `currency_id` is `[1, "USD"]` and `date_order` is `YYYY-MM-DD HH:MM:SS` in UTC.
 
+## Odoo Inventory (warehouses and stock)
+
+`scripts/odoo_stock_check.py` reads the warehouse side of Odoo through the same JSON-2 API, on a real Odoo 19 Community server with the Inventory app installed (`-i sale_management,stock`). It is a script, not a connector in the hub's sync: nothing it reads is stored in the hub's tables. It writes its own data (a second warehouse, three storable products, a counted quantity for each product in each warehouse, applied as an inventory adjustment with `stock.quant` `action_apply_inventory`) and reads the stock back three ways that must agree with the plan: the quants (`stock.quant` rows per product and location), `qty_available` on the product asked once per warehouse with `context.warehouse_id`, and the done stock moves into and out of each warehouse's stock location. A wrong key is checked to be HTTP 401, not empty stock. 14 checks pass; after one quantity was edited by hand through the API, a read only run fails three ([the record](test-runs/2026-12-19-odoo-stock-live.txt)). Built from Odoo's saved API page and the models' own field names read from the server; the Inventory models' fields were not saved from the documentation, so that part is read from the live server rather than quoted. Run it yourself with the same Docker steps below, adding `stock` to the `-i` list.
+
 ## What the stand-ins invent
 
 Everything not quoted above: the text of error messages, the request ids, the shape of a `NextToken` (`tok:<offset>`), the token's name (`Atza|stand-in-n`), the order in which Amazon returns orders (by purchase date then id) and that the Amazon stand-in requires `MarketplaceIds` and `CreatedAfter` on every page.
