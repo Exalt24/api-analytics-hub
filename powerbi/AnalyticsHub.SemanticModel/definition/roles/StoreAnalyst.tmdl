@@ -1,0 +1,4 @@
+role StoreAnalyst
+	modelPermission: read
+
+	tablePermission Connection = [Platform] = "shopify"

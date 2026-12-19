@@ -1,0 +1,4 @@
+role MarketingAnalyst
+	modelPermission: read
+
+	tablePermission Connection = [Platform] IN { "meta", "ga4" }

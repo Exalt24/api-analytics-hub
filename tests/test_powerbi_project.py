@@ -178,12 +178,54 @@ def test_every_field_a_visual_uses_exists_in_the_model():
     assert used > 30
 
 
-def test_the_report_has_two_pages_and_the_pages_file_lists_them_in_order():
+def test_the_report_has_four_pages_and_the_pages_file_lists_them_in_order():
     pages = json.loads((REPORT / "pages" / "pages.json").read_text(encoding="utf-8"))
-    assert pages["pageOrder"] == ["sales", "checks"]
-    for name, title in (("sales", "Sales and ads"), ("checks", "Data checks")):
+    assert pages["pageOrder"] == ["sales", "sources", "detail", "checks"]
+    for name, title in (("sales", "Sales and ads"), ("sources", "Sources"), ("detail", "Source detail"), ("checks", "Data checks")):
         assert json.loads((REPORT / "pages" / name / "page.json").read_text(encoding="utf-8"))["displayName"] == title
-    assert len(list(visuals())) == 18
+    assert len(list(visuals())) == 28
+
+
+def test_the_detail_page_is_a_drill_through_page_on_the_connection_name_and_the_sources_page_offers_that_field():
+    page = json.loads((REPORT / "pages" / "detail" / "page.json").read_text(encoding="utf-8"))
+    binding = page["pageBinding"]
+    assert binding["type"] == "Drillthrough"
+    flt = {f["name"]: f for f in page["filterConfig"]["filters"]}
+    for param in binding["parameters"]:
+        field = param["fieldExpr"]["Column"]
+        assert param["boundFilter"] in flt
+        assert flt[param["boundFilter"]]["field"]["Column"] == field
+        assert field["Property"] in columns_of(field["Expression"]["SourceRef"]["Entity"])
+    on_sources = {(e, p) for path, doc in visuals() if path.parent.parent.parent.name == "sources" for k, e, p in fields(doc)}
+    assert ("Connection", "DisplayName") in on_sources
+
+
+def test_the_sales_page_has_a_mobile_layout_that_fits_a_phone_column_and_names_real_visuals():
+    mobiles = sorted((REPORT / "pages" / "sales" / "visuals").glob("*/mobile.json"))
+    assert len(mobiles) == 7
+    for path in mobiles:
+        assert (path.parent / "visual.json").exists()
+        pos = json.loads(path.read_text(encoding="utf-8"))["position"]
+        assert pos["x"] >= 0 and pos["x"] + pos["width"] <= 320, path.parent.name
+
+
+def test_the_two_security_roles_filter_connection_by_platform_values_the_csv_has():
+    model = (MODEL / "model.tmdl").read_text(encoding="utf-8")
+    listed = set(re.findall(r"^ref role (\w+)", model, re.M))
+    files = {p.stem for p in (MODEL / "roles").glob("*.tmdl")}
+    assert listed == files == {"StoreAnalyst", "MarketingAnalyst"}
+    platforms = {r["platform"] for r in read_csv("dim_connection.csv")}
+    seen = set()
+    for name in files:
+        text = (MODEL / "roles" / f"{name}.tmdl").read_text(encoding="utf-8")
+        assert "modelPermission: read" in text
+        used = set(re.findall(r'"(\w+)"', text))
+        assert used <= platforms, (name, used - platforms)
+        seen |= used
+    assert seen == platforms, "every source is visible to one role, and no role sees another role's sources"
+    store = set(re.findall(r'"(\w+)"', (MODEL / "roles" / "StoreAnalyst.tmdl").read_text(encoding="utf-8")))
+    marketing = set(re.findall(r'"(\w+)"', (MODEL / "roles" / "MarketingAnalyst.tmdl").read_text(encoding="utf-8")))
+    assert not store & marketing
 
 
 def test_no_visual_sits_off_the_page():

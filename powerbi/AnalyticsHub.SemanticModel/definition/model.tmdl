@@ -10,5 +10,8 @@ ref table Metric
 ref table Connection
 ref table SyncRun
 
+ref role StoreAnalyst
+ref role MarketingAnalyst
+
 ref expression DataFolder
 ref expression GetFile

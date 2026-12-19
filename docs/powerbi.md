@@ -56,6 +56,21 @@ The same check against a copy of the data with one dollar added to one day fails
 
 What the first Desktop runs found, now fixed: the Source health total row said zero days without data beside a row that said two (a row context does not filter a table by itself, so the measure now loops over the sources and uses `CALCULATE`), the month on month figure on the total row compared the whole range with one month (it is now blank outside a month), and three cards showed blank where zero was the answer.
 
+## Row level security, drill through and a phone layout
+
+These three are in the `.pbip` text project (the `.pbix` above is the two page build and does not hold them).
+
+| Part | Where | What it does |
+|---|---|---|
+| Roles | `AnalyticsHub.SemanticModel/definition/roles/` | `StoreAnalyst` sees the `shopify` connection only. `MarketingAnalyst` sees `meta` and `ga4`. The filter is on `Connection[Platform]` and reaches every fact row through the relationship, so a member of one role gets blank for the other role's measures. |
+| Sources page | `pages/sources` | One row per source with net sales, orders, ad spend, sessions and days without data. |
+| Source detail page | `pages/detail` | A drill through page on `Connection[DisplayName]`: right click a source on the Sources page, Drill through, Source detail. Five cards, a daily line and a month table for that one source. |
+| Phone layout | `pages/sales/visuals/*/mobile.json` | The five cards, the daily line and the month table on a 320 wide single column. |
+
+`python powerbi/check_project.py` opens a temporary copy of the `.pbip` in Desktop with the data folder pointed at the local CSV files, refreshes it, and runs 17 checks against figures worked out from the CSV files: all five tables fill, the totals with no role, and the same measures with the connection opened as `StoreAnalyst` (one source, net sales and orders equal the totals, ad spend and sessions blank) and as `MarketingAnalyst` (two sources, ad spend equals the total, net sales and orders blank). Run on 19 December 2026, Power BI Desktop 2.160: 17 of 17 pass. A role is tested with `Roles=<name>` on the connection to the model's own Analysis Services port (`run_dax.ps1 -Roles`), which applies the same filter the service applies to a member of the role. `tests/test_powerbi_project.py` checks the role files, the drill through binding and the phone positions without Desktop, and a misspelled platform in a role file turns it red.
+
+What was not checked: the right click drill through itself was not clicked through (Desktop opened the page file and listed all four pages, with the phone layout marker on the first), and nobody was added to a role in the service.
+
 ## Limits
 
-Built against sample figures loaded through the hub's own tables. The source is four CSV files written from Postgres, and the report runs in Desktop. Publishing to the Power BI service is a separate step (Fabric needs a work or school account), and the model would not change for it.
+Built against sample figures loaded through the hub's own tables. The source is four CSV files written from Postgres, and the report runs in Desktop. Publishing to the Power BI service, adding people to the roles there and scheduling a refresh are separate steps (Fabric needs a work or school account), and the model would not change for them. There is no paginated report.
