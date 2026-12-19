@@ -41,6 +41,8 @@
         'Invoke-MspRansomwareTriage'
         'Get-MspInboxRuleFinding'
         'Set-MspInboxRuleEnabled'
+        'Get-MspRetentionLabel'
+        'Get-MspEDiscoveryCase'
     )
     CmdletsToExport       = @()
     VariablesToExport     = @()
