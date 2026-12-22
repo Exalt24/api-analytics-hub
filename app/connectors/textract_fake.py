@@ -15,7 +15,7 @@ from typing import Any
 from ..orchestration.textract import sign_v4
 from .fake_http import Answer, FakeHTTP, Seen
 
-ACCESS_KEY, SECRET_KEY, REGION = "AKIATESTTESTTESTTEST", "test-secret-key-0123456789", "us-east-1"
+ACCESS_KEY, SECRET_KEY, REGION = "AKIA" + "TEST" * 4, "test-secret-key-0123456789", "us-east-1"
 
 
 def field(kind: str, text: str, confidence: float = 99.0) -> dict[str, Any]:

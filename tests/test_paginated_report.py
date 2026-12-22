@@ -1,4 +1,4 @@
-"""The paginated statement under powerbi/paginated/: the report definition is checked as XML without .NET; the render runs when the .NET 8 SDK is there."""
+"""The paginated statement under powerbi/paginated/: the report definition is checked as XML without .NET; the render runs on Windows with the .NET 8 SDK."""
 from __future__ import annotations
 
 import shutil
@@ -60,7 +60,7 @@ def test_expected_figures_come_from_the_csv_files():
     assert sum(m["orders"] for m in want.values()) == 6911
 
 
-@pytest.mark.skipif(shutil.which("dotnet") is None, reason="needs the .NET 8 SDK")
+@pytest.mark.skipif(sys.platform != "win32" or shutil.which("dotnet") is None, reason="the Report Viewer PDF renderer needs Windows and the .NET 8 SDK")
 def test_the_rendered_pdf_matches_the_csv_files_and_changed_data_fails(tmp_path):
     pdf = tmp_path / "statement.pdf"
     want = check_paginated.expected(check_paginated.DATA)
