@@ -1,0 +1,201 @@
+URL: https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_157909186990.html
+STATUS: 200
+
+Skip to Content
+Skip to Search
+Home
+Help Center
+NSOLH
+Cloud/
+Cloud Applications/
+NetSuite
+NetSuite Applications Suite
+What's New
+NetSuite Next
+Account Administration
+Artificial Intelligence in NetSuite
+Performance
+Globalization
+NetSuite Basics
+SuiteAnalytics
+Country-Specific Features
+Employee Management
+Marketing, Sales Force Automation, and Partners
+Projects
+Order Management
+Field Service Management
+Accounting
+SCM (Supply Chain Management)
+Support Management
+Commerce
+Connectors
+NetSuite Enterprise Performance Management
+SuiteCloud Platform
+SuiteCloud Platform Introduction
+SuiteCloud Supported Records
+SuiteCloud Customization Tutorials
+Records Catalog
+Customization
+AI Agent Plug-ins and SuiteCloud Agent Skills
+Template Customization
+SuiteFlow (Workflow)
+SuiteScript
+SuiteCloud SDK
+SuiteCloud Development Framework
+Copy to Account
+SuiteCloud Developer Assistant
+SuiteApp Control Center
+SuiteApp Marketplace
+SuiteBundler
+SuiteTalk Web Services
+SuiteTalk SOAP Web Services Platform Guide
+SuiteTalk SOAP Web Services Records Guide
+SOAP Web Services To Rest Web Services Upgrade Guide
+SuiteTalk REST Web Services API Guide
+Overview of SuiteTalk REST Web Services
+Prerequisites and Setup for REST Web Services
+REST Web Services Request Processing
+REST Web Services Operations
+Using Postman with REST Web Services
+Working with Resource Metadata
+Working with Records
+Working with Sublists
+Working with Subrecords
+Record Filtering and Query
+Listing All Record Instances
+Record Collection Filtering
+Using Saved Search in REST Web Services
+Executing SuiteQL Queries Through REST Web Services
+Working with SuiteAnalytics Datasets in REST Web Services
+Collection Paging
+Error Handling and Logging in REST Web Services
+SuiteTalk REST Web Services Records Guide
+NetSuite AI Connector Service
+Custom Plug-ins
+Core Plug-ins
+NetSuite for Mobile
+NetSuite CPQ
+Non-Profit Management
+SuiteApps
+NetSuite for Outlook
+Videos
+Additional Resources
+Executing SuiteQL Queries Through REST Web Services
+
+SuiteQL is a query language based on the SQL database query language. SuiteQL provides advanced dynamic query capabilities that can be used to access NetSuite records.
+
+For more information about SuiteQL in general, see SuiteQL.
+
+You can execute SuiteQL queries through REST web services by sending a POST request to the suiteql resource, and specifying the query in the request body after the body parameter q.
+
+In the request URL you can also specify the number of results you want to return in a single page and the page offset. For information about paging and offset values, see Collection Paging.
+
+You can use the Records Catalog to get information about all record types and fields that are available through the analytics data source. The browser includes a page for each record type with all available fields and joined record types, if applicable. For each field, you can also find whether that field is available for use in SuiteAnalytics Workbook, SuiteScript, SuiteTalk REST web services, and SuiteAnalytics Connect. For more information, see Records Catalog Overview.
+
+Using SuiteQL queries, you can return a maximum of 100,000 results. If you expect your queries to return more than 100,000 results, you can use SuiteAnalytics Connect with the NetSuite2.com data source. For more information about how to use SuiteAnalytics Connect, see Getting Started with SuiteAnalytics Connect.
+
+For more information, see query.runSuiteQLPaged(options).
+
+The following example shows a SuiteQL query executed through REST web services. Note that Prefer: transient is a required header parameter.
+
+COPY
+          
+  POST https://demo123.suitetalk.api.netsuite.com/services/rest/query/v1/suiteql?limit=10&offset=10
+  Prefer: transient
+  {
+    "q": "SELECT email, COUNT(*) as count FROM transaction GROUP BY email"
+  } 
+
+
+        
+
+The following is a shortened response.
+
+COPY
+          
+{
+  "links": ...,
+  "count": 3,
+  "offset": 10,
+  "totalResults": 53,
+  "items": [
+    {
+       "links": [],
+       "email": "test@netsuite.com",
+       "count": "143"
+    },
+    {
+       "links": [],
+       "email": "test2@netsuite.com",
+       "count": "144"
+    },
+    {
+       "links": [],
+       "email": "test3@netsuite.com",
+       "count": "145"
+    }
+  ],
+  ...
+} 
+
+
+        
+
+In SuiteQL queries, you can also use advanced SQL functions, for example joins and concatenations. The following example shows a request where the first and last names from employee records are concatenated as full name.
+
+COPY
+          
+{
+      "q": "SELECT CONCAT(firstname,lastname) as fullname FROM employee"
+} 
+
+
+        
+Using Bound Parameters in SuiteQL Search
+
+You can also use anonymous bound parameters when performing SuiteQL search operations through REST web services.
+
+A bound parameter is a placeholder in a SuiteQL query whose real value is supplied separately at execution time. Using bound parameters, you can submit queries containing user input in a secure way.
+
+REST web services support using one or multiple bound parameters in a request.
+
+The following example shows a SuiteQL query in REST that uses one bound parameter.
+
+COPY
+            
+POST {{REST_SERVICES}}/query/v1/suiteql
+
+Prefer: transient
+
+{
+    "q": "SELECT * FROM item WHERE id BETWEEN ? AND ?",
+    "params": [ "-7", "0"]
+} 
+
+
+          
+
+When working with SuiteQL, consider the limitation listed at SuiteQL Limitations and Exceptions.
+
+Related Topics
+Record Filtering and Query
+Listing All Record Instances
+Record Collection Filtering
+Using Saved Search in REST Web Services
+Working with SuiteAnalytics Datasets in REST Web Services
+Collection Paging
+
+General Notices
+
+Previous Page
+Next Page
+On This Page
+Using Bound Parameters in SuiteQL Search
+Related Topics
+© Oracle
+About Oracle
+Contact Us
+Products & Services
+Terms of Use & Privacy
+Cookie Preferences
+Ad Choices

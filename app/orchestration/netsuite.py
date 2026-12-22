@@ -3,7 +3,7 @@
 Written from Oracle's NetSuite help (Executing SuiteQL Queries Through REST Web Services) and tested only against the stand-in in app/connectors/fsm_erp_fake.py.
   * `POST https://<account>.suitetalk.api.netsuite.com/services/rest/query/v1/suiteql?limit=&offset=` with the body `{"q": "..."}`.
   * The header `Prefer: transient` is required. The token is an OAuth 2.0 bearer token; obtaining it is the caller's job.
-  * The answer holds `items`, `hasMore`, `offset`, `count` and `totalResults`; `limit` is at most 1000.
+  * The answer holds `items`, `hasMore`, `offset`, `count` and `totalResults`; `limit` is at most 1000 (this client's bound, from the collection paging rules); the page puts a ceiling of 100,000 results on one query.
   * In the host name an account id is written in lower case with a hyphen for the underscore (123456_SB1 is 123456-sb1).
 UNVERIFIED: the table and column names in the two queries are the standard transaction table's, not read from a live account.
 """

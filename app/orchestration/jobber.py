@@ -2,9 +2,10 @@
 
 Written from developer.getjobber.com (the queries, rate limit and versioning pages) and tested only against the stand-in in app/connectors/fsm_erp_fake.py.
   * Every call is a POST to https://api.getjobber.com/api/graphql with `Authorization: Bearer <token>` and the `X-JOBBER-GRAPHQL-VERSION` header.
-  * A list is a connection: `nodes` plus `pageInfo { hasNextPage endCursor }`, and the next page is asked for with `after`.
+  * A list is a connection: `nodes` plus `pageInfo { hasNextPage endCursor }`, and the next page is asked for with `after`. Every connection carries `first`, the nested one too, because the rate limit page says one without it is costed at 100 nodes.
+  * A wrong or expired token answers 401. A throttled query answers 200 with an error whose `extensions.code` is THROTTLED.
 UNVERIFIED (the field names are not all on the public pages; Jobber shows the full schema inside its developer tools, which need an app account): the job and invoice field names in the two
-queries below, and the shape of a throttled answer (read here as a GraphQL error whose `extensions.code` is THROTTLED).
+queries below. The pages read are saved in docs/vendor-contract/jobber/.
 """
 from __future__ import annotations
 
@@ -17,10 +18,10 @@ from . import http
 from .errors import ApiError, AuthError, RateLimitedError
 
 DEFAULT_URL = "https://api.getjobber.com/api/graphql"
-API_VERSION = "2025-01-20"
+API_VERSION = "2025-04-16"
 
 JOBS_QUERY = """query Jobs($after: String) { jobs(first: 50, after: $after) {
-  nodes { id jobNumber jobStatus completedAt total invoices { nodes { id } } }
+  nodes { id jobNumber jobStatus completedAt total invoices(first: 10) { nodes { id } } }
   pageInfo { hasNextPage endCursor } } }"""
 
 INVOICES_QUERY = """query Invoices($after: String) { invoices(first: 50, after: $after) {
