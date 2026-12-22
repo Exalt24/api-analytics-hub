@@ -95,6 +95,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[Gmail and session confirmation](docs/session-confirm.md).** A Gmail API client and a "Confirm your session" text and email flow with a Base44 JavaScript call example, written from the vendors' documentation and tested against stand-in servers, where a "yes" or "no" text marks the session and gets one automated reply.
 
 ---
+- **[Timed store promotion](app/orchestration/promo_campaign.py).** A Klaviyo segment, automated flow and email campaign with email performance read back, Shopify blog publishing with basic SEO fields, and a Notion project management calendar for the campaign, written from the vendors' reference pages and tested against stand-in servers. `python scripts/promo_demo.py` runs it, and `.replit` runs the same command on Replit.
 
 ## Testing
 
