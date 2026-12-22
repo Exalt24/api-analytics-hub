@@ -1,0 +1,146 @@
+URL: https://developers.auspost.com.au/apis/shipping-and-tracking/getting-started
+STATUS: 200
+
+ Developer Centre
+Log in
+APIs
+Docs
+Plugins & Resources
+API Explorer
+Shipping and Tracking
+Getting started
+Integration
+Integrating via an eCommerce Partner
+Direct integration
+Test bed environment
+Creating a production API key
+Workflows
+Product business rules
+Pricing
+Product features and options
+Returns and transfers
+StarTrack specifics
+International Commercial
+International Export Tools
+Dangerous Goods Declaration
+API resources
+Checking account details
+Addresses
+Calculating shipping rates
+Tracking an item
+Labels
+Shipment Features
+Generate Label Metadata
+FAQ
+Technical notes
+Strip whitespace
+Security considerations
+Field translation from legacy systems
+Rate limiting
+Backoff policy recommendations
+Reference
+Release notes
+Home APIs Shipping and Tracking Getting started
+Getting started
+
+Whatever your role, this page is designed to help you understand:
+
+What the Shipping & Tracking API can do
+Which type of integration is best for your business
+How each type of integration works and how long it takes
+How to add an account to an existing API key
+
+For more technical information, refer to the API documentation in the left-hand navigation.
+
+What do the Shipping and Tracking APIs do?
+
+This API integrates your systems with Australia Post and StarTrack, letting you:
+
+Lodge parcels
+Create an order, including all the shipments and items, and lodge the parcels with Australia Post or StarTrack
+Print labels
+Print our most up-to-date labels to improve your operational efficiency
+Validate postcodes and suburbs
+Make sure your suburbs and postcodes exist and match
+Get your contract details
+View all your current account information including products, contract expiry dates, and product features
+Get your contract pricing
+This API provides an indicative price at checkout so that you can choose the service that best suits your needs, and accurately predict costs
+Track your parcels
+Easily surface tracking information on your website for your staff or customers
+Estimate duties and taxes for International shipments
+What do I need to start?
+
+A few things:
+
+A contract
+This API is only available to contract customers, so you’ll need a parcel contract with Australia Post or Star Track.
+An account
+Make sure you have a MyPost account and use it to log in to the Developer Centre.
+An integration method
+Before you start, decide whether you’ll be building a solution in-house, or using an eCommerce Partner. If you’re not sure, check out our integration methods below, or if you’ve already chosen a method you can register now.
+
+Click here to log in or create a MyPost account.
+
+Integration
+Integrate using an eCommerce Partner
+
+An eCommerce Partner is a third-party company who you contract to integrate your system with Australia Post or StarTrack.
+
+Using an eCommerce Partner can work well for your business if you:
+
+want to do little-to-no IT development when integrating with our APIs, and
+don't need full control over how you interact with Australia Post in your own systems.
+What you’ll need
+Your Australia Post or StarTrack account number
+Your Australia Post MLID and/or your StarTrack Despatch ID
+An eCommerce Partner
+How to integrate using an eCommerce Partner
+Make sure you have a MyPost account and use it to log in to the Developer Centre.
+Register for a Shipping and Tracking API key.
+You’ll need to nominate an eCommerce Partner, and it usually takes around a day to receive the production key.
+Note: the person who requests the API key must be an official representative of the company (account holder), and already known to Australia Post.
+Provide the production key and any additional information we've given you to your chosen eCommerce Partner.
+
+Click here to log in or create a MyPost account.
+
+For more information and a full list of verified eCommerce Partners, see the Integrating via a eCommerce Partner page.
+
+Integrate with in-house developers (direct integration)
+
+If your business has developers in-house, you don’t need to use an eCommerce Partner – you can integrate directly.
+
+Integrating directly can work well for your business if you:
+
+are able to do your own IT development when integrating with and customising our APIs, and
+need full control over how you interact with Australia Post in your own systems.
+What you’ll need
+Your Australia Post or StarTrack account number
+Your Australia Post MLID and/or your StarTrack Despatch ID
+Contact details for your developers
+How to integrate with in-house developers (direct integration)
+
+Click here to log in or create a MyPost account.
+
+Log in or create a MyPost account.
+Register for access to our test bed environment. You’ll need your Australia Post or StarTrack account number and the contact details of your developer.
+We'll send you the URL and credentials you'll need to access the developer test bed. These credentials consist of your test bed API key, account number and password, and they generally take one day to receive.
+Note: The person who requests access must be an official representative of the company (account holder), and already known to Australia Post.
+Integrate with the developer test bed. For more information, refer to the documents in the left-hand navigation.
+When you’re ready to go-live, you can request access to our live production environment by submitting a request through the support form. Documents can’t be attached to this form, so tick 'I want to provide an attachment to my request' and we’ll send you an email asking for your completed Technical Validation Form, including your sample payloads and PDF assets (such as your labels).
+Our Lodgement Support team will validate your account and send you an invitation to generate a production API key. This usually takes around 5 business days.
+Once you've accessed the production environment, you'll be creating orders that will be submitted for payment. Test orders must not be generated within the production environment.
+Add a new account to your existing API credentials
+
+If you already have an integration with the Shipping and Tracking API, you can add additional accounts without calling or registering for a new key.
+
+How to add a new account to your existing API credentials
+Submit a request through the support request form. Please include your Australia Post and/or StarTrack account numbers and existing API key.
+Note: the person who requests the API key must be an official representative of the company (account holder), and already known to Australia Post.
+Was this helpful?
+
+We read your feedback and use it to help improve our service
+
+Tell us what you think
+
+Help & supportFAQsSitemapAbout usTerms & conditionsPrivacy policyv--CLIENTVERSION--

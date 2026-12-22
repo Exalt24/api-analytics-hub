@@ -1,0 +1,138 @@
+URL: https://developers.auspost.com.au/apis/pac/reference/postage-parcel-domestic-calculate
+STATUS: 200
+
+ Developer Centre
+Log in
+APIs
+Docs
+Plugins & Resources
+API Explorer
+Postage Assessment Calculator
+Getting started
+Tutorials
+Calculate domestic parcel postage cost
+Proof of postage and extra cover
+Calculate international parcel postage cost
+API Reference
+API Explorer
+Home APIs Postage Assessment Calculator Reference postage/parcel/domestic/calculate
+postage/parcel/domestic/calculate
+
+Returns the total postage cost for an international parcel based on speed of delivery selected, dimensions, weight and any included additional features such as proof of delivery and extra cover.
+
+Resource Information
+Rate Limited?
+No
+Requests per rate limit window
+-
+Authentication
+API key
+Response Formats
+json, xml
+HTTP Methods
+GET
+Resource family
+parcel
+Response object
+Postage
+API Version
+v1.0
+Resource URL
+
+https://digitalapi.auspost.com.au/postage/parcel/domestic/calculate
+
+Headers
+
+auth-key
+
+required
+
+Your PAC API Key (HTTP Header)
+Parameters
+
+from_postcode
+
+required
+
+The postcode the parcel will be sent from.
+to_postcode
+
+required
+
+The postcode the parcel will be sent to.
+length
+
+required
+
+The parcel length in CMs.
+width
+
+required
+
+The parcel width in CMs
+height
+
+required
+
+The parcel height in CMs
+weight
+
+required
+
+The parcel weight in KGs
+service_code
+
+required
+
+The chosen product / service code
+option_code
+
+optional
+
+The chosen option code for the product option
+suboption_code
+
+optional
+
+The chosen suboption code for the product suboption
+extra_cover
+
+optional
+
+The dollar amount of the extra cover required
+Example Request
+GET
+https://digitalapi.auspost.com.au/postage/parcel/international/calculate.{format}?country_code=NZ&weight=1.0&service_code=INTL_SERVICE_EPI
+JSON
+XML
+Raw
+{
+   "postage_result":{
+      "service":"Express Post International",
+      "total_cost":"45.00",
+      "costs":{
+         "cost":{
+            "cost":"45.00",
+            "item":"Express Post International"
+         }
+      }
+   }
+}
+Raw
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?> <postage_result>
+    <service>Express Post International</service>
+    <total_cost>45.00</total_cost>
+    <costs>
+        <cost>
+            <cost>45.00</cost>
+            <item>Express Post International</item>
+        </cost>
+    </costs>
+</postage_result>
+Related Links
+
+API Explorer
+Our handy API Explorer tool lets you run sample requests.
+
+
+Help & supportFAQsSitemapAbout usTerms & conditionsPrivacy policyv--CLIENTVERSION--

@@ -1,0 +1,688 @@
+URL: https://developers.auspost.com.au/apis/shipping-and-tracking/reference/track-items
+STATUS: 200
+
+ Developer Centre
+Log in
+APIs
+Docs
+Plugins & Resources
+API Explorer
+Shipping and Tracking
+Getting started
+Integration
+Integrating via an eCommerce Partner
+Direct integration
+Test bed environment
+Creating a production API key
+Workflows
+Product business rules
+Pricing
+Product features and options
+Returns and transfers
+StarTrack specifics
+International Commercial
+International Export Tools
+Dangerous Goods Declaration
+API resources
+Checking account details
+Addresses
+Calculating shipping rates
+Tracking an item
+Labels
+Shipment Features
+Generate Label Metadata
+FAQ
+Technical notes
+Strip whitespace
+Security considerations
+Field translation from legacy systems
+Rate limiting
+Backoff policy recommendations
+Reference
+Release notes
+Home APIs Shipping and Tracking Reference Track Items
+Track Items
+
+This service allows the client to track the progress of delivery by returning delivery events for one or more consignments or articles.
+
+We’re updating our Track Items API. View our communications here
+
+Resource information
+Rate Limited?
+Yes
+Requests per rate limit window
+10 per minute
+Authentication
+Secure API Key
+Response Formats
+json
+HTTP Methods
+GET
+Resource family
+Shipments
+Response object
+Shipments
+API Version
+v1.0
+Service capabilities
+
+This service allows the client to track the progress of delivery by returning delivery events for one or more consignments or articles.
+
+Please note that this service cannot provide tracking for both Australia Post and StarTrack in one request. Please provide tracking ids from either Australia Post articles or StarTrack consignments.
+
+Resource URL
+
+https://digitalapi.auspost.com.au/shipping/v1/track?tracking_ids={tracking_ids}
+
+Headers
+
+authentication
+
+required
+
+Your username and password as a HTTP Basic Auth hash. See REST and Authentication.
+account-number
+
+required
+
+A 10 digit number for an Australia Post charge account, or an 8 digit number for a StarTrack account. See REST and Authentication.
+Parameters
+
+tracking_ids
+
+required
+
+A comma separated list of Australia Post tracking numbers or a comma separated list of StarTrack consignment numbers.
+Example Request
+GET
+https://digitalapi.auspost.com.au/shipping/v1/track?tracking_ids=7XX1000,7XX1000634011427
+Example Response
+Example Response 1
+
+HTTP Response Code: 200
+
+JSON
+Raw
+{
+  "tracking_results": [
+    {
+      "tracking_id": "7XX1000",
+      "errors": [
+        {
+          "code": "ESB-10001",
+          "name": "Invalid tracking ID"
+        }
+      ]
+    },
+    {
+      "tracking_id": "7XX1000634011427",
+      "status": "Delivered",
+      "trackable_items": [
+        {
+          "article_id": "7XX1000634011427",
+          "product_type": "eParcel",
+          "events": [
+            {
+              "location": "ALEXANDRIA NSW",
+              "description": "Delivered",
+              "date": "2014-05-30T14:43:09+10:00"
+            },
+            {
+              "location": "ALEXANDRIA NSW",
+              "description": "With Australia Post for delivery today",
+              "date": "2014-05-30T06:08:51+10:00"
+            },
+            {
+              "location": "CHULLORA NSW",
+              "description": "Processed through Australia Post facility",
+              "date": "2014-05-29T19:40:19+10:00"
+            },
+            {
+              "location": "SYDNEY (AU)",
+              "description": "Arrived at facility in destination country",
+              "date": "2014-05-29T10:16:00+10:00"
+            },
+            {
+              "location": "JOHN F. KENNEDY APT\/NEW YORK (US)",
+              "description": "Departed facility",
+              "date": "2014-05-26T05:00:00+10:00"
+            },
+            {
+              "location": "JOHN F. KENNEDY APT\/NEW YORK (US)",
+              "description": "Departed facility",
+              "date": "2014-05-26T05:00:00+10:00"
+            },
+            {
+              "description": "Shipping information approved by Australia Post",
+              "date": "2014-05-23T14:27:15+10:00"
+            }
+          ],
+          "status": "Delivered"
+        }
+      ]
+    }
+  ]
+}
+
+
+Example Response 2
+
+HTTP Response Code: 200
+
+Jun18
+Aug24
+JSON
+Raw
+{
+  "tracking_results": [
+    {
+      "tracking_id": "5XXXX0XXXXXX",
+      "consignment": {
+        "events": [
+          {
+            "location": "NEWTOWN VIC",
+            "description": "Awaiting collection",
+            "date": "2024-08-08T12:51:22+10:00"
+          },
+          {
+            "location": "NEWTOWN VIC",
+            "description": "Attempted delivery - No one in attendance",
+            "date": "2024-08-08T10:38:22+10:00"
+          },
+          {
+            "location": "AVALON VIC",
+            "description": "Onboard for delivery",
+            "date": "2024-08-08T08:41:20+10:00"
+          },
+          {
+            "location": "AVALON VIC",
+            "description": "In transit to next facility",
+            "date": "2024-08-08T07:17:58+10:00"
+          },
+          {
+            "location": "MELBOURNE AIRPORT VIC",
+            "description": "In transit to next facility",
+            "date": "2024-08-08T02:34:40+10:00"
+          },
+          {
+            "location": "LAUNCESTON TAS",
+            "description": "In transit",
+            "date": "2024-08-07T14:36:11+10:00"
+          }
+        ],
+        "status": "Awaiting Collection"
+      },
+      "trackable_items": [
+        {
+          "article_id": "5XXXX0XXXXXXFPP00001",
+          "product_type": "FPP",
+          "events": [
+            {
+              "location": "NEWTOWN VIC",
+              "description": "Awaiting collection",
+              "date": "2024-08-08T12:51:22+10:00"
+            },
+            {
+              "location": "NEWTOWN VIC",
+              "description": "In transit",
+              "date": "2024-08-08T12:51:21+10:00"
+            },
+            {
+              "location": "NEWTOWN VIC",
+              "description": "Attempted delivery - No one in attendance",
+              "date": "2024-08-08T10:38:22+10:00"
+            },
+            {
+              "location": "AVALON VIC",
+              "description": "Onboard for delivery",
+              "date": "2024-08-08T08:41:20+10:00"
+            },
+            {
+              "location": "AVALON VIC",
+              "description": "In transit to next facility",
+              "date": "2024-08-08T07:17:58+10:00"
+            },
+            {
+              "location": "AVALON VIC",
+              "description": "Item processed at facility",
+              "date": "2024-08-08T05:02:16+10:00"
+            },
+            {
+              "location": "MELBOURNE AIRPORT VIC",
+              "description": "In transit to next facility",
+              "date": "2024-08-08T02:34:40+10:00"
+            },
+            {
+              "location": "MELBOURNE AIRPORT VIC",
+              "description": "Item processed at facility",
+              "date": "2024-08-08T01:51:38+10:00"
+            },
+            {
+              "location": "ST LEONARDS TAS",
+              "description": "Item processed at facility",
+              "date": "2024-08-07T15:30:53+10:00"
+            },
+            {
+              "location": "LAUNCESTON TAS",
+              "description": "In transit",
+              "date": "2024-08-07T14:36:11+10:00"
+            },
+            {
+              "location": "LAUNCESTON TAS",
+              "description": "Picked up from Sender",
+              "date": "2024-08-07T14:25:23+10:00"
+            },
+            {
+              "location": "",
+              "description": "Shipping information received by Australia Post",
+              "date": "2024-08-07T13:05:46+10:00"
+            }
+          ],
+          "status": "In Transit"
+        }
+      ]
+    }
+  ]
+}
+
+
+Example Response 3
+
+HTTP Response Code: 200
+
+JSON
+Raw
+{
+  "tracking_results": [
+    {
+      "tracking_id": "33XXX0123456",
+      "trackable_items": [
+        {
+          "consignment_id": "33XXX0123456",
+          "number_of_items": 1,
+          "items": [
+            {
+              "article_id": "33XXX012345601000931502",
+              "product_type": "Parcel Post",
+              "events": [
+                {
+                  "location": "LIGHTSVIEW SA",
+                  "description": "Delivered - Left in a safe place",
+                  "date": "2020-12-29T11:04:08+11:00"
+                },
+                {
+                  "location": "REGENCY PARK SA",
+                  "description": "Onboard for delivery",
+                  "date": "2020-12-29T07:36:39+11:00"
+                },
+                {
+                  "location": "ADELAIDE (AU)",
+                  "description": "Received by Australia Post for transportation to processing facility",
+                  "date": "2020-12-22T17:52:00+11:00"
+                },
+                {
+                  "description": "Shipping information approved by Australia Post",
+                  "date": "2020-12-16T03:15:58+11:00"
+                },
+                {
+                  "description": "Shipping information received by Australia Post",
+                  "date": "2020-12-15T23:59:32+11:00"
+                }
+              ],
+              "status": "Delivered"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+
+
+Example Response 4
+
+HTTP Response Code: 200
+
+Jun18
+Aug24
+JSON
+Raw
+{
+  "tracking_results": [
+    {
+      "tracking_id": "1XXX10XXXXXX",
+      "consignment": {
+        "events": [
+          {
+            "location": "DAVENPORT WA",
+            "description": "Delivered",
+            "date": "2024-08-08T13:02:58+10:00"
+          },
+          {
+            "location": "PERTH AIRPORT WA",
+            "description": "In transit",
+            "date": "2024-08-07T18:48:05+10:00"
+          }
+        ],
+        "status": "Delivered in Full"
+      },
+      "trackable_items": [
+        {
+          "article_id": "000XXX0XXXX0XXXXXXXX",
+          "product_type": "FPP",
+          "events": [
+            {
+              "location": "DAVENPORT WA",
+              "description": "Delivered",
+              "date": "2024-08-08T13:02:58+10:00"
+            },
+            {
+              "location": "PERTH AIRPORT WA",
+              "description": "Item processed at facility",
+              "date": "2024-08-07T18:49:02+10:00"
+            },
+            {
+              "location": "PERTH AIRPORT WA",
+              "description": "In transit",
+              "date": "2024-08-07T18:48:05+10:00"
+            },
+            {
+              "location": "",
+              "description": "Shipping information received by Australia Post",
+              "date": "2024-08-07T18:46:22+10:00"
+            },
+            {
+              "location": "CANNING VALE WA",
+              "description": "Picked up from Sender",
+              "date": "2024-08-07T18:05:56+10:00"
+            }
+          ],
+          "status": "Item Delivered"
+        }
+      ]
+    }
+  ]
+}
+
+
+Example Response 5
+
+HTTP Response Code: 200
+
+JSON
+Raw
+{
+  "tracking_results": [
+    {
+      "tracking_id": "ET123456789AU",
+      "trackable_items": [
+        {
+          "consignment_id": "ET123456789AU",
+          "number_of_items": 1,
+          "items": [
+            {
+              "article_id": "ET123456789AU",
+              "product_type": "International Express",
+              "events": [
+                {
+                  "description": "Processed by air carrier",
+                  "date": "2021-02-03T08:08:00+11:00"
+                },
+                {
+                  "description": "Processed by air carrier",
+                  "date": "2021-01-29T11:31:00+11:00"
+                },
+                {
+                  "description": "Processed by air carrier",
+                  "date": "2021-01-29T04:54:00+11:00"
+                },
+                {
+                  "location": "BRISBANE QLD",
+                  "description": "Cleared and awaiting international departure",
+                  "date": "2021-01-28T01:59:11+11:00"
+                },
+                {
+                  "location": "BRISBANE QLD",
+                  "description": "Arrived at facility",
+                  "date": "2021-01-27T23:51:48+11:00"
+                },
+                {
+                  "location": "BEENLEIGH QLD",
+                  "description": "Received by Australia Post",
+                  "date": "2021-01-27T11:06:59+11:00"
+                },
+                {
+                  "description": "Shipping information approved by Australia Post",
+                  "date": "2021-01-27T03:04:03+11:00"
+                },
+                {
+                  "description": "Shipping information received by Australia Post",
+                  "date": "2021-01-27T00:22:43+11:00"
+                }
+              ],
+              "status": "Unknown"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "tracking_id": "LX123456789US",
+      "status": "Delivered",
+      "trackable_items": [
+        {
+          "article_id": "LX123456789US",
+          "product_type": "International",
+          "events": [
+            {
+              "location": "KEW VIC",
+              "description": "Delivered - Left in a safe place",
+              "date": "2021-01-21T11:04:27+11:00"
+            },
+            {
+              "location": "OAKLEIGH SOUTH VIC",
+              "description": "Onboard for delivery",
+              "date": "2021-01-21T08:34:14+11:00"
+            },
+            {
+              "description": "In transit to next facility in OAKLEIGH SOUTH VIC",
+              "date": "2021-01-20T11:55:37+11:00"
+            },
+            {
+              "location": "SUNSHINE WEST VIC",
+              "description": "Item processed at facility",
+              "date": "2021-01-20T11:48:23+11:00"
+            },
+            {
+              "description": "In transit to next facility in SUNSHINE WEST VIC",
+              "date": "2021-01-19T22:13:13+11:00"
+            },
+            {
+              "location": "CHULLORA NSW",
+              "description": "Item processed at facility",
+              "date": "2021-01-19T21:17:09+11:00"
+            },
+            {
+              "location": "SYDNEY NSW",
+              "description": "Arrived awaiting clearance (Inbound)",
+              "date": "2021-01-19T16:09:03+11:00"
+            },
+            {
+              "location": "CHICAGO (US)",
+              "description": "Cleared and awaiting international departure",
+              "date": "2021-01-07T08:49:00+11:00"
+            },
+            {
+              "location": "US-60199, UNITED STATES",
+              "description": "Received item from Sender (Outbound)",
+              "date": "2021-01-06T08:27:00+11:00"
+            }
+          ],
+          "status": "Delivered"
+        }
+      ]
+    },
+    {
+      "tracking_id": "00123456789000123400",
+      "status": "Delivered",
+      "trackable_items": [
+        {
+          "article_id": "00123456789000123400",
+          "product_type": "International",
+          "events": [
+            {
+              "location": "NZ",
+              "description": "Delivered",
+              "date": "2021-02-02T07:38:56+11:00"
+            },
+            {
+              "location": "NZ",
+              "description": "Onboard for delivery",
+              "date": "2021-02-02T06:03:04+11:00"
+            },
+            {
+              "location": "Transit Scan",
+              "description": "Onboard for delivery",
+              "date": "2021-02-02T01:55:11+11:00"
+            },
+            {
+              "location": "NZ",
+              "description": "Arrived in New Zealand",
+              "date": "2021-02-02T01:51:00+11:00"
+            },
+            {
+              "location": "Transit Scan",
+              "description": "Item cleared by Customs",
+              "date": "2021-02-02T01:21:00+11:00"
+            },
+            {
+              "location": "Transit Scan",
+              "description": "Item is in Customs",
+              "date": "2021-01-31T07:57:52+11:00"
+            },
+            {
+              "location": "Transit Scan",
+              "description": "Despatch Parcels from Export Facility",
+              "date": "2021-01-28T03:33:43+11:00"
+            },
+            {
+              "location": "Transit Scan",
+              "description": "Processed at Export Facility",
+              "date": "2021-01-27T19:24:41+11:00"
+            },
+            {
+              "description": "Shipping information approved by Australia Post",
+              "date": "2021-01-27T13:31:54+11:00"
+            },
+            {
+              "description": "Shipping information received by Australia Post",
+              "date": "2021-01-27T13:31:07+11:00"
+            }
+          ],
+          "status": "Delivered"
+        }
+      ]
+    }
+  ]
+}
+Example Error Response
+
+HTTP Response Code: 200
+
+JSON
+Raw
+{
+  "tracking_results": [
+    {
+      "tracking_id": "7XX1000",
+      "errors": [
+        {
+          "code": "ESB-10001",
+          "name": "Invalid tracking ID"
+        }
+      ]
+    }
+  ]
+}
+
+HTTP Response Code: 400
+
+JSON
+Raw
+{
+  "errors": [
+    {
+      "code": "51101",
+      "name": "TOO_MANY_AP_TRACKING_IDS",
+      "message": "The request must contain 10 or less AP article ids, consignment ids, or barcode ids."
+    }
+  ]
+}
+
+HTTP Response Code: 429
+
+Track Items is a rate limited service. In the case where you exceed the rate limit, the error field names are different. Please review the following example:
+
+JSON
+Raw
+{
+  "errors": [
+    {
+      "message": "Too many requests",
+      "error_code": "API_002",
+      "error_name": "Too many requests"
+    }
+  ]
+}
+References
+Response Field Reference
+Oct14
+Sep18
+Jun21
+Element Name	Description	Type	Length
+tracking_results	A tracking result will be returned for each queried identifier.	Array
+tracking_id	The queried tracking id.	String	100
+errors	Any errors that occurred with the search for the tracking_id.	Array
+code	The code associated with the error.	String
+name	The description of the error.	String
+status	The delivery status of the tracked article. For more detail on the statuses refer to the statuses page.	String
+consignment	The delivery information associated to the tracked StarTrack consignment. Will only be returned when tracking StarTrack consignments.	String
+events	Each delivery event recorded against the consignment will be listed.	Array
+location	A human readable description of where the event occurred.	String
+description	A human readable description of the event.	String	80
+date	The date and time of when the event was recorded.	Date and time
+status	The delivery status of the tracked consignment. For more detail on the statuses refer to the statuses page.	String
+trackable_items	The delivery information associated to the tracked article.	Array
+consignment_id	The identifier for the consignment that is related to the included delivery events.	String	50
+number_of_items	Number of items
+items	Items	Array
+article_id	The identifier for the article that is related to the included delivery events.	String	100
+product_type	The Australia Post product classification.	String	5
+events	Each delivery event recorded against the article will be listed.	Array
+location	A human readable description of where the event occurred.	String
+description	A human readable description of the event.	String	80
+date	The date and time of when the event was recorded.	Date and time
+status	The delivery status of the tracked StarTrack freight item. For more detail on the statuses refer to the statuses page.	String
+article_id	The identifier for the article that is related to the included delivery events.	String	100
+product_type	The Australia Post product classification.	String	5
+events	Each delivery event recorded against the article will be listed.	Array
+location	A human readable description of where the event occurred.	String
+description	A human readable description of the event.	String	80
+date	The date and time of when the event was recorded.	Date and time
+status	The delivery status of the tracked StarTrack freight item. For more detail on the statuses refer to the statuses page.	String
+errors	The error codes and descriptions related to the action attempted.	Array
+code	The code associated with the error.	String
+name	The name category for the error.	String
+message	The human readable error message.	String
+Error Code Reference
+Code	Name	Example Message
+ESB-10001	Invalid Tracking ID	One or more submitted consignment ids could not be found.
+ESB-10002	Product Not Trackable	The query article or query consignment call identified that the article or consignment respectively is not trackable.
+ESB-20010	System Error	An internal technical error occurred.
+ESB-20050	System Error	An internal technical error occurred.
+51100	TRACKING_IDS_MISSING	The request must contain at least one tracking id.
+51101	TOO_MANY_AP_TRACKING_IDS	The request must contain 10 or less AP article ids, consignment ids, or barcode ids.
+51102	TOO_MANY_ST_TRACKING_IDS	The request must contain 10 or less StarTrack consignment ids.
+51103	TRACKING_IDS_MIX_OF_AP_AND_ST	The request must only contain tracking ids for either StarTrack consignment ids or a mix of AP article ids, consignment ids, or barcode ids.
+51104	INVALID_TRACKING_ID	One or more submitted tracking ids could not be found.
+Help & supportFAQsSitemapAbout usTerms & conditionsPrivacy policyv--CLIENTVERSION--

@@ -142,3 +142,7 @@ The onboarding and offboarding functions of the PowerShell module are written fr
 ## Microsoft Graph policy pages
 
 The Conditional Access, Intune and Defender for Endpoint baseline checker is written from 26 Microsoft pages saved in [graph-policy/](graph-policy/README.md), which lists each page, what the checker takes from it and what the pages leave unstated. Nothing was run against a Microsoft tenant.
+
+## Australia Post pages
+
+The parcel price and tracking clients (`app/orchestration/auspost.py`, [docs/auspost.md](../auspost.md)) are written from 8 pages of developers.auspost.com.au saved in [auspost/](auspost), read 2026-12-22. The shared non production key printed on one page is left out of the saved copy.

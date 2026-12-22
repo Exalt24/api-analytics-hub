@@ -1,0 +1,289 @@
+URL: https://developers.auspost.com.au/apis/pac/reference/postage-parcel-domestic-service
+STATUS: 200
+
+ Developer Centre
+Log in
+APIs
+Docs
+Plugins & Resources
+API Explorer
+Postage Assessment Calculator
+Getting started
+Tutorials
+Calculate domestic parcel postage cost
+Proof of postage and extra cover
+Calculate international parcel postage cost
+API Reference
+API Explorer
+Home APIs Postage Assessment Calculator Reference postage/parcel/domestic/service
+postage/parcel/domestic/service
+Feedback
+
+Returns the available services and additional options for a domestic parcel.
+
+Resource Information
+Rate Limited?
+No
+Requests per rate limit window
+-
+Authentication
+API key
+Response Formats
+json, xml
+HTTP Methods
+GET
+Resource family
+parcel
+Response object
+Postage
+API Version
+v1.0
+Resource URL
+
+https://digitalapi.auspost.com.au/postage/parcel/domestic/service
+
+Headers
+
+auth-key
+
+required
+
+Your PAC API Key (HTTP Header)
+Parameters
+
+from_postcode
+
+required
+
+The postcode the parcel will be sent from.
+to_postcode
+
+required
+
+The postcode the parcel will be sent to.
+length
+
+required
+
+The parcel length in CMs.
+width
+
+required
+
+The parcel width in CMs
+height
+
+required
+
+The parcel height in CMs
+weight
+
+required
+
+The parcel weight in KGs
+Example Request
+GET
+https://digitalapi.auspost.com.au/postage/parcel/domestic/service.{format}?from_postcode=2000&to_postcode=3000&length=10&width=10&height=10&weight=1
+JSON
+XML
+Raw
+{
+ "services": {
+  "service": [
+   {
+    "code": "AUS_PARCEL_REGULAR",
+    "name": "Parcel Post",
+    "price": "12.40",
+    "max_extra_cover": 5000,
+    "options": {
+     "option": [
+      {
+       "code": "AUS_SERVICE_OPTION_STANDARD",
+       "name": "Standard Service"
+      },
+      {
+       "code": "AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY",
+       "name": "Signature on Delivery",
+       "suboptions": {
+        "option": {
+         "code": "AUS_SERVICE_OPTION_EXTRA_COVER",
+         "name": "Extra Cover"
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "code": "AUS_PARCEL_REGULAR_SATCHEL_3KG",
+    "name": "Parcel Post Medium (3Kg) Satchel",
+    "price": "13.40",
+    "max_extra_cover": 5000,
+    "options": {
+     "option": [
+      {
+       "code": "AUS_SERVICE_OPTION_STANDARD",
+       "name": "Standard Service"
+      },
+      {
+       "code": "AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY",
+       "name": "Signature on Delivery",
+       "suboptions": {
+        "option": {
+         "code": "AUS_SERVICE_OPTION_EXTRA_COVER",
+         "name": "Extra Cover"
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "code": "AUS_PARCEL_EXPRESS",
+    "name": "Express Post",
+    "price": "17.40",
+    "max_extra_cover": 5000,
+    "options": {
+     "option": [
+      {
+       "code": "AUS_SERVICE_OPTION_STANDARD",
+       "name": "Standard Service"
+      },
+      {
+       "code": "AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY",
+       "name": "Signature on Delivery",
+       "suboptions": {
+        "option": {
+         "code": "AUS_SERVICE_OPTION_EXTRA_COVER",
+         "name": "Extra Cover"
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "code": "AUS_PARCEL_EXPRESS_SATCHEL_3KG",
+    "name": "Express Post Medium (3Kg) Satchel",
+    "price": "14.80",
+    "max_extra_cover": 5000,
+    "options": {
+     "option": [
+      {
+       "code": "AUS_SERVICE_OPTION_STANDARD",
+       "name": "Standard Service"
+      },
+      {
+       "code": "AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY",
+       "name": "Signature on Delivery",
+       "suboptions": {
+        "option": {
+         "code": "AUS_SERVICE_OPTION_EXTRA_COVER",
+         "name": "Extra Cover"
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}
+Raw
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?> <services>
+    <service>
+        <code>AUS_PARCEL_REGULAR</code>
+        <name>Parcel Post</name>
+        <price>12.40</price>
+        <max_extra_cover>5000</max_extra_cover>
+        <options>
+            <option>
+                <code>AUS_SERVICE_OPTION_STANDARD</code>
+                <name>Standard Service</name>
+            </option>
+            <option>
+                <code>AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY</code>
+                <name>Signature on Delivery</name>
+                <suboptions>
+                    <option>
+                        <code>AUS_SERVICE_OPTION_EXTRA_COVER</code>
+                        <name>Extra Cover</name>
+                    </option>
+                </suboptions>
+            </option>
+        </options>
+    </service>
+    <service>
+        <code>AUS_PARCEL_REGULAR_SATCHEL_3KG</code>
+        <name>Parcel Post Medium (3Kg) Satchel</name>
+        <price>13.40</price>
+        <max_extra_cover>5000</max_extra_cover>
+        <options>
+            <option>
+                <code>AUS_SERVICE_OPTION_STANDARD</code>
+                <name>Standard Service</name>
+            </option>
+            <option>
+                <code>AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY</code>
+                <name>Signature on Delivery</name>
+                <suboptions>
+                    <option>
+                        <code>AUS_SERVICE_OPTION_EXTRA_COVER</code>
+                        <name>Extra Cover</name>
+                    </option>
+                </suboptions>
+            </option>
+        </options>
+    </service>
+    <service>
+        <code>AUS_PARCEL_EXPRESS</code>
+        <name>Express Post</name>
+        <price>17.40</price>
+        <max_extra_cover>5000</max_extra_cover>
+        <options>
+            <option>
+                <code>AUS_SERVICE_OPTION_STANDARD</code>
+                <name>Standard Service</name>
+            </option>
+            <option>
+                <code>AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY</code>
+                <name>Signature on Delivery</name>
+                <suboptions>
+                    <option>
+                        <code>AUS_SERVICE_OPTION_EXTRA_COVER</code>
+                        <name>Extra Cover</name>
+                    </option>
+                </suboptions>
+            </option>
+        </options>
+    </service>
+    <service>
+        <code>AUS_PARCEL_EXPRESS_SATCHEL_3KG</code>
+        <name>Express Post Medium (3Kg) Satchel</name>
+        <price>14.80</price>
+        <max_extra_cover>5000</max_extra_cover>
+        <options>
+            <option>
+                <code>AUS_SERVICE_OPTION_STANDARD</code>
+                <name>Standard Service</name>
+            </option>
+            <option>
+                <code>AUS_SERVICE_OPTION_SIGNATURE_ON_DELIVERY</code>
+                <name>Signature on Delivery</name>
+                <suboptions>
+                    <option>
+                        <code>AUS_SERVICE_OPTION_EXTRA_COVER</code>
+                        <name>Extra Cover</name>
+                    </option>
+                </suboptions>
+            </option>
+        </options>
+    </service>
+</services>
+Related Links
+
+API Explorer
+Our handy API Explorer tool lets you run sample requests.
+
+
+Help & supportFAQsSitemapAbout usTerms & conditionsPrivacy policyv--CLIENTVERSION--

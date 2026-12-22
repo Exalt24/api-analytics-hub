@@ -172,6 +172,8 @@ jobs:
           docker run --rm -v "$PWD/deploy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
           docker run --rm -v "$PWD/deploy:/deploy:ro" debian:bookworm-slim sh /deploy/verify_units.sh
       - run: python tests/mutation_check.py --check-targets
+      # Australia Post clients: every guard broken one at a time (the runner's checkout is a throwaway copy). Their tests, with the Node example, run in the full suite above.
+      - run: python tests/mutation_check_auspost.py
       - run: python tests/mutation_check_esign.py --check-targets
       - run: python tests/mutation_check_salesforce.py --check-targets
       - run: python tests/mutation_check_harvest_graph.py --check-targets

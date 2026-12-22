@@ -67,6 +67,7 @@ scripts/monthly_report.py      builds the monthly deck from stored snapshots: st
 scripts/sync_ga4.py, sync_meta.py, sync_gsc.py   pull one property's, ad account's or site's daily figures into the snapshots
 scripts/sync_connectwise.py, sync_autotask.py, sync_ninjaone.py   the same for a ConnectWise Manage company, an Autotask API user or a NinjaOne tenant, and with --ledger the tickets, time, devices and alerts they read
 scripts/sync_google_ads.py, sync_tiktok.py, sync_square.py, sync_quickbooks.py, sync_shopmonkey.py   the same for a Google Ads customer, TikTok advertiser, Square location, QuickBooks company or Shopmonkey shop
+app/orchestration/auspost.py, app/connectors/auspost_fake.py, scripts/auspost_standin.py, examples/auspost/   Australia Post parcel price and tracking clients, the stand-in and the JavaScript and Python call examples (docs/auspost.md)
 scripts/msp_backlog.py   ranks ticket and alert drivers, SLA risk and technician touch time from the MSP ledgers (docs/msp.md)
 scripts/ad_spend_report.py   prints the ad spend view (text or JSON) for a tenant and a window
 scripts/meta_creatives.py   writes a CSV and a JSON file of an ad account's creatives (`--stand-in` for the local run)

@@ -1,0 +1,63 @@
+URL: https://developers.auspost.com.au/apis/shipping-and-tracking/info/technical-notes/rate-limiting
+STATUS: 200
+
+ Developer Centre
+Log in
+APIs
+Docs
+Plugins & Resources
+API Explorer
+Shipping and Tracking
+Getting started
+Integration
+Integrating via an eCommerce Partner
+Direct integration
+Test bed environment
+Creating a production API key
+Workflows
+Product business rules
+Pricing
+Product features and options
+Returns and transfers
+StarTrack specifics
+International Commercial
+International Export Tools
+Dangerous Goods Declaration
+API resources
+Checking account details
+Addresses
+Calculating shipping rates
+Tracking an item
+Labels
+Shipment Features
+Generate Label Metadata
+FAQ
+Technical notes
+Strip whitespace
+Security considerations
+Field translation from legacy systems
+Rate limiting
+Backoff policy recommendations
+Reference
+Release notes
+Home APIs Shipping and Tracking Technical notesRate limiting
+Rate limiting
+
+We rate limit the number of endpoint requests that can be made from the same credentials. This helps maintain a fair and consistent service to all our API consumers.
+
+If you send more requests than the limit for a given time period from the same credentials, you breach the rate limit.
+
+If you breach an API's rate limit, all subsequent requests you make within the time period that applies return a 429 Too many requests error.
+
+Please refer to the following rate limited endpoints for the rate limit window that is applied:
+
+Get Shipments
+Get Label
+Track Items
+Was this helpful?
+
+We read your feedback and use it to help improve our service
+
+Tell us what you think
+
+Help & supportFAQsSitemapAbout usTerms & conditionsPrivacy policyv--CLIENTVERSION--
