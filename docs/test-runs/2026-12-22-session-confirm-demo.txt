@@ -1,0 +1,14 @@
+2026-12-22, Windows, against stand-in servers only.
+
+> python scripts/session_confirm_demo.py
+base44 function: 200 {"id":"s-1001","phone":"+639170000001","email":"pat@example.test","starts":"Tuesday 3:00 PM","status":"pending","sms":"sent","mail":"sent","thread_id":"tm0001"}
+text to the client: Confirm your session on Tuesday 3:00 PM. Reply YES to confirm or NO to decline.
+email subject: Confirm your session
+inbound yes: HTTP 200, session confirmed, texts sent 2
+same webhook again: HTTP 200, session confirmed, texts sent 2
+automated reply: Thanks, your session is confirmed.
+
+> python -m pytest tests/test_gmail.py tests/test_session_confirm.py -q
+67 passed in 56.12s
+
+17 of 17 breakages caught (python tests/mutation_check_session_confirm.py)

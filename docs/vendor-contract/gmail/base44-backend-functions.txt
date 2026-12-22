@@ -1,0 +1,314 @@
+URL: https://docs.base44.com/developers/backend/resources/backend-functions/overview
+STATUS: 200
+
+Documentation Index
+
+Fetch the complete documentation index at: /llms.txt
+
+Use this file to discover all available pages before exploring further.
+
+Skip to main content
+Base44 Support Documentation home page
+English
+Search...
+Ctrl K
+Ask Assistant
+Ctrl+I
+Support
+Changelog
+Base44
+Apps
+Superagents
+Base Code
+Integrations
+Developers
+Account & Billing
+Enterprise
+Developer Platform
+Overview
+Introduction
+Backend Service Basics
+Features
+Pricing
+Troubleshooting
+Quickstarts
+Build with AI
+Templates
+Frameworks
+Project
+Project Structure
+Start from an Existing Base44 App
+Set Up Local Dev for an Existing App
+Link an Existing Backend Project
+Local Development
+Standalone scripts
+AI Development Tools
+Overview
+Skills
+Base44 MCP server
+Docs MCP server
+Resources
+Agents
+Actors
+Models
+Auth
+Backend Functions
+Overview
+Automations
+Connectors
+Entities
+On this page
+Create functions
+Adding a configuration file
+entry.ts
+Multiple files per function
+Share code between functions
+Test locally
+Deploy functions
+Call functions
+Via the SDK
+Via HTTP
+Function chain limit
+Execution limits
+Use the SDK in functions
+Runtime API
+Run background work after responding
+Read secrets
+Connect to third-party APIs
+View logs
+TypeScript types
+See also
+Backend Functions
+Backend Functions Overview
+Copy page
+
+Write custom backend logic with Deno-powered serverless functions
+
+Listen to this page
+10 min 50 sec
+You’re viewing developer documentation
+This documentation is for developers working with the Base44 developer platform. For information about backend functions in the app editor, see Using Integrations.
+Backend functions let you run custom backend code in a secure, isolated environment. Use functions to implement business logic that shouldn’t run in the browser, connect to third-party APIs with protected credentials, process webhooks, or extend your app with custom endpoints.
+Backend functions run on Deno, a modern TypeScript runtime. Call functions from your frontend using the SDK, which handles authentication automatically. Each function also gets its own HTTP endpoint for webhooks and external integrations.
+When you build a Base44 app, TanStack Start is the default framework. Older apps use React Router. In TanStack Start apps, you can use one of the following instead of backend functions:
+Server function: A function that runs on the server and that your frontend code calls like any other function.
+Server route: A URL path that handles HTTP requests on the server.
+To run a function on a schedule, when your data changes, or when a connected tool sends an event, add it as a step in a workflow.
+Note the following:
+Deploying functions one at a time is not capped at 50. A single request that replaces every function in your project still tops out at 50. The limit counts the functions in the request, not the functions you’ve already deployed.
+Backend functions have a maximum execution time of 5 minutes, enforced the same way whether the function is called directly, triggered by an automation, or invoked as a workflow step. Requests that exceed this limit are terminated. Learn more about execution limits.
+Create functions
+Create backend functions as TypeScript files in your project’s functions directory. By default the functions directory is base44/functions/, but you can customize the path in your project configuration.
+Each function lives in its own subdirectory with an entry.ts or entry.js file:
+functions
+<function-name>
+entry.ts
+The CLI uses the directory path relative to the functions root as the function name. For example, functions/sendWelcomeEmail/entry.ts creates a function named sendWelcomeEmail. You can also nest functions in subdirectories for organization. functions/email/send/entry.ts creates a function named email/send.
+Adding a configuration file
+For advanced needs like custom function names, add a function.jsonc file:
+functions
+<function-name>
+entry.ts
+function.jsonc
+The configuration file defines the function’s name and entry point:
+{
+  "name": "sendWelcomeEmail",
+  "entry": "entry.ts",
+}
+
+Property	Description
+name	Optional. Unique identifier for the function. Used when invoking via SDK or HTTP. Defaults to the directory path relative to the functions root.
+entry	The file containing the function code.
+automations	Optional. Automations already attached to the function. You can’t add new ones. See Automations.
+entry.ts
+The code file contains your function logic. A function handles an incoming request and returns a Response object. Export your handler as the default export:
+import { createClientFromRequest } from "npm:@base44/sdk";
+
+export default async function (req: Request): Promise<Response> {
+  try {
+    const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me();
+
+    if (!user) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { name } = await req.json();
+
+    return Response.json({
+      message: `Hello, ${name || user.full_name}!`,
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}
+
+A handler wrapped in Deno.serve() also works in entry.ts, so you don’t need to rewrite existing functions.
+Multiple files per function
+A function isn’t limited to a single entry.ts. Split logic into multiple files within the function’s directory and import them with relative paths. Every .js, .ts, .json, and .jsonc file in the function directory is deployed with the function.
+functions
+process-order
+entry.ts
+validate.ts
+types.ts
+// entry.ts
+import { validate } from "./validate.ts";
+
+Relative imports are resolved when you deploy. An import that points to a file the function isn’t deployed with, such as a file in another function’s directory, fails at deploy time.
+Share code between functions
+To reuse code across functions, place it in a shared directory inside your base44/ folder.
+When you deploy a function, the CLI uploads the shared directory along with it, and the server bundles only the shared files that function imports. Each function is deployed with its own copy of the shared code it uses. This means:
+Any function can import from shared with a relative path.
+Shared files are libraries, not entry points. They can’t call Deno.serve().
+Different functions can end up running different versions of the same shared file. Changing a shared file and deploying a single function updates only that function’s copy. The others keep the old version until you redeploy them. To apply a shared change everywhere, run base44 functions deploy with no arguments to redeploy every function at once.
+base44
+shared
+response.ts
+functions
+greet
+entry.ts
+farewell
+entry.ts
+// base44/functions/greet/entry.ts
+import { ok } from "../../shared/response.ts";
+
+export default async function (req: Request): Promise<Response> {
+  const { name } = await req.json();
+  return ok({ message: `Hello, ${name}!` });
+}
+
+Relative imports can reach base44/shared/ but can’t escape base44/. To use code from outside base44/, move it into base44/shared/, or import it with an npm: or jsr: specifier.
+Test locally
+Run your functions locally with base44 dev to test changes without deploying. See Local development for details.
+Deploy functions
+Deploy functions with functions deploy or deploy to push all project resources at once. You can deploy specific functions by name with functions deploy <names...>, or use --force to remove remote functions not found locally.
+To download deployed functions to your local project, use functions pull. To see what’s currently deployed, use functions list.
+Call functions
+Call backend functions from your frontend using the SDK, or via HTTP for webhooks and external integrations.
+Via the SDK
+Use base44.functions.invoke() to call functions from your frontend. The SDK handles authentication automatically, passing the current user’s credentials to your function.
+import { base44 } from "@/api/base44Client";
+
+const response = await base44.functions.invoke("sendWelcomeEmail", {
+  name: "Alice",
+});
+
+Via HTTP
+Each deployed function gets an HTTP endpoint at:
+https://<your-app-domain>/functions/<function-name>
+
+This is useful for:
+Webhooks: Receive callbacks from external services like Stripe or GitHub.
+External integrations: Allow other systems to interact with your app.
+Testing: Call functions directly with tools like cURL or Postman.
+Example usage
+curl -X POST https://your-app.base44.app/functions/sendWelcomeEmail \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Alice"}'
+
+When calling functions via direct HTTP (like cURL or webhooks), there’s no authenticated user context. Use asServiceRole for all operations in these cases.
+Function chain limit
+A chain of functions that call each other can be up to seven functions long, counting the function that starts it. Every call that the eighth function makes to Base44 fails with a 403 error, error code: 1000. This includes calls to entities and integrations, and retrying from inside the chain fails the same way. A function joins a chain when another function calls it with base44.functions.invoke() or with a fetch() to its URL.
+To avoid the limit:
+Move code that several functions need into base44/shared/ and import it, instead of calling one function from another.
+Split a long job into separate steps. Have each step save its progress and return, then start the next step from your frontend or from a scheduled workflow, not from the previous step.
+Execution limits
+Each call to a backend function runs within the following limits. They apply the same way whether the function is called directly, triggered by an automation, or run as a workflow step.
+Limit	Value	When a call goes over it
+Run time	5 minutes	Base44 stops waiting and returns a 504 error with the body Timeout.
+CPU time	5 minutes	The call fails with a 429 error, cpu-exceeded.
+Outgoing requests	10,000 per call	The call fails with a 429 error, subrequests-exceeded. Every fetch() counts, including calls the SDK makes to Base44.
+Memory	128 MB	The function stops, and its logs show Worker exceeded memory limit.
+If a job can exceed 5 minutes, split it into steps. Have each step save its progress and return. Then start the next step from your frontend or from a scheduled automation.
+Use the SDK in functions
+Inside your backend functions, you can access your app’s data, authentication, and integrations through the Base44 SDK. Use createClientFromRequest() to create a client from the incoming request.
+The authentication context depends on how the function was called:
+When called via the SDK from your frontend: The user’s authentication is passed through automatically. You can access the current user with base44.auth.me() and perform operations with their permissions. To read or write data without entity access rules applying, use asServiceRole.
+When called via direct HTTP (cURL, webhooks, external services): There’s no authenticated user, so use asServiceRole for all operations.
+Runtime API
+Base44 provides a built-in base44:runtime module with platform utilities for your functions. Import it directly, with no installation needed:
+import { waitUntil, secrets } from "base44:runtime";
+
+The module exports two utilities:
+waitUntil(): keep the function alive to finish background work after you return a response.
+secrets: read your app’s secrets at runtime with secrets.get().
+Run background work after responding
+Use waitUntil() to keep your function alive for background work after you return a response. Pass it a promise, and the function keeps running until that promise settles. This lets you respond quickly and finish work like logging, notifications, or outbound webhooks afterward.
+import { waitUntil } from "base44:runtime";
+
+export default async function (req: Request): Promise<Response> {
+  waitUntil(fetch("https://hooks.example.com/ping", { method: "POST" }));
+
+  return Response.json({ status: "accepted" });
+}
+
+waitUntil() returns the same promise you pass in, so you can compose or await it later in the same handler.
+Background work is best-effort. It isn’t guaranteed to complete or retry, so don’t rely on it for critical operations that must not be lost.
+Read secrets
+Use secrets.get() to read your app’s environment variables at runtime. It returns the value as a string, or undefined when the secret isn’t set:
+import { secrets } from "base44:runtime";
+
+export default async function (req: Request): Promise<Response> {
+  const apiKey = secrets.get("API_KEY");
+
+  const res = await fetch("https://api.example.com/data", {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+
+  return Response.json(await res.json());
+}
+
+Call secrets.get() inside your handler, not at the top level of your module. Secrets resolve per request, so a read at module load, before any request runs, returns undefined.
+Configure secrets from the CLI with secrets set.
+Connect to third-party APIs
+Backend functions are one of several ways to connect to third-party APIs. They’re ideal when you need full control over requests or want to store API keys securely as environment variables. Use secrets set to configure environment variables from the CLI.
+View logs
+During local development, function output is printed directly to your terminal without needing the logs command.
+For deployed functions, view logs with the logs command. The logs include console output, errors, and timing information. You can filter by function name or time range. If you’re using an AI coding agent, the base44-troubleshooter skill can fetch and analyze these logs automatically.
+TypeScript types
+Generate TypeScript types from your function configurations to get type safety and autocomplete for function names in your SDK code. Learn more about dynamic types.
+See also
+Creating workflows: Run functions on a schedule or when data or connected tools change
+functions module: SDK reference for invoking functions
+createClientFromRequest: Creating a client in backend functions
+functions deploy: Deploy local functions to Base44
+functions pull: Download deployed functions to your local project
+functions list: List all deployed functions
+functions delete: Delete deployed functions
+logs: View function logs
+exec: Test functions in isolation from standalone scripts
+
+Related topics
+
+Actors Overview
+SDK overview
+List backend functions
+Connectors overview
+App user connectors
+
+Was this page helpful?
+
+Yes
+No
+Auth
+Automations
+Base44 Support Documentation home page
+
+Base44
+
+Pricing
+Enterprise
+Security
+
+Help
+
+Contact Customer Care
+Changelog
+
+Legal
+
+Privacy policy
+Terms of service
+twitter
+discord
+linkedin

@@ -1,0 +1,199 @@
+URL: https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get
+STATUS: 200
+
+Skip to main content
+Workspace
+Home
+Gmail
+All products
+Resources
+/
+Sign in
+Gmail
+Overview
+Guides
+Reference
+MCP server
+Samples
+Support
+Gmail API
+v1
+Resource summary
+REST Resources
+users
+users.drafts
+users.history
+users.labels
+users.messages
+Overview
+batchDelete
+batchModify
+delete
+get
+import
+insert
+list
+modify
+send
+trash
+untrash
+users.messages.attachments
+users.settings
+users.settings.cse.identities
+users.settings.cse.keypairs
+users.settings.delegates
+users.settings.filters
+users.settings.forwardingAddresses
+users.settings.sendAs
+users.settings.sendAs.smimeInfo
+users.threads
+Types
+AutoForwarding
+Format
+ImapSettings
+InternalDateSource
+LanguageSettings
+PopSettings
+VacationSettings
+Query parameters
+Client libraries
+API and MCP server quotas
+Postmaster Tools API
+v2
+v2beta
+Email Markup
+Markup Types
+Actions
+Orders
+Reservations
+Supported Formats
+Types
+Email promotions
+Schema.org Proposals
+Android content provider
+Resource summary
+GmailContract
+Home
+Google Workspace
+Gmail
+Reference
+Was this helpful?
+Send feedback
+Method: users.messages.get 
+On this page
+HTTP request
+Path parameters
+Query parameters
+Request body
+Response body
+Authorization scopes
+
+Gets the specified message.
+
+HTTP request
+
+GET https://gmail.googleapis.com/gmail/v1/users/{userId}/messages/{id}
+
+The URL uses gRPC Transcoding syntax.
+
+Path parameters
+Parameters
+userId	
+
+string
+
+The user's email address. The special value me can be used to indicate the authenticated user.
+
+
+id	
+
+string
+
+The ID of the message to retrieve. This ID is usually retrieved using messages.list. The ID is also contained in the result when a message is inserted (messages.insert) or imported (messages.import).
+
+Query parameters
+Parameters
+format	
+
+enum (Format)
+
+The format to return the message in.
+
+
+metadataHeaders[]	
+
+string
+
+When given and format is METADATA, only include headers specified.
+
+Request body
+
+The request body must be empty.
+
+Response body
+
+If successful, the response body contains an instance of Message.
+
+Authorization scopes
+
+Requires one of the following OAuth scopes:
+
+https://mail.google.com/
+https://www.googleapis.com/auth/gmail.modify
+https://www.googleapis.com/auth/gmail.readonly
+https://www.googleapis.com/auth/gmail.metadata
+
+For more information, see the Authorization guide.
+
+Was this helpful?
+Send feedback
+
+No recommendations at this time.
+
+Try signing in to your Google account.
+
+Except as otherwise noted, the content of this page is licensed under the Creative Commons Attribution 4.0 License, and code samples are licensed under the Apache 2.0 License. For details, see the Google Developers Site Policies. Java is a registered trademark of Oracle and/or its affiliates.
+
+Last updated 2026-04-15 UTC.
+
+Blog
+Read the Google Workspace Developers blog
+Code Samples
+Explore our sample apps or copy them to build your own
+Codelabs
+Try a guided, hands-on coding experience
+Videos
+Subscribe to our YouTube channel
+Google Workspace for Developers
+Platform overview
+Developer products
+Release notes
+Developer Previews
+Developer support
+Terms of Service
+Tools
+Admin console
+Apps Script Dashboard
+Google Cloud console
+APIs Explorer
+Card Builder
+Community & Connect
+Developer community
+Discord
+Developer forums
+Blog
+Newsletter
+X (Twitter)
+YouTube
+Android
+Chrome
+Firebase
+Google Cloud Platform
+Google AI
+All products
+Terms
+Privacy
+Info
+Chat
+API
+Try It!

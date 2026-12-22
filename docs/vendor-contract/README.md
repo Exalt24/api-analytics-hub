@@ -146,3 +146,20 @@ The Conditional Access, Intune and Defender for Endpoint baseline checker is wri
 ## Australia Post pages
 
 The parcel price and tracking clients (`app/orchestration/auspost.py`, [docs/auspost.md](../auspost.md)) are written from 8 pages of developers.auspost.com.au saved in [auspost/](auspost), read 2026-12-22. The shared non production key printed on one page is left out of the saved copy.
+
+## Gmail, Google OAuth and Base44
+
+`app/gmail.py` and `examples/session-confirm/` are written from these pages, fetched on 2026-12-22 and saved as plain text (all HTTP 200). They are the vendors' documentation, not a test: neither has run against a live Google account or a deployed Base44 app.
+
+| Saved file | Page it came from |
+|---|---|
+| [gmail/gmail-guide-sending.txt](gmail/gmail-guide-sending.txt) | https://developers.google.com/workspace/gmail/api/guides/sending |
+| [gmail/gmail-messages-send.txt](gmail/gmail-messages-send.txt) | https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send |
+| [gmail/gmail-messages-list.txt](gmail/gmail-messages-list.txt) | https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list |
+| [gmail/gmail-messages-get.txt](gmail/gmail-messages-get.txt) | https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get |
+| [gmail/gmail-message-resource.txt](gmail/gmail-message-resource.txt) | https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages |
+| [gmail/gmail-threads-get.txt](gmail/gmail-threads-get.txt) | https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/get |
+| [gmail/gmail-handle-errors.txt](gmail/gmail-handle-errors.txt) | https://developers.google.com/workspace/gmail/api/guides/handle-errors |
+| [gmail/gmail-scopes.txt](gmail/gmail-scopes.txt) | https://developers.google.com/workspace/gmail/api/auth/scopes |
+| [gmail/google-oauth-refresh-token.txt](gmail/google-oauth-refresh-token.txt) | https://developers.google.com/identity/protocols/oauth2/native-app |
+| [gmail/base44-backend-functions.txt](gmail/base44-backend-functions.txt) | https://docs.base44.com/developers/backend/resources/backend-functions/overview |
