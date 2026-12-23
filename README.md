@@ -75,6 +75,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[Orchestration](docs/features.md#orchestration-asana-linear-azure-devops-approval-gates-and-a-spend-throttle).** One deduplicated ticket per pipeline failure, signed webhooks, an approval gate and a budget throttle; 1,650 tests and 143 breakages caught.
 - **[Order shipped to tracking, customer event and task](docs/features.md#order-shipped-to-tracking-customer-event-and-task-klaviyo-clickup-17track-meta-shopify-dropbox-and-google-docs).** Seven more vendor clients and one order-shipped flow, with 636 new tests and 252 breakages caught.
 - **[Attribute based access control (ABAC)](app/abac.py).** Fine grained decisions from the attributes of the user, the record and the request: another tenant is refused first, nothing is allowed by default and a deny beats an allow. A tested library (`tests/test_abac.py`), not yet wired into the API routes, which use roles (RBAC) and row level security.
+- **[Xero connector and bank reconciliation check](#xero-bank-reconciliation-check).** Sales invoices per day, and every unreconciled spend, receipt and invoice or bill payment per bank and credit card account; 76 tests, 27 of 27 breakages caught, tested against a stand-in server.
 - **[Odoo and Amazon connectors](docs/COMMERCE_ERP_SOURCES.md).** An Odoo connector that has run against a stand-in server and against a real Odoo 19 Community server in Docker, and an Amazon Selling Partner API connector that has run only against its stand-in, both written from the vendors' saved documentation. `scripts/odoo_stock_check.py` also reads two warehouses and their stock from the same real server (14 checks).
 - **Publishing to Pinterest and Bluesky (`app/social/`).** Publishing clients for Pinterest (API v5 image Pins) and Bluesky (posts with links and up to four images), written from the vendors' public documentation and tested against stand-ins.
   Pinterest signs in with the OAuth code exchange and Bluesky with an app password session, and both renew their token (`tests/test_social_publishing.py`, 13 tests). Neither has posted to a live account.
@@ -101,8 +102,28 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 ---
 - **[Timed store promotion](app/orchestration/promo_campaign.py).** A Klaviyo segment, automated flow and email campaign with email performance read back, Shopify blog publishing with basic SEO fields, and a Notion project management calendar for the campaign, written from the vendors' reference pages and tested against stand-in servers. `python scripts/promo_demo.py` runs it, and a `.replit` file sets the same run command.
 
-## Testing
+## Xero bank reconciliation check
 
+[`app/connectors/xero.py`](app/connectors/xero.py) reads the Xero Accounting API: invoices, bank transactions, payments and accounts. It is written from Xero's Accounting API documentation and tested against a stand-in Xero server on 127.0.0.1 ([`app/connectors/xero_fake.py`](app/connectors/xero_fake.py)); it has not called a Xero organisation.
+
+`reconcile()` lists, for each bank, credit card and PayPal account, the money in the period that Xero does not mark as reconciled, with totals in and out, and flags each spend or receipt that has no document attached. It reads payments as well as bank transactions, because Xero's `BankTransactions` endpoint does not return payments applied to invoices and bills.
+
+```python
+connector = XeroConnector.from_env()   # XERO_TENANT_ID, XERO_ACCESS_TOKEN
+for account in await connector.reconcile(window_start=date(2026, 11, 1), window_end=date(2026, 12, 1)):
+    print(account.name, account.total_minor("in"), account.total_minor("out"), len(account.unreconciled))
+```
+
+The same connector writes invoices per day, the amount invoiced and the amount still due, for approved and paid sales invoices.
+
+Limits: it reads Xero's reconciled flag, not the bank statement, so it cannot find a line the bank has and Xero does not, or compare closing balances. Transfers between accounts are not read. Getting and refreshing the access token is not built, and the connector is not yet registered with the sync runner or the dashboard.
+
+```bash
+python -m pytest tests/test_xero_connector.py -q   # 76 tests, 40 of them seeded random organisations
+python tests/mutation_check_xero.py                # 27 hand-made faults; edits source, so use a copy
+```
+
+## Testing
 ```bash
 python -m pytest tests/ -q                # RUNCOUNTS
 python tests/mutation_check.py            # all 300 hand matched guards; edits source, so use a copy
