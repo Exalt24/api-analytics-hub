@@ -164,6 +164,10 @@ python -m app.affiliate.reconcile check --sales examples/affiliate/goaffpro_sale
 
 The example files come from the free GoAffPro app on a Shopify development store, with a test affiliate and two test orders.
 
+## Norwegian business leads
+
+[`norway_leads/`](norway_leads/README.md) builds two lead lists from Norway's public business register, with mobile numbers split from landlines for SMS. It drops closed businesses and duplicates, flags records that disagree, and updates from the register's change feed. One run on the full register read 1,181,248 entities.
+
 ## Business Profile posts and review replies
 
 `app/gbp_content/` keeps a 30 day post calendar for several Google Business Profiles, publishes a post only after a named person approves it, once, on its date, and sorts reviews into reply, queue or escalate. It runs against a stand-in server written from Google's documentation and has not called Google; the limits, policy rules and what is unverified are in [docs/GBP_CONTENT_SOURCES.md](docs/GBP_CONTENT_SOURCES.md).
