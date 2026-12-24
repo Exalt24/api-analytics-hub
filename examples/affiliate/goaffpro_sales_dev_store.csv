@@ -1,0 +1,4 @@
+action,kind,order,affiliate,expected,goaffpro,approve
+review,test order,#1102,sample.creator@example.com,81.00,81.00,
+review,coupon only,#1102,sample.creator@example.com,,CREATOR10,
+review,test order,#1101,sample.creator@example.com,117.89,117.89,
