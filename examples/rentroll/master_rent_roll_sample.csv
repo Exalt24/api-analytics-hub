@@ -1,0 +1,7 @@
+Property,Unit,Status,Tenant,Rent,Lease End
+Sample Court,1,Occupied,Ana Ramos,1450,12/31/2026
+Sample Court,2,Occupied,Sam Lee,1500,02/28/2027
+Sample Court,3,Occupied,Dev Patel,1300,11/30/2026
+Sample Court,4,Occupied,Mia Cruz,2100,01/31/2027
+Sample Court,5,Leased,,,
+Sample Court,7,Vacant,,1350,

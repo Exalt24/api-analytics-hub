@@ -124,6 +124,33 @@ python -m pytest tests/test_xero_connector.py -q   # 76 tests, 40 of them seeded
 python tests/mutation_check_xero.py                # 27 hand-made faults; edits source, so use a copy
 ```
 
+## AppFolio rent roll check
+
+[`app/rentroll/reconcile.py`](app/rentroll/reconcile.py) compares an AppFolio Rent Roll export (CSV) with a master rent roll kept in Google Sheets (also downloaded as CSV) and writes one review list for a person to approve. It changes neither file.
+
+```bash
+python -m app.rentroll.reconcile --export examples/rentroll/appfolio_rent_roll_sample.csv \
+    --master examples/rentroll/master_rent_roll_sample.csv --out review.csv
+```
+
+On the sample files it prints 2 new vacancies, 4 mismatches and 1 late balance:
+
+```
+kind,property,unit,field,master sheet,appfolio,approve
+late balance,12 Sample Court - Sample Court,2,past due,,610.00,
+mismatch,12 Sample Court - Sample Court,2,rent,1500,1525.00,
+new vacancy,12 Sample Court - Sample Court,3,status,Occupied,vacant-unrented,
+```
+
+A new vacancy is a unit that is vacant or on notice with no new lease, which the sheet does not show yet. A mismatch is a different status, tenant, rent or lease end, or a unit found in only one file. A late balance is `Past Due` above `--min-past-due`. It stops and writes nothing on a missing column, a unit listed twice, an unknown status, an unreadable amount or date, or a unit count that disagrees with the export's footer.
+
+Where the export layout comes from: AppFolio's report help needs an account, so the columns (`Unit`, `Tenant`, `Status`, `Rent`, `Lease To`, `Past Due`, the preamble, property banner rows and `N Units` footers) follow public descriptions of real exports, and columns are matched by name. It has been run on the sample files only, not on an export from a live AppFolio account, and it does not call AppFolio's Reports API (which needs a Plus or Max plan). An export with no footer cannot be checked for missing rows.
+
+```bash
+python -m pytest tests/test_rentroll.py -q    # 45 tests
+python tests/mutation_check_rentroll.py       # 23 hand-made faults; edits source, so use a copy
+```
+
 ## Testing
 ```bash
 python -m pytest tests/ -q                # RUNCOUNTS

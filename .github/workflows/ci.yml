@@ -178,6 +178,8 @@ jobs:
       - run: python tests/mutation_check_xero.py
       # Help Scout and Google reviews clients and the support queue: every hand-made fault must turn their tests red.
       - run: python tests/mutation_check_support.py
+      # AppFolio rent roll check: every hand-made fault must turn its tests red.
+      - run: python tests/mutation_check_rentroll.py
       - run: python tests/mutation_check_esign.py --check-targets
       - run: python tests/mutation_check_salesforce.py --check-targets
       - run: python tests/mutation_check_harvest_graph.py --check-targets

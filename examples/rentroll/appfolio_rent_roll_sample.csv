@@ -1,0 +1,16 @@
+Rent Roll
+Exported On: 12/01/2026 08:00 AM
+Properties: All
+Units: Active
+As of: 12/01/2026
+
+Unit,BD/BA,Tenant,Status,Sqft,Rent,Deposit,Lease From,Lease To,Move-in,Move-out,Past Due
+12 Sample Court - Sample Court,,,,,,,,,,,
+1,1/1.00,"Ramos, Ana",Current,500,"1,450.00","1,450.00",01/01/2026,12/31/2026,01/01/2026,,0.00
+2,1/1.00,"Lee, Sam",Current,500,"1,525.00","1,500.00",03/01/2026,02/28/2027,03/01/2026,,610.00
+3,1/1.00,,Vacant-Unrented,480,,,,,,,0.00
+4,2/1.00,"Cruz, Mia",Notice-Unrented,700,"2,100.00","2,100.00",02/01/2026,01/31/2027,02/01/2026,01/31/2027,0.00
+5,2/1.00,,Vacant-Rented,700,,,,,,,0.00
+6,1/1.00,"Okafor, Ben",Current,500,"1,400.00","1,400.00",06/01/2026,05/31/2027,06/01/2026,,(25.00)
+6 Units,,,,,,,,,,,
+Total 6 Units,,,,,,,,,,,
