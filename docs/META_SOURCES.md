@@ -2,7 +2,7 @@
 
 What the Meta Marketing API connector (`app/connectors/meta.py`) and its stand-in server (`app/connectors/meta_fake.py`) were written from. Every page below was loaded in a real browser on 2026-10-26 and saved as text; the quote under each fact is copied from the saved page. A fact the pages did not give is marked UNVERIFIED here and in the code, and it stays that way until a real ad account answers.
 
-No ad account is held and none was used. The connector has only run against the stand-in, so nothing here is a statement that Meta accepts these requests. The stand-in is written from these pages, and it refuses what they say Meta refuses (`tests/test_meta_fake_server.py`).
+The data pull has only run against the stand-in, so nothing here is a statement that Meta accepts the insights request. On 2026-12-24 the account check (`verify()`) did reach graph.facebook.com with a token that holds no ads permission: Meta answered code 200 (the ad account owner had not granted `ads_read`), which the connector raised as `AuthRevoked`, and an unparseable token answered code 190, raised as `AuthExpired`. No successful call to an ad account has been made. The stand-in is written from these pages, and it refuses what they say Meta refuses (`tests/test_meta_fake_server.py`).
 
 ## The call
 

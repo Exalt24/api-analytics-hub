@@ -7,8 +7,8 @@ snapshot table are the ones Shopify and GA4 already use.
 WHAT IT CALLS. `GET {base}/v26.0/act_{id}/insights` at account level, one row per day (`time_increment=1`),
 the fields `spend`, `impressions`, `clicks`, `account_currency`, `actions` and `action_values`, and the
 attribution window named in the request. Every fact about that call, with the page it came from and what is
-not confirmed, is in docs/META_SOURCES.md. It has been run only against the stand-in server in
-`meta_fake.py`, never against a live ad account: no account is held.
+not confirmed, is in docs/META_SOURCES.md. The data pull has run only against the stand-in server
+in `meta_fake.py`; the live account check has only returned refusals (docs/META_SOURCES.md).
 
 MONEY AND CURRENCY. `spend` and the purchase value arrive as numeric strings in major units of the AD
 ACCOUNT's currency, which is not necessarily the store's. They are stored as integers in minor units with the
