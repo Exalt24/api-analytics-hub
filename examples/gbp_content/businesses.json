@@ -1,0 +1,55 @@
+{
+  "businesses": [
+    {
+      "key": "bakery",
+      "name": "Larkspur Bakehouse",
+      "location": "accounts/1/locations/101",
+      "town": "Fernwick",
+      "timezone": "Europe/London",
+      "auto_reply_consent_by": "Robin (owner, made up)",
+      "offerings": [
+        ["sourdough loaves", "The dough rests overnight before it is baked each morning."],
+        ["celebration cakes", "Cakes are made to order, so please speak to us a week ahead."],
+        ["morning pastries", "Croissants and buns come out of the oven as the doors open."],
+        ["coffee to take away", "Bring your own cup and we will fill it at the counter."],
+        ["sandwich platters", "Platters for meetings are put together on the day they are collected."],
+        ["gluten free bakes", "Our gluten free range is baked in a shared kitchen, so ask about ingredients."],
+        ["rye bread", "Dark rye is baked on a slower schedule than our white loaves."]
+      ]
+    },
+    {
+      "key": "cycles",
+      "name": "Halfmoon Cycle Works",
+      "location": "accounts/1/locations/102",
+      "town": "Fernwick",
+      "timezone": "Europe/London",
+      "auto_reply_consent_by": "",
+      "offerings": [
+        ["puncture repairs", "Leave the wheel with a mechanic and we check the tyre for what caused it."],
+        ["full bike services", "Brakes, gears and bearings are each inspected and written up for you."],
+        ["wheel truing", "A buckled rim is brought back into line on the stand where possible."],
+        ["second hand bikes", "Every used frame is checked over in the workshop before it goes on sale."],
+        ["brake adjustments", "Spongy levers usually mean cables or pads that want attention."],
+        ["winter preparation", "Mudguards, lights and a clean chain make dark commutes easier."],
+        ["child seat fitting", "Bring the bike and the seat together so the mounts can be matched."]
+      ]
+    },
+    {
+      "key": "garden",
+      "name": "Tilly Brook Garden Centre",
+      "location": "accounts/1/locations/103",
+      "town": "Osmere",
+      "timezone": "Europe/London",
+      "auto_reply_consent_by": "Sam (manager, made up)",
+      "offerings": [
+        ["bare root roses", "They are planted while dormant and settle in before spring."],
+        ["vegetable seed", "The seed stand is sorted by the month each packet can be sown."],
+        ["houseplants", "Tell us how much light the room gets and we will narrow the choice."],
+        ["compost and mulch", "Bags can be loaded into your car at the yard gate."],
+        ["hanging baskets", "Bring an old basket back and we can replant it for the season."],
+        ["fruit trees", "Rootstock decides how tall a tree grows, so ask before you dig."],
+        ["bird feeding", "Feeders want a regular wash so seed does not go stale."]
+      ]
+    }
+  ]
+}

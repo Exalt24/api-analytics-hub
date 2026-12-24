@@ -44,6 +44,8 @@ class Review:
     created_at: datetime
     #: True when there is a reply that Google has not rejected.
     answered: bool
+    #: PENDING, APPROVED or REJECTED (Google moderates a reply); empty when there is no reply or no state.
+    reply_state: str = ""
 
 
 def parse_review(row: Any) -> Review:
@@ -61,6 +63,7 @@ def parse_review(row: Any) -> Review:
         comment=str(row.get("comment") or ""),  # a rating can come without text
         created_at=timestamp(row.get("createTime"), "createTime of a review"),
         answered=bool(reply) and reply.get("reviewReplyState") != "REJECTED",
+        reply_state=str((reply or {}).get("reviewReplyState") or ""),
     )
 
 
