@@ -152,6 +152,18 @@ python -m pytest tests/test_rentroll.py -q    # 45 tests
 python tests/mutation_check_rentroll.py       # 23 hand-made faults; edits source, so use a copy
 ```
 
+## Affiliate commission check (GoAffPro)
+
+`app/affiliate/reconcile.py` checks a GoAffPro sales export against the Shopify orders it pays commission on, and writes a review list with an empty approve column. It pays and changes nothing.
+
+It holds a sale on a cancelled, unpaid, refunded or missing order, a commission that is not the rate times the subtotal after discounts, a discount code the order does not carry, a buyer who is the affiliate, and a duplicate row. It lists for a person to look at a sale credited by the coupon code alone, an order that used a creator's code with no sale in the export, and test orders.
+
+```
+python -m app.affiliate.reconcile check --sales examples/affiliate/goaffpro_sales_dev_store.csv --orders examples/affiliate/shopify_orders_dev_store.json --rate 15 --coupon CREATOR10=sample.creator@example.com --out review.csv
+```
+
+The example files come from the free GoAffPro app on a Shopify development store, with a test affiliate and two test orders.
+
 ## Testing
 ```bash
 python -m pytest tests/ -q

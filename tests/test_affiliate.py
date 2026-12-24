@@ -124,13 +124,18 @@ def test_a_missing_column_or_order_id_writes_nothing(tmp_path, capsys):
 
 
 def test_the_command_writes_the_list_and_never_over_an_input(tmp_path):
+    # Copies, because the mutation check removes the input guard and the command then writes over its input.
+    sales, orders = tmp_path / "sales.csv", tmp_path / "orders.json"
+    sales.write_bytes(SALES.read_bytes())
+    orders.write_bytes(ORDERS.read_bytes())
     out = tmp_path / "review.csv"
-    args = ["check", "--sales", str(SALES), "--orders", str(ORDERS), "--rate", "15", "--coupon", "CREATOR10=" + WHO, "--out"]
+    args = ["check", "--sales", str(sales), "--orders", str(orders), "--rate", "15", "--coupon", "CREATOR10=" + WHO, "--out"]
     assert r.main(args + [str(out)]) == 0
     assert out.read_text(encoding="utf-8").splitlines()[0] == ",".join(r.REVIEW_HEADER)
-    before = SALES.read_bytes()
-    assert r.main(args + [str(SALES)]) == 2
-    assert SALES.read_bytes() == before
+    for source in (sales, orders):
+        before = source.read_bytes()
+        assert r.main(args + [str(source)]) == 2
+        assert source.read_bytes() == before
 
 
 def test_a_formula_in_an_affiliate_field_is_not_left_live(tmp_path):

@@ -1,4 +1,3 @@
-action,kind,order,affiliate,expected,goaffpro,approve
-review,test order,#1102,sample.creator@example.com,81.00,81.00,
-review,coupon only,#1102,sample.creator@example.com,,CREATOR10,
-review,test order,#1101,sample.creator@example.com,117.89,117.89,
+Order Date,Order Number,Affiliate ID,Affiliate Name,Affiliate Email,Customer Name,Customer Email,Order Total,Order Subtotal,Affiliate Commission,Currency,Discount codes,Order Status,New Customer ?,Conversion Source,SUB ID,Affiliate Source,Is Subscription Order ?,Order ID,Shopify Order ID
+2026-12-24 00:28:55,#1102,21946996,Sample Creator,sample.creator@example.com,Test Buyer,test.buyer@example.com,540,540,81,USD,CREATOR10,approved,NO,coupon-code,,direct,NO,96853092,19129634488541
+2026-12-24 00:28:08,#1101,21946996,Sample Creator,sample.creator@example.com,Test Buyer,test.buyer@example.com,785.95,785.95,117.8925,USD,,approved,YES,system-ref-tracking,,direct,NO,96853067,19129633931485
