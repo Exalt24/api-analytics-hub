@@ -1,6 +1,7 @@
 """Run by LibreOffice's own Python: add a PivotTable (revenue by region and category) to the workbook, calculate it and save it as .xlsx."""
 
 import contextlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,7 +23,7 @@ def prop(name, value):
 
 def main(path: str) -> None:
     profile = Path(tempfile.mkdtemp()).as_uri()
-    office = subprocess.Popen([str(Path(sys.executable).parent / "soffice.exe"), f"-env:UserInstallation={profile}", "--headless",
+    office = subprocess.Popen([shutil.which("soffice", path=str(Path(sys.executable).parent)) or "soffice", f"-env:UserInstallation={profile}", "--headless",
                                "--norestore", "--accept=pipe,name=officesamples;urp;"])
     try:
         local = uno.getComponentContext()

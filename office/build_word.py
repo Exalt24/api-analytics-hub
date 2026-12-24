@@ -7,6 +7,7 @@ The page numbers in the table of contents are read from a LibreOffice render, th
 from __future__ import annotations
 
 import datetime as dt
+import os
 import shutil
 import subprocess
 import tempfile
@@ -22,7 +23,9 @@ from docx.shared import Inches, Pt, RGBColor
 from pypdf import PdfReader
 
 OUT = Path(__file__).parent / "samples"
-SOFFICE = shutil.which("soffice") or r"C:\Program Files\LibreOffice\program\soffice.exe"
+# SOFFICE_DIR overrides; otherwise the PATH, then the usual Windows install folder.
+SOFFICE = (shutil.which("soffice", path=os.environ.get("SOFFICE_DIR")) or shutil.which("soffice")
+           or str(Path(os.environ.get("PROGRAMFILES", "")) / "LibreOffice" / "program" / "soffice.exe"))
 INK = RGBColor(0x1F, 0x3A, 0x5F)
 STAMP = dt.datetime(2026, 12, 24, 9, 0, 0).strftime("%Y-%m-%dT%H:%M:%SZ")
 REVIEWER = "Reviewer"

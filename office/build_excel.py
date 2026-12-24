@@ -18,7 +18,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
 OUT = Path(__file__).parent / "samples"
-LO_PYTHON = os.environ.get("LO_PYTHON", r"C:\Program Files\LibreOffice\program\python.exe")
+# LibreOffice's own Python on Windows; on Linux set LO_PYTHON to the system python3 that can import uno.
+LO_PYTHON = os.environ.get("LO_PYTHON") or str(Path(os.environ.get("PROGRAMFILES", "")) / "LibreOffice" / "program" / "python.exe")
 FLOOR = 0.35
 # SKU, product, category, unit cost, list price
 PRODUCTS = [
