@@ -8,7 +8,7 @@
 
 Multi-tenant analytics hub: external APIs are synced, normalised, stored in PostgreSQL, served by a backend and shown on a dashboard.
 
-There are nineteen connectors. **Shopify Admin GraphQL** is verified against a real development store. Eighteen more (table in docs/connectors.md) ran against stand-in servers written from the vendors' documentation. The dashboard **never** calls a vendor API to render a page; it reads snapshots the sync wrote. A monthly PowerPoint report, built by an n8n workflow for each tenant, puts the sources side by side.
+There are nineteen connectors. **Shopify Admin GraphQL** is verified against a real development store. Eighteen more (table in docs/connectors.md), the Shopee, Lazada and TikTok Shop marketplaces among them, ran against stand-in servers written from the vendors' documentation. The dashboard **never** calls a vendor API to render a page; it reads snapshots the sync wrote. A monthly PowerPoint report, built by an n8n workflow for each tenant, puts the sources side by side.
 
 The table of what each connector was built and tested against, with the source documents, is in [docs/connectors.md](docs/connectors.md). The dashboard front end is on Vercel (https://analytics-hub-pi.vercel.app).
 
