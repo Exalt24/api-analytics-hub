@@ -4,3 +4,7 @@
 *.sh text eol=lf
 *.nix text eol=lf
 flake.lock text eol=lf
+*.pdf binary
+*.docx binary
+*.dotx binary
+*.xlsx binary

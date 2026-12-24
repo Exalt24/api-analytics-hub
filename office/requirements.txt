@@ -1,0 +1,7 @@
+cryptography==51.0.1
+openpyxl==3.1.5
+pyhanko==0.38.2
+pymupdf
+pypdf==7.4.2
+python-docx==1.2.0
+reportlab==5.2.0
