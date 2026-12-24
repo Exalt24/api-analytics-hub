@@ -180,6 +180,9 @@ jobs:
       - run: python tests/mutation_check_support.py
       # AppFolio rent roll check: every hand-made fault must turn its tests red.
       - run: python tests/mutation_check_rentroll.py
+      # Norwegian business lead collector (norway_leads/): its tests, on made-up entities and a stand-in register, then every hand-made fault.
+      - run: python -m pytest norway_leads/tests -q
+      - run: python norway_leads/tests/mutation_check.py
       - run: python tests/mutation_check_esign.py --check-targets
       - run: python tests/mutation_check_salesforce.py --check-targets
       - run: python tests/mutation_check_harvest_graph.py --check-targets

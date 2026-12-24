@@ -1,0 +1,3 @@
+# Real register records, exports, logs and the run summary stay out of git.
+data/
+__pycache__/
