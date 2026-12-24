@@ -153,7 +153,7 @@ python tests/mutation_check_rentroll.py       # 23 hand-made faults; edits sourc
 
 ## Testing
 ```bash
-python -m pytest tests/ -q                # RUNCOUNTS
+python -m pytest tests/ -q
 python tests/mutation_check.py            # all 300 hand matched guards; edits source, so use a copy
 cd web && npm test                        # 240 tests, 11 need the S3 stand-in
 ```
