@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <Compile Include="Render.cs" />
-    <PackageReference Include="ReportViewerCore.NETCore" Version="15.1.17" />
+    <PackageReference Include="ReportViewerCore.NETCore" Version="15.1.33" />
   </ItemGroup>
 
 </Project>
