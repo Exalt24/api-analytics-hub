@@ -14,7 +14,6 @@ import zipfile
 from pathlib import Path
 
 import docx
-from docx.enum.section import WD_SECTION
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement
@@ -30,7 +29,7 @@ REVIEWER = "Reviewer"
 NEW_PAGE = ("Preparing documents", "PDF files and signatures")
 
 
-def el(tag: str, **attrs) -> "OxmlElement":
+def el(tag: str, **attrs) -> OxmlElement:
     node = OxmlElement(tag)
     for key, value in attrs.items():
         node.set(qn(key.replace("_", ":", 1)), str(value))
@@ -121,8 +120,8 @@ def table(doc, rows: list[tuple[str, ...]], widths: tuple[float, ...]) -> None:
 SECTIONS: list[tuple[str, list[tuple[str, list]]]] = [
     ("Purpose and scope", [
         ("Who this is for", [
-            "Northfield Studio is a made-up design business used for this sample. This handbook tells an administrator how a job moves "
-            "from a first enquiry to a closed invoice, where each file lives and who approves what.",
+            ("Northfield Studio is a made-up design business used for this sample. This handbook tells an administrator how a job moves "
+            "from a first enquiry to a closed invoice, where each file lives and who approves what."),
             ("callout", "If a step here disagrees with a signed agreement, the agreement wins. Raise the difference with the office lead the same day."),
         ]),
         ("How to use it", [
@@ -192,7 +191,6 @@ def build(pages: dict[str, int]):
     doc.add_paragraph("A sample document with made-up content. Version 3, shown with two weeks of tracked edits.")
     doc.add_paragraph("Contents").runs[0].bold = True
 
-    headings = [(1, title) for title, _ in SECTIONS]
     headings = [item for title, subs in SECTIONS for item in [(1, title), *[(2, sub) for sub, _ in subs]]]
     entries = []
     for index, (level, title) in enumerate(headings):

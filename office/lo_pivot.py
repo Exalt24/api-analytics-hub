@@ -1,5 +1,6 @@
 """Run by LibreOffice's own Python: add a PivotTable (revenue by region and category) to the workbook, calculate it and save it as .xlsx."""
 
+import contextlib
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,7 @@ def main(path: str) -> None:
             try:
                 context = resolver.resolve("uno:pipe,name=officesamples;urp;StarOffice.ComponentContext")
                 break
-            except Exception:
+            except Exception:  # noqa: BLE001 (UNO raises its own types until the office is up)
                 time.sleep(0.25)
         else:
             raise SystemExit("LibreOffice did not start")
@@ -65,10 +66,8 @@ def main(path: str) -> None:
         book.storeToURL(url, (prop("FilterName", "Calc MS Excel 2007 XML"),))
         book.close(True)
     finally:
-        try:
+        with contextlib.suppress(Exception):
             desktop.terminate()
-        except Exception:
-            pass
         try:
             office.wait(timeout=30)
         except subprocess.TimeoutExpired:
