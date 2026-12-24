@@ -98,7 +98,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[SMS platform pieces](docs/features.md#sms-platform-pieces-segments-smpp-a2p-10dlc-and-a-rate-limited-dispatcher).** A segment counter, an SMPP 3.4 client, an A2P 10DLC compliance gate and a rate limited dispatcher with failover, tested against a stand-in SMSC (241 tests, 85 breakages caught).
 
 - **[KYC vendor connector](docs/features.md#kyc-vendor-connector-signed-requests-applicants-and-a-webhook-receiver-sumsub).** A Sumsub client and webhook receiver written from the vendor's saved documentation: signed requests, applicants by your own id, a digest checked over the raw bytes and each delivery applied once; 109 tests, 25 of 25 breakages caught, run only against a stand-in server.
-- **[Office document samples](office/README.md).** Scripts that build a Word handbook (styles, contents page, tracked changes) and template, fillable, merged, split and signed PDFs, and a pricing workbook with XLOOKUP and a PivotTable.
+- **[Office document samples](office/README.md).** Scripts that build a Word handbook (styles, contents page, tracked changes) and template, fillable, merged, split and signed PDFs, and a pricing workbook with XLOOKUP and a PivotTable. [One drafting example with Claude](office/drafting-example.md): the brief I gave and what I corrected.
 - **[Gmail and session confirmation](docs/session-confirm.md).** A Gmail API client and a "Confirm your session" text and email flow with a Base44 JavaScript call example, written from the vendors' documentation and tested against stand-in servers, where a "yes" or "no" text marks the session and gets one automated reply.
 
 ---
