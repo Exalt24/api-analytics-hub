@@ -1,0 +1,113 @@
+// Live smoke of a deployed dashboard with the public demo key: every page the navigation links to must load with data,
+// and every export format must download a real file, with the summary off and on.
+//
+//   SMOKE_URL=https://... node web/scripts/live-smoke.mjs
+//
+// For a preview behind Vercel's login set VERCEL_BYPASS to the protection bypass secret, and API_ORIGIN_AS to the
+// origin the API allows (a preview has its own, which the API refuses). Exit 0 when every check passed, 1 otherwise.
+import { readFileSync } from "node:fs";
+import { chromium } from "@playwright/test";
+
+const base = (process.env.SMOKE_URL ?? "").replace(/\/+$/, "").split("?")[0];
+if (!base) {
+  console.error("set SMOKE_URL to the deployed dashboard");
+  process.exit(2);
+}
+const api = process.env.API_ORIGIN ?? "https://analytics-hub-api.onrender.com";
+
+let failures = 0;
+function check(name, ok, detail = "") {
+  if (!ok) failures += 1;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
+}
+
+/** Poll the page until `done` answers something truthy, for at most `seconds`; the free backend may be waking up. */
+async function until(page, seconds, done) {
+  for (let i = 0; i < seconds * 4; i += 1) {
+    const value = await done();
+    if (value) return value;
+    await page.waitForTimeout(250);
+  }
+  return null;
+}
+
+const body = (page) => page.locator("body").innerText();
+const alertText = async (page) => (await page.locator('[role="alert"]').allInnerTexts()).join(" ").replace(/\s+/g, " ").trim();
+
+async function useDemoKey(page) {
+  const demo = page.getByRole("button", { name: /demo key/i });
+  if (await demo.count()) await demo.first().click();
+}
+
+const browser = await chromium.launch({ headless: true });
+try {
+  const context = await browser.newContext({ acceptDownloads: true });
+  if (process.env.VERCEL_BYPASS) {
+    await context.route(`${base}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-protection-bypass": process.env.VERCEL_BYPASS } }));
+  }
+  if (process.env.API_ORIGIN_AS) {
+    await context.route(`${api}/**`, async (route) => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), origin: process.env.API_ORIGIN_AS } });
+      await route.fulfill({ response, headers: { ...response.headers(), "access-control-allow-origin": base } });
+    });
+  }
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const downloads = [];
+  page.on("download", (d) => downloads.push(d));
+  const broken = [];
+  page.on("pageerror", (e) => broken.push(e.message.slice(0, 120)));
+
+  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  await until(page, 10, () => page.getByRole("button", { name: /demo key/i }).count());
+  await useDemoKey(page);
+  const figures = await until(page, 120, async () => /ORDERS\s+[\d,]+\s+GROSS SALES\s+\S*\d/i.exec(await body(page)));
+  check("dashboard shows figures", Boolean(figures), figures ? figures[0].replace(/\s+/g, " ") : (await alertText(page)) || "no figures after 120 s");
+
+  const links = await page.locator("header a[href^='/']").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))]);
+  check("navigation has a Reports link", links.includes("/reports"), links.join(" "));
+
+  for (const link of links.filter((l) => l !== "/reports")) {
+    const res = await page.goto(base + link, { waitUntil: "domcontentloaded" });
+    await useDemoKey(page);
+    const text = await until(page, 60, async () => {
+      const now = await body(page);
+      return /<table|Summary|\d{4}-\d{2}-\d{2}|No inventory plan/i.test(now) || (await alertText(page)) ? now : null;
+    });
+    const problem = await alertText(page);
+    check(`${link} works with data`, res.status() === 200 && Boolean(text) && !problem, problem || `http ${res.status()}`);
+  }
+
+  await page.goto(`${base}/reports`, { waitUntil: "domcontentloaded" });
+  await until(page, 30, () => page.getByRole("switch").count());
+  await useDemoKey(page);
+  const toggle = page.getByRole("switch");
+  const button = page.locator("button[type=submit]").first();
+  for (const summary of [false, true]) {
+    for (const format of ["csv", "xlsx", "pdf"]) {
+      const name = `${format} export, summary ${summary ? "on" : "off"}`;
+      await until(page, 100, () => button.isEnabled());
+      await page.locator("select").selectOption(format);
+      if (((await toggle.getAttribute("aria-checked")) === "true") !== summary) await toggle.click();
+      const before = downloads.length;
+      const started = Date.now();
+      await button.click();
+      await until(page, 100, async () => downloads.length > before || (await alertText(page)).includes("Could not export"));
+      const seconds = Math.round((Date.now() - started) / 100) / 10;
+      if (downloads.length === before) {
+        check(name, false, (await alertText(page)) || "no file after 100 s");
+        continue;
+      }
+      const bytes = readFileSync(await downloads[downloads.length - 1].path());
+      const real = format === "csv" ? /(^|\n)total,/.test(bytes.toString("utf8")) : format === "pdf" ? bytes.subarray(0, 5).toString() === "%PDF-" : bytes.subarray(0, 2).toString() === "PK";
+      const source = format === "csv" && summary ? (/summary_source,(\w+)/.exec(bytes.toString("utf8"))?.[1] ?? "none") : "";
+      check(name, real && source !== "none", `${bytes.length} bytes in ${seconds} s${source ? `, summary ${source}` : ""}`);
+      if (summary) check(`${name} answers within 60 s`, seconds <= 60, `${seconds} s`);
+    }
+  }
+  check("no page errors", broken.length === 0, broken.join(" ; "));
+} finally {
+  await browser.close();
+}
+console.log(failures ? `${failures} check(s) failed` : "all checks passed");
+process.exit(failures ? 1 : 0);
