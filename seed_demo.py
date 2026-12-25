@@ -3,7 +3,7 @@
 """Load INVENTED store figures into the local Postgres and mint an admin and a viewer API key.
 
 seed_local.py needs the owner's Shopify development store, so nobody else can run it. This one needs nothing: it writes 120 days of made-up
-orders, gross sales, refunds and net sales for a store called demo-store.invalid, after applying every migration, through the same tables, the same upsert
+orders, gross sales, refunds and net sales for a store called demo-store.invalid, plus an inventory plan (seed_demo_inventory.py), after applying every migration, through the same tables, the same upsert
 function and the same key hashing as the real path. The figures are a fixed formula (no randomness), so two runs give the same dashboard. It drops and recreates the `public`
 schema of the database it points at, like the other seeds and the database test suites, and writes only to the local Postgres (5433 by default).
 
@@ -25,6 +25,7 @@ import asyncpg
 
 from app.api.auth import generate_key, hash_key
 from app.crypto import CredentialCipher, generate_key as gen_crypto_key
+from seed_demo_inventory import seed_inventory
 
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 ROOT = Path(__file__).resolve().parent
@@ -85,7 +86,12 @@ async def main() -> int:
         for role, raw in keys.items():
             await conn.execute("insert into api_key (tenant_id, key_hash, label, role) values ($1,$2,$3,$4)", tenant_id, hash_key(raw), "demo-" + role, role)
 
+        await conn.execute("select set_config('app.tenant_id', $1, false)", str(tenant_id))
+        inventory = await seed_inventory(conn, str(tenant_id), end)
+        await conn.execute("select set_config('app.tenant_id', '', false)")
+
         print("tenant     :", tenant_id)
+        print("inventory  :", inventory)
         print("connection :", connection_id, "(invented store, no Shopify involved)")
         print("points     :", len(points), "written:", written)
         print("run        :", run_id)
@@ -97,5 +103,22 @@ async def main() -> int:
         await conn.close()
 
 
+async def add_inventory() -> int:
+    """--inventory-only: add the invented inventory to a database that was already seeded, keeping its figures and keys."""
+    conn = await asyncpg.connect(DSN)
+    try:
+        # the tenant table is behind row level security, so each tenant that holds a key is asked for its slug in turn
+        for row in await conn.fetch("select distinct tenant_id from api_key"):
+            tenant_id = str(row["tenant_id"])
+            await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
+            if await conn.fetchval("select slug from tenant") == "demo":
+                print("inventory  :", await seed_inventory(conn, tenant_id, date.today()))
+                return 0
+        print("no demo tenant here: run this file without arguments first", file=sys.stderr)
+        return 1
+    finally:
+        await conn.close()
+
+
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    raise SystemExit(asyncio.run(add_inventory() if "--inventory-only" in sys.argv[1:] else main()))

@@ -68,3 +68,22 @@ def test_the_script_seeds_a_tenant_and_prints_two_working_keys():
         # every migration was applied by the seed itself: the report and change-detection tables from 004 onwards exist
         for table in ("report_run", "carrier_stage", "query_embedding"):
             assert conn.execute("select to_regclass(%s)", ("public." + table,)).fetchone()[0] is not None, table
+
+    # the Inventory page has a plan to show: a shortage, something to order, a slow mover, and an order in each of two states
+    def inventory():
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            lines = {r[0]: r[1:] for r in conn.execute("select sku, shortage, needs_reorder, label from inventory_plan_line").fetchall()}
+            orders = sorted(r[0] for r in conn.execute("select status from inventory_purchase_order").fetchall())
+            return lines, orders, conn.execute("select count(*) from inventory_alert").fetchone()[0]
+
+    lines, orders, alerts = inventory()
+    assert len(lines) == 8 and lines["TEE-BLK-M"][0] == "out_of_stock"
+    assert any(needs for _, needs, _ in lines.values()) and lines["BEAN-OLV"][2] == "slow_mover"
+    assert orders == ["draft", "ordered"] and alerts > 0
+
+    # adding it again to a seeded database changes no key and makes no second set of orders
+    with redirect_stdout(io.StringIO()):
+        assert asyncio.run(seed_demo.add_inventory()) == 0
+    assert inventory() == (lines, orders, alerts)
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        assert {r[0] for r in conn.execute("select key_hash from api_key").fetchall()} == hashes
