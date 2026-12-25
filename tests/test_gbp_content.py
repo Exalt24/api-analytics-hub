@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.connectors.base import AuthExpired, AuthRevoked, RateLimited, UpstreamBroken  # noqa: E402
 from app.connectors.fake_http import Fault  # noqa: E402
-from app.gbp_content import posts, render, reviews  # noqa: E402
+from app.gbp_content import health, posts, render, reviews  # noqa: E402
 from app.gbp_content.drafting import Business, Draft, LLMDrafter, Offering, TemplateDrafter  # noqa: E402
 from app.gbp_content.fakes import STAND_IN_BEARER, FakeBusinessProfile  # noqa: E402
 from app.gbp_content.guard import SIMILARITY_LIMIT, post_problems, reply_problems, similarity  # noqa: E402
@@ -878,3 +878,52 @@ def test_the_run_and_reply_commands_against_the_stand_in(tmp_path, monkeypatch, 
     assert gbp_content.main(["reply", "--db", str(db), "--by", "Pat", "--review", "%s/reviews/bad" % LOC_A, "--text", "We are sorry."]) == 0
     assert len(server.summaries(LOC_A)) == 1 and server.reply_to(LOC_A, "bad")["comment"] == "We are sorry."
     assert "1 published" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ listing health and rating drops
+
+def rating_notes(store):
+    return [r["reason"] for r in store.rows("SELECT reason FROM notification WHERE kind = 'rating_drop' ORDER BY id")]
+
+
+def test_a_fall_in_the_average_rating_is_reported_once(store, server, clock):
+    for ident in ("a", "b", "c"):
+        stored(server, ident, 5)
+    sync(store, server, clock)
+    assert rating_notes(store) == []  # the first run has nothing to compare with
+    stored(server, "bad", 1)
+    sync(store, server, clock)
+    sync(store, server, clock)
+    assert rating_notes(store) == ["average rating fell from 5.0 to 4.0"]
+
+
+@pytest.mark.parametrize("earlier,new", [((5, 5), 1), ((5, 5, 5), 5), ((5,) * 30, 4)])
+def test_too_few_earlier_reviews_or_a_small_change_reports_nothing(store, server, clock, earlier, new):
+    for i, stars in enumerate(earlier):
+        stored(server, "r%d" % i, stars)
+    sync(store, server, clock)
+    stored(server, "new", new)
+    sync(store, server, clock)
+    assert rating_notes(store) == []
+
+
+FULL = {"title": "Larkspur Bakehouse", "categories": {"primaryCategory": {"name": "categories/gcid:bakery"}}, "profile": {"description": "A bakery."},
+        "phoneNumbers": {"primaryPhone": "000"}, "websiteUri": "https://example.com", "regularHours": {"periods": [{}]}, "serviceItems": [{}]}
+
+
+def test_a_complete_listing_with_a_recent_post_has_no_gaps(store):
+    day = date(2027, 1, 10)
+    store.db.execute("INSERT INTO post (business, day, text, drafted_by, status) VALUES ('a', ?, 't', 'template', 'published')", ((day - timedelta(days=7)).isoformat(),))
+    assert health.listing_gaps(store, "a", FULL, today=day) == []
+    assert health.listing_gaps(store, "a", FULL, today=day + timedelta(days=1)) == ["no post published in the last 7 days"]
+    assert health.listing_gaps(store, "b", FULL, today=day) == ["no post published in the last 7 days"]  # another business's post does not count
+
+
+def test_each_missing_field_and_waiting_reviews_are_named(store, server, clock):
+    stored(server, "bad", 1)
+    sync(store, server, clock)
+    gaps = health.listing_gaps(store, "a", {"title": "  "}, today=date(2027, 1, 10))
+    assert gaps == ["no business name", "no primary category", "no business description", "no phone number", "no website", "no opening hours",
+                    "no services listed", "no post published in the last 7 days", "reviews waiting for a reply: 1"]
+    for key, label in zip(FULL, gaps):
+        assert health.listing_gaps(store, "a", {k: v for k, v in FULL.items() if k != key}, today=date(2027, 1, 10))[0] == label

@@ -170,7 +170,7 @@ The example files come from the free GoAffPro app on a Shopify development store
 
 ## Business Profile posts and review replies
 
-`app/gbp_content/` keeps a 30 day post calendar for several Google Business Profiles, publishes a post only after a named person approves it, once, on its date, and sorts reviews into reply, queue or escalate. It runs against a stand-in server written from Google's documentation and has not called Google; the limits, policy rules and what is unverified are in [docs/GBP_CONTENT_SOURCES.md](docs/GBP_CONTENT_SOURCES.md).
+`app/gbp_content/` keeps a 30 day post calendar for several Google Business Profiles, publishes a post only after a named person approves it, once, on its date, and sorts reviews into reply, queue or escalate. A fall in the average rating raises a notification, and `health.py` lists what a listing is missing. It runs against a stand-in server written from Google's documentation and has not called Google; the limits, policy rules and what is unverified are in [docs/GBP_CONTENT_SOURCES.md](docs/GBP_CONTENT_SOURCES.md).
 
 ```bash
 python scripts/gbp_content.py demo --out out/            # made up businesses and reviews; writes out/calendar.html

@@ -33,6 +33,9 @@ MAX_AUTO_COMMENT = 600
 #: An older review waits for a person, so a first run on an existing profile does not answer years of reviews at once.
 MAX_AUTO_AGE = timedelta(days=14)
 MAX_SEND_FAILURES = 3
+#: A fall of this many stars in the average, over at least this many earlier reviews, raises a notification.
+RATING_DROP = 0.2
+MIN_RATED = 3
 
 ESCALATE = {
     "legal": r"lawyers?|attorneys?|solicitors?|sue|sued|suing|lawsuit|court|legal|police|fraud\w*|scam\w*|trading standards|ombudsman|chargeback|mislead\w*|dishonest\w*|liars?|lied|cheat\w*",
@@ -103,14 +106,25 @@ async def sync_reviews(store: Store, client_for: Callable[[Business], GoogleRevi
     for business in store.businesses():
         client = client_for(business)
         try:
+            before, rated = _rating(store, business.key)
             for review in await client.reviews():
                 await _handle(store, client, drafter, business, review, now, report)
+            after, _ = _rating(store, business.key)
+            if rated >= MIN_RATED and before - after >= RATING_DROP:  # a first run has nothing to compare with
+                store.notify(now, business.key, "rating_drop", business.location, "average rating fell from %.1f to %.1f" % (before, after),
+                             dedupe=now.date().isoformat())
         except ConnectorError as exc:
             report.errors.append("%s: %s (%s)" % (business.key, exc.code, exc))
             store.notify(now, business.key, "access", business.location, "reviews could not be read: %s" % exc.code, dedupe=now.date().isoformat())
         finally:
             await client.aclose()
     return report
+
+
+def _rating(store: Store, business_key: str) -> tuple[float, int]:
+    """(average stars, how many) over the reviews seen so far; stars stay after the comment is purged."""
+    row = store.one("SELECT avg(stars) AS a, count(*) AS n FROM review WHERE business = ?", business_key)
+    return (row["a"] or 0.0), row["n"]
 
 
 async def _handle(store: Store, client: GoogleReviewsClient, drafter: Drafter, business: Business, review: Review,

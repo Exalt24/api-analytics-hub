@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.connectors.base import ConnectorError  # noqa: E402
-from app.gbp_content import posts, render, reviews  # noqa: E402
+from app.gbp_content import health, posts, render, reviews  # noqa: E402
 from app.gbp_content.drafting import Business, Offering, TemplateDrafter  # noqa: E402
 from app.gbp_content.fakes import FakeBusinessProfile  # noqa: E402
 from app.gbp_content.posts_client import LocalPostsClient  # noqa: E402
@@ -113,6 +113,11 @@ def demo(out: Path) -> None:
         print(render.calendar_text(store, limit=4))
         print("\n== waiting for a person ==")
         print(render.queue_text(store))
+        print("\n== listing check (a made up location record with no description or services) ==")
+        record = {"title": businesses[0].name, "categories": {"primaryCategory": {"name": "categories/gcid:bakery"}}, "phoneNumbers": {"primaryPhone": "000"},
+                  "websiteUri": "https://example.com", "regularHours": {"periods": [{}]}}
+        for gap in health.listing_gaps(store, businesses[0].key, record, today=clock[0].date()):
+            print("%s: %s" % (businesses[0].name, gap))
         print("\n== notification record ==")
         print(render.notifications_text(store))
         page = out / "calendar.html"
