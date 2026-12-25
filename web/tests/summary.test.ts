@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
-import { MAX_ATTEMPTS, DEFAULT_MODEL, dataForPrompt, generateSummary, modelFromEnv, templateSummary } from "@/lib/report/summary";
+import { MAX_ATTEMPTS, DEFAULT_MODEL, SUMMARY_DEADLINE_MS, dataForPrompt, generateSummary, modelFromEnv, templateSummary, unclearHighlights, type SummaryOutcome } from "@/lib/report/summary";
 import { sampleData } from "./report-data";
 
 const data = sampleData();
@@ -87,6 +87,9 @@ describe("generateSummary with a scripted model", () => {
       expect(model.doGenerateCalls.length, JSON.stringify(bad)).toBe(2);
       expect(out.summary.source).toBe("ai");
     }
+    // the schema itself refuses a metric the data does not hold, before any check of the sentence
+    const unknown = { headline: "x", highlights: [{ metricKey: "made_up_metric", text: "Fine." }] };
+    expect((await generateSummary(data, scripted([unknown]))).summary.fallbackReason).toBe("the model call failed; tried 2 times");
     const twice = await generateSummary(data, scripted(["not json at all"]));
     expect(twice.summary.source).toBe("template");
     expect(twice.summary.fallbackReason).toBe("the model call failed; tried 2 times");
@@ -119,6 +122,85 @@ describe("generateSummary with a scripted model", () => {
     expect(prompt).toContain("metricKey gross_sales | Gross sales | total 3722.21 USD | days with data 3");
     expect(prompt).toContain("2026-10-02 | orders | 8");
     expect(prompt).not.toContain("Alpha"); // the tenant name stays out of the prompt
+  });
+});
+
+describe("the time limit on the model", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** A model that never answers. It ignores the abort signal, the worst a provider can do. */
+  const silent = () => new MockLanguageModelV4({ doGenerate: () => new Promise<never>(() => undefined) });
+
+  it("gives up after 25 seconds in all, with the template and the reason", async () => {
+    vi.useFakeTimers();
+    const model = silent();
+    let out: SummaryOutcome | undefined;
+    void generateSummary(data, model).then((o) => (out = o));
+    await vi.advanceTimersByTimeAsync(SUMMARY_DEADLINE_MS - 1);
+    expect(out).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(SUMMARY_DEADLINE_MS).toBe(25_000);
+    expect(out?.summary.source).toBe("template");
+    expect(out?.summary.fallbackReason).toBe("the model did not answer within 25 seconds; tried 1 time");
+    expect(model.doGenerateCalls[0]?.abortSignal?.aborted).toBe(true);
+  });
+
+  it("shares the one budget with the retry, so a second attempt does not start a new 25 seconds", async () => {
+    vi.useFakeTimers();
+    let call = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        call += 1;
+        if (call > 1) return new Promise<never>(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        throw new Error("503 overloaded");
+      },
+    });
+    let out: SummaryOutcome | undefined;
+    void generateSummary(data, model).then((o) => (out = o));
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(out?.attempts).toBe(2);
+    expect(out?.summary.source).toBe("template");
+  });
+});
+
+describe("a highlight says which metric it is about", () => {
+  const bare = {
+    headline: "October 2026",
+    highlights: [
+      { metricKey: "gross_sales", text: "3722.21 USD" },
+      { metricKey: "orders", text: "38" },
+    ],
+  };
+
+  it("refuses bare figures, tells the model why, and takes the second try", async () => {
+    const model = scripted([bare, good]);
+    const out = await generateSummary(data, model);
+    expect(model.doGenerateCalls.length).toBe(2);
+    expect(out.summary).toEqual({ source: "ai", headline: good.headline, highlights: good.highlights.map((h) => h.text) });
+    expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("must be one full sentence that names its metric");
+    expect(out.refused).toEqual([]); // that list is for invented figures
+  });
+
+  it("falls back to the template when the second try is bare too", async () => {
+    const out = await generateSummary(data, scripted([bare, bare]));
+    expect(out.summary.source).toBe("template");
+    expect(out.summary.fallbackReason).toBe("the model's summary did not say which metric each figure is; tried 2 times");
+  });
+
+  it("accepts sentences and refuses fragments", () => {
+    const of = (metricKey: string, text: string) => unclearHighlights([{ metricKey, text }], data);
+    for (const text of ["Orders totalled 38.", "There were 38 orders over 3 days.", "The month closed with 38 orders in all."]) expect(of("orders", text), text).toEqual([]);
+    for (const text of ["38", "- 38", "Orders: 38.", "Total orders: 38.", "total 38 over 3 days with data", "Orders totalled 38", "Total orders 38.", "Refunds totalled 38."]) {
+      expect(of("orders", text), text).toEqual([text]);
+    }
+    expect(unclearHighlights(templateSummary(data).highlights.map((text, i) => ({ metricKey: data.totals[i]!.metricKey, text })), data)).toEqual([]);
+  });
+
+  it("asks the model for no reasoning pass", async () => {
+    const model = scripted([good]);
+    await generateSummary(data, model);
+    expect(model.doGenerateCalls[0]?.providerOptions).toEqual({ anthropic: { thinking: { type: "disabled" } } });
   });
 });
 

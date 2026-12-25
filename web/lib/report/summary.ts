@@ -18,8 +18,12 @@ import type { ReportData } from "@/lib/report/data";
 import { checkFigures } from "@/lib/report/guard";
 import { displayAmount, monthName, plainAmount } from "@/lib/report/format";
 import type { ReportSummary } from "@/lib/report/summary-types";
+import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 
 export const MAX_ATTEMPTS = 2;
+
+/** One budget for every model call of one export. Past it the export carries the template, so a slow or silent model costs the reader seconds and not minutes. */
+export const SUMMARY_DEADLINE_MS = 25_000;
 
 export const DEFAULT_MODEL = "claude-haiku-4-5";
 
@@ -62,6 +66,26 @@ export function summarySchema(data: ReportData) {
   });
 }
 
+/**
+ * The highlights a reader could not understand on their own. Each must be a whole sentence that names its metric:
+ * a bare figure, a "Label: figure" line or a sentence that never says what it is counting is returned here.
+ */
+export function unclearHighlights(highlights: ReadonlyArray<{ metricKey: string; text: string }>, data: ReportData): string[] {
+  const labels = new Map(data.totals.map((t) => [t.metricKey, t.label]));
+  return highlights
+    .filter(({ metricKey, text }) => {
+      const sentence = text.trim();
+      const stem = (labels.get(metricKey) ?? "").replace(/s$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const name = new RegExp(`\\b${stem}s?\\b`, "i");
+      if (!stem || !name.test(sentence) || !/^[A-Z0-9]/.test(sentence) || !/[.!?]$/.test(sentence)) return true;
+      if (/:\s*[^\w\s]?\d/.test(sentence)) return true;
+      // something has to be said about the metric: a word that is not its name, a currency code or "total"
+      const rest = sentence.replace(name, " ").replace(/\b([A-Z]{3}|[Tt]otal)\b/g, " ");
+      return !/[a-z]{2,}/.test(rest);
+    })
+    .map((h) => h.text);
+}
+
 /** The data as the model sees it: the same plain figures the guard will accept. */
 export function dataForPrompt(data: ReportData): string {
   const lines: string[] = [`Report month: ${monthName(data.month)} (${data.month})`, "", "Month totals:"];
@@ -80,6 +104,8 @@ const SYSTEM = [
   "Use only figures that appear in the data below. Copy each one as written, in digits.",
   "Do not round, add, subtract, average, or give a percentage. Do not write a number as a word.",
   "Do not name a cause the data does not show. Write plain, specific sentences.",
+  // COPY-OK: model instructions, not screen text
+  "Write each highlight as one full sentence that starts with a capital letter, ends with a period and names its metric with the words used in the month totals. Never write a bare figure or a label followed by a colon.",
 ].join(" ");
 
 export type SummaryOutcome = {
@@ -100,6 +126,7 @@ export async function generateSummary(
   data: ReportData,
   model: LanguageModel | null,
   maxAttempts: number = MAX_ATTEMPTS,
+  deadlineMs: number = SUMMARY_DEADLINE_MS,
 ): Promise<SummaryOutcome> {
   if (!model) {
     return { summary: templateSummary(data, "no model key is configured"), attempts: 0, refused: [], detail: "no model key is configured" };
@@ -110,19 +137,36 @@ export async function generateSummary(
   let lastFailure = "";
   let reason = "";
   let attempts = 0;
-  for (let n = 0; n < maxAttempts; n += 1) {
+  const endsAt = Date.now() + deadlineMs;
+  for (let n = 0; n < maxAttempts && Date.now() < endsAt; n += 1) {
     attempts += 1;
     try {
-      const result = await generateText({
-        model,
-        system: SYSTEM,
-        prompt: `${dataForPrompt(data)}${feedback}`,
-        output: Output.object({ schema }),
-        maxRetries: 0,
-      });
+      const result = await withTimeLimit(
+        (abortSignal) =>
+          generateText({
+            model,
+            system: SYSTEM,
+            prompt: `${dataForPrompt(data)}${feedback}`,
+            output: Output.object({ schema }),
+            maxRetries: 0,
+            abortSignal,
+            // a few short sentences need no reasoning pass, and a reasoning model spends tens of seconds on one
+            providerOptions: { anthropic: { thinking: { type: "disabled" } } },
+          }),
+        endsAt - Date.now(),
+      );
       const out = result.output;
       const verdict = checkFigures([out.headline, ...out.highlights.map((h) => h.text)], data);
-      if (verdict.ok) {
+      if (!verdict.ok) {
+        refused.push(verdict.violations);
+        lastFailure = `the summary cited figures not in the data (${verdict.violations.join(", ")})`;
+        reason = "the model's summary cited figures that are not in the data";
+        // COPY-OK: model instructions, not screen text
+        feedback = `\n\nRefused. These figures are not in the data: ${verdict.violations.join(", ")}. Write it again with figures from the data only.`;
+        continue;
+      }
+      const unclear = unclearHighlights(out.highlights, data);
+      if (unclear.length === 0) {
         return {
           summary: { source: "ai", headline: out.headline, highlights: out.highlights.map((h) => h.text) },
           attempts,
@@ -130,12 +174,16 @@ export async function generateSummary(
           detail: "",
         };
       }
-      refused.push(verdict.violations);
-      lastFailure = `the summary cited figures not in the data (${verdict.violations.join(", ")})`;
-      reason = "the model's summary cited figures that are not in the data";
+      lastFailure = `these highlights are not sentences naming their metric: ${unclear.join(" | ").slice(0, 160)}`;
+      reason = "the model's summary did not say which metric each figure is";
       // COPY-OK: model instructions, not screen text
-      feedback = `\n\nRefused. These figures are not in the data: ${verdict.violations.join(", ")}. Write it again with figures from the data only.`;
+      feedback = `\n\nRefused. Each highlight must be one full sentence that names its metric. These are not: ${unclear.join(" | ")}. Write it again.`;
     } catch (err) {
+      if (err instanceof TookTooLong) {
+        reason = `the model did not answer within ${Math.round(deadlineMs / 1000)} seconds`;
+        lastFailure = reason;
+        break;
+      }
       lastFailure = `the model call failed (${describe(err)})`;
       reason = "the model call failed";
       // COPY-OK: model instructions, not screen text

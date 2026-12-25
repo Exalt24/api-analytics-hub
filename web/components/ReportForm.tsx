@@ -7,6 +7,7 @@ import { createUploadUrlAction } from "@/app/reports/actions";
 import { ExportResult } from "@/components/ExportResult";
 import { useReports } from "@/components/ReportsProvider";
 import { FORMATS, MAX_UPLOAD_BYTES, UPLOAD_TYPES, exportFormSchema, type ExportForm, type Format } from "@/lib/report/input";
+import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -67,19 +68,21 @@ export function ReportForm() {
     }
     setUploading(true);
     try {
-      const signed = await createUploadUrlAction({ apiKey: state.tenantKey, month: state.month, filename: file.name, contentType: type, size: file.size });
-      if (!signed.ok) {
-        setError(signed.message);
+      const request = { apiKey: state.tenantKey, month: state.month, filename: file.name, contentType: type, size: file.size };
+      // One time limit for both steps: asking for the upload address, then sending the file to it.
+      const outcome = await withTimeLimit(async (signal) => {
+        const signed = await createUploadUrlAction(request);
+        if (!signed.ok) return { error: signed.message };
+        const put = await fetch(signed.url, { method: "PUT", headers: { "Content-Type": type }, body: file, signal });
+        return put.ok ? { objectKey: signed.objectKey } : { error: "The upload failed. Try again." };
+      });
+      if ("error" in outcome) {
+        setError(outcome.error);
         return;
       }
-      const put = await fetch(signed.url, { method: "PUT", headers: { "Content-Type": type }, body: file });
-      if (!put.ok) {
-        setError("The upload failed. Try again.");
-        return;
-      }
-      setAttachment({ objectKey: signed.objectKey, filename: file.name });
-    } catch {
-      setError("The upload failed. Try again.");
+      setAttachment({ objectKey: outcome.objectKey, filename: file.name });
+    } catch (err) {
+      setError(err instanceof TookTooLong ? "The upload took too long. Try again." : "The upload failed. Try again.");
     } finally {
       setUploading(false);
     }
@@ -169,7 +172,7 @@ export function ReportForm() {
             <div className="flex flex-col gap-1">
               {/* COPY-OK: the control is named for the AI summary */}
               <Label htmlFor="includeSummary">Include AI summary</Label>
-              <p className="text-muted-foreground text-sm">A model writes it. Every figure is checked against the data.</p>
+              <p className="text-muted-foreground text-sm">A model writes it, or a fixed summary if no model answers. Every figure is checked against the data.</p>
             </div>
           </div>
 
