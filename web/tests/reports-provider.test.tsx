@@ -225,6 +225,29 @@ describe("exportReport with a fake export action", () => {
     expect(read()).toContain("|failed|-|Add your key above first.|");
   });
 
+  it("an export that never answers ends after 90 seconds with a plain message, and can be tried again", async () => {
+    const never = vi.fn(() => new Promise<ExportActionResult>(() => undefined));
+    mount(
+      <ReportsProvider actions={{ csv: never, xlsx: never, pdf: never }} save={vi.fn()} now={NOW}>
+        <Writer />
+        <Reader />
+        <ExportResult />
+      </ReportsProvider>,
+    );
+    click("key-btn");
+    vi.useFakeTimers();
+    try {
+      await runExport();
+      expect(read()).toContain("|exporting|");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)));
+      expect(read()).toContain("|failed|-|The export took too long. Try again.|false");
+      await runExport();
+      expect(never).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a second export clears the first one's result while it runs", async () => {
     let release: (r: ExportActionResult) => void = () => undefined;
     const slow = vi.fn(() => new Promise<ExportActionResult>((resolve) => (release = resolve)));
@@ -300,6 +323,23 @@ describe("the real ReportForm on the context", () => {
     expect(read()).toContain("|csv|true|");
     await submit();
     expect(call).toHaveBeenCalledWith(expect.objectContaining({ includeSummary: true }));
+  });
+
+  it("an upload that never gets its address ends after 90 seconds with a plain message", async () => {
+    actionMocks.createUploadUrlAction.mockImplementation(() => new Promise<never>(() => undefined));
+    await mountForm();
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [new File(["a,b"], "a.csv", { type: "text/csv" })] });
+    vi.useFakeTimers();
+    try {
+      await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+      expect(host.textContent).toContain("Uploading.");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)));
+      expect(host.textContent).toContain("The upload took too long. Try again.");
+      expect(host.textContent).not.toContain("Uploading.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("the form is disabled while the export runs, and the sibling alert shows the result after", async () => {

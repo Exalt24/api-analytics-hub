@@ -5,6 +5,7 @@ import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
 import type { Format } from "@/lib/report/input";
 import { initialReportsState, isFormat, reportsReducer, type Attachment, type ReportsState } from "@/lib/report/reports-state";
+import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 
 export type ExportActions = Record<Format, (raw: unknown) => Promise<ExportActionResult>>;
 
@@ -74,21 +75,22 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
     }
     dispatch({ type: "exportStarted" });
     try {
-      const result = await actions[s.format]({
+      const request = {
         format: s.format,
         month: s.month,
         includeSummary: s.includeSummary,
         ...(s.attachment ? { attachment: s.attachment } : {}),
         apiKey: s.tenantKey,
-      });
+      };
+      const result = await withTimeLimit(() => actions[s.format](request));
       if (!result.ok) {
         dispatch({ type: "exportFailed", message: result.message });
         return;
       }
       save(result.base64, result.filename, result.mimeType);
       dispatch({ type: "exportSaved", saved: { filename: result.filename, ...(result.summary ? { summary: result.summary } : {}) } });
-    } catch {
-      dispatch({ type: "exportFailed", message: "Could not reach the server. Try again." });
+    } catch (err) {
+      dispatch({ type: "exportFailed", message: err instanceof TookTooLong ? "The export took too long. Try again." : "Could not reach the server. Try again." });
     }
   }, [actions, save]);
 

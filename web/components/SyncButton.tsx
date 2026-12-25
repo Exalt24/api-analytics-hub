@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, errorText } from "@/lib/api";
 
 /**
  * Sync Now.
@@ -36,9 +36,7 @@ export function SyncButton({ connectionId, days, onAccepted }: Props) {
     } catch (err) {
       // Show the server's reason. A viewer clicking this should read "role viewer
       // may not write:sync", not "something went wrong".
-      setMessage(
-        err instanceof ApiError ? `${err.status}: ${err.message}` : "Request failed",
-      );
+      setMessage(errorText(err, "Request failed"));
     } finally {
       setBusy(false);
     }

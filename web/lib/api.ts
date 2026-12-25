@@ -12,6 +12,8 @@
  * then "the number is wrong" has two possible causes instead of one.
  */
 
+import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
+
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 
 export type KpiPoint = {
@@ -67,9 +69,25 @@ function token(): string {
   return window.localStorage.getItem("apiKey") ?? "";
 }
 
+/** What the page shows for a failed call: the status with the server's reason, or the message alone when no answer came. */
+export function errorText(err: unknown, otherwise: string): string {
+  if (!(err instanceof ApiError)) return otherwise;
+  return err.status ? `${err.status}: ${err.message}` : err.message;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  try {
+    return await withTimeLimit((signal) => send<T>(path, signal, init));
+  } catch (err) {
+    if (err instanceof TookTooLong) throw new ApiError(0, "The server took too long to answer. Try again.");
+    throw err;
+  }
+}
+
+async function send<T>(path: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
+    signal,
     headers: {
       "Content-Type": "application/json",
       ...(token() ? { Authorization: `Bearer ${token()}` } : {}),

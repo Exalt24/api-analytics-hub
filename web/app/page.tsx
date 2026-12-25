@@ -8,7 +8,7 @@ import { SyncButton } from "@/components/SyncButton";
 import { WindowPicker } from "@/components/WindowPicker";
 import {
   api,
-  ApiError,
+  errorText,
   formatCount,
   formatMoney,
   relativeAge,
@@ -47,11 +47,7 @@ export default function Page() {
       setConnections(c.connections);
       setRuns(r.runs);
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? `${err.status}: ${err.message}`
-          : "Could not reach the API",
-      );
+      setError(errorText(err, "Could not reach the API"));
     } finally {
       setLoading(false);
     }
