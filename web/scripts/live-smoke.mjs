@@ -3,8 +3,8 @@
 //
 //   SMOKE_URL=https://... node web/scripts/live-smoke.mjs
 //
-// For a preview behind Vercel's login set VERCEL_BYPASS to the protection bypass secret, and API_ORIGIN_AS to the
-// origin the API allows (a preview has its own, which the API refuses). Exit 0 when every check passed, 1 otherwise.
+// For a preview set API_ORIGIN_AS to the origin the API allows (a preview has its own, which the API refuses).
+// The preview must be reachable without a login. Exit 0 when every check passed, 1 otherwise.
 import { readFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
@@ -42,9 +42,6 @@ async function useDemoKey(page) {
 const browser = await chromium.launch({ headless: true });
 try {
   const context = await browser.newContext({ acceptDownloads: true });
-  if (process.env.VERCEL_BYPASS) {
-    await context.route(`${base}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-vercel-protection-bypass": process.env.VERCEL_BYPASS } }));
-  }
   if (process.env.API_ORIGIN_AS) {
     await context.route(`${api}/**`, async (route) => {
       const response = await route.fetch({ headers: { ...route.request().headers(), origin: process.env.API_ORIGIN_AS } });
@@ -59,10 +56,13 @@ try {
   page.on("pageerror", (e) => broken.push(e.message.slice(0, 120)));
 
   await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  const loaded = await until(page, 20, () => page.locator("header a[href='/reports']").count());
+  check("the dashboard itself loads", Boolean(loaded), loaded ? "" : new URL(page.url()).pathname);
+  if (!loaded) throw new Error("this is not the dashboard (a login wall?), so nothing else was checked");
   await until(page, 10, () => page.getByRole("button", { name: /demo key/i }).count());
   await useDemoKey(page);
   const figures = await until(page, 120, async () => /ORDERS\s+[\d,]+\s+GROSS SALES\s+\S*\d/i.exec(await body(page)));
-  check("dashboard shows figures", Boolean(figures), figures ? figures[0].replace(/\s+/g, " ") : (await alertText(page)) || "no figures after 120 s");
+  check("dashboard shows figures", Boolean(figures), figures ? figures[0].replace(/\s+/g, " ") : (await alertText(page)) || `after 120 s the page read: ${(await body(page)).replace(/\s+/g, " ").slice(0, 300)}`);
 
   const links = await page.locator("header a[href^='/']").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))]);
   check("navigation has a Reports link", links.includes("/reports"), links.join(" "));
@@ -87,7 +87,8 @@ try {
     for (const format of ["csv", "xlsx", "pdf"]) {
       const name = `${format} export, summary ${summary ? "on" : "off"}`;
       await until(page, 100, () => button.isEnabled());
-      await page.locator("select").selectOption(format);
+      await page.getByRole("combobox", { name: "Format" }).click();
+      await page.getByRole("option", { name: { csv: "CSV", xlsx: "Excel (.xlsx)", pdf: "PDF" }[format] }).click();
       if (((await toggle.getAttribute("aria-checked")) === "true") !== summary) await toggle.click();
       const before = downloads.length;
       const started = Date.now();
