@@ -70,12 +70,12 @@ try {
   for (const link of links.filter((l) => l !== "/reports")) {
     const res = await page.goto(base + link, { waitUntil: "domcontentloaded" });
     await useDemoKey(page);
-    const text = await until(page, 60, async () => {
-      const now = await body(page);
-      return /<table|Summary|\d{4}-\d{2}-\d{2}|No inventory plan/i.test(now) || (await alertText(page)) ? now : null;
-    });
-    const problem = await alertText(page);
-    check(`${link} works with data`, res.status() === 200 && Boolean(text) && !problem, problem || `http ${res.status()}`);
+    // Data means rows in a table. An empty page says so in its own words and has none.
+    const empty = async () => /No \w[\w ]{0,40} (is|are) stored|No data/i.exec(await body(page))?.[0] ?? "";
+    await until(page, 60, async () => (await page.locator("tbody tr").count()) || (await empty()) || (await alertText(page)));
+    const rows = await page.locator("tbody tr").count();
+    const problem = (await alertText(page)) || (await empty());
+    check(`${link} works with data`, res.status() === 200 && rows > 0 && !problem, problem || `http ${res.status()}, ${rows} rows`);
   }
 
   await page.goto(`${base}/reports`, { waitUntil: "domcontentloaded" });
