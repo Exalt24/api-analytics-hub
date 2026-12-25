@@ -67,7 +67,7 @@ export function PurchaseOrders({ apiKey, ready, reloadToken, setError, setNotice
         <p className="empty">No order was made yet. Create one from a draft above.</p>
       ) : (
         <>
-          <div className="inv-orders">
+          <div className="inv-orders inv-placed">
             {live.map((o) => (
               <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} apply={apply} />
             ))}
@@ -75,7 +75,7 @@ export function PurchaseOrders({ apiKey, ready, reloadToken, setError, setNotice
           {closed.length > 0 ? (
             <>
               <h3>Finished</h3>
-              <div className="inv-orders">
+              <div className="inv-orders inv-placed">
                 {closed.map((o) => (
                   <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} apply={apply} />
                 ))}
@@ -146,44 +146,46 @@ function OrderCard({ order, apiKey, ready, apply }: CardProps) {
         {order.expectedOn ? `, expected ${order.expectedOn}` : ""}
         {order.total ? `, ${order.total}` : ""}
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Line</th>
-            <th>Ordered</th>
-            <th>Received</th>
-            <th>Open</th>
-            {order.canReceive ? <th>Receive</th> : undefined}
-          </tr>
-        </thead>
-        <tbody>
-          {order.lines.map((l) => (
-            <tr key={l.id}>
-              <td>
-                {l.description}
-                {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
-              </td>
-              <td>{l.ordered}</td>
-              <td>
-                {l.received}
-                {l.overReceived ? <span className="muted"> accepted over</span> : undefined}
-              </td>
-              <td>{l.open}</td>
-              {order.canReceive ? (
-                <td>
-                  <input
-                    className="inv-qty"
-                    inputMode="numeric"
-                    aria-label={`Received for ${l.sku ?? l.description}`}
-                    value={quantities[l.id] ?? ""}
-                    onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
-                  />
-                </td>
-              ) : undefined}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Line</th>
+              <th>Ordered</th>
+              <th>Received</th>
+              <th>Open</th>
+              {order.canReceive ? <th>Receive</th> : undefined}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {order.lines.map((l) => (
+              <tr key={l.id}>
+                <td>
+                  {l.description}
+                  {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
+                </td>
+                <td>{l.ordered}</td>
+                <td>
+                  {l.received}
+                  {l.overReceived ? <span className="muted"> accepted over</span> : undefined}
+                </td>
+                <td>{l.open}</td>
+                {order.canReceive ? (
+                  <td>
+                    <input
+                      className="inv-qty"
+                      inputMode="numeric"
+                      aria-label={`Received for ${l.sku ?? l.description}`}
+                      value={quantities[l.id] ?? ""}
+                      onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
+                    />
+                  </td>
+                ) : undefined}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {order.linesWithoutCost > 0 ? <p className="inv-note">{order.linesWithoutCost} line(s) have no unit cost and are left out of the total.</p> : undefined}
       {localError ? (
         <p className="inv-note" role="alert">

@@ -151,6 +151,58 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(page.locator(".error")).toContainText("A viewer key cannot change a purchase order.");
   });
 
+  test("a placed order's table stays inside its card: whole at 1280 wide, scrolling inside the card at 390", async ({ page }) => {
+    await openInventory(page, KEY_A_OPERATOR);
+    const orders = page.getByRole("region", { name: "Purchase orders" });
+    const live = orders.locator('.inv-order[data-testid^="order-"]').filter({ has: page.getByRole("button", { name: "Record receipt" }) });
+    // two placed orders, so two cards compete for one row
+    for (const supplier of ["Acme Goods", "Borealis Textiles"]) {
+      await page.getByTestId(`po-${supplier}`).getByRole("button", { name: `Create order for ${supplier}` }).click();
+      const draft = orders.locator('.inv-order[data-testid^="order-"]').filter({ hasText: "Draft" });
+      await expect(draft).toHaveCount(1);
+      const card = page.getByTestId((await draft.getAttribute("data-testid")) ?? "");
+      await card.getByRole("button", { name: "Place order" }).click();
+      await expect(card.getByRole("button", { name: "Record receipt" })).toBeVisible();
+    }
+    await expect(live).toHaveCount(2);
+    // the fixtures' product names are short; a real one is this long
+    await live.locator("tbody td:first-child").evaluateAll((cells) => cells.forEach((c) => (c.textContent = "Heavyweight Pullover Hoodie - Charcoal Grey / Extra Large")));
+
+    const measure = () =>
+      live.evaluateAll((cards) =>
+        cards.map((card) => {
+          const table = card.querySelector("table") as HTMLElement;
+          const holder = table.parentElement as HTMLElement;
+          const edge = card.getBoundingClientRect().right;
+          return {
+            tablePastCard: Math.max(0, Math.round(table.getBoundingClientRect().right - edge)),
+            holderPastCard: Math.max(0, Math.round(holder.getBoundingClientRect().right - edge)),
+            hidden: holder.scrollWidth - holder.clientWidth,
+            scrolls: getComputedStyle(holder).overflowX === "auto",
+          };
+        }),
+      );
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const card of await measure()) {
+      expect.soft(card.tablePastCard, "1280: the table, Receive included, ends inside the card").toBe(0);
+      expect.soft(card.hidden, "1280: nothing is hidden behind a scroll").toBeLessThanOrEqual(0);
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const card of await measure()) {
+      expect.soft(card.holderPastCard, "390: what holds the table ends inside the card").toBe(0);
+      expect.soft(card.scrolls, "390: the table scrolls inside its card").toBe(true);
+    }
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), "390: the page itself does not scroll sideways").toBeLessThanOrEqual(390);
+
+    // leave no open order behind: another browser run shares this database
+    for (let left = 2; left > 0; left -= 1) {
+      await live.first().getByRole("button", { name: "Cancel order" }).click();
+      await expect(live).toHaveCount(left - 1);
+    }
+  });
+
   test("downloads the plan workbook through the backend with the key and the promotion settings", async ({ page, request }) => {
     await openInventory(page, KEY_A);
     await page.getByLabel("Promotion factor").fill("1.5");
