@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.connectors.base import AuthExpired, AuthRevoked, RateLimited, UpstreamBroken  # noqa: E402
 from app.connectors.fake_http import Fault  # noqa: E402
-from app.gbp_content import health, posts, render, reviews  # noqa: E402
+from app.gbp_content import citations, health, posts, render, reviews  # noqa: E402
 from app.gbp_content.drafting import Business, Draft, LLMDrafter, Offering, TemplateDrafter  # noqa: E402
 from app.gbp_content.fakes import STAND_IN_BEARER, FakeBusinessProfile  # noqa: E402
 from app.gbp_content.guard import SIMILARITY_LIMIT, post_problems, reply_problems, similarity  # noqa: E402
@@ -927,3 +927,27 @@ def test_each_missing_field_and_waiting_reviews_are_named(store, server, clock):
                     "no services listed", "no post published in the last 7 days", "reviews waiting for a reply: 1"]
     for key, label in zip(FULL, gaps):
         assert health.listing_gaps(store, "a", {k: v for k, v in FULL.items() if k != key}, today=date(2027, 1, 10))[0] == label
+
+
+# ------------------------------------------------------------------ citations
+
+MASTER = {"name": "Larkspur Bakehouse", "address": "12 North Street, Suite 4", "phone": "+44 20 7946 0000"}
+
+
+def row(directory="Yell", status="live", **changed):
+    return dict(MASTER, directory=directory, status=status, **changed)
+
+
+def test_the_same_record_written_another_way_is_not_a_mismatch():
+    assert citations.citation_problems(MASTER, [row(name="larkspur  bakehouse", address="12 N St Ste 4", phone="020 7946 0000")]) == []
+
+
+@pytest.mark.parametrize("field,value", [("name", "Larkspur Bakery"), ("address", "14 North Street, Suite 4"), ("phone", "020 7946 0001")])
+def test_a_wrong_field_on_a_live_listing_is_named(field, value):
+    assert citations.citation_problems(MASTER, [row(**{field: value})]) == ["Yell: %s differs" % field]
+
+
+def test_duplicates_unknown_statuses_and_counts():
+    rows = [row(), row("yell"), row("Bing", "submitted", phone="0"), row("Apple", "rejected"), row("Foursquare", "done")]
+    assert citations.citation_problems(MASTER, rows) == ["Foursquare: unknown status 'done'", "yell: listed 2 times"]
+    assert citations.status_counts(rows) == {"to_submit": 0, "submitted": 1, "live": 2, "rejected": 1}

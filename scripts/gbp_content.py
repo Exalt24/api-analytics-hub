@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.connectors.base import ConnectorError  # noqa: E402
-from app.gbp_content import health, posts, render, reviews  # noqa: E402
+from app.gbp_content import citations, health, posts, render, reviews  # noqa: E402
 from app.gbp_content.drafting import Business, Offering, TemplateDrafter  # noqa: E402
 from app.gbp_content.fakes import FakeBusinessProfile  # noqa: E402
 from app.gbp_content.posts_client import LocalPostsClient  # noqa: E402
@@ -118,6 +118,11 @@ def demo(out: Path) -> None:
                   "websiteUri": "https://example.com", "regularHours": {"periods": [{}]}}
         for gap in health.listing_gaps(store, businesses[0].key, record, today=clock[0].date()):
             print("%s: %s" % (businesses[0].name, gap))
+        print("\n== citations (two made up directory rows) ==")
+        master = {"name": businesses[0].name, "address": "12 North Street", "phone": "020 7946 0000"}
+        rows = [dict(master, directory="Yell", status="live", phone="020 7946 0001"), dict(master, directory="Bing", status="submitted")]
+        print("\n".join(citations.citation_problems(master, rows)))
+        print(citations.status_counts(rows))
         print("\n== notification record ==")
         print(render.notifications_text(store))
         page = out / "calendar.html"
