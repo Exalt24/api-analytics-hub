@@ -62,3 +62,6 @@ windows_lab_admin*
 msp-powershell/lab/vm/
 msp-powershell/lab/dl/
 msp-powershell/lab/logs/
+
+# The request log the OpenClaw run's MCP server writes (openclaw/README.md).
+msp-standin-requests.log

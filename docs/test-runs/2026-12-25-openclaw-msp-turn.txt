@@ -1,0 +1,71 @@
+One OpenClaw agent turn over the HaloPSA, Hudu and Yeastar clients, run locally on 2026-12-25 (Windows 11, Node 24.18.0, OpenClaw 2026.12.20,
+model openai/gpt-oss-120b through Groq's OpenAI compatible API). The three vendors are the stand-in servers in app/msp/fakes.py on 127.0.0.1 with
+invented records. No vendor account was used. Run steps: openclaw/README.md.
+
+Command:  openclaw agent exec --config openclaw/openclaw.json --cwd openclaw/workspace --state-dir <empty folder> --message-file openclaw/morning-triage.md --json
+Result:   ok true, exit 0, 11 assistant turns, 9 tool calls, 1 of them failed (a malformed tool_search the model then corrected).
+          Groq's per minute token limit answered 429 more than once; OpenClaw retried and the turn completed.
+
+Message sent:
+$msp-desk Read that skill first, then give me the callback list for the open tickets and raise the priority of any ticket where phones or calls are failing, as the skill says.
+
+Tool calls, from the session transcript (msp tools are reached through OpenClaw's tool search, so they appear as dispatch_action):
+CALL tool_search {"limit":10,"queries":[{"limit":5,"query":"msp-desk skill file SKILL.md"}]}
+CALL tool_search {"query":"msp-desk"}
+CALL tool_search {"query":"SKILL.md msp-desk"}
+CALL dispatch_action {"args":{"name":"msp-desk"},"id":"skills_read"}
+CALL dispatch_action {"args":{},"id":"msp__open_tickets"}
+CALL dispatch_action {"args":{"priority_id":2,"ticket_id":4001},"id":"msp__set_ticket_priority"}
+
+The agent's answer, as printed (typographic hyphens and dashes written as plain hyphens):
+**Skill `msp-desk` read** - the skill tells us to:
+1. Call `msp__open_tickets` (done).  
+2. Produce one-line callback entries with ticket ID, client, issue, person to ring, their extension, last-call details, and the helpful Hudu asset or article.  
+3. If a ticket mentions **phones or calls failing for the whole client**, raise its priority to **2** with `msp__set_ticket_priority` (done for ticket 4001).  
+
+---
+
+### Callback list for all open tickets
+
+| Ticket ID | Client | Issue | Who to ring | Extension | Last call (time / disposition) | Helpful asset / article |
+|----------|--------|-------|-------------|-----------|--------------------------------|--------------------------|
+| 4001 | Example Dental Studio | Front desk calls drop after two minutes | Dana Reyes | 1001 | 2026-12-24 08:40 UTC - **NO ANSWER** | Article: *Phones: VLAN and firewall rules for the PBX* |
+| 4002 | Sample Marine Supply | New starter needs a mailbox | Sam Ortiz | 1002 | 2026-12-23 14:30 UTC - **ANSWERED** | Article: *New starter checklist* |
+| 4003 | Example Dental Studio | Label printer shows offline | Kit Morales | *(no extension found)* | *(no last call)* | Article: *Phones: VLAN and firewall rules for the PBX* - note: `gaps` reports “no extension has the caller's email”. |
+
+---
+
+### Priority change performed
+- **Ticket 4001** - priority updated from **3** to **2** because the issue is a phone-call failure affecting the whole client.
+
+Let me know if you need any further actions (e.g., contacting the clients, exporting this list, etc.).
+
+Requests the stand-ins received during the turn (system, method, path -> status):
+halopsa POST /auth/token -> 200
+halopsa GET /api/Tickets -> 200
+halopsa GET /api/Tickets -> 200
+yeastar POST /openapi/v1.0/get_token -> 200
+yeastar GET /openapi/v1.0/extension/list -> 200
+yeastar GET /openapi/v1.0/extension/list -> 200
+yeastar GET /openapi/v1.0/cdr/list -> 200
+yeastar GET /openapi/v1.0/cdr/list -> 200
+hudu GET /api/v1/companies -> 200
+hudu GET /api/v1/companies -> 200
+hudu GET /api/v1/assets -> 200
+hudu GET /api/v1/assets -> 200
+hudu GET /api/v1/assets -> 200
+hudu GET /api/v1/articles -> 200
+hudu GET /api/v1/articles -> 200
+halopsa GET /api/Users/7 -> 200
+hudu GET /api/v1/companies -> 200
+hudu GET /api/v1/companies -> 200
+hudu GET /api/v1/assets -> 200
+hudu GET /api/v1/assets -> 200
+hudu GET /api/v1/articles -> 200
+hudu GET /api/v1/articles -> 200
+halopsa GET /api/Users/8 -> 200
+halopsa GET /api/Users/9 -> 200
+halopsa POST /api/Tickets -> 201
+
+An earlier run the same day said only "Use the msp-desk skill": the agent did not open the skill, left out the extensions and last calls and set
+ticket 4001 to priority 1 where the skill says 2. That is why the message names the skill as $msp-desk.

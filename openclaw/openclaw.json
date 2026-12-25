@@ -1,0 +1,41 @@
+{
+  "models": {
+    "providers": {
+      "groq-openai": {
+        "baseUrl": "https://api.groq.com/openai/v1",
+        "apiKey": "${GROQ_API_KEY}",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "openai/gpt-oss-120b",
+            "name": "GPT OSS 120B",
+            "reasoning": true,
+            "input": ["text"],
+            "contextWindow": 131072,
+            "maxTokens": 2048
+          }
+        ]
+      }
+    }
+  },
+  "agents": {
+    "defaults": {
+      "model": { "primary": "groq-openai/openai/gpt-oss-120b" },
+      "skipBootstrap": true
+    }
+  },
+  "skills": { "allowBundled": ["none"] },
+  "tools": {
+    "allow": ["read", "msp__open_tickets", "msp__set_ticket_priority"],
+    "fs": { "workspaceOnly": true }
+  },
+  "mcp": {
+    "servers": {
+      "msp": {
+        "command": "${MSP_PYTHON:-python}",
+        "args": ["-m", "app.msp.mcp_server", "--standins", "--log", "${MSP_STANDIN_LOG:-msp-standin-requests.log}"],
+        "cwd": "${MSP_REPO:-.}"
+      }
+    }
+  }
+}

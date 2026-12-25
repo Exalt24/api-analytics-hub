@@ -159,6 +159,16 @@ Not tested on: a migration between two domains or forests (the forest built here
 
 ---
 
+## MSP help desk clients: HaloPSA, Hudu and Yeastar, with an OpenClaw turn
+
+`app/msp/halopsa.py`, `hudu.py` and `yeastar.py` are HaloPSA, Hudu and Yeastar P-Series PBX clients, each written from the vendor's documentation and run only against a stand-in server on 127.0.0.1 written from the same pages (`app/msp/fakes.py`), never a live account. The HaloPSA client takes a token with client credentials, pages the open tickets and updates a ticket's priority or status, always with its id, because a post without one creates a ticket. The Hudu client sends the `x-api-key` header and reads companies, assets and articles page by page until an empty one, and refuses a record that belongs to another company. The Yeastar client takes a token, reads extensions and call records, treats a non-zero `errcode` inside a 200 answer as a failure and asks for a new token once when it has expired. Hudu's full API reference sits inside each customer's instance, so its response envelopes and field names come from Hudu's own Python client.
+
+`app/msp/desk.py` joins them: each open ticket gets the client's Hudu assets and articles (matched by company name) and the caller's extension and last call (matched by email address). A match that is missing or not unique is left empty and named in `gaps`. 56 tests, and 29 deliberate breakages of the sign in, paging, error handling and join, each turned a test red (29 of 29 caught on 2026-12-25, `tests/mutation_check_msp_desk.py`).
+
+`app/msp/mcp_server.py` offers that join and the priority change as two MCP tools. One OpenClaw agent turn ran locally on 2026-12-25 with a custom skill and those tools against the stand-ins: the agent read the skill, built the callback list and raised one ticket from priority 3 to 2, which the stand-in recorded ([config, skill and run steps](../openclaw/README.md), [saved run](test-runs/2026-12-25-openclaw-msp-turn.txt)). It was one turn on one hosted model, not an evaluation of how often the agent gets it right.
+
+---
+
 ## File server (NAS) lab: shares by group, snapshots and a proven restore
 
 `nas-lab/` is a Samba file server in one container: shares opened by group (finance, all staff, read only policies, IT), a recycle folder per user, dated snapshots with hard links and a checksum manifest, a backup check that fails on a missing, old, half written or damaged snapshot, an off site copy of each snapshot to an S3 compatible bucket that is read back, checked and pulled back with owners kept, a restore that checks the snapshot before it touches live files, an access report read from the live server, and an offboarding step that disables the account, drops its groups and hands its files to a named person. 20 tests sign in over SMB the way a person's computer does; 21 deliberate breakages of its own rules, each turned a test red. One container and one disk, and the bucket is a stand-in object store in a second container, not a hosted cloud service and not a vendor appliance: [docs/nas-lab.md](nas-lab.md).

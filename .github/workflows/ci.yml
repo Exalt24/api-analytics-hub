@@ -178,6 +178,8 @@ jobs:
       - run: python tests/mutation_check_xero.py
       # Help Scout and Google reviews clients and the support queue: every hand-made fault must turn their tests red.
       - run: python tests/mutation_check_support.py
+      # HaloPSA, Hudu and Yeastar clients and their join (app/msp/): every hand-made fault must turn their tests red.
+      - run: python tests/mutation_check_msp_desk.py
       # AppFolio rent roll check: every hand-made fault must turn its tests red.
       - run: python tests/mutation_check_rentroll.py
       # Norwegian business lead collector (norway_leads/): its tests, on made-up entities and a stand-in register, then every hand-made fault.
