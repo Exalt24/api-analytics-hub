@@ -76,6 +76,22 @@ try {
     const rows = await page.locator("tbody tr").count();
     const problem = (await alertText(page)) || (await empty());
     check(`${link} works with data`, res.status() === 200 && rows > 0 && !problem, problem || `http ${res.status()}, ${rows} rows`);
+    if (link !== "/inventory") continue;
+    // every file the page offers a viewer: the workbook (made by the API) and the purchase order drafts
+    for (const label of [/^Download workbook$/, /^All suppliers, CSV$/, /^All suppliers, Excel$/, /^CSV for /, /^Excel for /, /^Sheets paste for /]) {
+      const offer = page.getByRole("button", { name: label }).first();
+      const name = `${link} ${label.source.replace(/[\^$]/g, "").trim()}`;
+      if (!(await offer.count())) {
+        check(name, false, "no such button");
+        continue;
+      }
+      await until(page, 30, () => offer.isEnabled());
+      const before = downloads.length;
+      await offer.click();
+      await until(page, 70, async () => downloads.length > before || (await alertText(page)));
+      const got = downloads.length > before ? readFileSync(await downloads[downloads.length - 1].path()) : null;
+      check(name, Boolean(got && got.length > 20), got ? `${downloads[downloads.length - 1].suggestedFilename()}, ${got.length} bytes` : (await alertText(page)) || "no file after 70 s");
+    }
   }
 
   await page.goto(`${base}/reports`, { waitUntil: "domcontentloaded" });
