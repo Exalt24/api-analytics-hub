@@ -12,7 +12,7 @@ The MCP server is `python -m app.msp.mcp_server --standins`. It offers `open_tic
 
 ## Run it
 
-Needs Node 24.16 or newer on the 24 line (or 26.1 or newer), the repository's Python environment (`pip install -r requirements.txt`) and a Groq API key. Install OpenClaw outside the repository and give it a throwaway home, so nothing is written to your own. The saved run was made on Windows from PowerShell; the same steps in shell form:
+Needs Node 24.16 or newer on the 24 line (or 26.1 or newer), the repository's Python environment (`pip install -r requirements.txt`) and a Groq API key. Install OpenClaw outside the repository and give it a throwaway home, so its config and state stay out of yours. On Windows it still wrote SQLite runtime files to `%LOCALAPPDATA%\openclaw`; delete that folder afterwards if you did not already have one. The saved run was made on Windows from PowerShell; the same steps in shell form:
 
 ```bash
 export MSP_REPO="$PWD"                                    # the repository root
