@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    timeout-minutes: 30
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     # The same database the compose file starts, on the port the tests default to, so the row level security, control plane and
     # observability suites run here instead of skipping.
