@@ -5,6 +5,7 @@ name: MSP automation
 # mutation check, which breaks each guard one at a time and demands that a named test turn red. Nothing here talks to ConnectWise, NinjaOne, Microsoft Graph or a Windows machine: every
 # server is a stand-in written from the vendors' public documentation, and the Windows executor's work runs only in the local Windows lab (docs/windows-lab.md), never on this Linux runner.
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
