@@ -1,0 +1,5 @@
+{
+  "rls": "node scripts/proof.mjs rls",
+  "e2e": "node scripts/proof.mjs e2e",
+  "smoke": "node scripts/live-smoke.mjs"
+}
