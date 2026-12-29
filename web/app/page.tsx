@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { SyncButton } from "@/components/SyncButton";
@@ -33,8 +33,11 @@ export default function Page() {
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // The newest request. An answer to an older one (another window, or a key since signed out) is dropped.
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     setLoading(true);
     setError(null);
     try {
@@ -43,19 +46,33 @@ export default function Page() {
         api.connections(),
         api.runs(),
       ]);
+      if (mine !== latest.current) return;
       setData(k);
       setConnections(c.connections);
       setRuns(r.runs);
     } catch (err) {
+      if (mine !== latest.current) return;
+      // Figures from an earlier window must not stay on screen under an error.
+      setData(null);
+      setRuns([]);
       setError(errorText(err, "Could not reach the API"));
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
   }, [days, selected]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A new key, or a sign out: nothing read with the old one stays.
+  function keyChanged() {
+    setData(null);
+    setRuns([]);
+    setConnections([]);
+    setSelected(null);
+    void load();
+  }
 
   const t = data ? totals(data.points) : {};
   const rows = data ? byDay(data.points) : [];
@@ -106,7 +123,7 @@ export default function Page() {
         </div>
       </header>
 
-      <KeyGate onSet={() => void load()} />
+      <KeyGate onSet={keyChanged} />
 
       {error ? (
         <div className="error" role="alert">
@@ -142,7 +159,7 @@ export default function Page() {
 
       <section>
         <h2>By day</h2>
-        {rows.length === 0 && !loading ? (
+        {data && rows.length === 0 && !loading ? (
           <p className="empty">
             No stored data for this window. Run a sync, or widen the range.
           </p>

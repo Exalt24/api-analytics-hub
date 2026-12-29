@@ -1,7 +1,7 @@
 name: Orchestration
 
-# app/orchestration/ (the Asana, Linear and Azure DevOps clients, the webhook receiver, failure to ticket, the spend throttle and the gates), its stand-in servers, its scripts and devops/azure-pipelines.yml.
-# Two Linux jobs, only when those files change, never on a schedule; a newer run of the same branch cancels the old one. Nothing here talks to Asana, Linear or Azure DevOps: every server is a stand-in
+# app/orchestration/ (the Asana, Linear, Azure DevOps and Jira clients, the webhook receiver, failure to ticket, the spend throttle and the gates), its stand-in servers, its scripts and devops/azure-pipelines.yml.
+# Two Linux jobs, only when those files change, never on a schedule; a newer run of the same branch cancels the old one. Nothing here talks to Asana, Linear, Azure DevOps or Jira: every server is a stand-in
 # on 127.0.0.1 written from the vendors' saved documentation (docs/ORCHESTRATION_SOURCES.md). The mutation job breaks each guard one at a time and demands that a named test turn red.
 on:
   push:
@@ -11,6 +11,8 @@ on:
       - "app/connectors/asana_fake.py"
       - "app/connectors/ado_fake.py"
       - "app/connectors/linear_fake.py"
+      - "app/connectors/jira_fake.py"
+      - "docs/vendor-contract/jira/**"
       - "app/connectors/fake_http.py"
       - "scripts/ado_report_failure.py"
       - "scripts/asana_webhook_server.py"
@@ -33,6 +35,8 @@ on:
       - "app/connectors/asana_fake.py"
       - "app/connectors/ado_fake.py"
       - "app/connectors/linear_fake.py"
+      - "app/connectors/jira_fake.py"
+      - "docs/vendor-contract/jira/**"
       - "scripts/*.py"
       - "tests/test_orch_*.py"
       - "tests/mutation_check_orchestration.py"

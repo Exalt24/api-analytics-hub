@@ -29,9 +29,11 @@ O = ROOT / "app" / "orchestration"
 HTTP, ASANA, ADO, LEDGER, WEBHOOK = O / "http.py", O / "asana.py", O / "ado.py", O / "ledger.py", O / "webhook.py"
 FLOW, SPEND, GATES, REPORT, RESOLUTION = O / "failure_ticket.py", O / "spend.py", O / "gates.py", O / "pipeline_report.py", O / "resolution.py"
 LINEAR, LWEB = O / "linear.py", O / "linear_webhook.py"
+JIRA, JWEB = O / "jira.py", O / "jira_webhook.py"
 T = "tests/test_orch_"
 CLIENT, HOOK, TICKET, SPENDT, ADOT, SCRIPTS = (T + "asana_client.py", T + "webhook.py", T + "failure_ticket.py", T + "spend.py", T + "ado_client.py", T + "scripts.py")
 LCLIENT, LHOOK, LFLOW = T + "linear_client.py", T + "linear_webhook.py", T + "linear_flow.py"
+JCLIENT, JHOOK, JFLOW = T + "jira_client.py", T + "jira_webhook.py", T + "jira_flow.py"
 BASELINE_TIMEOUT_SECONDS = 400
 MUTANT_TIMEOUT_SECONDS = 300
 
@@ -203,6 +205,29 @@ MUTATIONS = [
     ("other event types are handled", LWEB, 'if event.get("type") != "Issue" or event.get("action") not in ("update", "remove"):', 'if event.get("action") not in ("update", "remove"):', [LHOOK], ["other_issues_other_types"], "a comment event would change a ticket's state"),
     ("a vanished issue is not forgotten", LWEB, 'if getattr(exc, "not_found", False):', "if False:", [LHOOK], ["vanished_is_forgotten"], "the handler would fail for ever on a deleted issue"),
     ("the receiver serves the wrong path", WEBHOOK, 'parts[:2] != ["hooks", prefix]', 'parts[:2] != ["hooks", "asana"]', [LHOOK], ["over_real_http"], "Linear's deliveries would be answered 404"),
+    # -- the Jira client, sink, receiver and handler
+    ("jira basic auth sends the token alone", JIRA, '("%s:%s" % (email, api_token))', '("%s:%s" % ("", api_token))', [JCLIENT], ["basic_auth_carries"], "Jira reads the email and token pair"),
+    ("jira takes a cleartext site", JIRA, 'if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOOPBACK):', "if False:", [JCLIENT], ["in_the_clear"], "the token would cross the network unencrypted"),
+    ("jira project key is not checked", JIRA, "if not PROJECT_KEY.fullmatch(project_key):", "if False:", [JCLIENT], ["project_key_is_checked"], "a key with a quote would change the JQL"),
+    ("jira adf keeps empty text nodes", JIRA, "if not line:\n                continue", "if False:\n                continue", [JCLIENT], ["never_makes_an_empty_text_node"], "Jira refuses an empty text node"),
+    ("jira summary is not cut", JIRA, '" ".join(summary.split())[:SUMMARY_LIMIT]', "summary", [JCLIENT], ["one_line_of_255"], "a long or two line summary is a 400"),
+    ("jira search stops at the first page", JIRA, 'if page.get("isLast") or not token:', "if True:", [JCLIENT], ["next_page_token"], "matches past page one would be missed"),
+    ("jira search never gives up", JIRA, 'raise OrchestrationError("the search did not end after %d pages" % MAX_PAGES)', "return", [JCLIENT], ["never_ends"], "a looping token would pass as a complete answer"),
+    ("jira search is not retried", JIRA, 'page = self._call("POST", "/search/jql", json=body, idempotent=True)', 'page = self._call("POST", "/search/jql", json=body)', [JCLIENT], ["retried_after_a_5xx"], "a read sent by POST is safe to resend"),
+    ("jira create is resent", JIRA, 'return self._call("POST", "/issue", json={"fields": fields})', 'return self._call("POST", "/issue", json={"fields": fields}, idempotent=True)', [JCLIENT, JFLOW], ["never_resent", "not_by_a_second_issue"], "a lost answer would become two issues"),
+    ("jira closed is read from the status name", JIRA, 'DONE = "done"', 'DONE = "Done"', [JCLIENT, JFLOW], ["new_category_first", "moved_back", "marks_the_ledger", "random_days"], "a finished status has many names, the category has one"),
+    ("jira reopen prefers in progress", JIRA, 'REOPEN_CATEGORIES = ("new", "indeterminate")', 'REOPEN_CATEGORIES = ("indeterminate", "new")', [JCLIENT], ["new_category_first"], "a returned failure is not being worked on yet"),
+    ("jira reopen moves an open issue", JIRA, "if not self.is_closed(ref):\n            return", "if False:\n            return", [JCLIENT], ["leaves_an_open_issue_alone"], "a person's own status would be overwritten"),
+    ("jira deleted issue is never recreated", JIRA, "recreate_when_gone = True", "recreate_when_gone = False", [JFLOW], ["nobody_reported"], "one deleted issue would fail the flow for ever"),
+    ("a stale search hands back a deleted ticket", FLOW, "if found is not None and found[0] == gone:", "if False:", [JFLOW], ["does_not_hand_it_back"], "the flow would recurse on a ticket that is gone"),
+    ("jira error messages are dropped", HTTP, 'if isinstance(body.get("errorMessages"), list):', "if False:", [JCLIENT], ["jiras_own_words", "names_the_field"], "a refusal would not say why"),
+    ("jira signature not checked", JWEB, 'if not signature or not hmac.compare_digest(sign(secret, body).encode("ascii"), signature.encode("utf-8")):', "if False:", [JHOOK], ["wrong_one_is_401", "over_real_http"], "a forged delivery would reach the handler"),
+    ("jira accepts any signature method", JWEB, 'if header.startswith(PREFIX) else ""', 'if header.startswith(PREFIX) else header', [JHOOK], ["only_the_sha256_method"], "the sender would pick the check"),
+    ("jira handles a retry twice", JWEB, 'if self.ledger.claim_event(key, hook_id, body.decode("utf-8")) == "duplicate":', 'if self.ledger.claim_event(key, hook_id, body.decode("utf-8")) == "never":', [JHOOK], ["handled_once"], "Jira retries carry the same identifier"),
+    ("jira failed handler is answered 200", JWEB, 'return Reply(500 if status == "failed" else 200)', "return Reply(200)", [JHOOK], ["so_jira_retries"], "Jira retries a 5xx only"),
+    ("jira delivery with no id is keyed by nothing", JWEB, 'key = "jira:" + (identifier or hashlib.sha256(body).hexdigest())', 'key = "jira:" + identifier', [JHOOK], ["keyed_by_its_body"], "two different bodies would be one delivery"),
+    ("jira deleted issue is not forgotten", JWEB, 'if kind == "jira:issue_deleted":', "if False:", [JFLOW], ["forgets_a_deleted_issue"], "the ledger would keep a ticket that is gone"),
+    ("jira status missing from an event is guessed", JWEB, "if not category:", "if False:", [JFLOW], ["reads_the_status"], "an open issue would be left marked closed, or the other way"),
 ]
 
 

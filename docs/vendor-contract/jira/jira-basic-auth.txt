@@ -1,0 +1,167 @@
+URL: https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/
+STATUS: 200
+READ: 2026-12-30, in Chromium
+
+Developer
+Get Support
+Sign in
+DOCUMENTATION
+Cloud
+Data Center
+Resources
+News and Updates
+Get support
+Sign in
+Jira Cloud platform
+Guides
+Reference
+Resources
+Changelog
+About Jira Cloud platform
+INTRODUCTION AND BASICS
+Getting started with Forge
+SECURITY
+Security overview
+Security for Forge apps
+Scopes for OAuth 2.0 (3LO) and Forge apps
+OAuth 2.0 (3LO) apps
+Basic auth for REST APIs
+Data security policy developer guide
+LEARNING
+Forge tutorials and example apps
+Rate limiting
+Build an app that respects rate limits
+Bulk Operation APIs: Additional Examples and FAQs
+PRIVACY GUIDELINES
+User privacy guide for app developers
+Profile visibility
+BUILDING BLOCKS
+Forge concepts
+Storing data with entity properties
+Jira expressions
+OTHER CONSIDERATIONS
+Atlassian Design Guidelines
+Atlaskit
+Atlassian Marketplace
+Cloud app licensing
+Developer canary program
+Developing apps for Jira Cloud mobile
+Last updated Dec 29, 2026
+Basic auth for REST APIs
+ON THIS PAGE
+Overview
+Get an API token
+Simple example
+Supply basic auth headers
+Advanced topics
+
+This page shows you how REST clients can authenticate themselves using basic authentication with an Atlassian account email address and API token. Authentication using passwords has been deprecated.
+
+Basic authentication is not as secure as other methods. We recommend using it for simple scripts and manual calls to the REST APIs. Otherwise, consider building an app:
+
+Forge apps and Connect apps use more secure methods for authentication: OAuth 2.0 and JWT respectively. In addition, authentication is built into the app frameworks, so you don't need to configure it. See Security for Forge apps and Security for Connect apps.
+OAuth 2.0 apps (integrations) created in the developer console can use OAuth 2.0 authorization code grants (3LO), which is also more secure than basic auth.
+Overview
+
+Important notice for apps using 3LO or API tokens
+
+Apps that collect API tokens or instruct customers to create individual 3LO apps don't comply with our Security requirements for cloud apps and Acceptable use policy.
+
+Follow these best practices:
+
+Build a single, distributable 3LO app for your integration.
+Clearly identify your app in the Marketplace (recommended).
+Work with customers to transition away from custom 3LO apps or API tokens.
+
+Read our blog post for full details
+
+The Jira REST API is protected by the same restrictions that apply in the standard Jira web interface. These restrictions mean that if you don't log in, you access Jira anonymously. If you log in and don't have permission to view something in Jira, you won't be able to view it using the Jira REST API either.
+
+In most cases, the first step in using the Jira REST API is to authenticate a user account with your Jira site. This page provides a simple example of basic authentication.
+
+Get an API token
+
+Basic auth requires API tokens. You generate an API token for your Atlassian account and use it to authenticate anywhere where you would have used a password. This enhances security because:
+
+you're not saving your primary account password outside of where you authenticate
+you can quickly revoke individual API tokens on a per-use basis
+API tokens will allow you to authenticate even if your Atlassian Cloud organization has two-factor authentication or SAML enabled.
+
+See the Atlassian Cloud Support API tokens article to discover how to generate an API token.
+
+Simple example
+
+Most client software provides a simple mechanism for supplying a user name (in our case, the email address) and API token that the client uses to build the required authentication headers. For example, you can specify the -u argument in cURL as follows:
+
+1
+2
+3
+4
+5
+6
+curl -D- \
+   -u fred@example.com:freds_api_token \
+   -X GET \
+   -H "Content-Type: application/json" \
+   https://your-domain.atlassian.net/rest/api/2/issue/createmeta
+
+Supply basic auth headers
+
+You can construct and send basic auth headers. To do this you perform the following steps:
+
+Generate an API token for Jira using your Atlassian Account.
+Build a string of the form useremail:api_token.
+BASE64 encode the string.
+Linux/Unix/MacOS:
+1
+2
+echo -n "user@example.com:api_token_string" | base64
+
+Windows 7 and later, using Microsoft Powershell:
+1
+2
+3
+4
+5
+$Text = ‘user@example.com:api_token_string’
+$Bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
+$EncodedText = [Convert]::ToBase64String($Bytes)
+$EncodedText
+
+Supply an Authorization header with content Basic followed by the encoded string. For example, the string fred:fred encodes to ZnJlZDpmcmVk in base64, so you would make the request as follows:
+1
+2
+3
+4
+5
+6
+curl -D- \
+   -X GET \
+   -H "Authorization: Basic ZnJlZDpmcmVk" \
+   -H "Content-Type: application/json" \
+   "https://your-domain.atlassian.net/rest/api/2/issue/QA-31"
+
+Advanced topics
+Authentication challenges
+
+Because Jira permits a default level of access to anonymous users, it does not supply an authentication challenge. Some HTTP clients expect to receive an authentication challenge before they send an authorization header. This means that a client may not behave as expected. In this case, configure the client to supply the authorization header, as described above, rather than relying on its default mechanism.
+
+CAPTCHA
+
+A CAPTCHA is 'triggered' after several consecutive failed log in attempts, and requires the user to interpret a distorted picture of a word and type that word into a text field with each subsequent log in attempt. If CAPTCHA has been triggered, you cannot use Jira's REST API to authenticate with the Jira site.
+
+You can check this in the error response from Jira. If there is an X-Seraph-LoginReason header with a value of AUTHENTICATION_DENIED, the application rejected the login without even checking the password. This is the most common indication that Jira's CAPTCHA feature has been triggered.
+
+Rate this page:
+
+Unusable
+Poor
+Okay
+Good
+Excellent
+Changelog
+System status
+Privacy
+Developer Terms
+Trademark
+© 2026 Atlassian

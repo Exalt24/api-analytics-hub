@@ -1,0 +1,13 @@
+{
+  "name": "analytics-hub-cypress",
+  "private": true,
+  "scripts": {
+    "test": "cypress run",
+    "open": "cypress open",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "cypress": "^16.7.0",
+    "typescript": "^5.9.3"
+  }
+}

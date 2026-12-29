@@ -1,0 +1,28 @@
+$ python -u tests/mutation_check_orchestration.py --match "jira,stale search"   (in a copy of the repository)
+
+baseline: green
+[ok]   jira basic auth sends the token alone: went red in the expected test (test_basic_auth_carries_the_email_and_token_and_a_wrong_toke)
+[ok]   jira takes a cleartext site: went red in the expected test (test_a_site_url_that_would_send_the_token_in_the_clear_is_re)
+[ok]   jira project key is not checked: went red in the expected test (test_an_email_and_a_token_are_both_required_and_a_project_ke)
+[ok]   jira adf keeps empty text nodes: went red in the expected test (test_adf_keeps_every_line_and_never_makes_an_empty_text_node)
+[ok]   jira summary is not cut: went red in the expected test (test_a_create_sends_the_project_type_labels_and_a_document_a)
+[ok]   jira search stops at the first page: went red in the expected test (test_search_follows_next_page_token_to_the_last_page)
+[ok]   jira search never gives up: went red in the expected test (test_a_search_that_never_ends_stops_with_an_error)
+[ok]   jira search is not retried: went red in the expected test (test_a_search_is_retried_after_a_5xx_but_a_create_whose_answ)
+[ok]   jira create is resent: went red in the expected test (test_a_search_is_retried_after_a_5xx_but_a_create_whose_answ)
+[ok]   jira closed is read from the status name: went red in the expected test (test_reopen_takes_the_transition_into_the_new_category_first)
+[ok]   jira reopen prefers in progress: went red in the expected test (test_reopen_takes_the_transition_into_the_new_category_first)
+[ok]   jira reopen moves an open issue: went red in the expected test (test_reopen_takes_the_transition_into_the_new_category_first)
+[ok]   jira deleted issue is never recreated: went red in the expected test (test_a_deleted_issue_nobody_reported_is_forgotten_and_a_new_)
+[ok]   a stale search hands back a deleted ticket: went red in the expected test (test_a_search_index_that_still_lists_a_deleted_issue_does_no)
+[ok]   jira error messages are dropped: went red in the expected test (test_basic_auth_carries_the_email_and_token_and_a_wrong_toke)
+[ok]   jira signature not checked: went red in the expected test (test_no_signature_or_a_wrong_one_is_401_and_nothing_is_read[)
+[ok]   jira accepts any signature method: went red in the expected test (test_the_signature_is_over_the_raw_bytes_and_only_the_sha256)
+[ok]   jira handles a retry twice: went red in the expected test (test_a_retry_with_the_same_identifier_is_answered_200_and_ha)
+[ok]   jira failed handler is answered 200: went red in the expected test (test_a_failing_handler_is_answered_500_so_jira_retries_then_)
+[ok]   jira delivery with no id is keyed by nothing: went red in the expected test (test_a_delivery_with_no_identifier_is_keyed_by_its_body)
+[ok]   jira deleted issue is not forgotten: went red in the expected test (test_the_handler_marks_the_ledger_closed_or_open_reads_the_s)
+[ok]   jira status missing from an event is guessed: went red in the expected test (test_the_handler_marks_the_ledger_closed_or_open_reads_the_s)
+source restored, suite green again
+mutants run 22: killed 22, survived 0, killed by the wrong test 0, hung 0
+mutation control: PASS

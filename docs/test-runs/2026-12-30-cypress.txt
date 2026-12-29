@@ -1,0 +1,100 @@
+$ cd web/cypress && npx cypress run
+
+================================================================================
+
+  (Run Starting)
+
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ Cypress:        16.7.0                                                                         │
+  │ Browser:        Electron 150 (headless) (deprecated)                                           │
+  │ Node Version:   v24.18.0 (C:\Program Files\nodejs\node.exe)                                    │
+  │ Specs:          2 found (dashboard.cy.ts, states.cy.ts)                                        │
+  │ Searched:       e2e/**/*.cy.ts                                                                 │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+Warning: The Electron browser is deprecated as a test browser and will be removed in a future version of Cypress.
+
+Switch to Chrome or another installed browser to avoid a breaking change when you upgrade.
+
+Read more about supported browsers: https://on.cypress.io/launching-browsers
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Running:  dashboard.cy.ts                                                                 (1 of 2)
+
+
+  the dashboard against the real API
+    √ asks for a key and shows the server's reason, with no figures and no empty-data advice, when nobody is signed in (497ms)
+    √ refuses a key that does not exist (264ms)
+    √ shows 90 days of stored figures that add up to what the API returned (358ms)
+    √ refuses a viewer's sync with the role's own reason (335ms)
+    √ queues a sync for an admin and says queued, not done (333ms)
+    √ takes every figure off the screen on sign out (345ms)
+
+
+  6 passing (2s)
+
+
+  (Results)
+
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ Tests:        6                                                                                │
+  │ Passing:      6                                                                                │
+  │ Failing:      0                                                                                │
+  │ Pending:      0                                                                                │
+  │ Skipped:      0                                                                                │
+  │ Screenshots:  0                                                                                │
+  │ Video:        false                                                                            │
+  │ Duration:     2 seconds                                                                        │
+  │ Spec Ran:     dashboard.cy.ts                                                                  │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Running:  states.cy.ts                                                                    (2 of 2)
+
+
+  the dashboard's states
+    √ stubs the shapes the API's OpenAPI document declares (82ms)
+    √ while loading, says not available, never zero, and holds the window buttons (1639ms)
+    √ with no rows, says so and what to do, and shows no invented zeros (51ms)
+    √ shows a metric the connection cannot read as not available beside the ones it can (46ms)
+    √ works the window's order value out from gross and orders, not by adding up the daily ones (41ms)
+    √ asks the API for one connection once it is picked (193ms)
+    √ on a server error, shows the reason and takes the old window's figures down (147ms)
+    √ when nothing answers, says the API could not be reached (358ms)
+    √ does not let an answer that arrives after sign out put the figures back (1566ms)
+
+
+  9 passing (4s)
+
+
+  (Results)
+
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ Tests:        9                                                                                │
+  │ Passing:      9                                                                                │
+  │ Failing:      0                                                                                │
+  │ Pending:      0                                                                                │
+  │ Skipped:      0                                                                                │
+  │ Screenshots:  0                                                                                │
+  │ Video:        false                                                                            │
+  │ Duration:     4 seconds                                                                        │
+  │ Spec Ran:     states.cy.ts                                                                     │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+
+================================================================================
+
+  (Run Finished)
+
+
+       Spec                                              Tests  Passing  Failing  Pending  Skipped
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ √  dashboard.cy.ts                          00:02        6        6        -        -        - │
+  ├────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ √  states.cy.ts                             00:04        9        9        -        -        - │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+    √  All specs passed!                        00:06       15       15        -        -        -

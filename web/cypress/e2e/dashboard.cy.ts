@@ -1,0 +1,93 @@
+/**
+ * The dashboard against the real API and database: what a viewer and an admin see, and that the figures on screen are the ones the API returned for the signed in key.
+ */
+export {}; // a module, so these names stay in this file
+
+type Point = { observed_on: string; metric_key: string; value_numeric: number; currency: string | null };
+
+const money = (minor: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(minor / 100);
+const count = (n: number) => new Intl.NumberFormat("en-US").format(n);
+const sum = (points: Point[], key: string) => points.filter((p) => p.metric_key === key).reduce((a, p) => a + p.value_numeric, 0);
+
+const card = (label: string) => cy.contains(".card-label", label).parent().find(".card-value");
+
+function signIn(name: "ADMIN_KEY" | "VIEWER_KEY") {
+  cy.env([name]).then((env) => {
+    expect(env[name], `CYPRESS_${name} is set`).to.be.a("string").and.not.be.empty;
+    cy.get('[aria-label="API key"]').type(env[name], { log: false });
+  });
+  cy.contains("button", "Use key").click();
+}
+
+describe("the dashboard against the real API", () => {
+  beforeEach(() => {
+    cy.intercept("GET", "**/api/kpis*").as("kpis");
+    cy.intercept("POST", "**/api/sync").as("sync");
+    cy.visit("/");
+    cy.wait("@kpis").its("response.statusCode").should("eq", 401);
+  });
+
+  it("asks for a key and shows the server's reason, with no figures and no empty-data advice, when nobody is signed in", () => {
+    cy.get('[role="alert"]').should("have.text", "401: missing bearer token");
+    cy.get(".card-value").should("have.length", 6).each((el) => expect(el.text()).to.eq("not available"));
+    cy.contains("No stored data for this window").should("not.exist");
+    cy.contains("button", "Sync now").should("be.disabled");
+  });
+
+  it("refuses a key that does not exist", () => {
+    cy.get('[aria-label="API key"]').type("aah_not_a_real_key");
+    cy.contains("button", "Use key").click();
+    cy.get('[role="alert"]').should("have.text", "401: invalid credentials");
+    card("Orders").should("have.text", "not available");
+  });
+
+  it("shows 90 days of stored figures that add up to what the API returned", () => {
+    signIn("VIEWER_KEY");
+    cy.wait("@kpis");
+    cy.contains("button", "90 days").click();
+    cy.wait("@kpis").then(({ request, response }) => {
+      expect(request.url).to.contain("days=90");
+      const points: Point[] = response!.body.points;
+      const days = new Set(points.map((p) => p.observed_on)).size;
+      expect(days, "about ninety days came back").to.be.within(90, 91);
+      cy.contains("h2", "By day").parent().find("tbody tr").should("have.length", days);
+      card("Orders").should("have.text", count(sum(points, "orders")));
+      card("Gross sales").should("have.text", money(sum(points, "gross_sales")));
+      card("Refunds").should("have.text", money(sum(points, "refunds")));
+      card("Net sales").should("have.text", money(sum(points, "net_sales")));
+      // The seeded figures hold no buyer counts and no daily order value, so those two cards say so.
+      card("Buyers per day").should("have.text", "not available");
+      card("Avg order value").should("have.text", "not available");
+    });
+    cy.contains("button", "90 days").should("have.attr", "aria-pressed", "true");
+    cy.get('[role="alert"]').should("not.exist");
+  });
+
+  it("refuses a viewer's sync with the role's own reason", () => {
+    signIn("VIEWER_KEY");
+    cy.get("select option").should("have.length", 2);
+    cy.contains("button", "Sync now").click();
+    cy.wait("@sync").its("response.statusCode").should("eq", 403);
+    cy.get('[role="status"]').should("have.text", "403: role viewer may not write:sync");
+  });
+
+  it("queues a sync for an admin and says queued, not done", () => {
+    signIn("ADMIN_KEY");
+    cy.get("select option").should("have.length", 2);
+    cy.contains("button", "Sync now").click();
+    cy.wait("@sync").its("response.statusCode").should("eq", 202);
+    cy.get('[role="status"]').should("have.text", "Sync queued. Numbers update when it finishes.");
+  });
+
+  it("takes every figure off the screen on sign out", () => {
+    signIn("VIEWER_KEY");
+    card("Orders").should("not.have.text", "not available");
+    cy.contains("h2", "By day").parent().find("tbody tr").should("have.length.greaterThan", 0);
+    cy.contains("button", "sign out").click();
+    cy.get('[role="alert"]').should("have.text", "401: missing bearer token");
+    cy.get(".card-value").each((el) => expect(el.text()).to.eq("not available"));
+    cy.contains("h2", "By day").parent().find("tbody tr").should("not.exist");
+    cy.contains("h2", "Recent syncs").parent().contains("No syncs recorded yet.");
+    cy.get("select option").should("have.length", 1);
+  });
+});

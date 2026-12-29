@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
-from .errors import OutcomeUnknown
+from .errors import ApiError, OutcomeUnknown
 from .ledger import Ledger
 
 LEASE_SECONDS = 30.0
@@ -110,7 +110,8 @@ class FailureTicketFlow:
         return "Pipeline: %s\nStage: %s\nBranch: %s\nRun: %s (%s)\nFingerprint: %s\n\nLast log lines:\n%s" % (
             report.pipeline, report.stage, report.branch or "-", report.run_id, report.run_url, fp, log)
 
-    def handle(self, report: FailureReport) -> Outcome:
+    def handle(self, report: FailureReport, *, gone: str | None = None) -> Outcome:
+        """`gone` is a reference the vendor just said does not exist, so a search index that still lists it cannot hand it back."""
         fp = fingerprint(report)
         row = self.ledger.ticket(fp)
         if row is not None and row["state"] in ("open", "closed"):
@@ -123,6 +124,8 @@ class FailureTicketFlow:
         # We hold the lease. A ticket may already exist from a create whose answer was lost, or from a ledger that was lost: look by the fingerprint tag first.
         try:
             found = self.sink.find(fp)
+            if found is not None and found[0] == gone:
+                found = None
             if found is None:
                 ref = self.sink.create(self._title(report, fp), self._body(report, fp), fp)
         except OutcomeUnknown:
@@ -147,9 +150,17 @@ class FailureTicketFlow:
         ref = row["ref"]
         now = self.clock()
         reopened = False
-        if row["state"] == "closed" or self.sink.is_closed(ref):
-            self.sink.reopen(ref)
-            reopened = True
+        try:
+            if row["state"] == "closed" or self.sink.is_closed(ref):
+                self.sink.reopen(ref)
+                reopened = True
+        except ApiError as exc:
+            if exc.status != 404 or not getattr(self.sink, "recreate_when_gone", False):
+                raise
+            # A person deleted the ticket and nothing told the ledger: forget it, so this failure looks for the tag and creates again.
+            self.ledger.forget_ticket(fp)
+            self.ledger.audit("flow", "ticket_gone", fp, "%s %s" % (self.sink.name, ref))
+            return self.handle(report, gone=ref)
         due = reopened or row["last_comment_at"] is None or now - row["last_comment_at"] >= self.comment_gap
         if due:
             note = ("Failed again in run %s (%s)." % (report.run_id, report.run_url)) if not reopened else (

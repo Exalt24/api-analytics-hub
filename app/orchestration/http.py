@@ -36,6 +36,9 @@ def error_messages(response: httpx.Response) -> list[str]:
         return [response.text[:200]] if response.text else []
     if isinstance(body, dict):
         errors = body.get("errors")
+        if isinstance(body.get("errorMessages"), list):  # Jira: {"errorMessages": [...], "errors": {"field": "why"}}
+            named = ["%s: %s" % (k, v) for k, v in errors.items()] if isinstance(errors, dict) else []
+            return [str(m) for m in body["errorMessages"]] + named
         if isinstance(errors, list):
             out = [_one_error(e) for e in errors]
             if out:

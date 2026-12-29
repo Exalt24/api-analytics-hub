@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     timeout-minutes: 45
@@ -195,6 +199,68 @@ jobs:
       - run: python tests/mutation_check_policy_baseline.py --check-targets
       - run: python tests/mutation_check_inventory.py --check-targets
       - run: python tests/mutation_check_gbp_content.py --check-targets
+
+  # The dashboard's main page in Cypress, against the real API and Postgres over the invented figures seed_demo.py loads: web/cypress/. The two keys the script
+  # prints are made for this run, against this throwaway database, and are masked in the log.
+  cypress:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_DB: analytics
+          POSTGRES_USER: analytics
+          POSTGRES_PASSWORD: analytics
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U analytics -d analytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            web/cypress/package-lock.json
+      - run: pip install -r requirements.txt
+      - name: Seed, then start the API
+        env:
+          DATABASE_URL: postgresql://analytics:analytics@127.0.0.1:5433/analytics
+          DASHBOARD_ORIGIN: http://localhost:3100
+        run: |
+          python seed_demo.py > "$RUNNER_TEMP/seed.txt"
+          ADMIN=$(sed -n 's/^ADMIN KEY *: *//p' "$RUNNER_TEMP/seed.txt")
+          VIEWER=$(sed -n 's/^VIEWER KEY *: *//p' "$RUNNER_TEMP/seed.txt")
+          echo "::add-mask::$ADMIN"
+          echo "::add-mask::$VIEWER"
+          echo "CYPRESS_ADMIN_KEY=$ADMIN" >> "$GITHUB_ENV"
+          echo "CYPRESS_VIEWER_KEY=$VIEWER" >> "$GITHUB_ENV"
+          export CREDENTIAL_KEYS="1:$(python -c 'from app.crypto import generate_key; print(generate_key())')"
+          nohup python -m uvicorn app.api.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          curl --silent --output /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/ready
+      - name: Build and start the dashboard
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          nohup npx next start -p 3100 > "$RUNNER_TEMP/web.log" 2>&1 &
+          curl --silent --output /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:3100/
+      - name: Cypress
+        working-directory: web/cypress
+        run: |
+          npm ci
+          npm run typecheck
+          npx cypress run
 
   # The web dashboard's own tests: strict TypeScript, ESLint with no explicit any, the Kysely layer against Postgres with row level security,
   # the figure guard, the three export formats read back, the presigned upload against a stand-in S3, the browser test on the built dashboard,
