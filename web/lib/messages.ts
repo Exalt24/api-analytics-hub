@@ -18,3 +18,4 @@ export function utcStamp(iso: string): string {
 
 /** A date or time box filled in only in part reads as empty, so a form asks the box itself (validity.badInput) before it sends. */
 export const UNFINISHED_TIME = "Finish the date and time, or clear it.";
+export const UNFINISHED_DATE = "Finish the date, or clear it.";
