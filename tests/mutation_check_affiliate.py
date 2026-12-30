@@ -46,7 +46,23 @@ def run_suite() -> int:
                           capture_output=True, timeout=120).returncode
 
 
+def check_targets() -> int:
+    text = TARGET.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    missing = [name for name, old, _ in FAULTS if text.count(old) != 1]
+    total = len(FAULTS)
+    if missing:
+        print("guards whose text is not found exactly once: " + ", ".join(missing))
+        return 1
+    print("all %d guards find their text; nothing was edited" % total)
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--check-targets"]:
+        return check_targets()
+    if sys.argv[1:]:
+        print("the only option is --check-targets; with none, the real source is edited and restored")
+        return 2
     original = TARGET.read_bytes()
     text = original.decode("utf-8").replace("\r\n", "\n")
     missing = [name for name, old, _ in FAULTS if text.count(old) != 1]

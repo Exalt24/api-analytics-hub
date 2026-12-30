@@ -199,6 +199,11 @@ jobs:
       - run: python tests/mutation_check_policy_baseline.py --check-targets
       - run: python tests/mutation_check_inventory.py --check-targets
       - run: python tests/mutation_check_gbp_content.py --check-targets
+      - run: python tests/mutation_check_affiliate.py --check-targets
+      - run: python tests/mutation_check_rentroll.py --check-targets
+      - run: python tests/mutation_check_auspost.py --check-targets
+      - run: python tests/mutation_check_session_confirm.py --check-targets
+      - run: python tests/mutation_check_field_service.py --check-targets
 
   # The dashboard's main page in Cypress, against the real API and Postgres over the invented figures seed_demo.py loads: web/cypress/. The two keys the script
   # prints are made for this run, against this throwaway database, and are masked in the log.

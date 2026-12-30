@@ -51,7 +51,22 @@ def run_tests() -> bool:
     return out.returncode == 0
 
 
+def check_targets() -> int:
+    missing = [label for label, path, old, _ in MUTANTS if path.read_text(encoding="utf-8").count(old) != 1]
+    total = len(MUTANTS)
+    if missing:
+        print("guards whose text is not found exactly once: " + ", ".join(missing))
+        return 1
+    print("all %d guards find their text; nothing was edited" % total)
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--check-targets"]:
+        return check_targets()
+    if sys.argv[1:]:
+        print("the only option is --check-targets; with none, the real source is edited and restored")
+        return 2
     if not run_tests():
         print("the tests fail before any mutation")
         return 2

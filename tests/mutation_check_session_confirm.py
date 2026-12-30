@@ -39,7 +39,23 @@ MUTANTS = {
 }
 
 
+def check_targets() -> int:
+    missing = [label for name, mutants in MUTANTS.items() for label, (old, _) in mutants.items()
+               if (ROOT / name).read_bytes().decode("utf-8").replace("\r\n", "\n").count(old) != 1]
+    total = sum(len(mutants) for mutants in MUTANTS.values())
+    if missing:
+        print("guards whose text is not found exactly once: " + ", ".join(missing))
+        return 1
+    print("all %d guards find their text; nothing was edited" % total)
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--check-targets"]:
+        return check_targets()
+    if sys.argv[1:]:
+        print("the only option is --check-targets; with none, the real source is edited and restored")
+        return 2
     total, survived = 0, []
     for name, mutants in MUTANTS.items():
         target = ROOT / name
