@@ -24,6 +24,7 @@ from datetime import date, timedelta
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api.access import router as access_router
@@ -126,6 +127,17 @@ app.include_router(jobs_router)
 app.include_router(inventory_router)
 app.include_router(portal_router)
 app.include_router(stripe_webhook_router)
+
+# Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
+# the 500 away and the page tells the visitor to check their own connection.
+@app.middleware("http")
+async def answer_faults(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception:  # noqa: BLE001 - whatever broke, the caller is told the server failed
+        log.exception("unhandled error", extra={"event": "unhandled_error", "method": request.method})
+        return JSONResponse(status_code=500, content={"detail": "the server could not answer"})
+
 
 # Locked to the configured dashboard origin. A wildcard with credentials is
 # rejected by browsers anyway, and a wildcard without them still lets any page on

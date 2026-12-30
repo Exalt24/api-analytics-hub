@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isViewer, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { cleanKey } from "@/lib/clean-key";
 import { typable } from "@/lib/api";
 import { forgetClients, keptClients, rememberClient, type KeptClient } from "@/lib/clients";
 import { focusOn } from "@/lib/focus";
@@ -131,7 +132,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
 
   function save(key: string) {
     // chat and email leave characters behind that cannot be seen
-    const trimmed = key.replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").trim();
+    const trimmed = cleanKey(key);
     if (trimmed.length < KEY_MIN) {
       setProblem(`That key is too short. Paste all of it, at least ${KEY_MIN} characters.`);
       focusOn(input.current);

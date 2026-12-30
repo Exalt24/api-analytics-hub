@@ -245,6 +245,8 @@ export default function Page() {
               onChange={(e) => setSelected(e.target.value || null)}
             >
               <option value="">All connections</option>
+              {/* The chosen one stays chosen when its name cannot be read, so the box never says "All" over one store's figures. */}
+              {selected && !connections.some((c) => c.id === selected) ? <option value={selected}>One connection (name not loaded)</option> : null}
               {connections.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.display_name ?? c.external_account} ({c.platform})
@@ -252,7 +254,14 @@ export default function Page() {
               ))}
             </select>
           </label>
-          {connectionsUnread && signedIn && !waiting ? <span className="bad small">The connection list could not be loaded.</span> : null}
+          {connectionsUnread && signedIn && !waiting ? (
+            <span className="bad small">
+              The connection list could not be loaded.{" "}
+              <button type="button" className="linkish" onClick={() => void load()}>
+                Try again
+              </button>
+            </span>
+          ) : null}
           <WindowPicker
             value={month ? 0 : days}
             options={WINDOWS}
@@ -267,7 +276,8 @@ export default function Page() {
             <select value={month ?? ""} onChange={(e) => setMonth(e.target.value || null)}>
               <option value="">Last days</option>
               {ready
-                ? lastMonths(new Date()).map((m) => (
+                ? // a kept month that has aged out of the twelve stays listed, so the box never names another period
+                  [...lastMonths(new Date()), ...(month && !lastMonths(new Date()).includes(month) ? [month] : [])].map((m) => (
                     <option key={m} value={m}>
                       {monthName(m)}
                     </option>

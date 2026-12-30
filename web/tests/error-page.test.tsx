@@ -12,12 +12,12 @@ describe("the error page", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    const reset = vi.fn();
-    act(() => root.render(<ErrorPage error={new Error("relation tenant does not exist")} reset={reset} />));
+    const retry = vi.fn();
+    act(() => root.render(<ErrorPage error={new Error("relation tenant does not exist")} retry={retry} />));
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("This page could not be shown.");
     expect(host.textContent).not.toContain("relation tenant");
     act(() => host.querySelector("button")?.click());
-    expect(reset).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledTimes(1);
     expect(host.querySelector('a[href="/"]')?.textContent).toBe("Back to the dashboard");
     act(() => root.unmount());
     host.remove();

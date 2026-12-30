@@ -344,3 +344,78 @@ def test_an_unreachable_database_is_exit_2_never_exit_0(slack, tmp_path):
     env = {**os.environ, "DATABASE_URL": "postgresql://analytics:analytics@127.0.0.1:1/analytics", "SLACK_WEBHOOK_URL": slack}
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "check_sync_health.py")], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 2 and "SECRETTOKEN" not in r.stdout + r.stderr
+def test_a_run_whose_process_died_reads_as_stopped_and_the_next_sync_closes_it(client, world):
+    loop, c, _app = client
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:    # its own dead run: earlier tests rewrite the seeded ones
+        dead_id = str(_connection(cur, world["a"], "A-died"))
+        _run(cur, world["a"], dead_id, status="running", started="now() - interval '2 seconds'", lease="now() - interval '1 second'")
+    runs = call(client, "/api/runs", headers={"Authorization": "Bearer %s" % world["key"]}).json()["runs"]
+    dead = [r for r in runs if r["connection_id"] == dead_id]
+    assert [r["status"] for r in dead].count("running") == 0
+    assert any(r["status"] == "failed" and r["error_detail"] == "The sync stopped before it finished." for r in dead)
+
+    from datetime import date
+
+    from app.db import Database
+    from app.sync.runner import SyncRunner
+
+    class _Nothing:
+        async def fetch(self, **_window):
+            return
+            yield
+
+    async def sync_another():
+        db = Database(dsn=DSN, max_size=2, role="sync_worker")
+        await db.connect()
+        try:
+            return await SyncRunner(db).run_once(tenant_id=world["a"], connection_id=world["ids"]["A-ok"], connector=_Nothing(), window_start=date.today(), window_end=date.today())
+        finally:
+            await db.close()
+
+    assert loop.run_until_complete(sync_another()).status == "succeeded"
+    assert _fetch_as("sync_worker", "select status, error_code from sync_run where connection_id = '%s'" % dead_id) == [("failed", "lease_expired")]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_any_order_of_claim_death_finish_and_reap_leaves_the_run_states_true(client, world, seed):
+    """Property: one live run at most, a dead one is never shown as running, and a reap leaves none behind."""
+    import random
+
+    from app.db import Database, latest_runs
+
+    loop, _c, _app = client
+    rng = random.Random(seed)
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        target = str(_connection(cur, world["a"], "A-states-%d" % seed))
+
+    async def walk():
+        db = Database(dsn=DSN, max_size=2, role="sync_worker")
+        await db.connect()
+        seen = []
+        try:
+            for _step in range(30):
+                op = rng.choice(["claim", "claim", "die", "finish", "reap"])
+                seen.append(op)
+                async with db.tenant(world["a"]) as conn:
+                    if op == "claim":
+                        await conn.fetchrow("select * from claim_sync($1::uuid, 'property')", target)
+                    elif op == "die":
+                        await conn.execute("update sync_run set lease_expires_at = now() - interval '1 second' where connection_id = $1::uuid and status = 'running'", target)
+                    elif op == "finish":
+                        await conn.execute("update sync_run set status = 'succeeded', finished_at = now() where connection_id = $1::uuid and status = 'running' and lease_expires_at > now()", target)
+                    else:
+                        await conn.execute("select reap_expired_runs()")
+                async with db.tenant(world["a"]) as conn:
+                    rows = await conn.fetch("select id, status, lease_expires_at < now() as expired from sync_run where connection_id = $1::uuid", target)
+                    shown = {str(r["id"]): r["status"] for r in await latest_runs(conn, limit=500) if str(r["connection_id"]) == target}
+                running = [r for r in rows if r["status"] == "running"]
+                assert sum(not r["expired"] for r in running) <= 1, seen
+                for r in rows:
+                    if str(r["id"]) in shown:
+                        assert shown[str(r["id"])] == ("failed" if r["status"] == "running" and r["expired"] else r["status"]), seen
+                if op == "reap":
+                    assert not [r for r in running if r["expired"]], seen
+        finally:
+            await db.close()
+
+    loop.run_until_complete(walk())

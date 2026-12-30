@@ -235,8 +235,12 @@ async def latest_runs(conn: asyncpg.Connection, limit: int = 10) -> list[dict[st
     correct one."""
     rows = await conn.fetch(
         """
-        select id, connection_id, trigger, status, started_at, finished_at,
-               rows_written, api_calls, throttle_waits, error_detail
+        select id, connection_id, trigger,
+               -- a run whose process died keeps the row 'running' until the next sync closes it, so it is read as what it is
+               case when status = 'running' and lease_expires_at < now() then 'failed' else status end as status,
+               started_at, finished_at, rows_written, api_calls, throttle_waits,
+               case when error_code = 'lease_expired' or (status = 'running' and lease_expires_at < now())
+                    then 'The sync stopped before it finished.' else error_detail end as error_detail
           from sync_run
          order by started_at desc
          limit $1

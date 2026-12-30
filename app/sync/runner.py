@@ -84,6 +84,8 @@ class SyncRunner:
         wid = worker_id()
 
         async with self._db.unscoped() as conn:
+            # A run whose process died is closed first, so it stops reading as running and counts against its schedule.
+            await conn.execute("select reap_expired_runs()")
             claim = await conn.fetchrow(
                 "select * from claim_sync($1::uuid, $2, $3, $4, $5::date, $6::date)",
                 connection_id, wid, self._lease, trigger, start, end,

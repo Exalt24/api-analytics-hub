@@ -6,6 +6,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { cleanKey } from "@/lib/clean-key";
 import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey } from "@/lib/api";
 import { utcStamp } from "@/lib/messages";
@@ -195,7 +196,7 @@ export function AccessPanel() {
 
   function connect(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
-    const [shop, token, name] = [...fields(event, "shop", "token"), String(new FormData(form).get("name") ?? "").trim()];
+    const [shop, token, name] = [...fields(event, "shop", "token").map(cleanKey), String(new FormData(form).get("name") ?? "").trim()];
     if (!shop) return refuse(form, "shop", "Give the store's myshopify.com address.");
     if (token.length < 8) return refuse(form, "token", "Paste the whole access token.");
     void change("Connecting the store", async (here) => {

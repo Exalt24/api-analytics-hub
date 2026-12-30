@@ -511,6 +511,32 @@ describe("one list that cannot be read", () => {
   });
 });
 
+describe("a store chosen before the connection list failed", () => {
+  it("stays chosen, is not shown as all of them, and the list can be read again", async () => {
+    window.sessionStorage.setItem("dashboard-view", JSON.stringify({ days: 7, selected: "c-1", month: null }));
+    server.kpis.mockResolvedValue(answer("2026-12-29", 133));
+    server.connections.mockRejectedValueOnce(new ApiError(500, "boom")).mockResolvedValue({ connections: [{ id: "c-1", platform: "shopify", external_account: "alpha.myshopify.com", display_name: "Alpha store", status: "active", token_expires_at: null }] });
+    await mount(<Dashboard />);
+    const box = () => host.querySelector("select") as HTMLSelectElement;
+    expect(box().value).toBe("c-1");
+    expect(box().selectedOptions[0].textContent).toContain("name not loaded");
+    await press("Try again");
+    expect(box().selectedOptions[0].textContent).toContain("Alpha store");
+    expect(host.textContent).not.toContain("could not be loaded.");
+  });
+});
+
+describe("a month kept from before the twelve listed ones", () => {
+  it("is still the one the month box names", async () => {
+    window.sessionStorage.setItem("dashboard-view", JSON.stringify({ days: 7, selected: null, month: "2024-03" }));
+    server.kpis.mockResolvedValue(answer("2024-03-31", 133));
+    server.connections.mockResolvedValue({ connections: [] });
+    await mount(<Dashboard />);
+    const box = () => Array.from(host.querySelectorAll("label")).find((l) => l.textContent?.startsWith("Month"))?.querySelector("select") as HTMLSelectElement;
+    expect(box().value).toBe("2024-03");
+  });
+});
+
 describe("a copy", () => {
   it.each([
     ["works", async () => undefined, "Copied."],

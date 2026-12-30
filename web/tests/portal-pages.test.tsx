@@ -483,6 +483,17 @@ describe("what a client runs into", () => {
   });
 });
 
+describe("a key pasted out of chat", () => {
+  it("signs in without the characters nobody can see, as the dashboard does", async () => {
+    seen.access.mockReset();
+    seen.access.mockResolvedValue({ ok: true });
+    const body = new URLSearchParams({ key: "\u200Baah_portal_test_key\u2060 " });
+    const res = await session(new Request("http://alpha.localhost/session", { method: "POST", body }), { params: Promise.resolve({ slug: "alpha" }) });
+    expect(seen.access.mock.calls[0][2]).toBe("aah_portal_test_key");
+    expect(res.headers.get("set-cookie")).toContain("aah_portal_test_key");
+  });
+});
+
 describe("a signature pressed with a key that no longer works", () => {
   it.each([
     ["3", "Your signature was not recorded."],

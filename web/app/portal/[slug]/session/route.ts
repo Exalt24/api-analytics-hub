@@ -1,3 +1,4 @@
+import { cleanKey } from "@/lib/clean-key";
 import { PORTAL_KEY_MAX, authorizePortal, portalCookie } from "@/lib/portal";
 import { isSameOrigin, seeOther, signInNext } from "@/lib/esign";
 import { getDb } from "@/lib/server/db";
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   };
   if (form.get("intent") === "signout") return withCookie(null);
 
-  const key = String(form.get("key") ?? "").trim();
+  const key = cleanKey(String(form.get("key") ?? ""));
   // 1: the key does not open this portal. 2: the key could not be checked, which says nothing about it.
   let error: "" | "1" | "2" = "1";
   try {
