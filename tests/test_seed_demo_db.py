@@ -12,7 +12,7 @@ import os
 import re
 import sys
 from contextlib import redirect_stdout
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -48,6 +48,18 @@ def test_the_invented_figures_are_a_fixed_formula_with_four_metrics_a_day():
         assert row["net_sales"] == row["gross_sales"] - row["refunds"] and row["orders"] > 0
 
 
+def test_the_seeded_day_is_the_server_s_day_not_this_pc_s(monkeypatch):
+    class EastOfUtc(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            moment = datetime(2026, 12, 30, 21, 0, tzinfo=timezone.utc)   # already the 31st in Manila
+            return moment.astimezone(tz) if tz else datetime(2026, 12, 31, 5, 0)
+
+    monkeypatch.setattr(seed_demo, "datetime", EastOfUtc)
+    assert seed_demo.utc_today() == date(2026, 12, 30)
+    assert "date.today()" not in Path(seed_demo.__file__).read_text(encoding="utf-8")
+
+
 @pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
 def test_the_script_seeds_a_tenant_and_prints_two_working_keys():
     seed_demo.DSN = DSN
@@ -76,7 +88,7 @@ def test_the_script_seeds_a_tenant_and_prints_two_working_keys():
     with redirect_stdout(io.StringIO()):
         assert asyncio.run(seed_demo.add_points()) == 0
     with psycopg.connect(DSN, autocommit=True) as conn:
-        assert conn.execute("select max(observed_on), count(distinct observed_on) >= %s from metric_snapshot", (seed_demo.DAYS,)).fetchone() == (date.today(), True)
+        assert conn.execute("select max(observed_on), count(distinct observed_on) >= %s from metric_snapshot", (seed_demo.DAYS,)).fetchone() == (seed_demo.utc_today(), True)
         assert {r[0] for r in conn.execute("select key_hash from api_key").fetchall()} == hashes
 
     # the Inventory page has a plan to show: a shortage, something to order, a slow mover, and an order in each of two states

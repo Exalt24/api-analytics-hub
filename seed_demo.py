@@ -16,7 +16,7 @@ import json
 import os
 import sys
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,6 +31,11 @@ from seed_demo_inventory import seed_inventory
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 ROOT = Path(__file__).resolve().parent
 DAYS = 120
+
+
+def utc_today() -> date:
+    """The server counts days in UTC, so a PC east of it that used its own date would write a day that has not started."""
+    return datetime.now(timezone.utc).date()
 
 
 def invented_points(end: date, days: int = DAYS) -> list[dict]:
@@ -72,7 +77,7 @@ async def main() -> int:
                values ($1,$2,'shopify',$3,$4,$5,$6)""",
             connection_id, tenant_id, "demo-store.invalid", "Invented demo store", blob, ["read_orders"])
 
-        end = date.today()
+        end = utc_today()
         start = end - timedelta(days=DAYS - 1)
         points = invented_points(end)
         payload = [{"tenant_id": str(tenant_id), "connection_id": str(connection_id), "raw": "{}", **p} for p in points]
@@ -115,7 +120,7 @@ async def add_inventory() -> int:
             tenant_id = str(row["tenant_id"])
             await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
             if await conn.fetchval("select slug from tenant") == "demo":
-                print("inventory  :", await seed_inventory(conn, tenant_id, date.today()))
+                print("inventory  :", await seed_inventory(conn, tenant_id, utc_today()))
                 return 0
         print("no demo tenant here: run this file without arguments first", file=sys.stderr)
         return 1
@@ -134,7 +139,7 @@ async def add_features() -> int:
                 shop = await conn.fetchval("select id from platform_connection where platform = 'shopify' and external_account = 'demo-store.invalid'")
                 if shop is None:
                     break
-                print("operations :", await seed_features(conn, tenant_id, str(shop), date.today()))
+                print("operations :", await seed_features(conn, tenant_id, str(shop), utc_today()))
                 return 0
         print("no demo tenant with the invented store here: run this file without arguments first", file=sys.stderr)
         return 1
@@ -157,7 +162,7 @@ async def add_points() -> int:
             shop = await conn.fetchval("select id from platform_connection where platform = 'shopify' and external_account = 'demo-store.invalid'")
             if shop is None:
                 break
-            end = date.today()
+            end = utc_today()
             points = invented_points(end)
             payload = [{"tenant_id": tenant_id, "connection_id": str(shop), "raw": "{}", **p} for p in points]
             written = await conn.fetchval("select upsert_snapshots($1::jsonb)", json.dumps(payload))
