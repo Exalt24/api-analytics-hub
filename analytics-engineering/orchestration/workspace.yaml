@@ -1,0 +1,3 @@
+# Dagster reads this from this folder: `dagster dev` and `dagster job execute` load the pipeline without naming the file.
+load_from:
+  - python_file: pipeline.py

@@ -1,0 +1,10 @@
+powershell -File gcp/run_dag.ps1 -Project <sandbox project> -Dsn <operational Postgres>   (2026-12-30)
+Airflow 2.10 in Docker, Cloud Storage on fake-gcs-server, Beam DirectRunner, a real BigQuery sandbox, a stand-in Slack webhook. Lines kept from the run log:
+
+[2026-12-30T15:31:36.711+0000] {taskinstance.py:353} INFO - Marking task as SUCCESS. dag_id=logistics_daily, task_id=land_events_in_gcs
+[2026-12-30T15:32:19.660+0000] {taskinstance.py:353} INFO - Marking task as SUCCESS. dag_id=logistics_daily, task_id=transform_with_beam
+[2026-12-30T15:32:38.131+0000] {taskinstance.py:353} INFO - Marking task as SUCCESS. dag_id=logistics_daily, task_id=load_to_bigquery
+[2026-12-30T15:32:38.211+0000] {taskinstance.py:353} INFO - Marking task as SUCCESS. dag_id=logistics_daily, task_id=check_pipeline_health
+[2026-12-30T15:32:38.221+0000] {dagrun.py:905} INFO - DagRun Finished: dag_id=logistics_daily
+posted to the Slack stand-in:
+{"path": "/services/T000/B000/XXXX", "payload": {"text": "[pipeline health] pg_to_bq:stream_events failed: UndefinedTable: relation \"logi.stream_events\" does not exist\nLINE 1: ..., event_type, shipment_id, event_ts, payload fro

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import apache_beam as beam
@@ -47,8 +49,20 @@ def build(p, input_glob: str, output_prefix: str):
 
 
 def run(input_glob: str, output_prefix: str) -> None:
-    with beam.Pipeline(runner="DirectRunner") as p:
-        build(p, input_glob, output_prefix)
+    if not output_prefix.startswith("gs://"):
+        with beam.Pipeline(runner="DirectRunner") as p:
+            build(p, input_glob, output_prefix)
+        return
+    # In process, Beam finishes a Cloud Storage write by renaming in one batch request, which the storage emulator does not serve: write here, then upload.
+    from google.cloud import storage
+    bucket, _, prefix = output_prefix[len("gs://"):].partition("/")
+    with tempfile.TemporaryDirectory() as tmp:
+        local = os.path.join(tmp, "events")
+        with beam.Pipeline(runner="DirectRunner") as p:
+            build(p, input_glob, local)
+        target = storage.Client().bucket(bucket)
+        for part in ("_good.ndjson", "_dead.ndjson"):
+            target.blob(prefix + part).upload_from_filename(local + part)
 
 
 if __name__ == "__main__":

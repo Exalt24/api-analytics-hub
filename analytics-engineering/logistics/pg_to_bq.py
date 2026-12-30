@@ -18,6 +18,8 @@ from common import connect, utcnow
 from sinks import SPECS, BigQuerySink, TableSpec
 
 LOOKBACK = timedelta(minutes=5)
+#: the tables that live in the operational Postgres. stream_events is written to BigQuery by the Pub/Sub consumer and has no source table to load from.
+SOURCE_TABLES = ("shipments", "inventory_movements")
 
 
 def _columns(spec: TableSpec) -> list[str]:
@@ -77,5 +79,5 @@ if __name__ == "__main__":
     ap.add_argument("--dataset", default="logi_demo")
     a = ap.parse_args()
     c, s = connect(), BigQuerySink(a.project, a.dataset)
-    for t in ("shipments", "inventory_movements"):
+    for t in SOURCE_TABLES:
         print(t, sync_table(c, s, t))

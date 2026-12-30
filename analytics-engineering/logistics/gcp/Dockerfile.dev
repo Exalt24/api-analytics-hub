@@ -3,5 +3,8 @@
 FROM python:3.12-slim
 RUN python -m venv /opt/af && /opt/af/bin/pip install --no-cache-dir pytest "apache-airflow==2.10.5" \
     --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.12.txt"
-RUN python -m venv /opt/beam && /opt/beam/bin/pip install --no-cache-dir pytest apache-beam google-cloud-storage
+# what the DAG tasks themselves import when the DAG is run, not only parsed
+RUN /opt/af/bin/pip install --no-cache-dir google-cloud-storage google-cloud-bigquery psycopg2-binary \
+    --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.12.txt"
+RUN python -m venv /opt/beam && /opt/beam/bin/pip install --no-cache-dir pytest "apache-beam[gcp]" google-cloud-storage
 WORKDIR /work

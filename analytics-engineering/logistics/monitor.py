@@ -64,8 +64,8 @@ def check(conn, now: datetime, lim: Limits) -> list[tuple[str, str]]:
 
 
 def post(url: str, text: str) -> bool:
-    req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(), method="POST", headers={"Content-Type": "application/json"})
     try:
+        req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(), method="POST", headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status == 200
     except Exception:
@@ -76,6 +76,9 @@ def run(conn, slack_url: str, now: datetime | None = None, lim: Limits | None = 
     now, lim = now or utcnow(), lim or Limits()
     sent = []
     for key, text in check(conn, now, lim):
+        if not slack_url:  # no webhook set: say it in the task log and record nothing, so it is posted once one is
+            print(f"[pipeline health] {text} (no Slack webhook is set)")
+            continue
         with conn.cursor() as cur:
             cur.execute("select last_sent_at from logi.alert_state where alert_key = %s", (key,))
             row = cur.fetchone()

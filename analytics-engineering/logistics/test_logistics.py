@@ -240,6 +240,26 @@ def test_a_second_run_with_nothing_new_loads_only_the_overlap_and_changes_nothin
     assert sink_state(sink) == before
 
 
+def test_without_a_webhook_the_health_check_prints_its_alerts_and_records_none(conn, capsys):
+    with conn.cursor() as cur:
+        cur.execute("insert into logi.pipeline_runs (pipeline, status, error) values ('pg_to_bq:shipments', 'failed', 'boom')")
+    conn.commit()
+    assert monitor.run(conn, "") == []
+    assert "pg_to_bq:shipments failed: boom" in capsys.readouterr().out
+    with conn.cursor() as cur:
+        cur.execute("select count(*) from logi.alert_state")
+        assert cur.fetchone()[0] == 0
+    assert monitor.post("", "x") is False
+
+
+def test_every_table_the_scheduled_load_names_has_a_source_in_postgres(conn):
+    """The DAG once asked for every warehouse table, stream_events included, which only the Pub/Sub consumer writes, so its load task failed on every run."""
+    sink = MemorySink()
+    for name in pg_to_bq.SOURCE_TABLES:
+        assert pg_to_bq.sync_table(conn, sink, name) == 0
+    assert set(SPECS) - set(pg_to_bq.SOURCE_TABLES) == {"stream_events"}
+
+
 def test_mutation_control_without_the_lookback_a_late_commit_is_lost(conn):
     """If the overlap window is removed, the property test must turn red: some seeded world loses a row."""
     lost = 0
