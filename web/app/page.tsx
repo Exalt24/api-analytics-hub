@@ -265,6 +265,9 @@ export default function Page() {
           <Link href="/publish" className="linkish">
             Publish
           </Link>
+          <Link href="/operations" className="linkish">
+            Operations
+          </Link>
           <AccessLink />
           <label className="field">
             <span>Connection</span>

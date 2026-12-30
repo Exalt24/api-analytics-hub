@@ -1,0 +1,32 @@
+The shipping path of the running hub, 2026-12-30 (UTC), against real free accounts:
+a Shopify development store, a free ClickUp workspace and a free Klaviyo account. 17TRACK was the stand-in server, which sent the delivery.
+A temporary public address let Shopify and ClickUp deliver their own signed webhooks to the app on this machine.
+Everything made at a vendor (test order, test customer, webhooks, task, profile) was removed afterwards.
+
+connect track17 201
+connect klaviyo 201
+connect clickup 201
+clickup webhooks the hub registered: 1
+shopify topics subscribed: FULFILLMENTS_CREATE, FULFILLMENTS_UPDATE
+test order #1113 created, then fulfilled with a tracking number: SUCCESS
+shipment from Shopify's webhook: status "tracking", task_id set, customer_told true
+ClickUp task: "Order <id> shipped, tracking RR123456785CN" | status planned | tags ['order-<id>']
+list statuses: ['planned', 'in development', 'in qa', 'ready to ship', 'rolled back', 'released']
+17TRACK push answered: 200
+shipment after delivery: status "delivered", tracking_status "Delivered"
+ClickUp task status: released   (the list's closed status)
+task moved by hand in ClickUp to 'in development'
+hub shows the hand move: in development
+Klaviyo events on the profile: Order Shipped <id>, Order Delivered <id>
+disputes read of the store: 200, 0 disputes, no problem
+
+webhook requests the app received:
+  /api/webhooks/shopify 200
+  /api/webhooks/17track/{token} 200
+  /api/webhooks/clickup/{token} 200 (three times)
+
+Two things the earlier runs of the same day showed, both fixed before this one:
+  a list with no status named "complete" refused the delivery, so the closed status is now read from the list;
+  ClickUp refused one public address for its webhook and the connect failed whole; the connection is now kept and says why.
+
+One property of Klaviyo worth knowing when testing: an event for an @example.com address is accepted with 202 and then not kept.

@@ -76,6 +76,14 @@ PERMISSIONS = {role: granted | _EVENTS[role] for role, granted in PERMISSIONS.it
 
 #: Texting and social posts (app/api/sms.py, social.py): every person reads them; sending is write:sync and connecting is write:connections.
 PERMISSIONS = {role: granted | frozenset({"read:sms", "read:social"}) if role is not Role.COLLECTOR else granted for role, granted in PERMISSIONS.items()}
+#: The flows that act (app/api/automations.py): every role reads them; an operator or admin runs them and answers comments; only an admin writes to the ad account.
+_WORK: dict[Role, frozenset[str]] = {
+    Role.VIEWER: frozenset({"read:work"}),
+    Role.OPERATOR: frozenset({"read:work", "write:work"}),
+    Role.ADMIN: frozenset({"read:work", "write:work", "write:ads"}),
+    Role.COLLECTOR: frozenset(),
+}
+PERMISSIONS = {role: granted | _WORK[role] for role, granted in PERMISSIONS.items()}
 
 
 #: The account's own keys (app/api/access.py): only an admin makes and revokes them.

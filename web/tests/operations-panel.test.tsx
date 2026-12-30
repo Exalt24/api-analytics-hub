@@ -1,0 +1,112 @@
+// @vitest-environment jsdom
+import { createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const calls = vi.hoisted(() => ({
+  me: vi.fn(),
+  tools: vi.fn(),
+  connectTool: vi.fn(),
+  disconnectTool: vi.fn(),
+  shipments: vi.fn(),
+  addShipment: vi.fn(),
+  receipts: vi.fn(),
+  addReceipt: vi.fn(),
+  readInbox: vi.fn(),
+  confirmReceipt: vi.fn(),
+  ads: vi.fn(),
+  newAdPlan: vi.fn(),
+  applyAdPlan: vi.fn(),
+  createCampaign: vi.fn(),
+  setAdStatus: vi.fn(),
+  setSpendCap: vi.fn(),
+  comments: vi.fn(),
+  saveCommentRules: vi.fn(),
+  sweepComments: vi.fn(),
+  resolveComment: vi.fn(),
+  disputes: vi.fn(),
+  readDisputes: vi.fn(),
+  saveDisputeFacts: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), api: calls }));
+
+import { OperationsPanel } from "@/components/operations/OperationsPanel";
+
+const PLAN = {
+  id: "p1",
+  since: "2026-01-01",
+  until: "2026-01-14",
+  currency: "USD",
+  stats: [{ ad_id: "a1", adset_id: "s1", label: "LOSER", reason: "no sale", rank: null, spend: 4000, purchases: 0, roas_bp: null }],
+  actions: [{ key: "k1", kind: "PAUSE_AD", object_id: "a1", before: "ACTIVE", after: "PAUSED", reason: "no sale" }],
+  notes: [],
+  campaigns: [],
+  trigger: "person",
+  created_at: "2026-01-15T00:00:00Z",
+  applied_at: null,
+};
+
+let root: Root;
+let box: HTMLDivElement;
+
+async function show(role: "viewer" | "operator" | "admin") {
+  calls.me.mockResolvedValue({ role, account: "Test account", slug: "test" });
+  window.localStorage.setItem("apiKey", "test-key-0000000");
+  await act(async () => root.render(createElement(OperationsPanel)));
+  await act(async () => new Promise((done) => setTimeout(done, 0)));
+}
+
+const press = async (label: string) => {
+  const button = [...box.querySelectorAll("button")].find((b) => b.textContent === label);
+  expect(button, label).toBeTruthy();
+  await act(async () => button!.click());
+};
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  window.localStorage.clear();
+  calls.tools.mockResolvedValue({ tools: [{ tool: "track17", label: "17TRACK", does: "follows parcels", fields: [{ key: "key", label: "API key", secret: true }], connected: null }] });
+  calls.shipments.mockResolvedValue({ shipments: [] });
+  calls.receipts.mockResolvedValue({ receipts: [] });
+  calls.ads.mockResolvedValue({ plan: PLAN, daily: false, writes: [] });
+  calls.comments.mockResolvedValue({ rules: {}, auto: false, done: [], queue: [{ comment_id: "c1", message: "how much", reason: "price question", suggested: "reply", suggested_reply: "See the link.", created_at: "2026-01-15" }] });
+  calls.disputes.mockResolvedValue({ queue: [], stats: { total: 0, win_rate_pct: null, at_stake: {} }, evidence: {}, stores: [] });
+  calls.applyAdPlan.mockResolvedValue({ dry_run: false, writes: [{ outcome: "APPLIED" }] });
+  calls.resolveComment.mockResolvedValue({ status: "DONE" });
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  box.remove();
+  vi.clearAllMocks();
+});
+
+describe("the operations page", () => {
+  it("offers a viewer nothing that changes anything", async () => {
+    await show("viewer");
+    const offered = [...box.querySelectorAll("button")].map((b) => b.textContent);
+    for (const label of ["Follow order", "Read receipt", "Make a plan", "Yes, apply it", "Post reply", "Save rules"]) expect(offered).not.toContain(label);
+    expect(calls.tools).not.toHaveBeenCalled();
+    expect(box.textContent).toContain("how much");
+  });
+
+  it("changes the ad account only on the press that says so", async () => {
+    await show("admin");
+    expect(box.textContent).toContain("Pause ad a1");
+    expect(calls.applyAdPlan).not.toHaveBeenCalled();
+    await press("Yes, apply it");
+    expect(calls.applyAdPlan).toHaveBeenCalledWith("p1");
+    expect(box.textContent).toContain("Changes applied: 1.");
+  });
+
+  it("posts the suggested reply only when a person presses it", async () => {
+    await show("operator");
+    expect(calls.resolveComment).not.toHaveBeenCalled();
+    await press("Post reply");
+    expect(calls.resolveComment).toHaveBeenCalledWith("c1", "reply", "See the link.");
+  });
+});

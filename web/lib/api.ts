@@ -121,6 +121,76 @@ export type PlatformField = { key: string; label: string; secret: boolean; hint:
 export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[] };
 export type Store = { id: string; shop: string; name: string | null };
 
+/** The flows that act (app/api/automations.py). */
+export type Tool = { tool: string; label: string; does: string; fields: PlatformField[]; connected: { account: string; problem: string | null; hook_path: string | null; since: string } | null };
+export type ShipmentRow = {
+  order_id: string;
+  tracking_number: string;
+  status: string;
+  tracking_status: string | null;
+  note: string | null;
+  task_status: string | null;
+  task_id: string | null;
+  customer_told: boolean;
+  delivered_at: string | null;
+  updated_at: string;
+};
+export type NewShipment = { order_id: string; tracking_number: string; email?: string };
+export type ReceiptRow = {
+  id: string;
+  name: string;
+  source: "upload" | "dropbox";
+  fields: Record<string, { amount: string; confidence: number }>;
+  problems: string[];
+  status: "ok" | "needs_review" | "confirmed";
+  filed_path: string | null;
+  filed_link: string | null;
+  filing_problem: string | null;
+  created_at: string;
+};
+export type AdPolicy = { min_spend: number; dead_spend: number; budget_ceiling: number };
+export type AdPlan = {
+  id: string;
+  since: string;
+  until: string;
+  currency: string;
+  stats: { ad_id: string; adset_id: string; label: string; reason: string; rank: number | null; spend: number; purchases: number; roas_bp: number | null }[];
+  actions: { key: string; kind: "PAUSE_AD" | "SCALE_ADSET"; object_id: string; before: string; after: string; reason: string }[];
+  notes: string[];
+  campaigns: { id: string; name: string; status: string | null; spend_cap: string | null }[];
+  trigger: "person" | "clock";
+  created_at: string;
+  applied_at: string | null;
+};
+export type AdsState = { plan: AdPlan | null; daily: boolean; writes: { kind: string; object_id: string; before: string; after: string; outcome: string; detail: string; at: string }[] };
+export type AdResult = { dry_run: boolean; writes?: { outcome: string }[]; skipped?: string[]; stopped_by?: string | null };
+export type CommentRules = { reply_rules?: { name: string; keywords: string[]; reply: string }[]; hide_keywords?: string[]; review_keywords?: string[]; hide_links?: boolean };
+export type QueuedComment = { comment_id: string; message: string; reason: string; suggested: "reply" | "hide" | "review" | null; suggested_reply: string | null; created_at: string };
+export type CommentsState = { rules: CommentRules; auto: boolean; queue: QueuedComment[]; done: { action: string; comment_id: string; state: string; at: string }[] };
+export type DisputeItem = {
+  connection_id: string;
+  store: string;
+  dispute_id: string;
+  order_id: string;
+  reason: string;
+  amount: number;
+  currency: string;
+  evidence_due_by: string | null;
+  bucket: string;
+  hours_left: number | null;
+  ready: boolean;
+  contact_customer_first: boolean;
+  have: string[];
+  missing: string[];
+  facts: Record<string, unknown>;
+};
+export type DisputeDesk = {
+  queue: DisputeItem[];
+  stats: { total: number; win_rate_pct: number | null; at_stake: Record<string, number> };
+  evidence: Record<string, string>;
+  stores: { connection_id: string; store: string; read_at: string | null; problem: string | null }[];
+};
+
 /** The account's monthly report email (app/api/reports.py). */
 export type MailSchedule = { email: string; day_of_month: number; enabled: boolean };
 /** `stores`: how many the email covers. `problem`: what stopped the last send, or what it left out. */
@@ -268,6 +338,31 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ connection_id: connectionId, days }),
     }),
+  tools: () => request<{ tools: Tool[] }>("/api/tools"),
+  connectTool: (tool: string, fields: Record<string, string>) => request<{ account: string }>(`/api/tools/${tool}`, { method: "POST", body: JSON.stringify({ fields }) }),
+  disconnectTool: (tool: string) => request<{ disconnected: string }>(`/api/tools/${tool}/disconnect`, { method: "POST" }),
+  shipments: () => request<{ shipments: ShipmentRow[] }>("/api/shipments"),
+  addShipment: (body: NewShipment) => request<{ status: string; note?: string | null }>("/api/shipments", { method: "POST", body: JSON.stringify(body) }),
+  receipts: () => request<{ receipts: ReceiptRow[] }>("/api/receipts"),
+  addReceipt: (name: string, content_base64: string) => request<ReceiptRow & { already_read?: boolean }>("/api/receipts", { method: "POST", body: JSON.stringify({ name, content_base64 }) }),
+  readInbox: () => request<{ read: number; skipped: number }>("/api/receipts/inbox", { method: "POST" }),
+  confirmReceipt: (id: string) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST" }),
+  ads: () => request<AdsState>("/api/ads"),
+  newAdPlan: (policy: AdPolicy, days: number, daily: boolean) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily }) }),
+  applyAdPlan: (id: string) => request<AdResult>(`/api/ads/plans/${id}/apply`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
+  createCampaign: (name: string, objective: string, spend_cap: number) =>
+    request<{ campaign_id: string; created: boolean }>("/api/ads/campaigns", { method: "POST", body: JSON.stringify({ name, objective, spend_cap, confirm: true }) }),
+  setAdStatus: (id: string, status: "PAUSED" | "ACTIVE") => request<AdResult>(`/api/ads/objects/${id}/status`, { method: "POST", body: JSON.stringify({ status, confirm: true }) }),
+  setSpendCap: (id: string, amount: number) => request<AdResult>(`/api/ads/campaigns/${id}/spend-cap`, { method: "POST", body: JSON.stringify({ amount, confirm: true }) }),
+  comments: () => request<CommentsState>("/api/comments"),
+  saveCommentRules: (rules: CommentRules, auto: boolean) => request<{ auto: boolean }>("/api/comments/rules", { method: "POST", body: JSON.stringify({ rules, auto, confirm: auto }) }),
+  sweepComments: () => request<{ outcomes: Record<string, number> }>("/api/comments/sweep", { method: "POST" }),
+  resolveComment: (id: string, action: "reply" | "hide" | "delete" | "leave", text: string | null) =>
+    request<{ status?: string; detail?: string }>(`/api/comments/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify({ action, text, confirm: true }) }),
+  disputes: () => request<DisputeDesk>("/api/disputes"),
+  readDisputes: (connection_id: string) => request<{ read: number; problem: string | null }>("/api/disputes/refresh", { method: "POST", body: JSON.stringify({ connection_id }) }),
+  saveDisputeFacts: (connection_id: string, dispute_id: string, facts: Record<string, string | number>) =>
+    request<{ saved: boolean }>("/api/disputes/facts", { method: "POST", body: JSON.stringify({ connection_id, dispute_id, facts }) }),
 };
 
 /**

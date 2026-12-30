@@ -200,10 +200,12 @@ code { overflow-wrap: anywhere; }
 h1, h3, li, p { overflow-wrap: anywhere; }
 
 .signing-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
-.signing-form input {
+.signing-form input, .signing-form textarea {
   padding: 7px 10px; font-size: 14px; max-width: 100%; box-sizing: border-box;
   border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg);
 }
+.signing-form textarea { font-family: inherit; }
+.sub-heading { font-size: 14px; margin: 20px 0 8px; }
 /* the second selector outranks the plain look of a box inside a sign-in card, which left a refused one grey */
 .signing-form input[aria-invalid="true"], .keygate form input[aria-invalid="true"]:not([type="checkbox"]), .keygate input[aria-invalid="true"] { border-color: var(--bad); }
 .keygate input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--bad); outline-offset: 1px; }

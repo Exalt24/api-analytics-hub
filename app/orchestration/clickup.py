@@ -86,6 +86,11 @@ class ClickUpClient:
         """GET /user, the authorised user: the one harmless read that proves a token works."""
         return self._call("GET", "/user").get("user", {})
 
+    def closed_status(self, list_id: str) -> str | None:
+        """GET /list/{list_id}: the name of the status that closes a task there. Each list names its own statuses, so "complete" is not one every list has."""
+        statuses = self._call("GET", "/list/%s" % list_id).get("statuses") or []
+        return next((str(s["status"]) for s in statuses if s.get("type") == "closed"), None)
+
     def iter_tasks(self, list_id: str, *, tags: list[str] | None = None, include_closed: bool = False) -> Iterator[dict[str, Any]]:
         params: dict[str, Any] = {"include_closed": "true" if include_closed else "false"}
         if tags:

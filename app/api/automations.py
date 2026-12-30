@@ -1,0 +1,406 @@
+"""The routes of the flows in app/automations/: connected tools, shipments, receipts, ads, page comments, disputes, and the four vendor webhooks.
+
+A route that writes to a customer facing account or an ad account does nothing until the request says `confirm: true`; without it the answer says what would be
+written. A webhook takes no credential: the vendor's signature over the raw body is the authentication, and the token in its address only says which tenant it is for.
+
+CONFIGURATION: CREDENTIAL_KEYS (as for platforms). PUBLIC_URL, this server's https address, lets the hub register ClickUp's webhook itself.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import contextlib
+import logging
+import uuid
+from typing import Any, Literal
+
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.auth import Principal, requires
+from app.automations import ads, comments, disputes, receipts, shipping, tools
+from app.connectors.base import ConnectorError
+from app.crypto import CryptoError
+from app.orchestration.clickup import ClickUpWebhookReceiver
+from app.orchestration.dropbox import DropboxWebhookReceiver
+from app.orchestration.errors import AuthError, OrchestrationError
+from app.orchestration.meta_ads_write import GuardRefused
+from app.orchestration.meta_page_comments import MetaWebhookReceiver
+from app.orchestration.track17 import Track17Webhook
+
+log = logging.getLogger("hub")
+router = APIRouter()
+
+MAX_HOOK_BODY = 1024 * 1024
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+@contextlib.contextmanager
+def answered():
+    """The failures of a flow, as the answers a person can act on. Nothing here is a 5xx: this server answered."""
+    try:
+        yield
+    except tools.NotConnected as exc:
+        raise HTTPException(409, str(exc)) from None
+    except (ads.Refused, comments.Refused, disputes.Refused, tools.BadFields, GuardRefused) as exc:
+        raise HTTPException(422, str(exc)) from None
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from None
+    except CryptoError:
+        raise HTTPException(409, "This server has no usable credential key, so it cannot keep or open a token.") from None
+    except AuthError as exc:
+        raise HTTPException(422, "The vendor did not accept the credential: %s" % exc) from None
+    except (OrchestrationError, ConnectorError) as exc:
+        raise HTTPException(424, "The vendor answered with a failure: %s" % str(exc)[:300]) from None
+    except httpx.HTTPError:
+        log.exception("a vendor could not be reached", extra={"event": "vendor_unreachable"})
+        raise HTTPException(424, "The vendor could not be reached.") from None
+
+
+def _uuid(value: str, what: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise HTTPException(404, "no such %s" % what) from None
+
+
+def _dbs(request: Request):
+    return request.app.state.db, request.app.state.worker_db
+
+
+# ---------------------------------------------------------------------------------------------- connected tools
+class ToolFields(Body):
+    fields: dict[str, str] = Field(max_length=12)
+
+
+@router.get("/api/tools")
+async def list_tools(request: Request, principal: Principal = Depends(requires("write:connections"))):
+    return {"tools": await tools.listed(request.app.state.db, principal.tenant_id)}
+
+
+@router.post("/api/tools/{name}", status_code=201)
+async def connect_tool(name: str, body: ToolFields, request: Request, principal: Principal = Depends(requires("write:connections"))):
+    if name not in tools.TOOLS:
+        raise HTTPException(404, "no such tool")
+    with answered():
+        try:
+            return await tools.connect(request.app.state.db, request.app.state.worker_db, principal.tenant_id, name, body.fields)
+        except ValueError as exc:  # a client refused its own arguments
+            raise HTTPException(422, str(exc)) from None
+
+
+@router.post("/api/tools/{name}/disconnect")
+async def disconnect_tool(name: str, request: Request, principal: Principal = Depends(requires("write:connections"))):
+    if name not in tools.TOOLS or not await tools.disconnect(request.app.state.db, principal.tenant_id, name):
+        raise HTTPException(404, "that tool is not connected")
+    return {"disconnected": name}
+
+
+# ---------------------------------------------------------------------------------------------- shipments
+class NewShipment(Body):
+    order_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9#._-]+$")
+    tracking_number: str = Field(min_length=5, max_length=64, pattern=r"^[A-Za-z0-9 -]+$")
+    email: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+    carrier: int | None = Field(default=None, ge=1)
+    value: float | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    items: list[str] = Field(default_factory=list, max_length=50)
+
+
+@router.get("/api/shipments")
+async def list_shipments(request: Request, principal: Principal = Depends(requires("read:work"))):
+    return {"shipments": await shipping.listed(request.app.state.db, principal.tenant_id)}
+
+
+@router.post("/api/shipments")
+async def add_shipment(body: NewShipment, request: Request, principal: Principal = Depends(requires("write:work"))):
+    """Follow an order. Sent again unchanged, an order that finished is left alone and one that did not is run again."""
+    app_db, worker_db = _dbs(request)
+    order = {**body.model_dump(), "tracking_number": body.tracking_number.replace(" ", ""), "shipped_at": None}
+    if not await shipping.save(app_db, principal.tenant_id, order):
+        return {"order_id": body.order_id, "status": "unchanged"}
+    try:
+        return await shipping.run(app_db, worker_db, principal.tenant_id, body.order_id)
+    except shipping.Busy as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+async def _hook_body(request: Request) -> bytes:
+    raw = await request.body()
+    if len(raw) > MAX_HOOK_BODY:
+        raise HTTPException(413, "too large")
+    return raw
+
+
+async def _hooked(request: Request, tool: str, token: str) -> tools.Connected:
+    found = await tools.by_hook(request.app.state.worker_db, tool, token)
+    if found is None:
+        raise HTTPException(404, "no such address")
+    return found
+
+
+@router.post("/api/webhooks/17track/{token}")
+async def track17_hook(token: str, request: Request):
+    found = await _hooked(request, "track17", token)
+    events: list[dict[str, Any]] = []
+    reply = Track17Webhook(found.values["key"], events.append, hook_id=token).handle(token, dict(request.headers), await _hook_body(request))
+    if reply.status != 200:
+        raise HTTPException(reply.status, "not accepted")
+    app_db, worker_db = _dbs(request)
+    try:
+        outcomes = [await shipping.on_tracking(app_db, worker_db, found.tenant_id, event) for event in events]
+    except Exception:  # noqa: BLE001  a 500 is how 17TRACK is asked to push again
+        log.warning("tracking push not handled", extra={"event": "tracking_push_failed"})
+        raise HTTPException(500, "not handled yet") from None
+    return {"outcomes": outcomes}
+
+
+@router.post("/api/webhooks/clickup/{token}")
+async def clickup_hook(token: str, request: Request):
+    found = await _hooked(request, "clickup", token)
+    if not found.values.get("webhook_secret"):
+        raise HTTPException(401, "no webhook secret is held")
+    events: list[dict[str, Any]] = []
+    reply = ClickUpWebhookReceiver(token, found.values["webhook_secret"], events.append).handle(token, dict(request.headers), await _hook_body(request))
+    if reply.status != 200:
+        raise HTTPException(reply.status, "not accepted")
+    matched = [await shipping.on_task_event(request.app.state.db, found.tenant_id, event) for event in events]
+    return {"matched": sum(matched)}
+
+
+# ---------------------------------------------------------------------------------------------- receipts
+class NewReceipt(Body):
+    name: str = Field(min_length=1, max_length=200)
+    content_base64: str = Field(min_length=4, max_length=receipts.MAX_BYTES * 4 // 3 + 8)
+
+
+@router.get("/api/receipts")
+async def list_receipts(request: Request, principal: Principal = Depends(requires("read:work"))):
+    return {"receipts": await receipts.listed(request.app.state.db, principal.tenant_id)}
+
+
+@router.post("/api/receipts")
+async def add_receipt(body: NewReceipt, request: Request, principal: Principal = Depends(requires("write:work"))):
+    try:
+        data = base64.b64decode(body.content_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(422, "the file did not arrive whole") from None
+    if not data or len(data) > receipts.MAX_BYTES or not body.name.lower().endswith(receipts.READABLE):
+        raise HTTPException(422, "Give a PNG, JPEG, TIFF or PDF of at most 5 MB.")
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await receipts.read(app_db, worker_db, principal.tenant_id, body.name, data, "upload")
+
+
+@router.post("/api/receipts/inbox")
+async def read_inbox(request: Request, principal: Principal = Depends(requires("write:work"))):
+    """Read the watched Dropbox folder now, without waiting for its notice or the clock."""
+    app_db, worker_db = _dbs(request)
+    with answered():
+        for tool in ("dropbox", "textract"):
+            await tools.need(worker_db, principal.tenant_id, tool)
+        return await receipts.process_inbox(app_db, worker_db, principal.tenant_id)
+
+
+@router.post("/api/receipts/{receipt_id}/confirm")
+async def confirm_receipt(receipt_id: str, request: Request, principal: Principal = Depends(requires("write:work"))):
+    if not await receipts.confirm(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt")):
+        raise HTTPException(404, "no such receipt")
+    return {"confirmed": receipt_id}
+
+
+@router.get("/api/webhooks/dropbox/{token}")
+async def dropbox_challenge(token: str, request: Request):
+    found = await _hooked(request, "dropbox", token)
+    reply = DropboxWebhookReceiver(found.values["app_secret"], lambda account: None).challenge(dict(request.query_params))
+    return Response(reply.body, reply.status, reply.headers)
+
+
+async def _inbox(app_db, worker_db, tenant_id: str) -> None:
+    try:
+        await receipts.process_inbox(app_db, worker_db, tenant_id)
+    except Exception:  # noqa: BLE001  said on the connection; the clock reads the folder again
+        log.warning("folder not read after a notice", extra={"event": "inbox_failed"})
+
+
+@router.post("/api/webhooks/dropbox/{token}")
+async def dropbox_hook(token: str, request: Request, background: BackgroundTasks):
+    """Dropbox wants an answer within seconds, so the folder is read after it."""
+    found = await _hooked(request, "dropbox", token)
+    reply = DropboxWebhookReceiver(found.values["app_secret"], lambda account: None).handle(dict(request.headers), await _hook_body(request))
+    if reply.status != 200:
+        raise HTTPException(reply.status, "not accepted")
+    background.add_task(_inbox, *_dbs(request), found.tenant_id)
+    return {"result": "received"}
+
+
+# ---------------------------------------------------------------------------------------------- ads
+class NewPlan(Body):
+    policy: dict[str, int | bool] = Field(max_length=12)
+    days: int = Field(default=ads.DEFAULT_DAYS, ge=1, le=90)
+    #: Make this plan again every day, for a person to read. It is never applied by itself.
+    daily: bool = False
+
+
+class Confirmed(Body):
+    confirm: bool = False
+
+
+class NewCampaign(Confirmed):
+    name: str = Field(min_length=1, max_length=200)
+    objective: str = Field(pattern=r"^OUTCOME_[A-Z_]+$")
+    spend_cap: int = Field(gt=0)
+
+
+class NewStatus(Confirmed):
+    status: Literal["PAUSED", "ACTIVE"]
+
+
+class NewCap(Confirmed):
+    amount: int | None = Field(default=None, gt=0)
+    remove: bool = False
+
+
+def _object(object_id: str) -> str:
+    if not object_id.isdigit() or len(object_id) > 32:
+        raise HTTPException(404, "no such ad object")
+    return object_id
+
+
+@router.get("/api/ads")
+async def ads_overview(request: Request, principal: Principal = Depends(requires("read:work"))):
+    return await ads.overview(request.app.state.db, principal.tenant_id)
+
+
+@router.post("/api/ads/plans", status_code=201)
+async def new_plan(body: NewPlan, request: Request, principal: Principal = Depends(requires("write:work"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        policy = ads.policy_from(dict(body.policy))
+        plan = await ads.make_plan(app_db, worker_db, principal.tenant_id, policy, body.days, "person")
+        await ads.set_daily(app_db, principal.tenant_id, policy, body.days, body.daily)
+    return plan
+
+
+@router.post("/api/ads/plans/{plan_id}/apply")
+async def apply_plan(plan_id: str, body: Confirmed, request: Request, principal: Principal = Depends(requires("write:ads"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await ads.apply(app_db, worker_db, principal.tenant_id, _uuid(plan_id, "plan"), "key %s" % principal.key_id, body.confirm)
+
+
+@router.post("/api/ads/campaigns")
+async def new_campaign(body: NewCampaign, request: Request, principal: Principal = Depends(requires("write:ads"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await ads.create_campaign(app_db, worker_db, principal.tenant_id, "key %s" % principal.key_id, body.name, body.objective, body.spend_cap, body.confirm)
+
+
+@router.post("/api/ads/objects/{object_id}/status")
+async def object_status(object_id: str, body: NewStatus, request: Request, principal: Principal = Depends(requires("write:ads"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await ads.change(app_db, worker_db, principal.tenant_id, "key %s" % principal.key_id, _object(object_id), "status", body.status, body.confirm)
+
+
+@router.post("/api/ads/campaigns/{campaign_id}/spend-cap")
+async def spend_cap(campaign_id: str, body: NewCap, request: Request, principal: Principal = Depends(requires("write:ads"))):
+    if (body.amount is None) == (not body.remove):
+        raise HTTPException(422, "Give an amount, or remove: true.")
+    app_db, worker_db = _dbs(request)
+    field, value = ("remove_spend_cap", "") if body.remove else ("spend_cap", str(body.amount))
+    with answered():
+        return await ads.change(app_db, worker_db, principal.tenant_id, "key %s" % principal.key_id, _object(campaign_id), field, value, body.confirm)
+
+
+# ---------------------------------------------------------------------------------------------- page comments
+class Rules(Confirmed):
+    rules: dict[str, Any]
+    auto: bool = False
+
+
+class Answer(Confirmed):
+    action: Literal["reply", "hide", "delete", "leave"]
+    text: str | None = Field(default=None, max_length=2000)
+
+
+@router.get("/api/comments")
+async def comments_overview(request: Request, principal: Principal = Depends(requires("read:work"))):
+    return await comments.overview(request.app.state.db, principal.tenant_id)
+
+
+@router.post("/api/comments/rules")
+async def comment_rules(body: Rules, request: Request, principal: Principal = Depends(requires("write:connections"))):
+    with answered():
+        await tools.need(request.app.state.worker_db, principal.tenant_id, "meta_page")
+        return await comments.set_rules(request.app.state.db, principal.tenant_id, body.rules, body.auto, body.confirm)
+
+
+@router.post("/api/comments/sweep")
+async def comment_sweep(request: Request, principal: Principal = Depends(requires("write:work"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await comments.sweep(app_db, worker_db, principal.tenant_id)
+
+
+@router.post("/api/comments/{comment_id}/resolve")
+async def comment_resolve(comment_id: str, body: Answer, request: Request, principal: Principal = Depends(requires("write:work"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await comments.resolve(app_db, worker_db, principal.tenant_id, comment_id, body.action, body.text, body.confirm)
+
+
+@router.get("/api/webhooks/meta-page/{token}")
+async def meta_page_verify(token: str, request: Request):
+    found = await _hooked(request, "meta_page", token)
+    reply = MetaWebhookReceiver(found.values["app_secret"], found.values["verify_token"], lambda comment: None).verify(dict(request.query_params))
+    return Response(reply.body, reply.status, reply.headers)
+
+
+@router.post("/api/webhooks/meta-page/{token}")
+async def meta_page_hook(token: str, request: Request):
+    found = await _hooked(request, "meta_page", token)
+    new: list[Any] = []
+    reply = MetaWebhookReceiver(found.values["app_secret"], found.values["verify_token"], new.append).handle(dict(request.headers), await _hook_body(request))
+    if reply.status != 200:
+        raise HTTPException(reply.status, "not accepted")
+    if new:
+        try:
+            await comments.delivered(*_dbs(request), found.tenant_id, new)
+        except Exception:  # noqa: BLE001  a 500 is how Meta is asked to send the batch again
+            log.warning("comment delivery not handled", extra={"event": "comment_delivery_failed"})
+            raise HTTPException(500, "not handled yet") from None
+    return {"received": len(new)}
+
+
+# ---------------------------------------------------------------------------------------------- disputes
+class Store(Body):
+    connection_id: str
+
+
+class Facts(Store):
+    dispute_id: str = Field(max_length=200)
+    facts: dict[str, str | int] = Field(max_length=12)
+
+
+@router.get("/api/disputes")
+async def dispute_desk(request: Request, principal: Principal = Depends(requires("read:work"))):
+    return await disputes.desk(request.app.state.db, principal.tenant_id)
+
+
+@router.post("/api/disputes/refresh")
+async def read_store_disputes(body: Store, request: Request, principal: Principal = Depends(requires("write:work"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await disputes.refresh(app_db, worker_db, request.app.state.connector_for, principal.tenant_id, _uuid(body.connection_id, "store"))
+
+
+@router.post("/api/disputes/facts")
+async def dispute_facts(body: Facts, request: Request, principal: Principal = Depends(requires("write:work"))):
+    with answered():
+        await disputes.add_facts(request.app.state.db, principal.tenant_id, _uuid(body.connection_id, "store"), body.dispute_id, dict(body.facts))
+    return {"saved": True}

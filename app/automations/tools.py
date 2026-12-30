@@ -1,0 +1,293 @@
+"""The tools a tenant connects so the hub can act: what each one asks for, how it is checked, kept and opened again.
+
+The same shape as app/connectors/stored.py: every field is one AES-GCM blob bound to its row, the request role may write it and cannot read it back, and only
+the worker role opens it. The server a client calls is never typed by a tenant; an operator may point one at another address (a stand-in for a local run) with
+the variable named in `ADDRESSES`.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import secrets
+import uuid
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from app.connectors.registry import CredentialField
+from app.crypto import CredentialCipher, CryptoError
+from app.orchestration.clickup import ClickUpClient
+from app.orchestration.dropbox import DropboxClient
+from app.orchestration.errors import ApiError, OrchestrationError
+from app.orchestration.klaviyo import KlaviyoClient
+from app.orchestration.meta_ads_write import MetaAdsWriter
+from app.orchestration.meta_page_comments import MetaPageClient
+from app.orchestration.textract import TextractClient
+from app.orchestration.track17 import Track17Client
+
+log = logging.getLogger("hub")
+
+#: client argument -> the variable an operator may set to replace the vendor's address.
+ADDRESSES = {
+    "track17": {"base_url": "TRACK17_BASE_URL"},
+    "klaviyo": {"base_url": "KLAVIYO_BASE_URL"},
+    "clickup": {"base_url": "CLICKUP_BASE_URL"},
+    "dropbox": {"api_url": "DROPBOX_API_URL", "content_url": "DROPBOX_CONTENT_URL"},
+    "textract": {"endpoint": "TEXTRACT_ENDPOINT"},
+    "meta_ads": {"base_url": "META_ADS_BASE_URL"},
+    "meta_page": {"base_url": "META_PAGE_BASE_URL"},
+}
+
+
+def _addresses(tool: str) -> dict[str, str]:
+    return {arg: os.environ[var] for arg, var in ADDRESSES[tool].items() if os.environ.get(var)}
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    label: str
+    does: str
+    fields: tuple[CredentialField, ...]
+    #: values -> the client the flows use
+    build: Callable[[dict[str, str]], Any]
+    #: values -> the name the connection is listed under. Never a secret.
+    account: Callable[[dict[str, str]], str]
+    #: one harmless read that proves the credential; None where the vendor gives no call that changes nothing and needs no document
+    check: Callable[[Any, dict[str, str]], Any] | None = None
+    #: the path segment of the webhook the vendor is given, when this tool sends any
+    hook: str | None = None
+
+
+def _field(key: str, label: str, hint: str = "", *, secret: bool = True, optional: bool = False) -> CredentialField:
+    return CredentialField(key, label, secret=secret, hint=hint, optional=optional)
+
+
+def _first(items) -> Any:
+    return next(iter(items), None)
+
+
+def _textract_check(client, values) -> None:
+    """Textract has no call that only reads an account, so bytes that are no document are sent: AWS judges the key first, and a refused file is not billed."""
+    try:
+        client.analyze_expense(b"not a document")
+    except ApiError as exc:
+        if not any(name in exc.body for name in ("UnsupportedDocumentException", "BadDocumentException", "InvalidParameterException")):
+            raise
+
+
+TOOLS: dict[str, Tool] = {t.name: t for t in (
+    Tool("track17", "17TRACK", "follows each shipped order's tracking number",
+         (_field("key", "Security key", "17TRACK API settings"),),
+         lambda v: Track17Client(v["key"], **_addresses("track17")),
+         lambda v: "17TRACK",
+         lambda c, v: c.get_track_info(["VERIFY00000000"]), "17track"),
+    Tool("klaviyo", "Klaviyo", "records Order Shipped and Order Delivered for the customer's flows",
+         (_field("api_key", "Private API key", "needs events write"),),
+         lambda v: KlaviyoClient(v["api_key"], **_addresses("klaviyo")),
+         lambda v: "Klaviyo"),
+    Tool("clickup", "ClickUp", "keeps one task per shipped order",
+         (_field("token", "API token"), _field("list_id", "List id", "the list the tasks go in", secret=False),
+          _field("team_id", "Workspace id", "with a public address set on this server, the hub registers its own webhook", secret=False, optional=True),
+          _field("webhook_secret", "Webhook secret", "only if you made the webhook yourself", optional=True)),
+         lambda v: ClickUpClient(v["token"], **_addresses("clickup")),
+         lambda v: "list %s" % v["list_id"],
+         lambda c, v: c.me(), "clickup"),
+    Tool("dropbox", "Dropbox", "reads receipts dropped in a folder and files the ones read",
+         (_field("access_token", "Access token"), _field("app_secret", "App secret", "signs the change notices"),
+          _field("inbox_folder", "Folder to read", "such as /receipts/inbox", secret=False),
+          _field("filed_folder", "Folder to file into", "such as /receipts/filed; not inside the folder read", secret=False),
+          _field("share_links", "Make shared links", "yes to make a link for each filed receipt", secret=False, optional=True)),
+         lambda v: DropboxClient(v["access_token"], **_addresses("dropbox")),
+         lambda v: v["inbox_folder"],
+         lambda c, v: c.list_folder(""), "dropbox"),
+    Tool("textract", "Amazon Textract", "reads the figures off a receipt",
+         (_field("access_key", "Access key id", secret=False), _field("secret_key", "Secret access key"), _field("region", "Region", "such as us-east-1", secret=False)),
+         lambda v: TextractClient(access_key=v["access_key"], secret_key=v["secret_key"], region=v["region"], **_addresses("textract")),
+         lambda v: "%s in %s" % (v["access_key"], v["region"]), _textract_check),
+    Tool("meta_ads", "Meta ads (write)", "ranks ads and, when you confirm, pauses or scales them",
+         (_field("access_token", "Access token", "ads_management"), _field("ad_account_id", "Ad account id", "digits only, without act_", secret=False)),
+         lambda v: MetaAdsWriter(v["access_token"], **_addresses("meta_ads")),
+         lambda v: "act_%s" % v["ad_account_id"],
+         lambda c, v: _first(c.iter_campaigns(v["ad_account_id"]))),
+    Tool("meta_page", "Meta page comments", "sorts the comments on a Page and answers the ones you allow",
+         (_field("page_token", "Page access token"), _field("page_id", "Page id", secret=False), _field("app_secret", "App secret", "signs the webhooks"),
+          _field("verify_token", "Verify token", "the one you type into the webhook settings")),
+         lambda v: MetaPageClient(v["page_token"], v["page_id"], **_addresses("meta_page")),
+         lambda v: "page %s" % v["page_id"],
+         lambda c, v: _first(c.iter_posts(1)), "meta-page"),
+)}
+
+
+class BadFields(ValueError):
+    """What a person typed cannot be kept. The message is for them and carries no secret."""
+
+
+class NotConnected(RuntimeError):
+    def __init__(self, tool: str):
+        super().__init__("%s is not connected." % TOOLS[tool].label)
+        self.tool = tool
+
+
+def clean(tool: Tool, typed: dict[str, str]) -> dict[str, str]:
+    known = {f.key: f for f in tool.fields}
+    unknown = sorted(set(typed) - set(known))
+    if unknown:
+        raise BadFields("%s has no field named %s." % (tool.label, ", ".join(unknown)))
+    values = {key: str(typed.get(key, "")).strip() for key in known}
+    missing = [f.label for f in tool.fields if not values[f.key] and not f.optional]
+    if missing:
+        raise BadFields("Give %s." % ", ".join(missing))
+    values = {k: v for k, v in values.items() if v}
+    if tool.name == "meta_ads" and not values["ad_account_id"].isdigit():
+        raise BadFields("The ad account id is digits only.")
+    if tool.name == "dropbox":
+        inbox, filed = (values[k].rstrip("/").lower() for k in ("inbox_folder", "filed_folder"))
+        if not inbox.startswith("/") or not filed.startswith("/"):
+            raise BadFields("A Dropbox folder starts with /.")
+        if filed == inbox or filed.startswith(inbox + "/"):
+            raise BadFields("The folder to file into cannot be the folder read, or inside it.")
+    return values
+
+
+@dataclass
+class Connected:
+    id: str
+    tenant_id: str
+    tool: str
+    values: dict[str, str]
+    settings: dict[str, Any]
+    hook_token: str
+
+    def client(self) -> Any:
+        return TOOLS[self.tool].build(self.values)
+
+
+def _aad(tenant_id: str, row_id: str, tool: str) -> bytes:
+    return CredentialCipher.aad(tenant_id, row_id, "tool:" + tool)
+
+
+def seal(cipher: CredentialCipher, tenant_id: str, row_id: str, tool: str, values: dict[str, str]) -> bytes:
+    return cipher.encrypt(json.dumps(values), _aad(tenant_id, row_id, tool))
+
+
+def _open(row) -> Connected:
+    tenant_id, row_id = str(row["tenant_id"]), str(row["id"])
+    secret = CredentialCipher().decrypt(bytes(row["credentials_enc"]), _aad(tenant_id, row_id, row["tool"]))
+    return Connected(row_id, tenant_id, row["tool"], json.loads(secret.reveal()), json.loads(row["settings"]), row["hook_token"])
+
+
+_COLUMNS = "select id, tenant_id, tool, credentials_enc, settings, hook_token from tool_connection "
+
+
+async def load(worker_db, tenant_id: str, tool: str) -> Connected | None:
+    """The tenant's connection to a tool, opened. The worker role sees every tenant, so the tenant is named in the query."""
+    async with worker_db.unscoped() as conn:
+        row = await conn.fetchrow(_COLUMNS + "where tenant_id = $1::uuid and tool = $2", tenant_id, tool)
+    if row is None:
+        return None
+    try:
+        return _open(row)
+    except (CryptoError, ValueError):
+        log.warning("a tool credential could not be read", extra={"event": "tool_unreadable"})
+        return None
+
+
+async def need(worker_db, tenant_id: str, tool: str) -> Connected:
+    found = await load(worker_db, tenant_id, tool)
+    if found is None:
+        raise NotConnected(tool)
+    return found
+
+
+async def by_hook(worker_db, tool: str, hook_token: str) -> Connected | None:
+    """The connection a webhook address names. The vendor's signature, checked next, is what authenticates the delivery."""
+    async with worker_db.unscoped() as conn:
+        row = await conn.fetchrow(_COLUMNS + "where hook_token = $1 and tool = $2", hook_token, tool)
+    if row is None:
+        return None
+    try:
+        return _open(row)
+    except (CryptoError, ValueError):
+        return None
+
+
+async def set_problem(app_db, tenant_id: str, tool: str, problem: str | None) -> None:
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update tool_connection set problem = $2 where tool = $1", tool, None if problem is None else problem[:300])
+
+
+async def set_setting(app_db, tenant_id: str, tool: str, key: str, value: Any) -> None:
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update tool_connection set settings = jsonb_set(settings, array[$2::text], $3::jsonb) where tool = $1", tool, key, json.dumps(value))
+
+
+def public_url() -> str:
+    return os.environ.get("PUBLIC_URL", "").rstrip("/")
+
+
+def hook_path(tool: Tool, token: str) -> str | None:
+    return "/api/webhooks/%s/%s" % (tool.hook, token) if tool.hook else None
+
+
+async def connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str, str]) -> dict[str, Any]:
+    """Check the fields, try them once, and keep them. Raises BadFields, CryptoError or an OrchestrationError; nothing is kept then."""
+    tool = TOOLS[name]
+    values = clean(tool, typed)
+    cipher = CredentialCipher()
+    async with app_db.tenant(tenant_id) as conn:
+        earlier = await conn.fetchrow("select id, hook_token from tool_connection where tool = $1", name)
+    row_id = str(earlier["id"]) if earlier else str(uuid.uuid4())
+    token = earlier["hook_token"] if earlier else secrets.token_urlsafe(24)
+    if name == "clickup" and earlier and public_url() and not values.get("webhook_secret"):
+        # connecting again (a new API token, another list) keeps the webhook ClickUp already has for this address, so it never ends up with two
+        held = await load(worker_db, tenant_id, name)
+        address = public_url() + hook_path(tool, token)
+        if held and held.values.get("webhook_url") == address and held.values.get("team_id") == values.get("team_id"):
+            values["webhook_secret"], values["webhook_url"] = held.values["webhook_secret"], address
+    client = tool.build(values)
+    problem = None
+    try:
+        if tool.check is not None:
+            await asyncio.to_thread(tool.check, client, values)
+        if name == "clickup" and values.get("team_id") and public_url() and not values.get("webhook_secret"):
+            # the webhook only brings task changes back, so ClickUp refusing it (it refuses some addresses) does not stop orders getting their tasks
+            try:
+                made = await asyncio.to_thread(client.create_webhook, values["team_id"], public_url() + hook_path(tool, token), ["taskStatusUpdated", "taskDeleted"])
+                values["webhook_secret"] = str((made.get("webhook") or made)["secret"])
+                values["webhook_url"] = public_url() + hook_path(tool, token)
+            except OrchestrationError as exc:
+                problem = ("Connected, but ClickUp did not register the webhook, so task changes made there are not shown here: %s" % exc)[:300]
+    finally:
+        await asyncio.to_thread(client.close)
+    sealed = seal(cipher, tenant_id, row_id, name, values)
+    # two statements, not an upsert: `excluded.credentials_enc` would need the request role to read the column it may only write
+    async with app_db.tenant(tenant_id) as conn:
+        if earlier:
+            await conn.execute("update tool_connection set account = $2, credentials_enc = $3, problem = $4, next_run_at = now() where tool = $1",
+                               name, tool.account(values), sealed, problem)
+        else:
+            await conn.execute("insert into tool_connection (id, tenant_id, tool, account, credentials_enc, hook_token, problem) values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)",
+                               row_id, tenant_id, name, tool.account(values), sealed, token, problem)
+    return {"tool": name, "account": tool.account(values), "hook_path": hook_path(tool, token), "problem": problem}
+
+
+async def listed(app_db, tenant_id: str) -> list[dict[str, Any]]:
+    async with app_db.tenant(tenant_id) as conn:
+        rows = {r["tool"]: r for r in await conn.fetch("select tool, account, problem, hook_token, created_at from tool_connection")}
+    out = []
+    for name, tool in TOOLS.items():
+        row = rows.get(name)
+        out.append({
+            "tool": name, "label": tool.label, "does": tool.does,
+            "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional} for f in tool.fields],
+            "connected": None if row is None else {"account": row["account"], "problem": row["problem"], "hook_path": hook_path(tool, row["hook_token"]),
+                                                    "since": row["created_at"].isoformat()},
+        })
+    return out
+
+
+async def disconnect(app_db, tenant_id: str, name: str) -> bool:
+    async with app_db.tenant(tenant_id) as conn:
+        return bool(await conn.fetchval("delete from tool_connection where tool = $1 returning 1", name))

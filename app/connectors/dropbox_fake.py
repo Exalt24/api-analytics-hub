@@ -1,7 +1,7 @@
 """A stand-in for the Dropbox API v2 calls `app/orchestration/dropbox.py` makes, written from the pages saved in docs/vendor-contract/dropbox (read 2026-12-10). It is not Dropbox.
 
 One server answers on both hosts' paths under `/2/`: `files/upload` (the file in the body, arguments in the `Dropbox-API-Arg` header as ASCII JSON), `files/upload_session/start`,
-`append_v2` and `finish` (a cursor of `session_id` and `offset`), `files/list_folder` and `list_folder/continue` (entries with `.tag`, `path_lower`, `path_display`, `id`, `size`, `content_hash`;
+`append_v2` and `finish` (a cursor of `session_id` and `offset`), `files/download`, `files/list_folder` and `list_folder/continue` (entries with `.tag`, `path_lower`, `path_display`, `id`, `size`, `content_hash`;
 `has_more`; a cursor that pages a listing and then follows changes), `sharing/create_shared_link_with_settings` and `sharing/list_shared_links`. Auth is `Authorization: Bearer`; a bad token is 401.
 `throttle(n, retry_after)` answers 429 with `Retry-After` and the vendor's body; `lose_answers` applies the next n writes and drops their answer. The content hash the server stores is computed
 here, separately from the client's, from the algorithm on the content hash page (SHA-256 of each 4 MiB block, concatenated, SHA-256 again).
@@ -101,6 +101,11 @@ class FakeDropbox(FakeHTTP):
         endpoint = seen.path[3:]
         if endpoint.startswith("files/upload"):
             return self._upload_family(endpoint, seen)
+        if endpoint == "files/download":
+            held = self.files.get(str(json.loads(seen.headers.get("dropbox-api-arg") or "{}").get("path", "")).lower())
+            if held is None:
+                return self._conflict("path/not_found/", {".tag": "path", "path": {".tag": "not_found"}})
+            return 200, {"Content-Type": "application/octet-stream"}, held["data"]
         try:
             arg = json.loads(seen.body.decode("utf-8")) if seen.body else {}
         except ValueError:

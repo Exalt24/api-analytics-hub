@@ -24,6 +24,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
+from functools import partial
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api.access import router as access_router
+from app.api.automations import router as automations_router
 from app.api.auth import Authenticator, Principal, requires
 from app.api.esign import router as esign_router
 from app.api.events import router as events_router
@@ -52,7 +54,7 @@ from app.connectors.stored import Unreadable, keep_rotated, stored_connector
 from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
-from app.sync.clock import run_due
+from app.automations.clock import run_all
 from app.sync.runner import SyncRunner
 
 log = logging.getLogger("hub")
@@ -119,13 +121,13 @@ CLOCK_SECONDS = 60
 TEXT_SECONDS = 5
 
 
-async def _clock_loop(run, seconds: float) -> None:
+async def _clock_loop(run, seconds: float | None = None) -> None:
     while True:
         try:
             await run()
         except Exception:  # noqa: BLE001  the database blinked; the next look tries again
             log.exception("sync clock failed", extra={"event": "sync_clock_failed"})
-        await asyncio.sleep(seconds)
+        await asyncio.sleep(CLOCK_SECONDS if seconds is None else seconds)
 
 
 @asynccontextmanager
@@ -148,8 +150,12 @@ async def lifespan(app: FastAPI):
     links = sms_service.providers_from_env()
     app.state.sms = sms_service.Gateway(worker_db, links, accounts=db) if links else None
 
+    app.state.connector_for = _connector
+    sync_and_flows = partial(run_all, worker_db, db, _connector)
+
+    # an async def, not a lambda: a background task awaits only what it can see is a coroutine function
     async def turn():
-        outcomes = await run_due(worker_db, _connector)
+        outcomes = await sync_and_flows()
         try:
             await social_service.publish_due(worker_db)
         except Exception:  # noqa: BLE001  a publishing fault must not stop the syncs
@@ -197,6 +203,7 @@ app.include_router(platforms_router)
 app.include_router(sms_router)
 app.include_router(search_router)
 app.include_router(social_router)
+app.include_router(automations_router)
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.

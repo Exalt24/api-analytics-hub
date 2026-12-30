@@ -14,6 +14,7 @@
 | Linear webhook receiver | The same workspace, with the receiver behind a Cloudflare quick tunnel: three real signed deliveries (create, closed, reopened) were verified and handled, and a wrong signature, an old body and a repeated delivery id were answered 401, 401 and 200 | same record, steps 5 and 8 |
 | Azure DevOps client, approval gate audit, failure to Boards flow | **Stand-in server only.** A free Azure DevOps organization could not be made: the sign up page asks for an Azure subscription, which needs a card and a phone; the page reads "To create an Azure DevOps organization, you need to link it to an Azure subscription. We couldn't find any subscriptions you have access to" and its Continue button does nothing without one | tests, below |
 | Jira client, failure to ticket on Jira, Jira webhook receiver | **Stand-in server only**, written from Atlassian's documentation and OpenAPI document. No Jira site was used | [tests](test-runs/2026-12-30-jira-pytest.txt), [breakages](test-runs/2026-12-30-jira-mutation.txt) |
+| Ship flow inside the hub (ClickUp client, Klaviyo events) | A Shopify development store, a free ClickUp workspace and a free Klaviyo account, with the 17TRACK stand-in: signed webhooks from Shopify and ClickUp, one task opened and closed, two events recorded | [run record](test-runs/2026-12-30-ship-flow-live.txt) |
 | `devops/azure-pipelines.yml` | **Never run on Azure Pipelines.** Checked against Microsoft's published pipeline schema and against the scripts it calls | `tests/test_orch_pipeline_yaml.py` |
 | Spend anomaly detector and throttle | A **generated** cost export only. No Azure subscription is held | [run record](test-runs/2026-12-01-spend-throttle-generated-export.txt) |
 | Regression gate | Numbers measured on this PC; the failure path is shown with `--simulate-regression` | [run record](test-runs/2026-12-01-regression-gate.txt) |
@@ -41,14 +42,15 @@ The account is on a 14 day Advanced trial that began on 2026-12-01 with no card.
 `app/orchestration/jira.py` is a REST API v3 client and a ticket sink for the same flow, so a pipeline failure lands in the team's Jira backlog as a Bug card:
 
 ```
-JIRA_EMAIL=... JIRA_API_TOKEN=... python scripts/failure_to_ticket.py build.log --pipeline api-ci --stage test --run 4821 \
-    --sink jira --jira-url https://your-team.atlassian.net --jira-project OPS --ledger tickets.db
+JIRA_EMAIL=... JIRA_API_TOKEN=... python scripts/failure_to_ticket.py --sink jira --jira-url https://your-team.atlassian.net --jira-project OPS \
+    --log build.log --pipeline api-ci --stage test --run-id 4821 --run-url https://ci.example.test/4821
+JIRA_EMAIL=... JIRA_API_TOKEN=... JIRA_WEBHOOK_SECRET=... python scripts/jira_webhook_server.py --jira-url https://your-team.atlassian.net --port 8766
 ```
 
 - **One card per failure.** The fingerprint is a label (`fp-<hash>`), found again with `project = "OPS" AND labels = "fp-..."` when the ledger is lost, even after a person renamed or moved the card. A repeat comments with the same spacing as on the other trackers. A create is never resent after a lost answer.
 - **A Done card is reopened** through whatever transition the project's workflow offers back to To Do, or else to In Progress; a workflow with neither raises an error naming the card.
 - **A deleted card is replaced.** A 404 on a repeat forgets the ledger row and files the failure again, including when the search index still lists the deleted card.
-- **The webhook receiver** (`jira_webhook.py`) checks `X-Hub-Signature` (HMAC SHA256 over the raw body, constant time) before reading anything, handles each `X-Atlassian-Webhook-Identifier` once so Jira's retries do nothing twice, answers 500 when the handler fails so Jira resends, and dead letters after five tries. Its handler marks the ledger card closed, open or forgotten from `jira:issue_updated` and `jira:issue_deleted`. It is a `handle(headers, raw body)` object; no server script or webhook registration for Jira is included.
+- **The webhook receiver** (`jira_webhook.py`) checks `X-Hub-Signature` (HMAC SHA256 over the raw body, constant time) before reading anything, handles each `X-Atlassian-Webhook-Identifier` once so Jira's retries do nothing twice, answers 500 when the handler fails so Jira resends, and dead letters after five tries. Its handler marks the ledger card closed, open or forgotten from `jira:issue_updated` and `jira:issue_deleted`. `scripts/jira_webhook_server.py` serves it over the same ledger the flow writes, prints the address to give Jira and keeps that address across restarts; the webhook itself is made in Jira's settings. Driven with the ticket flow against the stand-in: a ticket filed, its issue set to Done, the signed delivery answered 200 and the ledger ticket closed (`tests/test_automations_db.py`).
 - **Stand-in.** `app/connectors/jira_fake.py` plays the six operations, a workflow, a search index that can lag, page limits, lost answers and Jira's signed delivery. It is not Jira: what it invents is listed at the top of the file.
 
 ## The failure to ticket flow

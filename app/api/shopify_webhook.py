@@ -21,6 +21,7 @@ import os
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from app.api.auth import Principal, requires
+from app.automations import shipping, tools
 from app.connectors.shopify_webhooks import SHOP_HEADER, TOPIC_HEADER, WEBHOOK_ID_HEADER, WebhookRejected, verify_signature
 from app.conversions import meta, sale
 from app.sync.clock import ensure_schedules, mark_due
@@ -31,6 +32,8 @@ router = APIRouter(prefix="/api/webhooks")
 #: Topics after which the stored figures are out of date.
 CHANGES_FIGURES = ("orders/create", "orders/paid", "orders/updated", "orders/edited", "orders/cancelled", "orders/delete", "refunds/create")
 MAX_BODY = 2_000_000
+#: Topics that carry a tracking number: the order is followed through 17TRACK (app/automations/shipping.py).
+FOLLOWS_SHIPPING = ("fulfillments/create", "fulfillments/update")
 
 
 async def _paid(worker_db, app_db, connection_ids: list[str], tenant_ids: list[str], webhook_id: str, order: dict) -> None:
@@ -57,6 +60,19 @@ async def _paid(worker_db, app_db, connection_ids: list[str], tenant_ids: list[s
         )
 
 
+async def _shipped(worker_db, app_db, tenant_ids: list[str], fulfillment: dict) -> None:
+    """A fulfillment with a tracking number is followed for every account holding the shop that connected 17TRACK."""
+    order = shipping.from_fulfillment(fulfillment)
+    if order is None:
+        return
+    for tenant_id in tenant_ids:
+        try:
+            if await tools.load(worker_db, tenant_id, "track17") and await shipping.save(app_db, tenant_id, order):
+                await shipping.run(app_db, worker_db, tenant_id, order["order_id"])
+        except Exception:  # noqa: BLE001  the row is kept once saved and the clock runs it again
+            log.warning("shipment not followed", extra={"event": "shipment_failed"})
+
+
 @router.post("/shopify")
 async def shopify_webhook(request: Request, background: BackgroundTasks):
     secret = os.environ.get("SHOPIFY_WEBHOOK_SECRET", "")
@@ -79,7 +95,7 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
         body = None
     if not webhook_id or not shop or not topic or not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="not a Shopify delivery")
-    order_id = body.get("order_id") if topic.startswith("refunds/") else body.get("id") if topic.startswith("orders/") else None
+    order_id = body.get("order_id") if topic.startswith(("refunds/", "fulfillments/")) else body.get("id") if topic.startswith("orders/") else None
 
     db = request.app.state.worker_db
     fresh: list[str] = []
@@ -116,6 +132,8 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
         background.add_task(request.app.state.run_due)
     if topic == "orders/paid":
         background.add_task(_paid, db, request.app.state.db, fresh, sorted(set(owners)), webhook_id, body)
+    if topic in FOLLOWS_SHIPPING:
+        background.add_task(_shipped, db, request.app.state.db, sorted(set(owners)), body)
     return {"result": "received"}
 
 
