@@ -13,6 +13,8 @@ const kpis = {
   metrics: ["gross_sales", "orders"],
   points: [point(day(2), "orders", 3), point(day(2), "gross_sales", 9000, "USD"), point(day(1), "orders", 2), point(day(1), "gross_sales", 4000, "USD")],
   last_synced_at: null as string | null,
+  today: day(3),
+  earlier_points: [] as ReturnType<typeof point>[],
 };
 const connections = { connections: [{ id: "11111111-1111-1111-1111-111111111111", platform: "shopify", external_account: "one.invalid", display_name: "Store one", status: "active", token_expires_at: null }] };
 
