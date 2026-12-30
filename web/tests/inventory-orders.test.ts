@@ -31,7 +31,10 @@ describe("the order request schemas", () => {
 
   it("bound the workbook settings the same way the backend does", () => {
     expect(workbookRequestSchema.safeParse({ apiKey: KEY_A }).success).toBe(true);
-    for (const bad of [{ promoFactor: 0 }, { promoFactor: 21 }, { serviceLevel: 1 }, { serviceLevel: 0.4 }, { reviewDays: -1 }, { promoFrom: "tomorrow" }]) {
+    // with both dates given, so a refused factor is refused for itself and not for a half entered promotion
+    const dated = { promoFrom: "2026-12-01", promoTo: "2026-12-07" };
+    expect(workbookRequestSchema.safeParse({ apiKey: KEY_A, ...dated, promoFactor: 20 }).success).toBe(true);
+    for (const bad of [{ ...dated, promoFactor: 0 }, { ...dated, promoFactor: 21 }, { serviceLevel: 1 }, { serviceLevel: 0.4 }, { reviewDays: -1 }, { ...dated, promoFactor: 2, promoFrom: "tomorrow" }]) {
       expect(workbookRequestSchema.safeParse({ apiKey: KEY_A, ...bad }).success, JSON.stringify(bad)).toBe(false);
     }
   });
@@ -131,7 +134,7 @@ describe("the workbook download", () => {
       sent = true;
       return new Response("x");
     }) as typeof fetch;
-    expect(await downloadWorkbook({ fetchImpl: spy }, { apiKey: KEY_A, promoFactor: 0 })).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await downloadWorkbook({ fetchImpl: spy }, { apiKey: KEY_A, promoFactor: 0, promoFrom: "2026-12-01", promoTo: "2026-12-07" })).toMatchObject({ ok: false, code: "invalid_input" });
     expect(sent).toBe(false);
   });
 });
