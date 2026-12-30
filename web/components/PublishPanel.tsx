@@ -242,6 +242,7 @@ export function PublishPanel() {
 
           <section aria-labelledby="accounts-heading">
             <h2 id="accounts-heading">Accounts</h2>
+            {data.accounts.length === 0 ? <p className="muted">No account is connected yet.</p> : null}
             <ul className="signing-list" aria-label="Accounts">
               {data.accounts.map((a) => (
                 <li key={a.id}>

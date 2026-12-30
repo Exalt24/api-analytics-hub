@@ -251,6 +251,13 @@ describe("texting", () => {
     expect(named("Record the request")).toBeUndefined();
     expect(named("Yes, undo it")).toBeUndefined();
   });
+
+  it("says that nothing is registered instead of leaving the heading bare", async () => {
+    server.me.mockResolvedValue({ role: "viewer", account: "Alpha Outfitters", slug: "alpha" });
+    server.texting.mockResolvedValue({ ...TEXTING, brands: [], campaigns: [], numbers: [] });
+    await mount(<TextingPanel />);
+    expect(host.textContent).toContain("Nothing is registered yet.");
+  });
 });
 
 describe("publishing", () => {
@@ -276,6 +283,13 @@ describe("publishing", () => {
     await mount(<PublishPanel />);
     expect(host.textContent).toContain("A viewer key can read this page.");
     expect(headings()).not.toContain("Write a post");
+  });
+
+  it("says that no account is connected instead of leaving the heading bare", async () => {
+    server.me.mockResolvedValue({ role: "viewer", account: "Alpha Outfitters", slug: "alpha" });
+    server.social.mockResolvedValue({ ...SOCIAL, accounts: [], posts: [] });
+    await mount(<PublishPanel />);
+    expect(host.textContent).toContain("No account is connected yet.");
   });
 });
 

@@ -389,6 +389,7 @@ export function TextingPanel() {
 
           <section aria-labelledby="registration-heading">
             <h2 id="registration-heading">Registration</h2>
+            {data.brands.length + data.campaigns.length + data.numbers.length === 0 ? <p className="muted">Nothing is registered yet.</p> : null}
             <ul className="signing-list" aria-label="Brands">
               {data.brands.map((b) => (
                 <li key={`brand-${b.brand_id}`}>
