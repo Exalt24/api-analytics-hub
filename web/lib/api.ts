@@ -76,6 +76,8 @@ export type Connection = {
   display_name: string | null;
   status: string;
   token_expires_at: string | null;
+  /** Why the clock stopped reading it, when it has. */
+  paused_reason?: string | null;
 };
 
 export type SyncRun = {
@@ -300,6 +302,7 @@ export const api = {
   disconnectStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
+  resumeSync: (connectionId: string) => request<{ id: string; resumed: boolean }>(`/api/connections/${encodeURIComponent(connectionId)}/resume`, { method: "POST" }),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean; queued_at: string }>("/api/sync", {
       method: "POST",

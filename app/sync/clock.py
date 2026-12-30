@@ -47,6 +47,18 @@ async def restart(conn, connection_id: str, tenant_id: str, cadence: int = CADEN
     )
 
 
+async def recovered(db, connection_id: str) -> None:
+    """A read by hand that worked: the connection is fine again, so a paused schedule is switched back on. ``last_succeeded_at`` stays the clock's
+    own, so a connection the clock never read still gets its first month from it. `db` is a pool in the worker role."""
+    async with db.unscoped() as conn:
+        await conn.execute(
+            "update sync_schedule set enabled = true, consecutive_failures = 0, paused_reason = null, "
+            "next_run_at = case when enabled then next_run_at else now() + make_interval(secs => cadence_seconds) end "
+            "where connection_id = $1::uuid",
+            connection_id,
+        )
+
+
 async def mark_due(conn, connection_id: str) -> None:
     await conn.execute("update sync_schedule set next_run_at = now() where connection_id = $1::uuid and enabled", connection_id)
 

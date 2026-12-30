@@ -11,7 +11,8 @@ import { SearchPanel } from "@/components/SearchPanel";
 import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
-import { isViewer, mayDownload, useAccount, type Account } from "@/lib/account";
+import { PausedSyncs } from "@/components/PausedSyncs";
+import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { WindowPicker } from "@/components/WindowPicker";
 import {
   api,
@@ -323,6 +324,8 @@ export default function Page() {
         account={account}
         readOnly="A viewer key cannot start a sync; an admin or operator key can."
       />
+
+      <PausedSyncs connections={connections} nameOf={nameOf} mayResume={mayWrite(account)} onResumed={() => void load()} />
 
       {error ? (
         <div className="error">
