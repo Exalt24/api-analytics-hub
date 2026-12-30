@@ -76,10 +76,11 @@ try {
   for (const link of links.filter((l) => l !== "/reports")) {
     const res = await page.goto(base + link, { waitUntil: "domcontentloaded" });
     await useDemoKey(page);
-    // Data means rows in a table. An empty page says so in its own words and has none.
-    const empty = async () => /No \w[\w ]{0,40} (is|are) stored|No data/i.exec(await body(page))?.[0] ?? "";
-    await until(page, 60, async () => (await page.locator("tbody tr").count()) || (await empty()) || (await alertText(page)));
-    const rows = await page.locator("tbody tr").count();
+    // Data means rows in a table, or entries in one of the record lists. An empty page or list says so in its own words.
+    const empty = async () => /No \w[\w ]{0,40} (is|are) (stored|listed|connected)|No \w[\w ]{0,40} has been made yet|Nothing (has been|is) \w+ yet|No data/i.exec(await body(page))?.[0] ?? "";
+    const entries = () => page.locator("tbody tr, ul.signing-list > li").count();
+    await until(page, 60, async () => (await entries()) || (await empty()) || (await alertText(page)));
+    const rows = await entries();
     const problem = (await alertText(page)) || (await empty());
     check(`${link} works with data`, res.status() === 200 && rows > 0 && !problem, problem || `http ${res.status()}, ${rows} rows`);
     if (link !== "/inventory") continue;

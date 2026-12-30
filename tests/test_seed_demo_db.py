@@ -136,3 +136,34 @@ def test_the_script_seeds_a_tenant_and_prints_two_working_keys():
     again = asyncio.run(operations())
     assert [len(again[0]), len(again[1]), len(again[2]["queue"]), len(again[4]["queue"])] == [4, 3, 2, 3]
     assert again[3]["plan"]["id"] == ad["plan"]["id"]
+
+    # Signing, Texting and Publish have records, the signed request's audit chain holds, and nothing is left for a sender to send
+    def desks():
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            count = lambda sql: conn.execute(sql).fetchone()[0]
+            return (dict(conn.execute("select status, count(*) from esign_request group by status").fetchall()), count("select count(*) from esign_event"),
+                    count("select count(*) from sms_message"), count("select count(*) from sms_message where state in ('queued', 'sending')"),
+                    count("select count(*) from sms_opt_in"), count("select count(*) from social_post"),
+                    count("select count(*) from social_post where state = 'queued' and publish_at < now() + interval '300 days'"),
+                    count("select count(*) from social_account where credentials_enc is not null"), str(count("select id from esign_request where status = 'signed'")))
+
+    seeded = desks()
+    assert seeded[0] == {"signed": 1, "pending": 1, "declined": 1} and seeded[2:8] == (3, 0, 3, 3, 0, 0)
+
+    async def chain():
+        from app.db import Database
+        from app.esign import service
+
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            return await service.verify(db, tenant_id, seeded[8], actor="demo-admin")
+        finally:
+            await db.close()
+
+    verdict = asyncio.run(chain())
+    assert verdict.ok, verdict
+    with redirect_stdout(io.StringIO()):
+        assert asyncio.run(seed_demo.add_desks()) == 0
+    again = desks()
+    assert again[0] == seeded[0] and again[2:] == seeded[2:]

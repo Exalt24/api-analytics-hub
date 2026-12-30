@@ -25,6 +25,7 @@ import asyncpg
 
 from app.api.auth import generate_key, hash_key
 from app.crypto import CredentialCipher, generate_key as gen_crypto_key
+from seed_demo_desks import seed_desks
 from seed_demo_features import seed_features
 from seed_demo_inventory import seed_inventory
 
@@ -95,11 +96,13 @@ async def main() -> int:
         await conn.execute("select set_config('app.tenant_id', $1, false)", str(tenant_id))
         inventory = await seed_inventory(conn, str(tenant_id), end)
         features = await seed_features(conn, str(tenant_id), str(connection_id), end)
+        desks = await seed_desks(conn, str(tenant_id))
         await conn.execute("select set_config('app.tenant_id', '', false)")
 
         print("tenant     :", tenant_id)
         print("inventory  :", inventory)
         print("operations :", features)
+        print("desks      :", desks)
         print("connection :", connection_id, "(invented store, no Shopify involved)")
         print("points     :", len(points), "written:", written)
         print("run        :", run_id)
@@ -147,6 +150,22 @@ async def add_features() -> int:
         await conn.close()
 
 
+async def add_desks() -> int:
+    """--desks-only: add the invented signing, texting and publishing records to a database that was already seeded, keeping its figures and keys."""
+    conn = await asyncpg.connect(DSN)
+    try:
+        for row in await conn.fetch("select distinct tenant_id from api_key"):
+            tenant_id = str(row["tenant_id"])
+            await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
+            if await conn.fetchval("select slug from tenant") == "demo":
+                print("desks      :", await seed_desks(conn, tenant_id))
+                return 0
+        print("no demo tenant here: run this file without arguments first", file=sys.stderr)
+        return 1
+    finally:
+        await conn.close()
+
+
 async def add_points() -> int:
     """--points-only: move the invented daily figures up to today in a database that was already seeded, keeping its keys and records.
 
@@ -179,6 +198,6 @@ async def add_points() -> int:
 
 
 if __name__ == "__main__":
-    only = {"--inventory-only": add_inventory, "--features-only": add_features, "--points-only": add_points}
+    only = {"--inventory-only": add_inventory, "--features-only": add_features, "--desks-only": add_desks, "--points-only": add_points}
     chosen = next((run for flag, run in only.items() if flag in sys.argv[1:]), main)
     raise SystemExit(asyncio.run(chosen()))
