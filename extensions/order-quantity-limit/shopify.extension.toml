@@ -1,0 +1,17 @@
+api_version = "2026-07"
+
+[[extensions]]
+name = "Order quantity limit"
+handle = "order-quantity-limit"
+uid = "419a812e-e3fb-65b1-bd84-9611e8741331881a9a59"
+type = "function"
+description = "Blocks checkout when a product's total quantity is over its custom.max_per_order metafield."
+
+  [[extensions.targeting]]
+  target = "cart.validations.generate.run"
+  input_query = "src/cart_validations_generate_run.graphql"
+  export = "cart-validations-generate-run"
+
+  [extensions.build]
+  command = ""
+  path = "dist/function.wasm"

@@ -65,3 +65,8 @@ msp-powershell/lab/logs/
 
 # The request log the OpenClaw run's MCP server writes (openclaw/README.md).
 msp-standin-requests.log
+
+# Shopify Functions: installed packages, the wasm build and the generated types
+extensions/*/node_modules/
+extensions/*/dist/
+extensions/*/generated/

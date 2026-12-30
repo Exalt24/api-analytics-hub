@@ -180,6 +180,12 @@ The example files come from the free GoAffPro app on a Shopify development store
 python scripts/gbp_content.py demo --out out/            # made up businesses and reviews; writes out/calendar.html
 ```
 
+## Order quantity limit (Shopify Function)
+
+`extensions/order-quantity-limit/` is a cart and checkout validation Function. A product carries its limit in the metafield `custom.max_per_order`; the Function adds up that product's quantity across every cart line and refuses the cart with "You can order at most N of <product>." when it is over. Shopify runs it, so the theme cart and the Storefront API are held to the same limit.
+
+`npm test` inside the folder runs the unit tests. `live_check.mjs` reads the behaviour back from the development store: three units accepted and four refused through the Storefront API, and the fourth unit refused by the theme's `/cart/add.js` with status 422. Released as app version `order-quantity-limit-1` and switched on as a validation in the development store (December 2026).
+
 ## Testing
 ```bash
 python -m pytest tests/ -q

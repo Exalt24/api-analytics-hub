@@ -47,5 +47,9 @@ redirect_urls = [
   "http://127.0.0.1:8765/callback",
 ]
 
+# The theme app extension reads metafields only and calls no other server, which Shopify asks to have declared.
+[network_access]
+allowed_sources = []
+
 [webhooks]
 api_version = "2026-07"
