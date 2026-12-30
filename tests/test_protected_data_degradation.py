@@ -228,7 +228,7 @@ def test_customers_metric_survives_when_nothing_is_denied():
         ]))
     )
     pages = asyncio.run(collect(conn))
-    customers = [p for p in points_of(pages) if p.metric_key == "customers"]
+    customers = [p for p in points_of(pages) if p.metric_key == "customers" and p.value_numeric]
     assert len(customers) == 1
     assert customers[0].value_numeric == 1, "same buyer twice on one day is one customer"
     assert conn.degraded_metrics == set()

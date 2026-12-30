@@ -73,7 +73,7 @@ Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](
 
 **Monthly email.** On the Reports page an account chooses an address and a day, and `scripts/send_monthly_reports.py`, run once a day, mails last month's deck when it is due and not yet delivered ([setup](MONTHLY_REPORT.md#monthly-email-from-the-hub)).
 
-**A month on screen, and who may get in.** The dashboard shows the last 7, 30 or 90 days or one calendar month beside the month before it, and the client portal shows a month by day as a chart and a table. The Access page (`/access`, an admin key) makes and revokes keys, connects a Shopify store with its Admin API token (stored encrypted, so the API needs `CREDENTIAL_KEYS`) and adds a client account (the API needs `AGENCY_KEY`, at least 16 characters, and whoever adds the client types it). A browser keeps each key it has accepted, so changing client is one choice and signing out forgets them all.
+**A month on screen, and who may get in.** The dashboard shows the last 7, 30 or 90 days or one calendar month beside the month before it, and the client portal shows a month by day as a chart and a table. The Access page (`/access`, an admin key) makes and revokes keys, connects a Shopify store with its Admin API token (stored encrypted, so the API needs `CREDENTIAL_KEYS`), replaces that token or disconnects the store (saved figures are kept) and adds a client account (the API needs `AGENCY_KEY`, at least 16 characters, and whoever adds the client types it). A browser keeps each key it has accepted, so changing client is one choice and signing out forgets them all.
 
 
 ---

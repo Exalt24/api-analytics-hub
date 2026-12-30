@@ -149,6 +149,12 @@ async def mark_delivered(db: Database, tenant_id: str, month: str) -> tuple[bool
         return True, False
 
 
+async def mark_keys_delivered(db: Database, tenant_id: str, keys: list[str]) -> None:
+    """Record that the decks built under these keys went out, for a message that carried several."""
+    async with db.tenant(tenant_id) as conn:
+        await conn.execute("update report_run set delivered_at = now() where idempotency_key = any($1::text[]) and delivered_at is null", keys)
+
+
 async def latest_deck(db: Database, tenant_id: str, month: str) -> StoredRun | None:
     """The latest finished run for `month`, or None."""
     async with db.tenant(tenant_id) as conn:

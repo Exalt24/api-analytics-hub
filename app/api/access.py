@@ -7,6 +7,9 @@ place in the API where isolation is a WHERE clause, and tests/test_live_use_db.p
 
 A KEY IS SHOWN ONCE. Only its SHA-256 is stored, so nobody can read it back; a lost key is revoked and replaced.
 
+A STORE CAN BE PUT RIGHT: its token is replaced, or it is disconnected. Disconnecting removes a store with no saved figures altogether; one with figures keeps them, its
+token is wiped and it is marked revoked, and connecting the same address again brings it back.
+
 A NEW CLIENT is a new tenant, which no tenant's key may make on its own: the request also carries the server's AGENCY_KEY. With none set on the server, adding clients is off.
 """
 from __future__ import annotations
@@ -35,6 +38,10 @@ RESERVED_SLUGS = frozenset({"www", "api", "admin", "app", "portal", "mail", "sta
 #: A shorter server secret than this is taken as not set.
 AGENCY_KEY_MIN = 16
 
+NO_CIPHER = "This server has no usable credential key, so it cannot keep a store's token. Nothing was saved."
+ALREADY = "That store is already connected to this account. To change its token, press Replace token beside it in the list."
+NO_STORE = "That store is not connected to this account."
+
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -49,6 +56,10 @@ class NewConnection(Strict):
     shop: str = Field(min_length=1, max_length=200)
     access_token: str = Field(min_length=8, max_length=500)
     name: str | None = Field(default=None, max_length=120)
+
+
+class NewToken(Strict):
+    access_token: str = Field(min_length=8, max_length=500)
 
 
 class NewClient(Strict):
@@ -85,7 +96,10 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
         slug = await conn.fetchval("select slug from tenant")
         rows = await conn.fetch(
             "select id, label, role, created_at, revoked_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
+        stores = await conn.fetch(
+            "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
     return {
+        "stores": [{"id": str(r["id"]), "shop": r["external_account"], "name": r["display_name"]} for r in stores],
         "portal_url": _portal(slug),
         "can_connect_store": _cipher() is not None,
         "can_add_client": agency_key() is not None,
@@ -131,18 +145,69 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
         raise _refuse(422, "Give the store's myshopify.com address, like example.myshopify.com.")
     cipher = _cipher()
     if cipher is None:
-        raise _refuse(409, "This server has no usable credential key, so it cannot keep a store's token. Nothing was saved.")
-    connection_id = str(uuid.uuid4())
-    blob = cipher.encrypt(json.dumps({"access_token": body.access_token.strip()}), CredentialCipher.aad(principal.tenant_id, connection_id, "shopify"))
+        raise _refuse(409, NO_CIPHER)
+    name = (body.name or "").strip() or None
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
-            await conn.execute(
-                """insert into platform_connection (id, tenant_id, platform, external_account, display_name, credentials_enc, scopes)
-                   values ($1::uuid, $2::uuid, 'shopify', $3, $4, $5, $6)""",
-                connection_id, principal.tenant_id, shop, (body.name or "").strip() or None, blob, ["read_orders"])
+            # a store disconnected earlier still holds its figures, so its own row is taken up again
+            earlier = await conn.fetchrow("select id, status from platform_connection where platform = 'shopify' and external_account = $1 for update", shop)
+            if earlier is not None and earlier["status"] != "revoked":
+                raise _refuse(409, ALREADY)
+            connection_id = str(earlier["id"]) if earlier is not None else str(uuid.uuid4())
+            blob = _sealed(cipher, principal.tenant_id, connection_id, body.access_token)
+            if earlier is not None:
+                await conn.execute("update platform_connection set credentials_enc = $2, status = 'active', display_name = coalesce($3, display_name) where id = $1::uuid",
+                                   connection_id, blob, name)
+            else:
+                await conn.execute(
+                    """insert into platform_connection (id, tenant_id, platform, external_account, display_name, credentials_enc, scopes)
+                       values ($1::uuid, $2::uuid, 'shopify', $3, $4, $5, $6)""",
+                    connection_id, principal.tenant_id, shop, name, blob, ["read_orders"])
     except asyncpg.UniqueViolationError:
-        raise _refuse(409, "That store is already connected to this account.") from None
+        raise _refuse(409, ALREADY) from None
     return {"id": connection_id, "shop": shop}
+
+
+def _sealed(cipher: CredentialCipher, tenant_id: str, connection_id: str, token: str) -> bytes:
+    return cipher.encrypt(json.dumps({"access_token": token.strip()}), CredentialCipher.aad(tenant_id, connection_id, "shopify"))
+
+
+async def _store(conn, connection_id: str):
+    """The caller's own connected store, or 404: row level security shows another account's to no one."""
+    try:
+        wanted = str(uuid.UUID(connection_id))
+    except ValueError:
+        raise _refuse(404, NO_STORE) from None
+    row = await conn.fetchrow("select id from platform_connection where id = $1::uuid and platform = 'shopify' and status <> 'revoked' for update", wanted)
+    if row is None:
+        raise _refuse(404, NO_STORE)
+    return wanted
+
+
+@router.post("/api/access/connections/{connection_id}/token")
+async def replace_token(connection_id: str, body: NewToken, request: Request, principal: Principal = Depends(requires("write:connections"))):
+    """A mistyped or rotated token put right. The next sync uses it."""
+    cipher = _cipher()
+    if cipher is None:
+        raise _refuse(409, NO_CIPHER)
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        found = await _store(conn, connection_id)
+        await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid",
+                           found, _sealed(cipher, principal.tenant_id, found, body.access_token))
+    return {"id": found}
+
+
+@router.post("/api/access/connections/{connection_id}/disconnect")
+async def disconnect_store(connection_id: str, request: Request, principal: Principal = Depends(requires("write:connections"))):
+    """Stop reading a store and forget its token. Saved figures are never removed here."""
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        found = await _store(conn, connection_id)
+        kept = await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
+        if kept:
+            await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
+        else:
+            await conn.execute("delete from platform_connection where id = $1::uuid", found)
+    return {"id": found, "figures_kept": kept}
 
 
 @router.post("/api/access/clients", status_code=status.HTTP_201_CREATED)

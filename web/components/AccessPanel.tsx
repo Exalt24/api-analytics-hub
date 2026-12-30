@@ -8,7 +8,7 @@ import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
 import { focusOn } from "@/lib/focus";
-import { ApiError, api, errorText, unanswered, type Access, type AccessKey } from "@/lib/api";
+import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type Store } from "@/lib/api";
 import { utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -38,7 +38,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
 type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string> };
-type Field = "label" | "shop" | "token" | "client" | "slug" | "agency";
+type Field = "label" | "shop" | "token" | "client" | "slug" | "agency" | `replace-${string}`;
 type Problem = { field: Field; text: string };
 type Part = "keys" | "store" | "client";
 /** Where the answer to a change is said (beside its form), and which box a refusal is about, when it is about one. */
@@ -88,6 +88,7 @@ export function AccessPanel() {
     if (client) focusOn(clientBox.current?.querySelector("button"), true);
   }, [client]);
   const [connected, setConnected] = useState("");
+  const [replaced, setReplaced] = useState("");
   const [problem, setProblem] = useState(null as Problem | null);
   // at: beside which form the error is said, or at the top of the page; retry: whether reading the list again could help
   const [place, setPlace] = useState({ at: null as Part | null, retry: true });
@@ -135,6 +136,7 @@ export function AccessPanel() {
       setMade(null);
       setClient(null);
       setConnected("");
+      setReplaced("");
       setError(null);
       setProblem(null);
       void load();
@@ -240,6 +242,39 @@ export function AccessPanel() {
       form,
       box: (refusal) => (refusal.status === 422 || /already connected/i.test(refusal.message) ? "shop" : null),
     });
+  }
+
+  /** Shut the two press box it was done from, and leave the person on its name. */
+  function shut(within: Element) {
+    const box = within.closest("details");
+    if (!box) return;
+    box.open = false;
+    focusOn(box.querySelector("summary"));
+  }
+
+  function replaceToken(event: FormEvent<HTMLFormElement>, store: Store) {
+    const form = event.currentTarget;
+    const field = `replace-${store.id}` as const;
+    const [token] = fields(event, field).map(cleanKey);
+    if (token.length < 8) return refuse(form, field, "Paste the whole access token.");
+    void change("Saving the token", async (here) => {
+      await api.replaceStoreToken(store.id, token);
+      if (!here()) return;
+      form.reset();
+      shut(form);
+      announce(`The token of ${store.shop} is replaced.`);
+      setReplaced(store.shop);
+    }, "No answer came back, so the token may have been saved. Press Sync now on the dashboard to see.");
+  }
+
+  function disconnect(store: Store) {
+    void change("Disconnecting the store", async (here) => {
+      const answer = await api.disconnectStore(store.id);
+      if (!here()) return;
+      setConnected("");
+      setReplaced("");
+      announce(answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`);
+    }, "No answer came back. Check in the list whether the store is still connected.");
   }
 
   function addClient(event: FormEvent<HTMLFormElement>) {
@@ -354,6 +389,38 @@ export function AccessPanel() {
 
           <section data-focus-home aria-labelledby="store-heading">
             <h2 id="store-heading">Connect a store</h2>
+            {data.stores && data.stores.length > 0 ? (
+              <ul className="signing-list" aria-label="Connected stores">
+                {data.stores.map((s) => (
+                  <li key={s.id}>
+                    <strong>{s.name ?? s.shop}</strong>
+                    {s.name ? ` (${s.shop})` : ""}
+                    {data.can_connect_store ? (
+                      <details className="ask">
+                        <summary aria-label={`Replace token of ${s.shop}`}>Replace token</summary>
+                        <form className="signing-form" onSubmit={(e) => replaceToken(e, s)} noValidate>
+                          <Box name={`replace-${s.id}`} text="New access token" problem={problem}>
+                            {(marks) => <input type="password" name={`replace-${s.id}`} autoComplete="off" maxLength={500} {...marks} />}
+                          </Box>
+                          <button type="submit" className="primary" aria-disabled={busy || undefined}>
+                            Save token
+                          </button>
+                        </form>
+                      </details>
+                    ) : null}
+                    <details className="ask">
+                      <summary aria-label={`Disconnect ${s.shop}`}>Disconnect</summary>
+                      <p>Syncing stops and the token is removed. Figures already saved are kept.</p>
+                      <button type="button" className="linkish" aria-disabled={busy || undefined} onClick={() => disconnect(s)}>
+                        Yes, disconnect it
+                      </button>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {doing === "Saving the token" || doing === "Disconnecting the store" ? <Waiting what={doing} /> : null}
+            {replaced ? <p className="ok-note">The token of {replaced} is replaced. Press Sync now on the dashboard.</p> : null}
             {data.can_connect_store ? (
               <>
                 <form className="signing-form" onSubmit={connect} noValidate>

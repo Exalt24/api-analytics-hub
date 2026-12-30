@@ -28,6 +28,7 @@ import {
   type OrderStatus,
 } from "@/lib/inventory/input";
 import { readPlan } from "@/lib/inventory/data";
+import { NO_PLAN } from "@/lib/inventory/format";
 import { draftSeen, orderSeen } from "@/lib/inventory/seen";
 import { toView } from "@/lib/inventory/view";
 import { displayAmount } from "@/lib/report/format";
@@ -354,7 +355,7 @@ export async function downloadWorkbook(deps: WorkbookDeps, raw: unknown): Promis
   // COPY-OK: the dashboard already calls it an API key
   if (response.status === 401) return { ok: false, code: "unauthorized", message: "The API key was not accepted." };
   if (response.status === 403) return { ok: false, code: "forbidden", message: "This key cannot read inventory." };
-  if (response.status === 404) return { ok: false, code: "no_data", message: "No inventory plan is stored yet. Run a sync, then the plan." };
+  if (response.status === 404) return { ok: false, code: "no_data", message: NO_PLAN };
   if (response.status === 422) return { ok: false, code: "invalid_input", message: (await refusalOf(response)) ?? "The workbook settings were not accepted." };
   if (!response.ok) return { ok: false, code: "failed", message: "The workbook could not be made. Try again." };
   const bytes = Buffer.from(await response.arrayBuffer());

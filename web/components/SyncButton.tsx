@@ -1,61 +1,127 @@
 "use client";
 
-import { useState } from "react";
-import { api, errorText } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError, errorText, type SyncRun } from "@/lib/api";
+import { runProblem } from "@/lib/sync-words";
 
 /**
  * Sync Now.
  *
- * Three states, all visible: idle, in flight, and the outcome. A button that
- * looks identical while working is how a user clicks it four times and queues
- * four syncs, which the backend's claim lock will refuse anyway, so the only
- * thing the extra clicks produce is confusion.
+ * The server answers at once and syncs afterwards, so "accepted" is never reported as done. The button stays busy while the sync log is read every
+ * couple of seconds, and when the run has ended the page loads its figures again and says how it went. A run that outlasts the wait is said to be
+ * still going, with a button to load the figures later.
  *
- * It reports ACCEPTED, never "done". The work is asynchronous, and telling
- * someone their data is refreshed before the sync has run is the fastest way to
- * make a correct dashboard look broken. So it offers a reload of the figures
- * for when the sync has had time to run.
- *
- * With "All connections" chosen it syncs every one of them, and names any it
- * could not start.
+ * With "All connections" chosen it syncs every one of them, and names any it could not start.
  */
 export type SyncTarget = { id: string; name: string };
 
 type Props = {
   targets: SyncTarget[];
   days: number;
-  onAccepted: () => void;
+  /** The connection chosen on the page: what was said about another one is taken down. */
+  scope?: string;
+  onFinished: () => void;
 };
 
-const RELOAD = "Reload the figures in a minute to see the new numbers.";
+export const POLL_MS = 2000;
+/** About three minutes of looking. */
+export const POLL_LIMIT = 90;
 
-export function SyncButton({ targets, days, onAccepted }: Props) {
+/** A run being waited for. `since` is when it was asked for, null for one that was already going. */
+type Watched = SyncTarget & { since: number | null; runId?: string };
+type Ended = { name: string; run: SyncRun };
+
+/** The run that answers for this press: the one started since, or else the one going now. */
+function runOf(watched: Watched, runs: readonly SyncRun[]): SyncRun | undefined {
+  if (watched.runId) return runs.find((r) => r.id === watched.runId);
+  const since = watched.since;
+  const newer = since === null ? undefined : runs.find((r) => r.started_at !== null && Date.parse(r.started_at) >= since);
+  return newer ?? runs.find((r) => r.status === "running") ?? (since === null ? runs[0] : undefined);
+}
+
+function outcome(ended: readonly Ended[]): string {
+  const failed = ended.filter((e) => e.run.status === "failed");
+  const partial = ended.filter((e) => e.run.status === "partial");
+  const said = failed.map((e) => `The sync of ${e.name} failed. ${runProblem(e.run)}`);
+  if (failed.length === 0) said.push("Updated just now.");
+  else if (failed.length < ended.length) said.push("The rest is updated.");
+  if (partial.length > 0) said.push(`Buyer counts are missing for ${partial.map((e) => e.name).join(", ")}, since the store does not share them with this app.`);
+  return said.join(" ");
+}
+
+export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [queued, setQueued] = useState(false);
+  const [late, setLate] = useState(false);
+  // the newest one: the period on the page may be changed while the sync runs
+  const finished = useRef(onFinished);
+  finished.current = onFinished;
+  const shown = useRef(true);
+  const working = useRef(false);
+
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (working.current) return;
+    setMessage("");
+    setLate(false);
+  }, [scope]);
+
+  /** Read the log until every run has ended. False when the wait ran out first. */
+  async function watch(waiting: Watched[], ended: Ended[]): Promise<boolean> {
+    let left = waiting;
+    for (let look = 0; look < POLL_LIMIT && left.length > 0; look += 1) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      if (!shown.current) return false;
+      const still: Watched[] = [];
+      for (const one of left) {
+        // a log that cannot be read this time is read again at the next look
+        const read = await api.runs(one.id).catch(() => null);
+        const run = read ? runOf(one, read.runs) : undefined;
+        if (run && run.status !== "running") ended.push({ name: one.name, run });
+        else still.push({ ...one, runId: run?.id ?? one.runId });
+      }
+      left = still;
+    }
+    return left.length === 0;
+  }
 
   async function click() {
-    if (busy || targets.length === 0) return;
+    if (working.current || targets.length === 0) return;
+    working.current = true;
     setBusy(true);
     setMessage("");
-    setQueued(false);
+    setLate(false);
     const results = await Promise.allSettled(targets.map((t) => api.syncNow(t.id, days)));
-    const started: string[] = [];
+    const waiting: Watched[] = [];
     // the server's own reason: a viewer should read "role viewer may not write:sync", not "something went wrong"
     const refused: { name: string; reason: string }[] = [];
     results.forEach((result, i) => {
-      if (result.status === "fulfilled") started.push(targets[i].name);
+      if (result.status === "fulfilled") waiting.push({ ...targets[i], since: Date.parse(result.value.queued_at) });
+      // one already going is waited for like our own
+      else if (result.reason instanceof ApiError && result.reason.status === 409 && result.reason.message.includes("already running")) waiting.push({ ...targets[i], since: null });
       else refused.push({ name: targets[i].name, reason: errorText(result.reason, "Could not reach the server. Try again.") });
     });
     const why = refused.map((r) => `${r.name}: ${r.reason}`).join(" ");
-    if (refused.length === 0) setMessage(targets.length === 1 ? `Sync queued. ${RELOAD}` : `Sync queued for all ${targets.length} connections. ${RELOAD}`);
-    else if (started.length === 0) setMessage(targets.length === 1 ? refused[0].reason : `Nothing was queued. ${why}`);
-    else setMessage(`Sync queued for ${started.join(", ")}. Not queued. ${why}`);
-    setBusy(false);
-    if (started.length > 0) {
-      setQueued(true);
-      onAccepted();
+    const notStarted = refused.length === 0 ? "" : ` Not started. ${why}`;
+    const ended: Ended[] = [];
+    if (waiting.length === 0) {
+      setMessage(targets.length === 1 ? refused[0].reason : `Nothing was started. ${why}`);
+    } else {
+      setMessage(`Syncing. The figures update here when it is done.${notStarted}`);
+      const all = await watch(waiting, ended);
+      if (!shown.current) return;
+      finished.current();
+      setLate(!all);
+      setMessage(all ? `${outcome(ended)}${notStarted}` : `Still syncing. Press Reload figures in a few minutes.${notStarted}`);
     }
+    working.current = false;
+    setBusy(false);
   }
 
   return (
@@ -68,8 +134,8 @@ export function SyncButton({ targets, days, onAccepted }: Props) {
       <span className="sync-msg" role="status">
         {message}
       </span>
-      {queued ? (
-        <button type="button" className="linkish" onClick={onAccepted}>
+      {late ? (
+        <button type="button" className="linkish" onClick={() => finished.current()}>
           Reload figures
         </button>
       ) : null}

@@ -74,7 +74,16 @@ export type Totals = Record<
 >;
 
 const sumOf = (points: readonly KpiPoint[]): number => points.reduce((a, p) => a + p.value_numeric, 0);
-const currenciesOf = (points: readonly KpiPoint[]): Set<string> => new Set(points.flatMap((p) => (p.currency ? [p.currency] : [])));
+/**
+ * The currencies money is really held in. A day without a sale is stored as zero in the store's currency, and nothing in one currency adds to any
+ * other, so zeros only name a currency when there is nothing else, and then always the same one, so that one row does not mix two signs.
+ */
+export function heldCurrencies(points: readonly KpiPoint[]): string[] {
+  const money = points.filter((p) => p.currency);
+  const sold = money.filter((p) => p.value_numeric !== 0);
+  const named = [...new Set((sold.length > 0 ? sold : money).map((p) => p.currency as string))].sort();
+  return sold.length > 0 ? named : named.slice(0, 1);
+}
 
 /**
  * One figure for each day and metric. With all connections shown, two stores report the same metric on the same day: their figures are added,
@@ -95,7 +104,7 @@ export function combine(points: readonly KpiPoint[]): KpiPoint[] {
     const first = group[0];
     if (group.length === 1) combined.set(id, first);
     else if (first.metric_key === "avg_order_value") shared.push(first);
-    else if (currenciesOf(group).size <= 1) combined.set(id, { ...first, value_numeric: sumOf(group) });
+    else if (heldCurrencies(group).length <= 1) combined.set(id, { ...first, value_numeric: sumOf(group), currency: heldCurrencies(group)[0] ?? null });
   }
   for (const p of shared) {
     const gross = combined.get(`${p.observed_on} gross_sales`);
@@ -120,7 +129,8 @@ export function totals(points: KpiPoint[]): Totals {
     // the window's order value needs gross sales and orders, not stored daily averages, which some connections do not keep
     const source = spec.aggregation === "derived_aov" ? "gross_sales" : spec.key;
     // two currencies are said as that even when every day holds both, so no day is left to add up
-    if (spec.kind === "money" && currenciesOf(points.filter((p) => p.metric_key === source)).size > 1) {
+    const held = heldCurrencies(points.filter((p) => p.metric_key === source));
+    if (spec.kind === "money" && held.length > 1) {
       out[spec.key] = { value: null, currency: null, mixed: true };
       continue;
     }
@@ -132,7 +142,7 @@ export function totals(points: KpiPoint[]): Totals {
       out[spec.key] = { value: null, currency: null };
       continue;
     }
-    const currency = rows.find((r) => r.currency)?.currency ?? null;
+    const currency = held[0] ?? null;
 
     if (spec.aggregation === "sum") {
       out[spec.key] = {
@@ -185,6 +195,9 @@ export function byDay(points: KpiPoint[]): {
     const orders = row.orders;
     if (gross && orders && orders.value_numeric > 0) {
       row.avg_order_value = { ...gross, metric_key: "avg_order_value", value_numeric: Math.floor(gross.value_numeric / orders.value_numeric) };
+    } else if (orders?.value_numeric === 0) {
+      // no order, no order value, whatever an earlier sync stored for the day
+      delete row.avg_order_value;
     }
   }
   return [...days.entries()]
@@ -208,8 +221,13 @@ export function sortDays(rows: readonly DayRow[], sort: DaySort): DayRow[] {
   });
 }
 
-/** The day table as CSV: money in plain decimal units with its currency in the last column, an unknown figure left empty. */
-export function daysCsv(rows: readonly DayRow[], today?: string): string {
+/**
+ * The day table as CSV: money in plain decimal units with its currency in the last column, an unknown figure left empty. When `points` hold money
+ * in more than one currency the day rows cannot, so each money figure then has a column for each currency, named as on Reports.
+ */
+export function daysCsv(rows: readonly DayRow[], today?: string, points: readonly KpiPoint[] = []): string {
+  const held = heldCurrencies(points);
+  if (held.length > 1) return daysCsvByCurrency(rows, held, points, today);
   // the last column says which day is not over, so that its figures are not read as a fall
   const lines = [["day", ...METRICS.map((m) => m.key), "currency", "note"].join(",")];
   for (const row of rows) {
@@ -220,6 +238,23 @@ export function daysCsv(rows: readonly DayRow[], today?: string): string {
       return plainAmount(BigInt(Math.round(p.value_numeric)), m.kind === "money" ? "minor_currency" : "count", p.currency);
     });
     lines.push([csvCell(row.day), ...cells, csvCell(currency), row.day === today ? "today not complete" : ""].join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+/** No average order value: it cannot be worked out from days that mix stores, and Reports leaves it out too. */
+function daysCsvByCurrency(rows: readonly DayRow[], currencies: readonly string[], points: readonly KpiPoint[], today?: string): string {
+  const each = new Map(currencies.map((c) => [c, new Map(byDay(points.filter((p) => p.currency === c)).map((r) => [r.day, r.values]))]));
+  const columns = METRICS.filter((m) => m.aggregation !== "derived_aov").flatMap((m): { key: string; currency: string | null; name: string }[] =>
+    m.kind === "money" ? currencies.map((currency) => ({ key: m.key, currency, name: `${m.key}_${currency}` })) : [{ key: m.key, currency: null, name: m.key }],
+  );
+  const lines = [["day", ...columns.map((c) => c.name), "note"].join(",")];
+  for (const row of rows) {
+    const cells = columns.map((c) => {
+      const p = c.currency === null ? row.values[c.key] : each.get(c.currency)?.get(row.day)?.[c.key];
+      return p ? plainAmount(BigInt(Math.round(p.value_numeric)), c.currency === null ? "count" : "minor_currency", c.currency) : "";
+    });
+    lines.push([csvCell(row.day), ...cells, row.day === today ? "today not complete" : ""].join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }

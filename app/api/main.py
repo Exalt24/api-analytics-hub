@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
@@ -281,9 +282,9 @@ async def kpis(
         if connection_id:
             last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
         else:
-            # the oldest of each connection's newest; a connection with nothing stored has no age to report
+            # the oldest of each connection's newest; a connection with nothing stored, or disconnected, has no age to report
             last = await conn.fetchval(
-                "select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s"
+                "select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s where c.status <> 'revoked'"
             )
     return KpiResponse(
         window_days=days,
@@ -297,7 +298,7 @@ async def kpis(
 
 
 @app.get("/api/runs")
-async def runs(principal: Principal = Depends(requires("read:runs"))):
+async def runs(connection_id: uuid.UUID | None = Query(None), principal: Principal = Depends(requires("read:runs"))):
     """The sync log. Exposed because "the number looks wrong" is unanswerable
     without it, and because a dashboard that hides its own staleness is worse than
     one that admits it."""
@@ -306,7 +307,7 @@ async def runs(principal: Principal = Depends(requires("read:runs"))):
             {k: (v.isoformat() if hasattr(v, "isoformat") else
                  str(v) if k in ("id", "connection_id") else v)
              for k, v in r.items()}
-            for r in await latest_runs(conn)
+            for r in await latest_runs(conn, connection_id=connection_id)
         ]}
 
 
@@ -365,6 +366,8 @@ async def sync_now(
             "select exists (select 1 from sync_run where connection_id = $1::uuid and status = 'running' and lease_expires_at > now())",
             body.connection_id,
         )
+        # by the database's clock, as the run's started_at is: the page tells this press's run from an earlier one by it
+        queued_at = await conn.fetchval("select now()")
     if found is None:
         # 404, not 403. Confirming the row exists but belongs to someone else is a
         # tenant-enumeration oracle.
@@ -387,6 +390,7 @@ async def sync_now(
     return {
         "accepted": True,
         "connection_id": connection_id,
+        "queued_at": queued_at.isoformat(),
         "window_start": start.isoformat(),
         "window_end": end.isoformat(),
         "note": "started in the background through the same claim path as the scheduler, "

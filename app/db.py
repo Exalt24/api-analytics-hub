@@ -229,7 +229,7 @@ async def fetch_kpis_between(
     return [dict(r) for r in rows]
 
 
-async def latest_runs(conn: asyncpg.Connection, limit: int = 10) -> list[dict[str, Any]]:
+async def latest_runs(conn: asyncpg.Connection, limit: int = 10, connection_id: str | None = None) -> list[dict[str, Any]]:
     """Recent sync runs. Surfacing these is what makes "the number looks wrong"
     answerable: without a run log there is no way to tell a stale figure from a
     correct one."""
@@ -239,12 +239,15 @@ async def latest_runs(conn: asyncpg.Connection, limit: int = 10) -> list[dict[st
                -- a run whose process died keeps the row 'running' until the next sync closes it, so it is read as what it is
                case when status = 'running' and lease_expires_at < now() then 'failed' else status end as status,
                started_at, finished_at, rows_written, api_calls, throttle_waits,
+               case when status = 'running' and lease_expires_at < now() then 'lease_expired' else error_code end as error_code,
                case when error_code = 'lease_expired' or (status = 'running' and lease_expires_at < now())
                     then 'The sync stopped before it finished.' else error_detail end as error_detail
           from sync_run
+         where $2::uuid is null or connection_id = $2::uuid
          order by started_at desc
          limit $1
         """,
         limit,
+        connection_id,
     )
     return [dict(r) for r in rows]

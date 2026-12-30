@@ -1,25 +1,33 @@
 """The monthly report by email, for the accounts that switched it on (migrations/036, the Reports page).
 
 Run once a day. For each account whose day has come, it builds the deck of the month that has just ended (the same claim as POST /api/reports/monthly, so a deck is
-built once), mails it and marks the run delivered. A month already delivered, by this job or by another scheduler, is not sent again. A send that fails is left unmarked
-and tried again the next day; one account's failure does not stop the others.
+built once), mails it and marks the run delivered. An account with more than one store gets one deck for each in the same message; a store whose deck cannot be built is
+named in the message and on the Reports page. A month already delivered, by this job or by another scheduler, is not sent again. A send that fails is left unmarked
+and tried again the next day, and what stopped it is kept for the Reports page (migrations/039); one account's failure does not stop the others.
 
 MAIL IS PLAIN SMTP from the environment: SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASSWORD, SMTP_FROM, and SMTP_SECURITY of starttls (the default), ssl, or none
 (accepted for a server on this machine only, since it would send the password in the clear).
 """
 from __future__ import annotations
 
+import logging
 import os
+import re
 import smtplib
 import ssl
 from dataclasses import dataclass
 from datetime import date, timedelta
 from email.message import EmailMessage
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Sequence
+
+import asyncpg
 
 from app.db import Database
 from app.report.monthly import ReportError
-from app.report.runs import RunInProgress, build, claim, mark_delivered
+from app.report.runs import RunInProgress, build, claim, mark_keys_delivered
+from app.report.service import EXTRA_PLATFORMS
+
+log = logging.getLogger("hub")
 
 PPTX = ("application", "vnd.openxmlformats-officedocument.presentationml.presentation")
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -74,14 +82,52 @@ def smtp_sender(env: Mapping[str, str] | None = None) -> Callable[[EmailMessage]
     return send
 
 
-def report_mail(*, to: str, account: str, month: str, deck: bytes) -> EmailMessage:
+def report_mail(*, to: str, account: str, month: str, decks: Sequence[tuple[str | None, bytes]], left_out: Sequence[str] = ()) -> EmailMessage:
+    """`decks` is one deck for each store, with the store's name when there are several. `left_out` is a sentence for each store that has none."""
     message = EmailMessage()
     message["To"] = to
     message["Subject"] = "%s: report for %s" % (account, month_name(month))
-    message.set_content("The monthly report of %s for %s is attached as a slide deck.\n\n"
-                        "It is sent because the monthly email is switched on for this account on its Reports page." % (account, month_name(month)))
-    message.add_attachment(deck, maintype=PPTX[0], subtype=PPTX[1], filename="monthly_report_%s.pptx" % month)
+    attached = "as a slide deck" if len(decks) == 1 and decks[0][0] is None else "as one slide deck for each store (%s)" % ", ".join(str(label) for label, _ in decks)
+    message.set_content("".join(("The monthly report of %s for %s is attached %s.\n\n" % (account, month_name(month), attached),
+                                 "".join(line + "\n\n" for line in left_out),
+                                 "It is sent because the monthly email is switched on for this account on its Reports page.")))
+    names: set[str] = set()
+    for number, (label, deck) in enumerate(decks, 1):
+        name = "monthly_report_%s.pptx" % month
+        if label is not None:
+            name = "monthly_report_%s_%s.pptx" % (month, re.sub(r"[^A-Za-z0-9]+", "_", label).strip("_") or "store")
+        if name in names:
+            name = name.replace(".pptx", "_%d.pptx" % number)
+        names.add(name)
+        message.add_attachment(deck, maintype=PPTX[0], subtype=PPTX[1], filename=name)
     return message
+
+
+def plain_reason(exc: Exception, month: str) -> str:
+    """What stopped a report, for the person who switched the email on: no class names and none of the report stage's own words."""
+    if isinstance(exc, ReportError):
+        text = str(exc)
+        if "nothing to report" in text:
+            return "nothing was synced for %s" % month_name(month)
+        if "currenc" in text:
+            return "the sales of that month are held in more than one currency"
+        if "name one with" in text:
+            return "this account has two website, ad or search connections and the email cannot choose between them"
+        if "no active" in text:
+            return "no store is connected to this account"
+        return "the stored figures could not be made into a report"
+    if isinstance(exc, (OSError, smtplib.SMTPException)):
+        return "the mail server could not be reached or did not accept the message"
+    return "something went wrong on the server"
+
+
+async def _note_problem(db: Database, tenant_id: str, month: str, problem: str | None) -> None:
+    """Keep, or clear, what the Reports page says about the last send. A database without migration 039 keeps nothing."""
+    try:
+        async with db.tenant(tenant_id) as conn:
+            await conn.execute("update report_schedule set problem_month = $1, problem = $2", None if problem is None else month, problem)
+    except asyncpg.UndefinedColumnError:
+        pass
 
 
 async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessage], None], *, today: date) -> list[Outcome]:
@@ -92,16 +138,26 @@ async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessa
     done: list[Outcome] = []
     for row in due:
         tenant_id = str(row["tenant_id"])
+        failed: Exception | None = None
         try:
-            done.append(await _send_one(db, tenant_id, row["email"], month, send, today))
+            outcome = await _send_one(db, tenant_id, row["email"], month, send, today)
         except RunInProgress:
-            done.append(Outcome(tenant_id, month, "busy"))
+            outcome = Outcome(tenant_id, month, "busy")
         except ReportError as exc:
-            done.append(Outcome(tenant_id, month, "failed", str(exc)))
+            outcome, failed = Outcome(tenant_id, month, "failed", str(exc)), exc
         except (OSError, smtplib.SMTPException) as exc:
-            done.append(Outcome(tenant_id, month, "failed", "the mail server: %s" % type(exc).__name__))
+            outcome, failed = Outcome(tenant_id, month, "failed", "the mail server: %s" % type(exc).__name__), exc
         except Exception as exc:  # noqa: BLE001  whatever else went wrong is this account's failure, and the next one is still sent
-            done.append(Outcome(tenant_id, month, "failed", type(exc).__name__))
+            outcome, failed = Outcome(tenant_id, month, "failed", type(exc).__name__), exc
+        done.append(outcome)
+        try:
+            if failed is not None:
+                await _note_problem(db, tenant_id, month, "The %s report did not go out on %s: %s. The server tries again every day."
+                                    % (month_name(month), today.isoformat(), plain_reason(failed, month)))
+            elif outcome.state == "sent":
+                await _note_problem(db, tenant_id, month, outcome.detail or None)
+        except Exception:  # noqa: BLE001  the outcome stands and the next account is still sent; the job's own output has it
+            log.exception("the report problem could not be kept", extra={"event": "report_problem_unsaved", "tenant_id": tenant_id})
     return done
 
 
@@ -114,9 +170,26 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
         if await lock.fetchval("select exists (select 1 from report_run where month = $1 and delivered_at is not null)", month):
             return Outcome(tenant_id, month, "already_sent")
         account = await lock.fetchval("select name from tenant")
-        state, run = await claim(db, tenant_id, key, month)
-        if state != "done":
-            run = await build(db, tenant_id, key, month, as_of=today)
-        send(report_mail(to=email, account=account, month=month, deck=run.deck))
-        await mark_delivered(db, tenant_id, month)
-    return Outcome(tenant_id, month, "sent")
+        stores = await lock.fetch("select id, coalesce(display_name, external_account) as label from platform_connection "
+                                  "where status = 'active' and platform <> all($1::text[]) order by created_at, id", list(EXTRA_PLATFORMS))
+        # one store keeps the account's own key; with several each has a deck of its own, so their sales are never added together
+        wanted = [(key, {}, None)] if len(stores) < 2 else [("%s:%s" % (key, s["id"]), {"connection_id": str(s["id"])}, s["label"]) for s in stores]
+        decks, keys, left_out = [], [], []
+        first_failure: ReportError | None = None
+        for run_key, named, label in wanted:
+            try:
+                state, run = await claim(db, tenant_id, run_key, month)
+                if state != "done":
+                    run = await build(db, tenant_id, run_key, month, as_of=today, **named)
+            except ReportError as exc:
+                first_failure = first_failure or exc
+                left_out.append("No report for %s: %s." % (label, plain_reason(exc, month)))
+                continue
+            decks.append((label, run.deck))
+            keys.append(run_key)
+        if not decks:
+            raise first_failure
+        send(report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out))
+        await mark_keys_delivered(db, tenant_id, keys)
+    detail = "The %s report went out. %s" % (month_name(month), " ".join(left_out)) if left_out else ""
+    return Outcome(tenant_id, month, "sent", detail)

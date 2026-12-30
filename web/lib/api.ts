@@ -57,6 +57,7 @@ export type SyncRun = {
   rows_written: number;
   api_calls: number;
   throttle_waits: number;
+  error_code?: string | null;
   error_detail: string | null;
 };
 
@@ -79,11 +80,13 @@ export type SigningRow = {
 export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean };
 
 /** What an admin sees of the account's access (app/api/access.py). */
-export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[] };
+export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[] };
+export type Store = { id: string; shop: string; name: string | null };
 
 /** The account's monthly report email (app/api/reports.py). */
 export type MailSchedule = { email: string; day_of_month: number; enabled: boolean };
-export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null };
+/** `stores`: how many the email covers. `problem`: what stopped the last send, or what it left out. */
+export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; problem?: string | null };
 
 export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number };
 
@@ -180,7 +183,7 @@ export const api = {
       `/api/kpis?${month ? `month=${month}` : `days=${days}`}${connectionId ? `&connection_id=${connectionId}` : ""}`,
     ),
   connections: () => request<{ connections: Connection[] }>("/api/connections"),
-  runs: () => request<{ runs: SyncRun[] }>("/api/runs"),
+  runs: (connectionId?: string) => request<{ runs: SyncRun[] }>(`/api/runs${connectionId ? `?connection_id=${connectionId}` : ""}`),
   signing: () => request<{ requests: SigningRow[] }>("/api/esign/requests"),
   createSigning: (body: NewSigning) => request<SigningRow>("/api/esign/requests", { method: "POST", body: JSON.stringify(body) }),
   certificate: (id: string) => request<string>(`/api/esign/requests/${id}/certificate?format=text`, undefined, (res) => res.text()),
@@ -194,10 +197,12 @@ export const api = {
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
   connectStore: (shop: string, access_token: string, name: string) =>
     request<{ shop: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, access_token, ...(name ? { name } : {}) }) }),
+  replaceStoreToken: (id: string, access_token: string) => request<{ id: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify({ access_token }) }),
+  disconnectStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
   syncNow: (connectionId: string, days: number) =>
-    request<{ accepted: boolean }>("/api/sync", {
+    request<{ accepted: boolean; queued_at: string }>("/api/sync", {
       method: "POST",
       body: JSON.stringify({ connection_id: connectionId, days }),
     }),

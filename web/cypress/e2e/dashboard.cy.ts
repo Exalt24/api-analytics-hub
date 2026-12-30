@@ -72,12 +72,12 @@ describe("the dashboard against the real API", () => {
     cy.contains("button", "Sync").should("not.exist");
   });
 
-  it("queues a sync for an admin and says queued, not done", () => {
+  it("starts a sync for an admin and follows it to its end", () => {
     signIn("ADMIN_KEY");
     cy.contains("label", "Connection").find("option").should("have.length", 2);
     cy.contains("button", "Sync now").click();
     cy.wait("@sync").its("response.statusCode").should("eq", 202);
-    cy.get('[role="status"]').should("have.text", "Sync queued. Reload the figures in a minute to see the new numbers.");
+    cy.get('[role="status"]', { timeout: 60_000 }).invoke("text").should("match", /^(Updated just now\.|The sync of .+ failed\.)/);
   });
 
   it("takes every figure off the screen on sign out", () => {

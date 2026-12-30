@@ -43,10 +43,10 @@ The narrative is written by a model only when `GROQ_API_KEY` or `LLM_API_KEY` is
 
 ## Days: with orders, with no orders, with no data
 
-The Shopify connector writes a row only for a day that had orders. So a day without rows is one of two different things, and the report keeps them apart. The deck says it in plain words, the code calls them data, quiet and missing:
+The Shopify connector writes every day of its window, with zeros for a day that had no orders; other connectors, and figures synced before that, have a row only for a day with orders. So a day without rows is one of two different things, and the report keeps them apart. The deck says it in plain words, the code calls them data, quiet and missing:
 
-* **Days with orders** (data): the day has at least one snapshot row.
-* **Days with no orders** (quiet): no row, and a sync run that succeeded (or finished `partial`) has a window covering the day. The sync looked and found no orders. It adds zero.
+* **Days with orders** (data): the day has at least one snapshot row, and its stored order count is not zero.
+* **Days with no orders** (quiet): a stored order count of zero, or no row and a sync run that succeeded (or finished `partial`) with a window covering the day. The sync looked and found no orders. It adds zero.
 * **Days with no data** (missing): no row and no such run covers the day. Nobody looked. A failed run is not coverage.
 
 The three add up to the days in the month (or the days counted so far, for a month that is not over). Sync windows are half open, so a run ending on the 10th does not cover the 10th. Totals add the days that have orders. The days with orders plus the days with no orders are the **reported days**.
@@ -132,6 +132,8 @@ A month with no website rows and no covering run has no figures, shown as "n/a" 
 ## Monthly email from the hub
 
 The Reports page saves one address and one day of the month (1 to 28) for an account (`POST /api/reports/schedule`, an operator or admin key; table `report_schedule`, `migrations/036_report_schedule.sql`). `python scripts/send_monthly_reports.py`, run once a day (`deploy/hub-monthly-reports.timer`), builds last month's deck for each account whose day has come, mails it and marks it delivered. It shares the run and the idempotency key rules above, so a month is sent once, a failed send is tried again the next day and two processes at the same moment send one message. The mail server comes from the environment: `SMTP_HOST`, `SMTP_FROM`, and if needed `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY` (`starttls` by default, `ssl`, or `none` for a server on the same machine only). Set the same names on the API so the page can say whether mail is set up. Delivery is at least once, as above. Tested against Postgres with a stand-in sender.
+
+An account with more than one store gets one deck for each in the same message, so sales are never added together across stores or currencies; a store whose deck cannot be built is named in the message. What stopped the last send, or left a store out, is kept in plain words and shown on the Reports page (`migrations/039_report_schedule_problem.sql`, safe to run twice; without it the mail still goes and the page says nothing about a failure).
 
 ## The KPI table
 
