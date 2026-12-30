@@ -31,7 +31,7 @@ def _hashed(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def purchase_event(order: dict) -> dict:
+def purchase_event(order: dict, fbc: str | None = None) -> dict:
     """The CAPI event for an order as Shopify's webhook carries it."""
     order_id = order.get("id")
     if not order_id:
@@ -50,6 +50,8 @@ def purchase_event(order: dict) -> dict:
         user["client_user_agent"] = str(client["user_agent"])
     if client.get("browser_ip"):
         user["client_ip_address"] = str(client["browser_ip"])
+    if fbc:
+        user["fbc"] = fbc                            # the ad click the visitor arrived through, which Meta matches unhashed
     if not user:
         raise ConversionSkipped("the order carries nothing Meta can match a person by")
     try:
@@ -77,14 +79,14 @@ def configured() -> bool:
     return bool(os.environ.get("META_CAPI_TOKEN") and os.environ.get("META_DATASET_ID"))
 
 
-async def send_purchase(order: dict, client: httpx.AsyncClient | None = None) -> str:
+async def send_purchase(order: dict, client: httpx.AsyncClient | None = None, fbc: str | None = None) -> str:
     """Send one sale. Returns what happened in words; raises ConversionSkipped or ConversionFailed."""
     if not configured():
         raise ConversionSkipped("no Meta dataset is set up here")
     code = os.environ.get("META_TEST_EVENT_CODE", "")
     if not code and os.environ.get("META_CAPI_LIVE") != "1":
         raise ConversionSkipped("neither a test code nor live sending is switched on")
-    body: dict = {"data": [purchase_event(order)]}
+    body: dict = {"data": [purchase_event(order, fbc)]}
     if code:
         body["test_event_code"] = code
     own = client is None

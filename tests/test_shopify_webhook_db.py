@@ -9,7 +9,7 @@ import json
 import os
 import sys
 import uuid
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -38,6 +38,7 @@ pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable
 from app.connectors.base import ConnectorError  # noqa: E402
 from app.conversions import meta  # noqa: E402
 from app.db import Database  # noqa: E402
+from app.events import analysis  # noqa: E402
 from app.sync.clock import PAUSE_AFTER, run_due  # noqa: E402
 
 SECRET = "shpss_test_secret"
@@ -51,7 +52,7 @@ def world():
     tenant, connection = str(uuid.uuid4()), None
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "038_shopify_deliveries.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "032_tracked_events.sql", "038_shopify_deliveries.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'hooked', 'hooked')", (tenant,))
@@ -137,13 +138,56 @@ def test_a_paid_order_says_what_happened_to_the_sale(client, woken, monkeypatch)
     deliver(client, ORDER, topic="orders/paid", delivery="d-paid-off")
     assert rows("select conversion, conversion_note from shopify_delivery where webhook_id = 'd-paid-off'") == [("skipped", "no Meta dataset is set up here")]
 
-    async def accepted(order, client=None):
+    async def accepted(order, client=None, fbc=None):
         assert order["id"] == ORDER["id"]
         return "Meta accepted it in test mode"
 
     monkeypatch.setattr(meta, "send_purchase", accepted)
     deliver(client, ORDER, topic="orders/paid", delivery="d-paid-on")
     assert rows("select conversion, conversion_note from shopify_delivery where webhook_id = 'd-paid-on'") == [("sent", "Meta accepted it in test mode")]
+
+
+def _click(world, visitor, fbclid, at="2026-12-30T20:00:00+08:00"):
+    rows("insert into tracked_event (tenant_id, event_id, name, anonymous_id, occurred_at, channel, click_id_kind, click_id) "
+         "values (%s, %s, 'page_view', %s, %s, 'paid_social', 'fbclid', %s) returning 1", world["tenant"], uuid.uuid4().hex, visitor, at, fbclid)
+
+
+def _paid_order(order_id, visitor, consent="granted"):
+    return {**ORDER, "id": order_id, "note_attributes": [{"name": "_hub_id", "value": visitor}, {"name": "_hub_consent", "value": consent}]}
+
+
+def test_a_paid_order_is_credited_to_the_ad_click_its_visitor_arrived_through(client, world, woken, monkeypatch):
+    seen = []
+
+    async def accepted(order, client=None, fbc=None):
+        seen.append(fbc)
+        return "Meta accepted it in test mode"
+
+    monkeypatch.setattr(meta, "send_purchase", accepted)
+    _click(world, "abuyer0001", "click-early", at="2026-12-29T09:00:00+08:00")
+    _click(world, "abuyer0001", "click-last")
+    _click(world, "abuyer0001", "click-after-the-sale", at="2026-12-30T23:00:00+08:00")
+    for delivery in ("d-attr-1", "d-attr-2"):                       # Shopify can send the same order twice under two ids
+        assert deliver(client, _paid_order(7000001, "abuyer0001"), topic="orders/paid", delivery=delivery).status_code == 200
+    assert rows("select anonymous_id, value_minor, currency from tracked_event where name = 'purchase' and event_id = 'purchase-00007000001'") == [("abuyer0001", 54000, "PHP")]
+    last = int(datetime.fromisoformat("2026-12-30T20:00:00+08:00").timestamp() * 1000)
+    assert seen == [f"fb.1.{last}.click-last"] * 2
+    found = analysis.rows_from_records([dict(zip(("event_id", "name", "anonymous_id", "user_id", "occurred_at", "channel", "source", "medium", "campaign", "click_id", "value_minor", "currency"), r))
+                                        for r in rows("select event_id, name, anonymous_id, user_id, occurred_at, channel, source, medium, campaign, click_id, value_minor, currency "
+                                                      "from tracked_event where anonymous_id = 'abuyer0001' order by occurred_at")])
+    assert analysis.attribute(found, "last_touch") == [{"channel": "paid_social", "currency": "PHP", "credit_minor": 54000, "conversions": 1}]
+
+
+def test_a_visitor_who_said_no_is_not_reported_and_a_bad_id_is_not_trusted(client, world, woken, monkeypatch):
+    async def must_not_send(order, client=None, fbc=None):
+        raise AssertionError("sent for a visitor who said no")
+
+    monkeypatch.setattr(meta, "send_purchase", must_not_send)
+    deliver(client, _paid_order(7000002, "", consent="denied"), topic="orders/paid", delivery="d-said-no")
+    assert rows("select conversion, conversion_note from shopify_delivery where webhook_id = 'd-said-no'") == [("skipped", "the visitor said no to tracking")]
+    assert rows("select anonymous_id from tracked_event where event_id = 'purchase-00007000002'") == [("order-00007000002",)]
+    deliver(client, _paid_order(7000003, "x' or 1=1 --", consent="denied"), topic="orders/paid", delivery="d-bad-id")
+    assert rows("select anonymous_id from tracked_event where event_id = 'purchase-00007000003'") == [("order-00007000003",)]
 
 
 class _Connector:

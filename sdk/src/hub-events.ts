@@ -328,7 +328,8 @@ export function createClient(options: Options) {
     saveQueue();
   }
 
-  return { track, page: () => track("page_view"), identify, setConsent, flush, flushOnHide, queueSize: () => queue.length, heldSize: () => held.length, droppedCount: () => dropped };
+  const id = (): string | null => (consent === "granted" ? anonymousId() : null);
+  return { id, track, page: () => track("page_view"), identify, setConsent, flush, flushOnHide, queueSize: () => queue.length, heldSize: () => held.length, droppedCount: () => dropped };
 }
 
 export type Client = ReturnType<typeof createClient>;

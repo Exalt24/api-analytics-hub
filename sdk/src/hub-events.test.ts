@@ -354,3 +354,17 @@ test("the browser file is small and has no module imports left", () => {
   assert.ok(Buffer.byteLength(js) < 16000, "unminified file is " + Buffer.byteLength(js) + " bytes");
   assert.equal(/^import /m.test(js), false);
 });
+
+test("the id is handed out only after consent, and is the one the events carry", async () => {
+  const r = rig({ consent: "pending" });
+  assert.equal(r.client.id(), null);
+  assert.equal(r.local.writes, 0, "asking before consent stores nothing");
+  r.client.setConsent("granted");
+  const id = r.client.id();
+  r.client.track("page_view");
+  await r.client.flush();
+  assert.ok(id);
+  assert.equal(body(r.calls[0]).batch.at(-1).anonymous_id, id);
+  r.client.setConsent("denied");
+  assert.equal(r.client.id(), null);
+});

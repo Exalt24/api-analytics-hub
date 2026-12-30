@@ -328,7 +328,8 @@ export function createClient(options         ) {
     saveQueue();
   }
 
-  return { track, page: () => track("page_view"), identify, setConsent, flush, flushOnHide, queueSize: () => queue.length, heldSize: () => held.length, droppedCount: () => dropped };
+  const id = ()                => (consent === "granted" ? anonymousId() : null);
+  return { id, track, page: () => track("page_view"), identify, setConsent, flush, flushOnHide, queueSize: () => queue.length, heldSize: () => held.length, droppedCount: () => dropped };
 }
 
                                                      
