@@ -16,6 +16,7 @@ const kpis = {
   today: day(3),
   earlier_points: [] as ReturnType<typeof point>[],
   history_from: null as string | null,
+  catalog: {},
 };
 const connections = { connections: [{ id: "11111111-1111-1111-1111-111111111111", platform: "shopify", external_account: "one.invalid", display_name: "Store one", status: "active", token_expires_at: null }] };
 
