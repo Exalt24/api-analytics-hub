@@ -5,6 +5,7 @@ import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Social } from "@/lib/api";
 import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
@@ -135,7 +136,7 @@ export function PublishPanel() {
                   setUnfinished(when.validity.badInput);
                   if (when.validity.badInput) {
                     e.preventDefault();
-                    when.focus();
+                    focusOn(when);
                     return;
                   }
                   void change(e, "Queueing the post", async (form) => {

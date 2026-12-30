@@ -62,6 +62,7 @@ const BACKEND: Record<string, string> = {
   replaceCredentials: "the screen shows no credential to be out of date, and the backend refuses a connection that is gone or another account",
   addClient: NEW,
   syncNow: "works from what is stored, not from what was shown",
+  resumeSync: "switches the schedule on, and the backend refuses a connection that is no longer active",
 };
 
 describe("a press made on a page that may be out of date", () => {
