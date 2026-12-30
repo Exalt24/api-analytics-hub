@@ -153,9 +153,9 @@ def test_the_sender_retries_a_5xx_with_the_same_delivery_id():
 def test_a_database_failure_is_a_500_and_leaves_no_half_written_event(conn, hook):
     tpl, _ = hook
     with conn.cursor() as cur:
-        cur.execute("alter table logi.shipments add constraint no_cancelled check (status <> 'cancelled')")
+        cur.execute("alter table logi.shipments add constraint no_returns check (status <> 'returned')")
     conn.commit()
-    assert tpl.deliver("d-1", shipment_event(status="cancelled")) == 500
+    assert tpl.deliver("d-1", shipment_event(status="returned")) == 500
     assert count(conn, "select count(*) from logi.raw_3pl_events") == 0  # the raw row rolled back with the projection
 
 
@@ -378,3 +378,27 @@ def test_specs_cover_every_column_the_sinks_load():
     for spec in SPECS.values():
         names = [c for c, _ in spec.columns]
         assert spec.key in names and spec.ts_field in names and set(spec.cluster) <= set(names)
+
+
+def test_the_carriers_own_words_are_translated_and_a_backwards_step_is_refused_but_kept(conn, hook):
+    tpl, _ = hook
+    assert tpl.deliver("d-1", shipment_event(status="DELIVERED", at="2026-12-19T10:00:00+00:00")) == 200
+    assert count(conn, "select status from logi.shipments where shipment_id = 'shp-1'") == "delivered"
+    assert tpl.deliver("d-2", shipment_event(status="PICKED_UP", at="2026-12-19T12:00:00+00:00")) == 200
+    assert "delivered -> in_transit" in json.loads(tpl.last_body)["refused"]
+    assert count(conn, "select status from logi.shipments where shipment_id = 'shp-1'") == "delivered"
+    assert count(conn, "select count(*) from logi.raw_3pl_events") == 2
+    assert tpl.deliver("d-3", shipment_event(status="LOST_IN_SPACE")) == 400
+
+
+def test_a_pick_never_takes_stock_below_zero(conn, hook):
+    tpl, _ = hook
+
+    def move(movement, qty, reason):
+        return {"event_type": "inventory.adjusted", "tenant_id": "acme",
+                "data": {"movement_id": movement, "sku": "SKU-9", "warehouse": "WH-CEB", "qty": qty, "reason": reason, "occurred_at": "2026-12-19T10:00:00+00:00"}}
+
+    assert tpl.deliver("d-1", move("m-1", 5, "receipt")) == 200
+    assert tpl.deliver("d-2", move("m-2", -6, "pick")) == 200 and "pick 6 with 5 on hand" in json.loads(tpl.last_body)["refused"]
+    assert tpl.deliver("d-3", move("m-3", -5, "pick")) == 200 and json.loads(tpl.last_body) == {"status": "stored"}
+    assert count(conn, "select sum(qty) from logi.inventory_movements where sku = 'SKU-9'") == 0

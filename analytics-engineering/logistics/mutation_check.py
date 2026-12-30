@@ -14,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 MUTATIONS = [
     ("webhook_receiver.py", "not hmac.compare_digest(sig, sign(secret, ts, body))", "False", "signature check removed"),
     ("webhook_receiver.py", "abs(time.time() - int(ts)) > MAX_SKEW_SECONDS", "False", "stale timestamp check removed"),
-    ("webhook_receiver.py", "\n               where logi.shipments.updated_at < excluded.updated_at", "", "shipment status may move backwards"),
+    ("webhook_receiver.py", "            shipment.apply(delivery_id, status, at)\n", "            shipment.status, shipment.updated_at = status, at\n", "shipment status may move backwards"),
+    ("webhook_receiver.py", "if d.get(\"reason\") == \"pick\" and int(d[\"qty\"]) < 0:", "if False:", "the receiver lets a pick take stock below zero"),
     ("webhook_receiver.py", "on conflict (delivery_id) do nothing", "on conflict (delivery_id) do update set tenant_id = excluded.tenant_id", "redelivery overwrites instead of being detected"),
     ("webhook_receiver.py", "                        conn.rollback()\n                        return self._reply(200, {\"status\": \"duplicate\"})", "                        pass", "duplicate is projected a second time"),
     ("pg_to_bq.py", "            sink.merge(spec, rows)  # may raise: the watermark below has not moved yet", "            pass", "rows never reach the sink"),
