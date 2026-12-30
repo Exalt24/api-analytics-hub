@@ -1,8 +1,8 @@
 """The outbound dispatcher: one queue, several providers, a rate limit per provider, and a failure policy that never texts a person twice.
 
 Pure logic with an injected clock and random source, so every rule is tested without sleeping. A provider is anything with `send(message)`;
-`SmppProvider` wraps the SMPP client. The queue here is in memory: the production shape (a Postgres outbox read with `FOR UPDATE SKIP LOCKED`, one
-row per message key) is described in docs/sms-platform.md and was not built.
+`SmppProvider` wraps the SMPP client. The queue here is in memory: `service.py` keeps the durable outbox in Postgres (read with `FOR UPDATE SKIP LOCKED`, one
+row per message key) and hands what it claimed to this queue.
 
 Rules, each tested:
 
@@ -127,6 +127,19 @@ class Dispatcher:
 
     def queued(self) -> int:
         return sum(1 for m in self.messages.values() if m.state == "queued")
+
+    def clear(self) -> None:
+        """Forget every message. The rate limits, pauses and breakers of the providers stay as they are."""
+        self._heap.clear()
+        self.messages.clear()
+        self._by_provider_id.clear()
+        self.dead_letters.clear()
+
+    def adopt(self, message: Message) -> None:
+        """Take a message a provider already accepted, so that its delivery receipts can be matched to it."""
+        self.messages[message.key] = message
+        for pid in message.part_ids:
+            self._by_provider_id[(message.provider, _norm(pid))] = message.key
 
     # -- the pass
     def run_once(self) -> int:

@@ -99,7 +99,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[HaloPSA, Hudu and Yeastar help desk clients](docs/features.md#msp-help-desk-clients-halopsa-hudu-and-yeastar-with-an-openclaw-turn).** Each client is written from the vendor's documentation and tested against a stand-in server; one [OpenClaw](openclaw/README.md) agent turn ran locally over them with a custom skill; 56 tests, 29 of 29 breakages caught.
 - **[File server (NAS) lab](docs/features.md#file-server-nas-lab-shares-by-group-snapshots-and-a-proven-restore).** A Samba file server with snapshots, an off site copy and a restore check; 20 SMB tests, 21 breakages caught.
 - **[Disaster recovery lab](docs/features.md#disaster-recovery-lab-protection-groups-in-bulk-and-an-iscsi-failover-drill).** A PowerShell script that builds, assesses and failover tests protection groups in bulk from a CSV through a replication manager REST API, then writes an as-built document with a runbook per group (a Zerto stand-in written from the public module's calls), and an Ansible set iSCSI target drill; 20 tests, 30 breakages caught, 6 more on the drill.
-- **[SMS platform pieces](docs/features.md#sms-platform-pieces-segments-smpp-a2p-10dlc-and-a-rate-limited-dispatcher).** A segment counter, an SMPP 3.4 client, an A2P 10DLC compliance gate and a rate limited dispatcher with failover, tested against a stand-in SMSC (241 tests, 85 breakages caught).
+- **[SMS platform](docs/features.md#sms-platform-pieces-segments-smpp-a2p-10dlc-and-a-rate-limited-dispatcher).** A Texting page over a Postgres outbox and an SMPP 3.4 client: A2P 10DLC consent and quiet hours checked before a text is queued, delivery receipts, STOP obeyed and a prepaid wallet charged per segment, tested against a stand-in SMSC.
 
 - **[KYC vendor connector](docs/features.md#kyc-vendor-connector-signed-requests-applicants-and-a-webhook-receiver-sumsub).** A Sumsub client and webhook receiver written from the vendor's saved documentation: signed requests, applicants by your own id, a digest checked over the raw bytes and each delivery applied once; 109 tests, 25 of 25 breakages caught, run only against a stand-in server.
 - **[Office document samples](office/README.md).** Scripts that build a Word handbook (styles, contents page, tracked changes) and template, fillable, merged, split and signed PDFs, and a pricing workbook with XLOOKUP and a PivotTable. [One drafting example with Claude](office/drafting-example.md): the brief I gave and what I corrected.
@@ -122,7 +122,7 @@ for account in await connector.reconcile(window_start=date(2026, 11, 1), window_
 
 The same connector writes invoices per day, the amount invoiced and the amount still due, for approved and paid sales invoices.
 
-Limits: it reads Xero's reconciled flag, not the bank statement, so it cannot find a line the bank has and Xero does not, or compare closing balances. Transfers between accounts are not read. Getting and refreshing the access token is not built, and the connector is not yet registered with the sync runner or the dashboard.
+Limits: it reads Xero's reconciled flag, not the bank statement, so it cannot find a line the bank has and Xero does not, or compare closing balances. Transfers between accounts are not read. The access token is pasted in when the account is connected on the Access page; getting and refreshing it through Xero's sign-in is not part of it.
 
 ```bash
 python -m pytest tests/test_xero_connector.py -q   # 76 tests, 40 of them seeded random organisations

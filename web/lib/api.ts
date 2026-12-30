@@ -24,6 +24,18 @@ export type KpiPoint = {
   currency: string | null;
 };
 
+/** Texting as the server holds it (app/api/sms.py). */
+export type Texting = {
+  can_send: boolean;
+  brands: { brand_id: string; type: string; status: string }[];
+  campaigns: { campaign_id: string; brand_id: string; use_case: string; marketing: boolean; status: string }[];
+  numbers: { number: string; campaign_id: string }[];
+  opt_ins: number;
+  opt_outs: number;
+  messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string }[];
+  inbound: { from_number: string; to_number: string; body: string; received_at: string }[];
+};
+
 export type MetricInfo = { label: string; unit: "minor_currency" | "count" | "ratio" | "seconds" | "milli_count"; kind: "gauge" | "delta" };
 
 export type KpiResponse = {
@@ -204,6 +216,17 @@ export const api = {
   access: () => request<Access>("/api/access"),
   createKey: (label: string, role: string) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role }) }),
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
+  texting: () => request<Texting>("/api/sms"),
+  countSegments: (text: string) => request<{ segments: number; encoding: string }>("/api/sms/segments", { method: "POST", body: JSON.stringify({ text }) }),
+  sendText: (body: { from_number: string; to_number: string; text: string; key: string }) =>
+    request<{ state: string; segments: number }>("/api/sms/messages", { method: "POST", body: JSON.stringify(body) }),
+  recordOptIn: (body: { campaign_id: string; recipient: string; time_zone?: string }) => request<{ recipient: string }>("/api/sms/opt-ins", { method: "POST", body: JSON.stringify(body) }),
+  addBrand: (body: { brand_id: string; type: string; tax_id?: string }) => request<{ brand_id: string }>("/api/sms/brands", { method: "POST", body: JSON.stringify(body) }),
+  addCampaign: (body: { campaign_id: string; brand_id: string; use_case: string; marketing: boolean; opt_out_reply: string; help_reply: string }) =>
+    request<{ campaign_id: string }>("/api/sms/campaigns", { method: "POST", body: JSON.stringify(body) }),
+  linkNumber: (body: { campaign_id: string; number: string }) => request<{ number: string }>("/api/sms/numbers", { method: "POST", body: JSON.stringify(body) }),
+  ruleRegistration: (what: "brands" | "campaigns", id: string, status: string, agency_key: string) =>
+    request<{ status: string }>(`/api/sms/${what}/${encodeURIComponent(id)}/status`, { method: "POST", body: JSON.stringify({ status, agency_key }) }),
   platforms: () => request<{ platforms: Platform[] }>("/api/platforms"),
   connectPlatform: (platform: string, credentials: Record<string, string>, name: string) =>
     request<{ account: string }>(`/api/platforms/${platform}/connections`, { method: "POST", body: JSON.stringify({ credentials, ...(name ? { name } : {}) }) }),

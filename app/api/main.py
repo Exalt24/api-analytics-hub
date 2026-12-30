@@ -41,7 +41,9 @@ from app.api.stripe_webhook import build_stripe_webhook_runtime, close_stripe_we
 from app.api.reports import router as reports_router
 from app.api.platforms import router as platforms_router
 from app.api.shopify_webhook import router as shopify_webhook_router
+from app.api.sms import router as sms_router
 from app.connectors.base import Connector
+from app.smsgate import service as sms_service
 from app.connectors.registry import registry
 from app.connectors.stored import Unreadable, keep_rotated, stored_connector
 from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
@@ -110,15 +112,17 @@ class SyncRequest(BaseModel):
 
 #: Seconds between two looks at what is due while the server is awake.
 CLOCK_SECONDS = 60
+#: A text and the answer to a STOP should not wait a minute.
+TEXT_SECONDS = 5
 
 
-async def _clock_loop(run) -> None:
+async def _clock_loop(run, seconds: float) -> None:
     while True:
         try:
             await run()
         except Exception:  # noqa: BLE001  the database blinked; the next look tries again
             log.exception("sync clock failed", extra={"event": "sync_clock_failed"})
-        await asyncio.sleep(CLOCK_SECONDS)
+        await asyncio.sleep(seconds)
 
 
 @asynccontextmanager
@@ -137,15 +141,34 @@ async def lifespan(app: FastAPI):
     app.state.portal = await build_portal_runtime(db)
     app.state.stripe_webhooks = await build_stripe_webhook_runtime(db)
     # One clock for the webhook, the timer route and the loop, so there is one path to a scheduled sync.
-    app.state.run_due = lambda: run_due(worker_db, _connector)
-    loop_task = asyncio.create_task(_clock_loop(app.state.run_due)) if os.environ.get("SYNC_CLOCK") == "1" else None
+    # texting is on when the server names an SMSC link; the same clock that syncs also sends the outbox
+    links = sms_service.providers_from_env()
+    app.state.sms = sms_service.Gateway(worker_db, links, accounts=db) if links else None
+
+    async def turn():
+        outcomes = await run_due(worker_db, _connector)
+        if app.state.sms is not None:
+            try:
+                await app.state.sms.run()
+            except Exception:  # noqa: BLE001  a texting fault must not stop the syncs
+                log.exception("sms pass failed", extra={"event": "sms_pass_failed"})
+        return outcomes
+
+    app.state.run_due = turn
+    loops = []
+    if os.environ.get("SYNC_CLOCK") == "1":
+        loops.append(asyncio.create_task(_clock_loop(app.state.run_due, CLOCK_SECONDS)))
+        if app.state.sms is not None:
+            loops.append(asyncio.create_task(_clock_loop(app.state.sms.run, TEXT_SECONDS)))
     try:
         yield
     finally:
-        if loop_task is not None:
-            loop_task.cancel()
+        for task in loops:
+            task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await loop_task
+                await task
+        if app.state.sms is not None:
+            await app.state.sms.close()
         await close_stripe_webhook_runtime(app.state.stripe_webhooks)
         await close_portal_runtime(app.state.portal)
         await close_jobs_runtime(app.state.jobs)
@@ -164,6 +187,7 @@ app.include_router(portal_router)
 app.include_router(stripe_webhook_router)
 app.include_router(shopify_webhook_router)
 app.include_router(platforms_router)
+app.include_router(sms_router)
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.

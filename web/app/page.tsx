@@ -257,6 +257,9 @@ export default function Page() {
           <Link href="/signing" className="linkish">
             Signing
           </Link>
+          <Link href="/texting" className="linkish">
+            Texting
+          </Link>
           <AccessLink />
           <label className="field">
             <span>Connection</span>

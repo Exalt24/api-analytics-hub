@@ -72,6 +72,10 @@ _EVENTS: dict[Role, frozenset[str]] = {
 PERMISSIONS = {role: granted | _EVENTS[role] for role, granted in PERMISSIONS.items()}
 
 
+#: Texting (app/api/sms.py): every person reads the outbox; sending is write:sync and registering is write:connections.
+PERMISSIONS = {role: granted | frozenset({"read:sms"}) if role is not Role.COLLECTOR else granted for role, granted in PERMISSIONS.items()}
+
+
 #: The account's own keys (app/api/access.py): only an admin makes and revokes them.
 PERMISSIONS = {role: granted | frozenset({"write:keys"}) if role is Role.ADMIN else granted for role, granted in PERMISSIONS.items()}
 

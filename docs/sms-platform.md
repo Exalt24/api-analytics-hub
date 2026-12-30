@@ -2,13 +2,13 @@
 type: reference
 updated: 2026-12-14
 ---
-*The pieces of a multi-tenant SMS platform that sit between "an API accepted a message" and "a carrier delivered it": a segment counter, an SMPP 3.4 client, an A2P 10DLC compliance gate and a rate limited dispatcher with failover. Standard library only, tested against a stand-in SMSC.*
+*A multi-tenant SMS platform inside the hub: register who sends, record who agreed, queue a text, send it over SMPP, read the receipts and obey STOP. Tested against a stand-in SMSC.*
 
 ## Read this first
 
-None of this has spoken to a real carrier or aggregator. The SMPP client was written from the SMPP 3.4 specification (issue 1.2, smpp.org) and checked against a stand-in SMSC in `tests/smsc_stand_in.py` that speaks the same PDUs. The 10DLC rules were written from Twilio's A2P 10DLC pages and no registration API was ever called. A green run means the code matches that reading of the documents. The first real use is one message to a number you own through a bind you hold, with the receipt read back.
+The SMPP client is written from the SMPP 3.4 specification (issue 1.2, smpp.org) and tested against a stand-in SMSC in `tests/smsc_stand_in.py` that speaks the same PDUs; the 10DLC rules are written from Twilio's A2P 10DLC pages. Connecting a carrier or aggregator is setting `SMPP_HOST`, `SMPP_PORT`, `SMPP_SYSTEM_ID` and `SMPP_PASSWORD` (and `SMPP2_*` for a second link), then sending one message to a number you own and reading the receipt back.
 
-It sits next to `app/sms.py` (the Twilio REST sender) and `app/messaging_inbound.py` (STOP, START and HELP handling, signature checks) and the prepaid wallet in `app/billing/wallet.py`. It is not wired into the dashboard or the wallet end to end: `segments.count` produces the quantity a `debit_usage` call would charge, and nothing calls the two together yet.
+The dashboard's Texting page and `app/api/sms.py` are the way in; `app/smsgate/service.py` keeps the outbox in Postgres and sends it. `app/sms.py` (the Twilio REST sender) and `app/messaging_inbound.py` serve the appointment confirmation flow separately.
 
 ## The four parts
 
@@ -17,6 +17,7 @@ It sits next to `app/sms.py` (the Twilio REST sender) and `app/messaging_inbound
 | `app/smsgate/segments.py` | The GSM 03.38 alphabet with its extension table, and a segmenter. A message of up to 160 GSM characters is one segment, a joined one carries 153 per segment. Anything outside the alphabet goes as UCS-2, 70 characters in one segment and 67 per joined segment, an emoji counting as two. An extension character such as a brace costs two and is never split from its escape. This is the number a tenant is billed for. |
 | `app/smsgate/smpp.py` | An SMPP 3.4 PDU codec and a transceiver client: bind, `submit_sm` with a window of unanswered requests, joined messages through the `sar_*` TLVs, `deliver_sm` receipts parsed into message id and final state, `enquire_link` in both directions, and sequence numbers that wrap before they pass 0x7FFFFFFF. A throttled or queue full answer is its own exception, a timeout after the request was written is `SubmitUnknown` and never retried inside the client, and the password is in no repr or message. |
 | `app/smsgate/tendlc.py` | The A2P 10DLC registry: brand types and their campaign and daily limits, a campaign per use case with required STOP and HELP replies, numbers linked to one campaign, recorded opt-ins, opt-outs kept per tenant and sending number, a `check_send` that says why a send is refused, marketing quiet hours in the recipient's own time zone and a daily cap in segments. |
+| `app/smsgate/service.py` | The product around the four parts: the registry read from Postgres, one outbox row per request key, rows claimed with `FOR UPDATE SKIP LOCKED`, receipts written back, inbound STOP, START and HELP answered, and the tenant's prepaid wallet charged per segment. |
 | `app/smsgate/dispatch.py` | An idempotent queue with least cost routing, a token bucket per provider, failover that does not spend an attempt when a provider throttles, exponential backoff with jitter, a circuit breaker, a dead letter state and receipt handling that marks a joined message delivered only when every segment is. |
 
 ## What happens when something goes wrong
@@ -41,7 +42,7 @@ Ten million messages in a 30 day month is about 3.9 a second on average. Two thi
 - Receipts come back on the bind and are matched to the segment ids the submits returned. A message with a missing receipt after a set time is reported as unknown, never as delivered.
 - The segment count is written on the row, and billing reads that count, so what a tenant pays for is what was sent.
 
-The queue table and the worker claiming rows are described here and not built. The in memory dispatcher, the codec, the gate and the segmenter are built and tested.
+All of this is built: `migrations/050_sms.sql` holds the tables with row level security, and `tests/test_sms_db.py` runs the whole path from the request to the SMSC and back.
 
 ## Tests
 
@@ -51,6 +52,7 @@ The queue table and the worker claiming rows are described here and not built. T
 | `tests/test_smsgate_smpp.py` | Every PDU against hand built bytes, the client against the stand-in (bind, refused bind, throttling, partial acceptance, a silent SMSC, a dropped link, sequence wrap, acknowledgement of `deliver_sm` and `enquire_link`, the window) and a seeded property run |
 | `tests/test_smsgate_tendlc.py` | Brand and campaign limits, opt in and opt out per tenant and number, quiet hours in two zones, the daily cap and a seeded property run |
 | `tests/test_smsgate_dispatch.py` | Routing, failover, backoff, the breaker, receipts, three runs through the real client and the stand-in and a seeded property run |
+| `tests/test_sms_db.py` | The app, Postgres and the stand-in together: registration and consent gates, one send per key, joined parts, a throttled link, STOP before and after queueing, roles, another tenant, and the wallet charge and refund |
 | `tests/mutation_check_smsgate.py` | Breaks one guard at a time and requires the named test to be among the failures. Run it in a copy of the repository, because it edits the source in place |
 
 ```
@@ -63,4 +65,6 @@ python tests/mutation_check_smsgate.py
 - Stand-in only. Real SMSCs differ on which TLVs they accept, which `data_coding` values they map, how they format a receipt and how they throttle, and each aggregator has its own list.
 - No TLS. A real bind usually runs over a VPN or TLS wrapper that the caller supplies.
 - The 10DLC numbers are the vendor's published limits at the time they were read. Trust scores, vetting and carrier fees change and are not modelled. Registering a brand and campaign with The Campaign Registry through a vendor API is not done.
-- Nothing here sends a text on its own. It has no scheduler beyond the dispatcher's `run_once` and no persistence.
+- A text is claimed before it is sent. If the server stops in between, the row is marked `unknown` after ten minutes and never sent again by itself.
+- A brand is marked verified and a campaign approved by whoever holds the server's agency key, after the registry has ruled on them.
+- The wallet charge is per segment at the tenant's own `sms_segment` price; a tenant with no such price is not charged.
