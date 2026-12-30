@@ -127,8 +127,12 @@ def test_nothing_goes_until_the_registration_is_ruled_and_the_person_opted_in(cl
 def test_a_text_is_queued_once_sent_over_smpp_and_marked_delivered(client, world, smsc):
     r = send(client, world, "first")
     assert r.status_code == 202, r.text
-    again = send(client, world, "first", text="Different words under the same key.")
+    again = send(client, world, "first")
     assert again.status_code == 202 and again.json()["already"] is True
+    # the same key with other words, or to another number, is a different text: it is refused and never passed over in silence
+    for other in ({"text": "Different words under the same key."}, {"to": "+15550009999"}):
+        clash = send(client, world, "first", **other)
+        assert clash.status_code == 409 and clash.json()["detail"] == "That send key was used for a different text, so nothing was queued."
     turn(client)
     turn(client)
     assert [(m.source, m.destination) for m in smsc.received] == [(OURS, THEIRS_PERSON)]

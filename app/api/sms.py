@@ -64,7 +64,7 @@ class NewText(Strict):
     from_number: str = Field(pattern=E164)
     to_number: str = Field(pattern=E164)
     text: str = Field(min_length=1, max_length=1600)
-    #: Send the same key again and nothing is queued twice.
+    #: Send the same text under the same key again and nothing is queued twice.
     key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,80}$")
 
 
@@ -206,3 +206,5 @@ async def send(body: NewText, request: Request, background: BackgroundTasks, pri
             return await service.queue(conn, principal.tenant_id, key, body.from_number, body.to_number, body.text, _now())
         except service.Refused as exc:
             raise HTTPException(422, service.REASONS.get(exc.reason, exc.reason)) from None
+        except service.KeyTaken:
+            raise HTTPException(409, "That send key was used for a different text, so nothing was queued.") from None

@@ -283,7 +283,7 @@ export const api = {
   texting: () => request<Texting>("/api/sms"),
   countSegments: (text: string) => request<{ segments: number; encoding: string }>("/api/sms/segments", { method: "POST", body: JSON.stringify({ text }) }),
   sendText: (body: { from_number: string; to_number: string; text: string; key: string }) =>
-    request<{ state: string; segments: number }>("/api/sms/messages", { method: "POST", body: JSON.stringify(body) }),
+    request<{ state: string; segments: number; already?: boolean }>("/api/sms/messages", { method: "POST", body: JSON.stringify(body) }),
   recordOptIn: (body: { campaign_id: string; recipient: string; time_zone?: string }) => request<{ recipient: string }>("/api/sms/opt-ins", { method: "POST", body: JSON.stringify(body) }),
   addBrand: (body: { brand_id: string; type: string; tax_id?: string }) => request<{ brand_id: string }>("/api/sms/brands", { method: "POST", body: JSON.stringify(body) }),
   addCampaign: (body: { campaign_id: string; brand_id: string; use_case: string; marketing: boolean; opt_out_reply: string; help_reply: string }) =>
