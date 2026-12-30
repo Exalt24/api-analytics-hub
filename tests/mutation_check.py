@@ -149,7 +149,7 @@ MUTATIONS = [
     (
         "apimain",
         "sync skips the ownership check (write across the tenant boundary)",
-        "    if not owned:",
+        "    if found is None:",
         "    if False:",
         "one tenant must not start a sync on another tenant's connection",
     ),
