@@ -19,6 +19,8 @@ export type ReportsState = {
   format: Format;
   includeSummary: boolean;
   attachment?: Attachment;
+  /** A mark of the key the document was uploaded under. The key itself is not kept. */
+  attachmentOf?: string;
   exportStatus: ExportStatus;
   /** The last export that was saved; cleared when a new export starts. */
   lastExport?: SavedExport;
@@ -41,7 +43,18 @@ export type ReportsAction =
   | { type: "restore"; saved: Kept };
 
 /** What the form keeps across a reload or a trip to another page. */
-export type Kept = Pick<ReportsState, "month" | "format" | "includeSummary" | "attachment">;
+export type Kept = Pick<ReportsState, "month" | "format" | "includeSummary" | "attachment" | "attachmentOf">;
+
+/** A short mark that tells one key from another without keeping it: a sign out is meant to leave no key behind. */
+export function keyMark(key: string | null): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (const c of key ?? "") {
+    a = Math.imul(a ^ c.charCodeAt(0), 0x01000193) >>> 0;
+    b = Math.imul(b ^ c.charCodeAt(0), 0x85ebca6b) >>> 0;
+  }
+  return key ? `${a.toString(36)}.${b.toString(36)}` : "";
+}
 
 export function isKept(value: unknown): value is Kept {
   const v = value as Kept;
@@ -80,9 +93,11 @@ function withoutRefusal(state: ReportsState): ReportsState {
 export function reportsReducer(state: ReportsState, action: ReportsAction): ReportsState {
   switch (action.type) {
     case "tenantKey": {
-      // A document belongs to the account of the key that uploaded it, so another key, or a sign out, lets it go.
-      if (state.tenantKey === null || action.key === state.tenantKey) return { ...state, tenantKey: action.key };
-      const { attachment: _old, lastExport: _l, error: _e, stopped: _s, ...rest } = state;
+      // A document belongs to the account of the key that uploaded it, so another key, or a sign out, lets it go, whichever page that happened on.
+      const { attachment, attachmentOf, ...others } = state;
+      const kept = attachment && attachmentOf === keyMark(action.key) ? { ...others, attachment, attachmentOf } : others;
+      if (state.tenantKey === null || action.key === state.tenantKey) return { ...kept, tenantKey: action.key };
+      const { lastExport: _l, error: _e, stopped: _s, ...rest } = kept;
       return { ...rest, tenantKey: action.key, exportStatus: "idle" };
     }
     case "restore":
@@ -95,8 +110,8 @@ export function reportsReducer(state: ReportsState, action: ReportsAction): Repo
     case "includeSummary":
       return { ...state, includeSummary: action.value };
     case "attachment": {
-      const { attachment: _old, ...rest } = state;
-      return action.attachment ? { ...rest, attachment: action.attachment } : rest;
+      const { attachment: _old, attachmentOf: _of, ...rest } = state;
+      return action.attachment ? { ...rest, attachment: action.attachment, attachmentOf: keyMark(state.tenantKey) } : rest;
     }
     case "error": {
       const { error: _old, ...rest } = state;

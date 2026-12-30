@@ -482,3 +482,15 @@ describe("what a client runs into", () => {
     expect(await post(`/sign/${ID}`)).toBe(`/?error=1&next=%2Fsign%2F${ID}`);
   });
 });
+
+describe("a signature pressed with a key that no longer works", () => {
+  it.each([
+    ["3", "Your signature was not recorded."],
+    ["4", "Your answer was not recorded."],
+  ])("is told both that it did not count and why", async (code, lost) => {
+    seen.access.mockResolvedValue({ ok: false, status: 401, message: "revoked" });
+    const html = await home(code);
+    expect(html).toContain(`${lost} That key does not open this portal. Paste the whole key your agency sent.`);
+    expect(html).toContain('aria-invalid="true"');
+  });
+});

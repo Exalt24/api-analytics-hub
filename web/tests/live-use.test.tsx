@@ -12,7 +12,7 @@ import { AccessPanel } from "@/components/AccessPanel";
 import { MonthlyEmail } from "@/components/MonthlyEmail";
 import { SigningPanel } from "@/components/SigningPanel";
 import { signInNext, signingDates } from "@/lib/esign";
-import type { KpiPoint } from "@/lib/api";
+import { ApiError, type KpiPoint } from "@/lib/api";
 import { byDay, changeText, compareMonth, monthDays } from "@/lib/kpis";
 import { buildCsv } from "@/lib/report/csv";
 import { compareMonths, unfinishedMonth, type DailyRow } from "@/lib/report/data";
@@ -315,13 +315,28 @@ describe("the monthly email", () => {
   });
 
   it("is saved with its address and day", async () => {
-    server.saveMailSchedule.mockImplementation(async (body) => body);
+    // the backend answers with the setting it stored, without what the page had shown
+    server.saveMailSchedule.mockImplementation(async ({ email, day_of_month, enabled }) => ({ email, day_of_month, enabled }));
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
     await put('input[name="email"]', "owner@example.com");
     await put('select[name="day"]', "5");
     await press("Save email");
-    expect(server.saveMailSchedule).toHaveBeenCalledWith({ email: "owner@example.com", day_of_month: 5, enabled: true });
+    expect(server.saveMailSchedule).toHaveBeenCalledWith({ email: "owner@example.com", day_of_month: 5, enabled: true, seen: null });
     expect(host.textContent).toContain("Saved. Each month's report goes to owner@example.com.");
+    // the next save is made against what was just saved
+    await put('select[name="day"]', "9");
+    await press("Save email");
+    expect(server.saveMailSchedule).toHaveBeenLastCalledWith({ email: "owner@example.com", day_of_month: 9, enabled: true, seen: { email: "owner@example.com", day_of_month: 5, enabled: true } });
+  });
+
+  it("refused because another page saved first, reads what is stored now", async () => {
+    server.saveMailSchedule.mockRejectedValue(new ApiError(409, "The monthly email was changed since this page was read, so nothing was saved. It is shown as it is now."));
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    server.mailSchedule.mockResolvedValue({ available: true, mail_set: true, schedule: { email: "other@example.com", day_of_month: 3, enabled: true }, last_sent: null });
+    await put('input[name="email"]', "owner@example.com");
+    await press("Save email");
+    expect(host.textContent).toContain("changed since this page was read");
+    expect(host.querySelector<HTMLInputElement>('input[name="email"]')?.value).toBe("other@example.com");
   });
 
   it("says when the server cannot send, and offers nothing on a server without the table", async () => {

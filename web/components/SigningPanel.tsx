@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { KeyGate } from "@/components/KeyGate";
+import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
 import { isViewer, mayWrite, useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api";
 import { signingDates } from "@/lib/esign";
+import { focusOn } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
 
 /** The backend's bounds (app/esign/service.py), met here before a large file is read and sent. */
@@ -39,20 +41,12 @@ async function base64Of(file: File): Promise<string> {
 
 /** The link as text a person can select, with a button that copies it. */
 function ClientLink({ link, who }: { link: string; who: string }) {
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      announce("Link copied.");
-    } catch {
-      announce("Copy failed. Select the link and copy it.");
-    }
-  };
   return (
     <span className="client-link">
       <code>{link}</code>{" "}
-      <button type="button" className="linkish" aria-label={`Copy link for ${who}`} onClick={() => void copy()}>
+      <CopyButton text={link} label={`Copy link for ${who}`} done="Link copied." failed="Copy failed. Select the link and copy it.">
         Copy link
-      </button>
+      </CopyButton>
     </span>
   );
 }
@@ -118,7 +112,7 @@ export function SigningPanel() {
   /** Put the person back in the box that is wrong; its sentence is read with it. */
   function refuse(next: Problem) {
     setProblem(next);
-    (form.current?.elements.namedItem(next.field) as HTMLInputElement | undefined)?.focus();
+    focusOn(form.current?.elements.namedItem(next.field) as HTMLInputElement | undefined);
   }
 
   async function submit(event: FormEvent) {

@@ -66,6 +66,7 @@ export default function Page() {
   // a calendar month when one is chosen, which then stands in place of the last N days
   const [month, setMonth] = useState<string | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
+  const [connectionsUnread, setConnectionsUnread] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   // the figures with the window, month and connection they were read for: figures of another period are never shown under this one's name
   const [answer, setData] = useState<{ view: string; figures: KpiResponse } | null>(null);
@@ -128,7 +129,7 @@ export default function Page() {
     try {
       const [k, c, r] = await Promise.all([
         api.kpis(days, selected ?? undefined, month ?? undefined),
-        api.connections(),
+        api.connections().catch(() => null),
         api.runs().catch(() => null),
       ]);
       if (mine !== latest.current) return;
@@ -136,11 +137,13 @@ export default function Page() {
       // said aloud, since a screen reader is not told that the figures on the page changed
       const period = month ? monthName(month) : `the last ${days} days`;
       announce(k.points.length > 0 ? `Figures loaded for ${period}.` : `No stored data for ${period}.`);
-      setConnections(c.connections);
+      // a list read before stays when it cannot be read again
+      if (c) setConnections(c.connections);
+      setConnectionsUnread(c === null);
       setRuns(r?.runs ?? []);
       setRunsUnread(r === null);
       // A remembered connection this key does not have is let go.
-      if (selected && !c.connections.some((x) => x.id === selected)) setSelected(null);
+      if (selected && c && !c.connections.some((x) => x.id === selected)) setSelected(null);
     } catch (err) {
       if (mine !== latest.current) return;
       // Figures from an earlier window must not stay on screen under an error.
@@ -249,6 +252,7 @@ export default function Page() {
               ))}
             </select>
           </label>
+          {connectionsUnread && signedIn && !waiting ? <span className="bad small">The connection list could not be loaded.</span> : null}
           <WindowPicker
             value={month ? 0 : days}
             options={WINDOWS}
@@ -383,7 +387,7 @@ export default function Page() {
             ) : (
               <p>No stored data for {month ? monthName(month) : "this window"}. Run a sync, or widen the range.</p>
             )}
-            {connections.length === 0 ? <p>No store is connected to this account yet, so an admin connects one first.</p> : null}
+            {connections.length === 0 && !connectionsUnread ? <p>No store is connected to this account yet, so an admin connects one first.</p> : null}
             {tooEarly && began ? (
               <button type="button" className="primary" onClick={() => setMonth(began.slice(0, 7))}>
                 Show {monthName(began.slice(0, 7))}

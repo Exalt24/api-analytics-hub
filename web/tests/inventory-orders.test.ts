@@ -6,6 +6,8 @@ import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, editOrder,
 import { runOrderExport, runPoExport } from "@/lib/inventory/export";
 import { readCsv } from "./readback";
 import { readPlan } from "@/lib/inventory/data";
+import { draftSeen, orderSeen } from "@/lib/inventory/seen";
+import { toView } from "@/lib/inventory/view";
 import { createDb, pgDialect, withTenant, type Db } from "@/lib/server/db";
 import { buildDatabase, type Built } from "./db-build";
 import { KEY_A, KEY_A_OPERATOR, KEY_A_REVOKED, KEY_B, TENANT_A } from "./fixtures";
@@ -18,9 +20,9 @@ const RECEIPT_ONLY = ["partly_received", "received"];
 describe("the order request schemas", () => {
   it("refuse a bad id, a move a person cannot make, a zero quantity and a tenant id nobody asked for", () => {
     const id = "11111111-1111-4111-8111-111111111111";
-    expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: id, to: "ordered" }).success).toBe(true);
-    expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: "nope", to: "ordered" }).success).toBe(false);
-    for (const to of ["received", "partly_received", "draft", "bogus"]) expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: id, to }).success).toBe(false);
+    expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: id, to: "ordered", seen: "s" }).success).toBe(true);
+    expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: "nope", to: "ordered", seen: "s" }).success).toBe(false);
+    for (const to of ["received", "partly_received", "draft", "bogus"]) expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: id, to, seen: "s" }).success).toBe(false);
     expect([...MANUAL_STATUSES]).toEqual(["ordered", "confirmed", "shipped", "cancelled"]);
     const base = { apiKey: KEY_A_OPERATOR, orderId: id, lines: [{ lineId: 1, quantity: 5, received: 0 }] };
     expect(receiptSchema.safeParse(base).success).toBe(true);
@@ -30,8 +32,8 @@ describe("the order request schemas", () => {
     // a receipt says how many the screen showed, so it cannot be sent without that
     expect(receiptSchema.safeParse({ ...base, lines: [{ lineId: 1, quantity: 5 }] }).success).toBe(false);
     expect(receiptSchema.safeParse({ ...base, lines: [] }).success).toBe(false);
-    expect(createOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, supplier: "  " }).success).toBe(false);
-    expect("tenantId" in createOrderSchema.parse({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods", tenantId: TENANT_A })).toBe(false);
+    expect(createOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, supplier: "  ", seen: "s" }).success).toBe(false);
+    expect("tenantId" in createOrderSchema.parse({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods", seen: "s", tenantId: TENANT_A })).toBe(false);
   });
 
   it("bound the workbook settings the same way the backend does", () => {
@@ -149,6 +151,20 @@ run("purchase orders against Postgres, as the request role", () => {
   let admin: pg.Client;
   const deps = (today = "2026-11-24") => ({ db, today: () => today });
 
+  // what a page that has just read the order, or the plan, sends with a press
+  const seenOf = async (orderId: string) => {
+    const read = await loadOrders(deps(), { apiKey: KEY_A });
+    const found = read.ok ? read.orders.find((o) => o.id === orderId) : undefined;
+    return found ? orderSeen(found) : "not listed";
+  };
+  const draftOf = async (supplier: string) => {
+    const found = toView(await withTenant(db, TENANT_A, (trx) => readPlan(trx))).orders.find((o) => o.supplier === supplier);
+    return found ? draftSeen(found) : "not on the plan";
+  };
+  const make = async (req: { apiKey: string; supplier: string }) => createOrder(deps(), { ...req, seen: await draftOf(req.supplier) });
+  const move = async (req: { apiKey: string; orderId: string; to: string; on?: string }) => moveOrder(deps(), { ...req, seen: await seenOf(req.orderId) });
+  const setDate = async (req: { apiKey: string; orderId: string; expectedOn: string }) => setExpectedDate(deps(), { ...req, seen: await seenOf(req.orderId) });
+
   let built: Built;
 
   // a database of its own: orders placed here change what the plan has left to order, which the other files read
@@ -175,7 +191,7 @@ run("purchase orders against Postgres, as the request role", () => {
   });
 
   it("makes a draft from the plan, places it with the date the lead time gives, receives it in two parts and finishes it", async () => {
-    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
     expect(made.ok).toBe(true);
     if (!made.ok) return;
     const draft = made.orders.find((o) => o.supplier === "Acme Goods" && o.status === "draft") as OrderView;
@@ -186,11 +202,11 @@ run("purchase orders against Postgres, as the request role", () => {
     const openNow = await loadOrders(deps(), { apiKey: KEY_A, status: "open" });
     expect(openNow.ok && openNow.orders.some((o) => o.id === draft.id)).toBe(false); // a draft is not placed, so it is not an open order
 
-    const again = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    const again = await make({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
     expect(again).toMatchObject({ ok: false, code: "conflict" });
     expect(again.ok === false && again.message).toContain("already open");
 
-    const placed = await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered", on: "2026-11-24" });
+    const placed = await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered", on: "2026-11-24" });
     const order = (placed.ok ? placed.orders.find((o) => o.id === draft.id) : undefined) as OrderView;
     expect(order).toMatchObject({ status: "ordered", orderedOn: "2026-11-24", expectedOn: "2026-12-03", leadTimeDays: 9, canReceive: true });
     expect(order.nextStatuses).toEqual(["confirmed", "shipped", "cancelled"]);
@@ -200,7 +216,7 @@ run("purchase orders against Postgres, as the request role", () => {
     const notYet = await loadOrders(deps("2026-12-03"), { apiKey: KEY_A, status: "open" });
     expect(notYet.ok && notYet.orders.find((o) => o.id === draft.id)?.late).toBe(false);
 
-    const moved = await setExpectedDate(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2026-12-10" });
+    const moved = await setDate({ apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2026-12-10" });
     expect(moved.ok && moved.orders.find((o) => o.id === draft.id)?.expectedOn).toBe("2026-12-10");
 
     const lineId = order.lines[0]?.id as number;
@@ -221,21 +237,21 @@ run("purchase orders against Postgres, as the request role", () => {
   });
 
   it("refuses an illegal move and a move a person cannot make, and cancelling frees the supplier for a new draft", async () => {
-    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
     expect(made.ok).toBe(true);
     if (!made.ok) return;
     const draft = made.orders.find((o) => o.supplier === "Borealis Textiles" && o.status === "draft") as OrderView;
     expect(draft.total).toBeNull();                                                      // no unit cost on its line: no total is invented
     expect(draft.linesWithoutCost).toBe(1);
     for (const to of ["shipped", "confirmed"] as const) {
-      const r = await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to });
+      const r = await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to });
       expect(r, to).toMatchObject({ ok: false, code: "conflict" });                       // a draft is placed first
     }
-    expect(await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "received" })).toMatchObject({ ok: false, code: "invalid_input" });
-    const cancelled = await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+    expect(await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "received" })).toMatchObject({ ok: false, code: "invalid_input" });
+    const cancelled = await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
     expect(cancelled.ok && cancelled.orders.find((o) => o.id === draft.id)).toMatchObject({ status: "cancelled", nextStatuses: [] });
-    expect(await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" })).toMatchObject({ ok: false, code: "conflict" });
-    const next = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    expect(await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" })).toMatchObject({ ok: false, code: "conflict" });
+    const next = await make({ apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
     expect(next.ok && next.orders.filter((o) => o.supplier === "Borealis Textiles" && o.status === "draft")).toHaveLength(1);
   });
 
@@ -243,35 +259,35 @@ run("purchase orders against Postgres, as the request role", () => {
     expect((await loadOrders(deps(), { apiKey: KEY_A })).ok).toBe(true);
     const id = "22222222-2222-4222-8222-222222222222";
     for (const r of [
-      await createOrder(deps(), { apiKey: KEY_A, supplier: "Acme Goods" }),
-      await moveOrder(deps(), { apiKey: KEY_A, orderId: id, to: "ordered" }),
-      await setExpectedDate(deps(), { apiKey: KEY_A, orderId: id, expectedOn: "2026-12-01" }),
+      await make({ apiKey: KEY_A, supplier: "Acme Goods" }),
+      await move({ apiKey: KEY_A, orderId: id, to: "ordered" }),
+      await setDate({ apiKey: KEY_A, orderId: id, expectedOn: "2026-12-01" }),
       await receiveOrder(deps(), { apiKey: KEY_A, orderId: id, lines: [{ lineId: 1, quantity: 1, received: 0 }] }),
     ]) {
       expect(r).toMatchObject({ ok: false, code: "forbidden", message: "A viewer key cannot change a purchase order." });
     }
     expect(await loadOrders(deps(), { apiKey: KEY_A_REVOKED })).toMatchObject({ ok: false, code: "unauthorized" });
-    expect(await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Nobody Ltd" })).toMatchObject({ ok: false, code: "not_found" });
-    expect(await createOrder(deps(), { apiKey: KEY_B, supplier: "Acme Goods" })).toMatchObject({ ok: false, code: "not_found" });     // tenant B has no such supplier
+    expect(await make({ apiKey: KEY_A_OPERATOR, supplier: "Nobody Ltd" })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await make({ apiKey: KEY_B, supplier: "Acme Goods" })).toMatchObject({ ok: false, code: "not_found" });     // tenant B has no such supplier
   });
 
   it("another tenant's order cannot be read, moved or received, and answers as an order that is not there", async () => {
     // the plan has run again since the first test ordered what it suggested
     await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
-    const ordered = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    const ordered = await make({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
     expect(ordered.ok).toBe(true);
     if (!ordered.ok) return;
     const draft = ordered.orders.find((o) => o.supplier === "Acme Goods" && o.status === "draft") as OrderView;
     const theirs = await loadOrders(deps(), { apiKey: KEY_B });
     expect(theirs).toEqual({ ok: true, orders: [] });
     const missing = "33333333-3333-4333-8333-333333333333";
-    const a = await moveOrder(deps(), { apiKey: KEY_B, orderId: draft.id, to: "cancelled" });
-    const b = await moveOrder(deps(), { apiKey: KEY_B, orderId: missing, to: "cancelled" });
+    const a = await move({ apiKey: KEY_B, orderId: draft.id, to: "cancelled" });
+    const b = await move({ apiKey: KEY_B, orderId: missing, to: "cancelled" });
     expect(a).toMatchObject({ ok: false, code: "not_found" });
     expect(a).toEqual(b);
     expect(await receiveOrder(deps(), { apiKey: KEY_B, orderId: draft.id, lines: [{ lineId: draft.lines[0]?.id ?? 1, quantity: 1, received: 0 }] })).toMatchObject({ ok: false, code: "not_found" });
     expect(await withTenant(db, TENANT_A, async (trx) => (await trx.selectFrom("inventory_purchase_order").select("status").where("id", "=", draft.id).executeTakeFirst())?.status)).toBe("draft");
-    await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+    await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
   });
 
   it("what was ordered since the plan ran is taken off what the plan suggests, and a receipt from an old screen is refused", async () => {
@@ -279,13 +295,13 @@ run("purchase orders against Postgres, as the request role", () => {
     // the plan is taken to be newer than every order made above, then one order is placed after it
     await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
     expect(await tee()).toMatchObject({ suggestedQty: 60, orderedSince: 0 });
-    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
     const draft = (made.ok ? made.orders.find((o) => o.supplier === "Acme Goods" && o.status === "draft") : undefined) as OrderView;
     expect(await tee()).toMatchObject({ suggestedQty: 60, orderedSince: 0 }); // a draft is not on its way
-    const placed = await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+    const placed = await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
     expect(placed.ok).toBe(true);
     expect(await tee()).toMatchObject({ suggestedQty: 0, orderedSince: 60 });
-    const again = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    const again = await make({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
     expect(again).toMatchObject({ ok: false, code: "conflict" });
     expect(again.ok === false && again.message).toContain("already ordered");
 
@@ -316,8 +332,8 @@ run("purchase orders against Postgres, as the request role", () => {
       const r = await loadOrders(deps(), { apiKey: KEY_A });
       return r.ok ? r.orders : [];
     };
-    for (const o of (await list()).filter((o) => o.status === "draft")) await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: o.id, to: "cancelled" });
-    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    for (const o of (await list()).filter((o) => o.status === "draft")) await move({ apiKey: KEY_A_OPERATOR, orderId: o.id, to: "cancelled" });
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
     const draft = (made.ok ? made.orders.find((o) => o.status === "draft") : undefined) as OrderView;
     await admin.query("insert into inventory_purchase_order_line (tenant_id, order_id, description, quantity_ordered) values ($1, $2, 'Extra line', 5)", [TENANT_A, draft.id]);
     const lines = async () => ((await list()).find((o) => o.id === draft.id) as OrderView).lines;
@@ -348,17 +364,17 @@ run("purchase orders against Postgres, as the request role", () => {
     const events = (await admin.query("select detail from inventory_po_event where order_id = $1 and kind = 'line' order by id", [draft.id])).rows;
     expect(events.map((e) => [e.detail.from, e.detail.to])).toEqual([[first.ordered, 250], [5, 0]]);
     // a placed order's quantities are what was sent to the supplier
-    await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+    await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
     expect(await change([{ lineId: first.id, quantity: 9, seen: 250 }])).toMatchObject({ ok: false, code: "conflict", message: "only a draft order can be changed, this one is ordered" });
   });
 
   it("gives a shortage row the date its order is expected now, and keeps the plan's beside it", async () => {
     // the plan has run again since the orders above were placed, so the supplier can be ordered from
     await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
-    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
     const draft = (made.ok ? made.orders.find((o) => o.supplier === "Borealis Textiles" && o.status === "draft") : undefined) as OrderView;
-    await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
-    await setExpectedDate(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2027-01-11" });
+    await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+    await setDate({ apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2027-01-11" });
     const variant = (await admin.query("select variant_id::text as id from inventory_purchase_order_line where order_id = $1 and variant_id is not null limit 1", [draft.id])).rows[0].id as string;
     // the plan run after that order was placed, counting it as inbound with the date it then had
     await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
@@ -368,21 +384,21 @@ run("purchase orders against Postgres, as the request role", () => {
       expect(plan.lines.find((l) => l.variantId === variant)).toMatchObject({ inboundExpectedOn: "2027-01-11", inboundWas: "2026-12-01", inboundLate: false });
     } finally {
       await admin.query("update inventory_plan_line set inbound_source = 'none', inbound_expected_on = null, inbound_late = false where variant_id = $1::uuid", [variant]);
-      await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+      await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
     }
   });
 
   it("takes what has arrived, or was cancelled, off what the plan counted as on the way", async () => {
     // only the orders made here are on the way
     for (const { id } of (await admin.query("select id from inventory_purchase_order where supplier_name = 'Borealis Textiles' and status in ('ordered', 'confirmed', 'shipped')")).rows) {
-      await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: id as string, to: "cancelled" });
+      await move({ apiKey: KEY_A_OPERATOR, orderId: id as string, to: "cancelled" });
     }
     for (const end of ["received", "cancelled"] as const) {
       // the plan has run again, so the supplier can be ordered from
       await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
-      const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+      const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
       const draft = (made.ok ? made.orders.find((o) => o.supplier === "Borealis Textiles" && o.status === "draft") : undefined) as OrderView;
-      await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+      await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
       const units = draft.lines.reduce((sum, l) => sum + l.ordered, 0);
       const variant = (await admin.query("select variant_id::text as id from inventory_purchase_order_line where order_id = $1 and variant_id is not null limit 1", [draft.id])).rows[0].id as string;
       // the plan run after that order was placed, and counted it as inbound
@@ -392,7 +408,7 @@ run("purchase orders against Postgres, as the request role", () => {
       try {
         expect((await read())?.incoming, end).toBe(units);
         if (end === "received") await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: draft.lines.map((l) => ({ lineId: l.id, quantity: l.ordered, received: 0 })) });
-        else await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+        else await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
         expect(await read(), end).toMatchObject({ incoming: 0, inboundExpectedOn: null, inboundLate: false });
       } finally {
         await admin.query("update inventory_plan_line set inbound_source = 'none', incoming = 0, inbound_expected_on = null where variant_id = $1::uuid", [variant]);
@@ -406,6 +422,54 @@ run("purchase orders against Postgres, as the request role", () => {
       expect(rows[1]?.at(-1)).toBe(`CANCELLED, do not supply (0 of ${draft.lines[0]?.ordered} received)`);
       expect(rows[1]?.[1]).toBe("");
     }
+  });
+
+  it("refuses a press made on a page that is out of date, and changes nothing", async () => {
+    for (const o of ((await loadOrders(deps(), { apiKey: KEY_A })) as { orders: OrderView[] }).orders) {
+      if (o.supplier === "Borealis Textiles" && ["draft", "ordered", "confirmed"].includes(o.status)) await move({ apiKey: KEY_A_OPERATOR, orderId: o.id, to: "cancelled" });
+    }
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+    const shownDraft = await draftOf("Borealis Textiles");
+    // the plan is worked out again while the page stays open
+    const units = (await admin.query("select id, suggested_qty from inventory_plan_line where supplier_name = 'Borealis Textiles' and needs_reorder and suggested_qty > 0 limit 1")).rows[0];
+    await admin.query("update inventory_plan_line set suggested_qty = $2 where id = $1", [units.id, units.suggested_qty + 12]);
+    const changed = { ok: false, code: "stale", message: "This changed since the page was read, so nothing was done. Look at it, then press again." };
+    try {
+      expect(await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles", seen: shownDraft })).toMatchObject(changed);
+    } finally {
+      await admin.query("update inventory_plan_line set suggested_qty = $2 where id = $1", [units.id, units.suggested_qty]);
+    }
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    const draft = (made.ok ? made.orders.find((o) => o.supplier === "Borealis Textiles" && o.status === "draft") : undefined) as OrderView;
+    const status = async () => (await admin.query("select status, to_char(expected_on, 'YYYY-MM-DD') as due from inventory_purchase_order where id = $1", [draft.id])).rows[0];
+    const press = (to: string, shown: OrderView) => moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to, seen: orderSeen(shown) });
+
+    // another tab saves a new quantity: the old page places nothing
+    const first = draft.lines[0];
+    await editOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId: first.id, quantity: first.ordered + 1, seen: first.ordered }] });
+    expect(await press("ordered", draft)).toMatchObject(changed);
+    expect(await status()).toMatchObject({ status: "draft" });
+
+    // another tab places it: the page still showing a draft cancels nothing
+    const now = ((await loadOrders(deps(), { apiKey: KEY_A })) as { orders: OrderView[] }).orders.find((o) => o.id === draft.id) as OrderView;
+    expect(await press("ordered", now)).toMatchObject({ ok: true });
+    expect(await press("cancelled", now)).toMatchObject(changed);
+    expect(await status()).toMatchObject({ status: "ordered" });
+
+    // another tab changes the date: the old page's date does not overwrite it
+    const placed = ((await loadOrders(deps(), { apiKey: KEY_A })) as { orders: OrderView[] }).orders.find((o) => o.id === draft.id) as OrderView;
+    await setDate({ apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2027-03-01" });
+    expect(await setExpectedDate(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2027-04-01", seen: orderSeen(placed) })).toMatchObject(changed);
+    expect(await status()).toMatchObject({ due: "2027-03-01" });
+
+    // a date before the order was placed is refused with its reason, on its box
+    expect(await setDate({ apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2025-01-29" })).toMatchObject({
+      ok: false,
+      code: "invalid_input",
+      message: "The expected date cannot be before the order date.",
+      fieldErrors: { expectedOn: ["The expected date cannot be before the order date."] },
+    });
+    await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
   });
 
   it("asks the backend to work the plan out again, with the key and no tenant, and says why it could not", async () => {

@@ -104,6 +104,11 @@ function token(): string {
   return window.localStorage.getItem("apiKey") ?? "";
 }
 
+/** Whether a key holds only the characters one is made of. A shortened or decorated one cannot even be sent in a header. */
+export function typable(key: string): boolean {
+  return /^[\x21-\x7e]*$/.test(key);
+}
+
 /**
  * What the page shows for a failed call: one sentence with the way forward. A refusal keeps the server's own reason, which names the missing permission;
  * a server fault does not, because its detail is the name of an exception and no use to the person reading.
@@ -134,6 +139,11 @@ async function request<T>(path: string, init?: RequestInit, read: (res: Response
 }
 
 async function send<T>(path: string, signal: AbortSignal, read: (res: Response) => Promise<T>, init?: RequestInit): Promise<T> {
+  // the browser would refuse to send such a key, which would read as a server that cannot be reached
+  if (!typable(token().trim())) {
+    if (path !== "/api/me") keyRefused();
+    throw new ApiError(401, "it holds a character no key has");
+  }
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     signal,
@@ -177,7 +187,8 @@ export const api = {
   signingDocument: (id: string) => request<Blob>(`/api/esign/requests/${id}/document`, undefined, (res) => res.blob()),
   withdrawSigning: (id: string) => request<{ status: string }>(`/api/esign/requests/${id}/withdraw`, { method: "POST" }),
   mailSchedule: () => request<MailScheduleState>("/api/reports/schedule"),
-  saveMailSchedule: (body: MailSchedule) => request<MailSchedule>("/api/reports/schedule", { method: "POST", body: JSON.stringify(body) }),
+  // `seen` is the setting the page showed: saving over a newer one is refused
+  saveMailSchedule: (body: MailSchedule & { seen: MailSchedule | null }) => request<MailSchedule>("/api/reports/schedule", { method: "POST", body: JSON.stringify(body) }),
   access: () => request<Access>("/api/access"),
   createKey: (label: string, role: string) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role }) }),
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),

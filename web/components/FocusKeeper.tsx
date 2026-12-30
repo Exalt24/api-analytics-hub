@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { focusOn } from "@/lib/focus";
 
 /**
  * Keeps a person on the keyboard where they were.
@@ -42,9 +43,8 @@ export function FocusKeeper() {
       if (!home) return;
       const target =
         home.querySelector<HTMLElement>("[data-focus-target]:not(:disabled)") ?? home.querySelector<HTMLElement>("h1, h2, h3") ?? home;
-      if (!target.matches("a[href], button, input, select, textarea, [tabindex]")) target.tabIndex = -1;
       last = null;
-      target.focus();
+      focusOn(target, target.hasAttribute("data-again-safe"));
     };
 
     const observer = new MutationObserver(() => {

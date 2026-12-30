@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { KeyGate } from "@/components/KeyGate";
+import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey } from "@/lib/api";
 import { utcStamp } from "@/lib/messages";
 
@@ -23,20 +25,12 @@ async function checkKey(): Promise<Account> {
 
 /** Text that is shown to be passed on: selectable, with a button that copies it. */
 function Copyable({ text, label }: { text: string; label: string }) {
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      announce("Copied.");
-    } catch {
-      announce("Copy failed. Select the text and copy it.");
-    }
-  };
   return (
     <span className="client-link access-made">
       <code>{text}</code>{" "}
-      <button type="button" className="linkish" aria-label={label} onClick={() => void copy()}>
+      <CopyButton text={text} label={label} done="Copied." failed="Copy failed. Select the text and copy it.">
         Copy
-      </button>
+      </CopyButton>
     </span>
   );
 }
@@ -82,10 +76,12 @@ export function AccessPanel() {
   const madeBox = useRef<HTMLDivElement>(null);
   const clientBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (made) madeBox.current?.querySelector("button")?.focus();
+    // on Copy, which also brings it onto a phone's screen: copying twice loses nothing
+    if (made) focusOn(madeBox.current?.querySelector("button"), true);
   }, [made]);
   useEffect(() => {
-    if (client) clientBox.current?.querySelector("button")?.focus();
+    // on Copy, which also brings it onto a phone's screen: copying twice loses nothing
+    if (client) focusOn(clientBox.current?.querySelector("button"), true);
   }, [client]);
   const [connected, setConnected] = useState("");
   const [problem, setProblem] = useState(null as Problem | null);
@@ -179,7 +175,7 @@ export function AccessPanel() {
   function refuse(form: HTMLFormElement, field: Field, text: string) {
     setError(null);
     setProblem({ field, text });
-    (form.elements.namedItem(field) as HTMLInputElement | null)?.focus();
+    focusOn(form.elements.namedItem(field) as HTMLInputElement | null);
   }
 
   function makeKey(event: FormEvent<HTMLFormElement>) {

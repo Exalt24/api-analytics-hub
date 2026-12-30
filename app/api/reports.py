@@ -131,6 +131,17 @@ class Schedule(BaseModel):
     enabled: bool = True
 
 
+class Seen(BaseModel):
+    email: str
+    day_of_month: int
+    enabled: bool
+
+
+class ScheduleChange(Schedule):
+    #: The setting the page showed, null when it showed none. Left out by a caller with no screen, which then saves whatever is stored.
+    seen: Seen | None = None
+
+
 def _mail_set() -> bool:
     return bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_FROM"))
 
@@ -148,16 +159,22 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
 
 
 @router.post("/api/reports/schedule")
-async def put_schedule(body: Schedule, request: Request, principal: Principal = Depends(requires("write:report"))):
+async def put_schedule(body: ScheduleChange, request: Request, principal: Principal = Depends(requires("write:report"))):
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            if "seen" in body.model_fields_set:
+                # held until the save, so that two pages saving at once are taken one after the other
+                row = await conn.fetchrow("select email, day_of_month, enabled from report_schedule for update")
+                if (None if row is None else dict(row)) != (None if body.seen is None else body.seen.model_dump()):
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                        detail="The monthly email was changed since this page was read, so nothing was saved. It is shown as it is now.")
             await conn.execute("""insert into report_schedule (tenant_id, email, day_of_month, enabled) values ($1::uuid, $2, $3, $4)
                                   on conflict (tenant_id) do update set email = excluded.email, day_of_month = excluded.day_of_month,
                                   enabled = excluded.enabled, updated_at = now()""", principal.tenant_id, body.email, body.day_of_month, body.enabled)
     except asyncpg.UndefinedTableError:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail="The monthly email is not available on this server yet: its database needs migration 036. Nothing was saved.") from None
-    return body.model_dump()
+    return body.model_dump(exclude={"seen"})
 
 
 @router.get("/api/reports/ad-spend")

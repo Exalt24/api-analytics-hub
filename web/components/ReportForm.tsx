@@ -336,7 +336,7 @@ export function ReportForm() {
           {/* when "Stop" goes away, the focus comes back to the button that started the export */}
           <div data-focus-home>
             {/* aria-disabled while it works, so a person on the keyboard keeps their place */}
-            <Button type="submit" data-focus-target disabled={!ready} aria-disabled={busy || uploading || undefined}>
+            <Button type="submit" data-focus-target data-again-safe disabled={!ready} aria-disabled={busy || uploading || undefined}>
               {busy ? "Exporting" : "Export report"}
             </Button>
             {busy ? <Waiting what="Making the file" onStop={stopExport} /> : null}

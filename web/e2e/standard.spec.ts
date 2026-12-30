@@ -283,6 +283,10 @@ test.describe("The dashboard, to the standard", () => {
 
     await page.getByRole("button", { name: "Delete Month end" }).press("Enter");
     await expect(list).not.toContainText("Month end");
+    await expect(page.getByText("Deleted Month end.")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(list).not.toContainText("Month end");
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(list).toContainText("Month end");
@@ -402,5 +406,34 @@ test.describe("The dashboard, to the standard", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} is wider than the screen`).toBeLessThanOrEqual(390);
       await page.screenshot({ path: test.info().outputPath(`phone${path.replace("/", "-")}.png`), fullPage: true });
     }
+  });
+
+  test("two kept accounts leave no page wider than the narrowest phone, and the button that drops a line stands clear of its box", async ({ page }) => {
+    await backend(page);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto("/");
+    await signIn(page, KEY_A_OPERATOR);
+    await page.evaluate((key) => {
+      const own = { key, name: "Alpha Outfitters", slug: "alpha", role: "operator" };
+      const other = { key: "aah_other_client_key", name: "A client whose trading name runs on and on, Incorporated", slug: "other", role: "viewer" };
+      window.localStorage.setItem("apiClients", JSON.stringify([own, other]));
+    }, KEY_A_OPERATOR);
+    for (const path of ["/", "/inventory", "/reports"]) {
+      await page.goto(path);
+      await expect(page.getByRole("combobox", { name: "Client" })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} is wider than the screen`).toBeLessThanOrEqual(320);
+    }
+    await page.goto("/inventory");
+    await expect(page.getByTestId("plan-date")).toBeVisible();
+    const gap = await page.evaluate(() => {
+      const cell = document.createElement("div");
+      cell.className = "inv-order";
+      cell.innerHTML = '<input class="inv-qty"><button type="button" class="linkish inv-drop">Remove</button>';
+      document.querySelector("main")?.append(cell);
+      const [box, button] = [...cell.children].map((c) => c.getBoundingClientRect());
+      // beside the box or under it, there is room between the two
+      return Math.max(button.left - box.right, button.top - box.bottom);
+    });
+    expect(gap).toBeGreaterThanOrEqual(12);
   });
 });

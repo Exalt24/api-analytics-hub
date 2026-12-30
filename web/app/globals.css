@@ -183,8 +183,8 @@ a { color: var(--accent); }
 .sort { background: none; border: 0; padding: 0; min-height: 24px; font: inherit; color: inherit; cursor: pointer; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
 .ask summary { cursor: pointer; color: var(--accent); font-size: 13px; }
-.keybar-client { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
-.keybar-client select { border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg); padding: 4px 6px; font-size: 13px; }
+.keybar-client { display: inline-flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; font-size: 13px; color: var(--muted); }
+.keybar-client select { min-width: 0; max-width: 100%; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg); padding: 4px 6px; font-size: 13px; }
 .access-made code { word-break: break-all; }
 .keygate form label { flex: 1 1 240px; }
 .keygate form .check { flex: 1 1 100%; }

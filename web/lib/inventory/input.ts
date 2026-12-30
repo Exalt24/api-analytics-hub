@@ -60,17 +60,21 @@ export const orderExportSchema = z.object({ apiKey: KEY, orderId: ORDER_ID, form
 
 export const orderListSchema = z.object({ apiKey: KEY, status: z.enum(["open", ...ORDER_STATUSES]).optional() });
 
-export const createOrderSchema = z.object({ apiKey: KEY, supplier: z.string().trim().min(1, "Name a supplier").max(120) });
+/** What the screen showed of the thing being changed (lib/inventory/seen.ts). A change that comes without it is not made. */
+const SEEN = z.string("Read the page again, then press again").min(1, "Read the page again, then press again").max(100_000);
+
+export const createOrderSchema = z.object({ apiKey: KEY, supplier: z.string().trim().min(1, "Name a supplier").max(120), seen: SEEN });
 
 export const moveOrderSchema = z.object({
   apiKey: KEY,
   orderId: ORDER_ID,
+  seen: SEEN,
   to: z.enum(MANUAL_STATUSES),
   on: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
   expectedOn: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
 });
 
-export const expectedDateSchema = z.object({ apiKey: KEY, orderId: ORDER_ID, expectedOn: z.string().regex(DAY, "Use a date like 2026-12-01") });
+export const expectedDateSchema = z.object({ apiKey: KEY, orderId: ORDER_ID, seen: SEEN, expectedOn: z.string().regex(DAY, "Use a date like 2026-12-01") });
 
 export const receiptSchema = z.object({
   apiKey: KEY,

@@ -9,6 +9,8 @@ import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { Waiting } from "@/components/Waiting";
 import { mayWrite, useAccount, type Account } from "@/lib/account";
 import { FILTERS, LABEL_TEXT, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
+import { focusOn } from "@/lib/focus";
+import { draftSeen } from "@/lib/inventory/seen";
 import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
@@ -185,13 +187,13 @@ export function InventoryPanel() {
   const made = useRef("");
   // COPY-OK: code, not screen text
   const promoHeading = useRef<HTMLHeadingElement>(null);
-  // the notice sits at the top of the window, far from the promotion form by the keyboard, so its Undo is given the focus
-  const undoButton = useRef<HTMLButtonElement>(null);
-  const toUndo = useRef(false);
+  // the notice sits at the top of the window, far from the promotion form by the keyboard, so it is given the focus: its Undo is one Tab on
+  const noticeBox = useRef<HTMLDivElement>(null);
+  const toNotice = useRef(false);
   useEffect(() => {
-    if (!toUndo.current || !undoButton.current) return;
-    toUndo.current = false;
-    undoButton.current.focus();
+    if (!toNotice.current || !notice) return;
+    toNotice.current = false;
+    focusOn(noticeBox.current);
   }, [notice, undo]);
   const { filter, query } = view;
   // a plan that arrives shows the server answers, so a key it could not check is checked again
@@ -324,7 +326,8 @@ export function InventoryPanel() {
   function stopFile() {
     job.current++;
     stopper.current?.abort();
-    startedBy.current?.focus();
+    // back to where the file was asked for: asking again only makes the same file
+    focusOn(startedBy.current, true);
     setWorking("");
     say("Stopped. No file was saved.");
   }
@@ -379,12 +382,13 @@ export function InventoryPanel() {
   }
 
   async function createOrder(supplier: string) {
-    if (!key || creating) return;
+    const shownDraft = plan?.orders.find((o) => o.supplier === supplier);
+    if (!key || creating || !shownDraft) return;
     setError(undefined);
     say(undefined);
     setCreating(supplier);
     try {
-      const result = await withTimeLimit(() => createOrderAction({ apiKey: key, supplier }));
+      const result = await withTimeLimit(() => createOrderAction({ apiKey: key, supplier, seen: draftSeen(shownDraft) }));
       if (key !== current.current) return;
       if (!result.ok) {
         // refused because what is on screen is out of date: both the orders and the plan are read again
@@ -414,12 +418,12 @@ export function InventoryPanel() {
     await fetchFile("Making the workbook", (stop) => downloadWorkbookAction({ apiKey: key, ...settings }, stop));
   }
 
-  async function removePromo(promoId: string) {
+  async function removePromo(promoId: string, entered?: PlanView["promos"][number]) {
     const apiKey = key;
     if (!apiKey || removing.current.has(promoId)) return;
     removing.current.add(promoId);
     // what was removed, kept for Undo. A promotion on one variant can only be entered again by its SKU.
-    const was = plan?.promos.find((p) => p.id === promoId);
+    const was = entered ?? plan?.promos.find((p) => p.id === promoId);
     const again = was && (was.sku || was.name === null) ? was : undefined;
     setError(undefined);
     say(undefined);
@@ -430,7 +434,7 @@ export function InventoryPanel() {
       if (apiKey !== current.current) return void removing.current.delete(promoId);
       if (!result.ok) setError(result.message, result.code === "failed");
       else {
-        toUndo.current = again !== undefined;
+        toNotice.current = again !== undefined;
         say("Promotion removed.", again ? () => putBack(apiKey, again) : undefined);
       }
     } catch {
@@ -439,8 +443,8 @@ export function InventoryPanel() {
     } finally {
       setChanging("");
     }
-    // the button that was pressed is gone, or about to be: Undo takes the focus when it is offered
-    if (!toUndo.current) promoHeading.current?.focus();
+    // the button that was pressed is gone, or about to be: the notice takes the focus when it offers Undo
+    if (!toNotice.current) focusOn(promoHeading.current);
     await load(apiKey);
     removing.current.delete(promoId);
   }
@@ -470,15 +474,17 @@ export function InventoryPanel() {
     } finally {
       setChanging("");
     }
-    promoHeading.current?.focus();
+    focusOn(promoHeading.current);
     await load(apiKey);
     removing.current.delete(promo.id);
   }
 
   /** A promotion was saved: offer to take it back, and read the plan again. */
-  async function promoSaved(promoId: string) {
-    toUndo.current = true;
-    say("Promotion saved. Press Recalculate plan to use it.", () => removePromo(promoId));
+  async function promoSaved(promoId: string, entered: NewPromo) {
+    toNotice.current = true;
+    // the plan on screen does not have it yet, so what was typed is what Undo of its removal enters again
+    const promo = { id: promoId, sku: entered.sku ?? null, name: null, startsOn: entered.startsOn, endsOn: entered.endsOn, factor: entered.factor, note: entered.note ?? null };
+    say("Promotion saved. Press Recalculate plan to use it.", () => removePromo(promoId, promo));
     await load(key);
   }
 
@@ -513,10 +519,10 @@ export function InventoryPanel() {
           </div>
         ) : undefined}
         {/* the words live in a region that is always there, so a screen reader hears them arrive */}
-        <div className={notice ? "ok-note" : undefined}>
+        <div ref={noticeBox} className={notice ? "ok-note" : undefined}>
           <span role="status">{notice}</span>
           {notice && undo.run ? (
-            <button ref={undoButton} type="button" className="linkish" onClick={() => void undo.run?.()}>
+            <button type="button" className="linkish" onClick={() => void undo.run?.()}>
               Undo
             </button>
           ) : null}
@@ -648,7 +654,7 @@ export function InventoryPanel() {
                           ref={(el) => {
                             if (el && made.current === o.supplier) {
                               made.current = "";
-                              el.focus();
+                              focusOn(el);
                             }
                           }}
                         >
@@ -825,13 +831,15 @@ function PromoList({ promos, onRemove }: { promos: PlanView["promos"]; onRemove?
 
 type Problem = { field: string; text: string };
 
+type NewPromo = { sku?: string; startsOn: string; endsOn: string; factor: number; note?: string };
+
 /** The message of a refused field, tied to it, and focus on it. */
 function useProblem(form: RefObject<HTMLFormElement | null>, id: string) {
   // COPY-OK: code, not screen text
   const [problem, setProblem] = useState<Problem | undefined>(undefined);
   useEffect(() => {
     // COPY-OK: a selector in code, not screen text
-    if (problem) form.current?.querySelector<HTMLInputElement>(`[name="${problem.field}"]`)?.focus();
+    if (problem) focusOn(form.current?.querySelector<HTMLInputElement>(`[name="${problem.field}"]`));
   }, [form, problem]);
   const marks = (field: string) => (problem?.field === field ? { "aria-invalid": true, "aria-describedby": id } : {});
   const message = problem ? (
@@ -845,7 +853,7 @@ function useProblem(form: RefObject<HTMLFormElement | null>, id: string) {
 type PromoProps = {
   apiKey: string | undefined;
   ready: boolean;
-  onSaved: (promoId: string) => Promise<void>;
+  onSaved: (promoId: string, entered: NewPromo) => Promise<void>;
   onUnknown: () => Promise<void>;
   setError: SetError;
   setNotice: (message: string | undefined) => void;
@@ -909,7 +917,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: P
       setEndsOn("");
       setFactor("1.5");
       setNote("");
-      await onSaved(result.promoId);
+      await onSaved(result.promoId, checked.data);
     } catch {
       if (here.current) await onUnknown();
     } finally {

@@ -27,12 +27,20 @@ import {
   workbookRequestSchema,
   type OrderStatus,
 } from "@/lib/inventory/input";
+import { readPlan } from "@/lib/inventory/data";
+import { draftSeen, orderSeen } from "@/lib/inventory/seen";
+import { toView } from "@/lib/inventory/view";
 import { displayAmount } from "@/lib/report/format";
 import type { ExportActionResult } from "@/lib/report/action-types";
 
 /** `stale`: the order changed after the screen was read, so what was typed against it no longer holds. */
 export type OrderCode = "invalid_input" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "stale" | "failed";
 export type OrderFailure = { ok: false; code: OrderCode; message: string; fieldErrors?: Record<string, string[]> };
+
+export const BEFORE_ORDERED = "The expected date cannot be before the order date.";
+
+const CHANGED = "This changed since the page was read, so nothing was done. Look at it, then press again.";
+const stale = (): Error => Object.assign(new Error(CHANGED), { code: "PO007" });
 
 export type OrderLineView = {
   id: number;
@@ -109,6 +117,10 @@ export function failureOf(err: unknown): OrderFailure {
   if (code === "PO404") return { ok: false, code: "not_found", message };
   if (code === "PO006") return { ok: false, code: "invalid_input", message };
   if (code === "PO007") return { ok: false, code: "stale", message };
+  // COPY-OK: a constraint name in code
+  if (code === "23514" && (err as { constraint?: unknown }).constraint === "po_expected_not_before_ordered") {
+    return { ok: false, code: "invalid_input", message: BEFORE_ORDERED, fieldErrors: { expectedOn: [BEFORE_ORDERED] } };
+  }
   if (/^PO00[1-5]$/.test(code)) return { ok: false, code: "conflict", message };
   return { ok: false, code: "failed", message: "The request failed. Try again." };
 }
@@ -210,11 +222,25 @@ async function change(deps: OrdersDeps, apiKey: string, run: (trx: TenantTx, by:
   }
 }
 
+/** Holds the order until the change is made, and refuses the change when the order is no longer what the screen showed. An order that is not there is left to the database to refuse. */
+async function asShown(trx: TenantTx, orderId: string, seen: string): Promise<void> {
+  const order = await trx.selectFrom("inventory_purchase_order as o").select("o.status").select(DATE("o.expected_on", "expectedOn")).where("o.id", "=", orderId).forUpdate().executeTakeFirst();
+  if (!order) return;
+  const lines = await trx.selectFrom("inventory_purchase_order_line as l").select(["l.id", "l.quantity_ordered", "l.quantity_received"]).where("l.order_id", "=", orderId).execute();
+  const now = orderSeen({ status: order.status, expectedOn: order.expectedOn, lines: lines.map((l) => ({ id: Number(l.id), ordered: l.quantity_ordered, received: l.quantity_received })) });
+  if (now !== seen) throw stale();
+}
+
 /** A draft order for one supplier from the stored plan: the lines, quantities and costs are the plan's. */
 export async function createOrder(deps: OrdersDeps, raw: unknown): Promise<OrdersResult> {
   const parsed = createOrderSchema.safeParse(raw);
   if (!parsed.success) return invalid(parsed.error.issues);
   return change(deps, parsed.data.apiKey, async (trx, by) => {
+    // the plan may have been worked out again since the draft on screen was drawn; a supplier it no longer names is left to the database to refuse
+    const now = await readPlan(trx)
+      .then((plan) => toView(plan).orders.find((o) => o.supplier === parsed.data.supplier))
+      .catch(() => undefined);
+    if (now && draftSeen(now) !== parsed.data.seen) throw stale();
     await sql`select (inventory_po_create_from_plan(${parsed.data.supplier}, ${by})).id`.execute(trx);
   });
 }
@@ -238,6 +264,7 @@ export async function moveOrder(deps: OrdersDeps, raw: unknown): Promise<OrdersR
   if (!parsed.success) return invalid(parsed.error.issues);
   const req = parsed.data;
   return change(deps, req.apiKey, async (trx, by) => {
+    await asShown(trx, req.orderId, req.seen);
     // COPY-OK: SQL, not screen text
     await sql`select (inventory_po_move(${req.orderId}::uuid, ${req.to}, ${by}, ${req.on ?? null}::date, ${req.expectedOn ?? null}::date, ${null}::text)).id`.execute(trx);
   });
@@ -248,6 +275,7 @@ export async function setExpectedDate(deps: OrdersDeps, raw: unknown): Promise<O
   if (!parsed.success) return invalid(parsed.error.issues);
   const req = parsed.data;
   return change(deps, req.apiKey, async (trx, by) => {
+    await asShown(trx, req.orderId, req.seen);
     await sql`select (inventory_po_set_expected(${req.orderId}::uuid, ${req.expectedOn}::date, ${by})).id`.execute(trx);
   });
 }

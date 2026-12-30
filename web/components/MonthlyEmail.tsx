@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
-import { api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
+import { focusOn } from "@/lib/focus";
+import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
 import { monthName } from "@/lib/report/format";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -23,6 +24,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   // the key whose read failed, and how often it was asked again
   const [unread, setUnread] = useState("");
   const [attempt, setAttempt] = useState(0);
+  // counts the settings read again after a refusal: the boxes are drawn anew with what is stored
+  const [reread, setReread] = useState(0);
 
   useEffect(() => {
     setError("");
@@ -68,7 +71,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     const email = String(data.get("email") ?? "").trim();
     if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)) {
       setBadAddress(true);
-      (event.currentTarget.elements.namedItem("email") as HTMLInputElement).focus();
+      focusOn(event.currentTarget.elements.namedItem("email") as HTMLInputElement);
       return setError("Type one email address.");
     }
     setBadAddress(false);
@@ -76,7 +79,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     setError("");
     setSaved("");
     try {
-      const next = await api.saveMailSchedule({ email, day_of_month: Number(data.get("day")), enabled: data.get("enabled") === "on" });
+      const next = await api.saveMailSchedule({ email, day_of_month: Number(data.get("day")), enabled: data.get("enabled") === "on", seen: schedule });
       if (keyNow.current !== apiKey) return;
       setRead({ key: apiKey, state: { ...(read as { state: MailScheduleState }).state, schedule: next } });
       const said = next.enabled ? `Saved. Each month's report goes to ${next.email}.` : "Saved. The monthly email is off.";
@@ -84,6 +87,14 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       announce(said);
     } catch (err) {
       if (keyNow.current === apiKey) setError(errorText(err, UNREACHED));
+      // refused because another tab saved first: what is stored now is read and shown, under the sentence that says why
+      if (err instanceof ApiError && err.status === 409) {
+        const now = await api.mailSchedule().catch(() => null);
+        if (now && keyNow.current === apiKey) {
+          setRead({ key: apiKey, state: now });
+          setReread((n) => n + 1);
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -95,7 +106,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       <p className="muted small">Last month&apos;s report as a slide deck, sent once a month.</p>
       {!mailSet ? <p className="muted small">This server cannot send mail yet.</p> : null}
       {writer ? (
-        <form className="signing-form" onSubmit={(e) => void save(e)} noValidate>
+        <form key={reread} className="signing-form" onSubmit={(e) => void save(e)} noValidate>
           <label className="field">
             Send to
             <input type="email" name="email" autoComplete="off" maxLength={254} defaultValue={schedule?.email ?? ""} {...(badAddress ? { "aria-invalid": true, "aria-describedby": "email-refused" } : {})} />

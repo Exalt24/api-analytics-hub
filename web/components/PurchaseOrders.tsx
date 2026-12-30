@@ -5,8 +5,10 @@ import { editOrderAction, loadOrdersAction, moveOrderAction, receiveOrderAction,
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
 import { DAY, orderRef, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView, OrdersResult } from "@/lib/inventory/orders";
+import { orderSeen } from "@/lib/inventory/seen";
 import { plural } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
+import { focusOn } from "@/lib/focus";
 
 /** What a change came to: done, refused by the server, or unanswered, in which case nobody here knows whether it happened. */
 type Outcome = "ok" | "refused" | "stale" | "lost";
@@ -221,7 +223,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // COPY-OK: a selector in code, not screen text
-    if (localError) card.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+    if (localError) focusOn(card.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]'));
   }, [localError]);
   const marks = (box: number | "date") => (localError?.box === box ? { "aria-invalid": true, "aria-describedby": `refused-${order.id}` } : {});
   const key = apiKey ?? "";
@@ -229,12 +231,15 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   // COPY-OK: code, not screen text
   const heading = useRef<HTMLHeadingElement>(null);
   // COPY-OK: code, not screen text
-  const openers = useRef<Partial<Record<Step | "all", HTMLButtonElement | null>>>({});
+  const openers = useRef<Record<string, HTMLButtonElement | null>>({});
+  // the draft line whose removal is being asked about
+  // COPY-OK: code, not screen text
+  const [dropping, setDropping] = useState<OrderView["lines"][number] | undefined>(undefined);
   // what the Receive boxes held before "Receive all open" filled them
   const before = useRef<Record<number, string> | null>(null);
   // The step whose question was put away unanswered: its own button takes the focus back.
   // COPY-OK: code, not screen text
-  const back = useRef<Step | "all" | undefined>(undefined);
+  const back = useRef<string | undefined>(undefined);
 
   // placing an order gives it a date and a person can change it on the server, so the field follows the order it belongs to
   useEffect(() => {
@@ -242,15 +247,16 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   }, [order.expectedOn]);
 
   useEffect(() => {
-    if (!asking && back.current) {
-      openers.current[back.current]?.focus();
+    if (!asking && !dropping && back.current) {
+      // pressing it again only asks the question again
+      focusOn(openers.current[back.current], true);
       back.current = undefined;
     }
-  }, [asking]);
+  }, [asking, dropping]);
 
   useEffect(() => {
     if (!focused) return;
-    heading.current?.focus();
+    focusOn(heading.current);
     setFocus("");
   }, [focused, setFocus]);
 
@@ -300,13 +306,28 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
     if (busy) return;
     setLocalError(undefined);
     await edit("Removing", [{ lineId: line.id, quantity: 0, seen: line.ordered }], `${label}: ${line.sku ?? line.description} removed. Cancel the order and make it again to get it back.`);
+    setDropping(undefined);
+  }
+
+  function askToDrop(line: OrderView["lines"][number]) {
+    if (busy) return;
+    setLocalError(undefined);
+    setAsking(undefined);
+    setDropping(line);
+  }
+
+  function keepLine() {
+    if (busy || !dropping) return;
+    back.current = `drop-${dropping.id}`;
+    setDropping(undefined);
   }
 
   async function edit(doing: string, lines: { lineId: number; quantity: number; seen: number }[], done: string) {
     if (!apiKey) return;
     setBusy(doing);
     const outcome = await apply(() => editOrderAction({ apiKey: key, orderId: order.id, lines }), done, "No answer came back. Check the quantities before changing them again.");
-    if (outcome !== "refused") setEdits({});
+    // only what was sent is taken out of the boxes: a quantity typed on another line and not saved stays
+    if (outcome !== "refused") setEdits((typed) => Object.fromEntries(Object.entries(typed).filter(([id]) => !lines.some((l) => l.lineId === Number(id)))));
     setBusy("");
     setFocus(order.id);
   }
@@ -324,6 +345,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
         return;
       }
     }
+    setDropping(undefined);
     setAsking(step);
   }
 
@@ -333,6 +355,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
     setLocalError(undefined);
     before.current = quantities;
     setQuantities(Object.fromEntries(order.lines.filter((l) => l.open > 0).map((l) => [l.id, String(l.open)])));
+    setDropping(undefined);
     setAsking("receipt");
   }
 
@@ -362,7 +385,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       if (outcome !== "refused") setQuantities({});
     } else {
       await apply(
-        () => moveOrderAction({ apiKey: key, orderId: order.id, to: step }),
+        () => moveOrderAction({ apiKey: key, orderId: order.id, to: step, seen: orderSeen(order) }),
         `${label}: ${ORDER_STATUS_TEXT[step].toLowerCase()}.`,
         "No answer came back. Check the order's status before pressing again.",
       );
@@ -379,9 +402,10 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       setLocalError({ box: "date", text: "Use a date like 2026-12-01" });
       return;
     }
+    if (order.orderedOn && expected < order.orderedOn) return setLocalError({ box: "date", text: "The expected date cannot be before the order date." });
     setBusy("Saving date");
     await apply(
-      () => setExpectedDateAction({ apiKey: key, orderId: order.id, expectedOn: expected }),
+      () => setExpectedDateAction({ apiKey: key, orderId: order.id, expectedOn: expected, seen: orderSeen(order) }),
       `${label}: expected ${expected}. Press Recalculate plan to update the run-out dates and suggested quantities.`,
       "No answer came back. Check the order's expected date before saving again.",
     );
@@ -439,7 +463,17 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
                         {...marks(l.id)}
                       />
                       {order.lines.length > 1 ? (
-                        <button type="button" className="linkish" disabled={!ready} aria-disabled={busy !== "" || undefined} aria-label={`Remove ${l.sku ?? l.description} from the draft`} onClick={() => void removeLine(l)}>
+                        <button
+                          ref={(el) => {
+                            openers.current[`drop-${l.id}`] = el;
+                          }}
+                          type="button"
+                          className="linkish inv-drop"
+                          disabled={!ready}
+                          aria-disabled={busy !== "" || undefined}
+                          aria-label={`Remove ${l.sku ?? l.description} from the draft`}
+                          onClick={() => askToDrop(l)}
+                        >
                           Remove
                         </button>
                       ) : undefined}
@@ -540,6 +574,21 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
           ) : undefined}
         </div>
       ) : undefined}
+      {dropping ? (
+        <div className="inv-ask" role="alertdialog" aria-label={`Remove a line from the order to ${label}`} aria-describedby={`drop-${order.id}`} onKeyDown={(e) => (e.key === "Escape" ? keepLine() : undefined)}>
+          <p id={`drop-${order.id}`}>
+            Remove {dropping.sku ?? dropping.description} from the draft? To get it back, cancel the order and make it again.
+          </p>
+          <div className="inv-actions">
+            <button type="button" autoFocus data-again-safe aria-disabled={busy !== "" || undefined} onClick={keepLine}>
+              Keep the line
+            </button>
+            <button type="button" className="bad" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={() => void removeLine(dropping)}>
+              {busy === "Removing" ? "Removing" : "Yes, remove it"}
+            </button>
+          </div>
+        </div>
+      ) : undefined}
       {asking ? (
         <div
           className="inv-ask"
@@ -551,7 +600,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
           {/* COPY-OK: the consequence, said before the press that cannot be undone */}
           <p id={`ask-${order.id}`}>{question(asking, label, units)}</p>
           <div className="inv-actions">
-            <button type="button" autoFocus aria-disabled={busy !== "" || undefined} onClick={putAway}>
+            <button type="button" autoFocus data-again-safe aria-disabled={busy !== "" || undefined} onClick={putAway}>
               {STEPS[asking].no}
             </button>
             <button type="button" className={asking === "cancelled" ? "bad" : undefined} disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={() => void confirm(asking)}>

@@ -119,6 +119,9 @@ test.describe("Inventory page on the built dashboard", () => {
     await entered.click();
     await expect(page.getByRole("status")).toContainText("Promotion removed.");
     await expect(entered).toHaveCount(0);
+    // the notice, not its button: a second press of Enter or Space must do nothing
+    await expect(page.locator(".ok-note").filter({ hasText: "Promotion removed." })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
   });
 

@@ -20,6 +20,7 @@ import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
 import { compareMonth } from "@/lib/kpis";
 import { compareMonths, unfinishedMonth, type DailyRow } from "@/lib/report/data";
+import { initialReportsState, keyMark, reportsReducer } from "@/lib/report/reports-state";
 
 const server = vi.hoisted(() => ({ me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), access: vi.fn(), syncNow: vi.fn() }));
 const actions = vi.hoisted(() => ({
@@ -188,7 +189,15 @@ describe("a draft order", () => {
     expect(actions.moveOrderAction).not.toHaveBeenCalled();
     await press("Save quantities");
     expect(actions.editOrderAction).toHaveBeenLastCalledWith({ apiKey: "aah_admin_key_1", orderId: DRAFT.id, lines: [{ lineId: 7, quantity: 250, seen: 204 }] });
+    // a quantity typed and not saved outlives the removal of another line, which is asked about first
+    await put(box("Quantity of SOCK to order"), "300");
     await press("Remove HAT from the draft");
+    expect(actions.editOrderAction).toHaveBeenCalledTimes(1);
+    await press("Keep the line");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove HAT from the draft");
+    await press("Remove HAT from the draft");
+    await press("Yes, remove it");
+    expect(box("Quantity of SOCK to order").value).toBe("300");
     expect(actions.editOrderAction).toHaveBeenLastCalledWith({ apiKey: "aah_admin_key_1", orderId: DRAFT.id, lines: [{ lineId: 8, quantity: 0, seen: 5 }] });
     await put(box("Quantity of SOCK to order"), "2.5");
     await press("Save quantities");
@@ -261,5 +270,22 @@ describe("a document to sign", () => {
     expect(previewOf(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]))).toEqual({ kind: "other" });
     expect(previewOf(new Uint8Array([0xff, 0xfe, 0x80]))).toEqual({ kind: "other" });
     expect([isPdf(bytes("%PDF-1.4")), isPdf(bytes("<svg onload=alert(1)>"))]).toEqual([true, false]);
+  });
+});
+
+describe("an attached document", () => {
+  const attachment = { objectKey: "tenants/a/file.csv", filename: "private costs.csv" };
+  const restored = (attachmentOf?: string) => reportsReducer(initialReportsState(), { type: "restore", saved: { month: "2026-11", format: "csv", includeSummary: false, attachment, attachmentOf } });
+  const held = (key: string | null, mark?: string) => "attachment" in reportsReducer(restored(mark), { type: "tenantKey", key });
+
+  it("comes back only to the key it was uploaded under, wherever the sign out or the change was made", () => {
+    const uploaded = reportsReducer({ ...initialReportsState(), tenantKey: "aah_alpha_key" }, { type: "attachment", attachment });
+    expect(uploaded.attachmentOf).toBe(keyMark("aah_alpha_key"));
+    // the key is not kept in the mark
+    expect(keyMark("aah_alpha_key")).not.toContain("alpha");
+    expect(held("aah_alpha_key", uploaded.attachmentOf)).toBe(true);
+    expect(held("aah_bravo_key", uploaded.attachmentOf)).toBe(false);
+    expect(held(null, uploaded.attachmentOf)).toBe(false);
+    expect(held("aah_alpha_key", undefined)).toBe(false);
   });
 });

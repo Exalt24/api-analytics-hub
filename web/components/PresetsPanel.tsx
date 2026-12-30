@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import type { Account } from "@/lib/account";
 import { createPresetStore, listPresets, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
+import { focusOn } from "@/lib/focus";
 
 const FORMAT_LABELS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
 /** Past this many, a box to find one by name appears. */
@@ -36,9 +37,9 @@ export function PresetsPanel({ account }: { account?: Account }) {
   // The preset just deleted, kept so one press brings it back.
   const [removed, setRemoved] = useState(undefined as Preset | undefined);
   const [supported, setSupported] = useState(true);
-  // Delete and Undo remove the button that was pressed, so the focus is handed to what took its place.
-  const focusUndo = useRef(false);
-  const focusUse = useRef("");
+  // Delete and Undo remove the button that was pressed, so the focus is handed to the words that took its place.
+  const toRemoved = useRef(false);
+  const toRestored = useRef("");
 
   // One Replicache instance per key; it is closed when the key changes or the page goes away.
   useEffect(() => {
@@ -105,7 +106,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
   async function onDelete(preset: Preset): Promise<void> {
     if (!store) return;
     setDone("");
-    focusUndo.current = true;
+    toRemoved.current = true;
     await store.mutate.deletePreset({ id: preset.id });
     setRemoved(preset);
     syncSoon(store);
@@ -113,7 +114,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
 
   async function onUndo(): Promise<void> {
     if (!store || !removed) return;
-    focusUse.current = removed.id;
+    toRestored.current = removed.id;
     await store.mutate.savePreset(removed);
     setDone(`Restored ${removed.name}.`);
     setRemoved(undefined);
@@ -182,7 +183,16 @@ export function PresetsPanel({ account }: { account?: Account }) {
               {presets.length === 0 ? <li className="text-muted-foreground text-sm">No presets yet. Name this choice and save it.</li> : undefined}
               {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground text-sm">No preset has that name.</li> : undefined}
               {shown.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                <li
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                  ref={(el) => {
+                    if (el && toRestored.current === p.id) {
+                      toRestored.current = "";
+                      focusOn(el);
+                    }
+                  }}
+                >
                   <span>
                     {p.name}{" "}
                     <span className="text-muted-foreground text-sm">
@@ -195,12 +205,6 @@ export function PresetsPanel({ account }: { account?: Account }) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      ref={(el) => {
-                        if (el && focusUse.current === p.id) {
-                          focusUse.current = "";
-                          el.focus();
-                        }
-                      }}
                       onClick={() => onUse(p)}
                       // the name is beside the buttons already, and a long one inside them pushed Delete off a phone
                       aria-label={`Use ${p.name}`}
@@ -216,17 +220,18 @@ export function PresetsPanel({ account }: { account?: Account }) {
             </ul>
             <div aria-live="polite" className="text-sm">
               {removed ? (
-                <p>
+                <p
+                  ref={(el) => {
+                    if (el && toRemoved.current) {
+                      toRemoved.current = false;
+                      focusOn(el);
+                    }
+                  }}
+                >
                   Deleted {removed.name}.{" "}
                   <button
                     type="button"
                     className="linkish"
-                    ref={(el) => {
-                      if (el && focusUndo.current) {
-                        focusUndo.current = false;
-                        el.focus();
-                      }
-                    }}
                     onClick={() => void onUndo()}
                   >
                     Undo

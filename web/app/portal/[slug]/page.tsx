@@ -22,6 +22,9 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   "4": "Your answer was not recorded. Sign in again to go back to the document.",
 };
 
+/** Said before what is wrong with the key, when the press that found it out was a signature or an answer. */
+const LOST: Record<string, string> = { "3": "Your signature was not recorded. ", "4": "Your answer was not recorded. " };
+
 const titleOf = (column: Column, columns: readonly Column[]): string =>
   columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;
 
@@ -70,7 +73,8 @@ export default async function Page({
 
   if (!access || !access.ok) {
     // what is wrong with the key held now comes first; the address only ever picks one of the fixed sentences
-    const problem = access && !access.ok ? (access.status === 503 ? NOT_CHECKED : WRONG_KEY) : (SIGN_IN_ERRORS[error ?? ""] ?? undefined);
+    const held = access && !access.ok ? (access.status === 503 ? NOT_CHECKED : WRONG_KEY) : undefined;
+    const problem = held ? `${LOST[error ?? ""] ?? ""}${held}` : (SIGN_IN_ERRORS[error ?? ""] ?? undefined);
     return (
       <main>
         <header className="top">
@@ -94,7 +98,7 @@ export default async function Page({
             {next ? <input type="hidden" name="next" value={next} /> : null}
             <label className="field">
               Viewer key
-              <input name="key" type="password" autoComplete="off" required maxLength={PORTAL_KEY_MAX} autoFocus aria-invalid={problem === WRONG_KEY || undefined} aria-describedby={problem ? "key-problem" : undefined} />
+              <input name="key" type="password" autoComplete="off" required maxLength={PORTAL_KEY_MAX} autoFocus aria-invalid={held === WRONG_KEY || problem === WRONG_KEY || undefined} aria-describedby={problem ? "key-problem" : undefined} />
             </label>
             <button type="submit" className="primary">
               Open portal

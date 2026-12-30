@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isViewer, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { typable } from "@/lib/api";
 import { forgetClients, keptClients, rememberClient, type KeptClient } from "@/lib/clients";
+import { focusOn } from "@/lib/focus";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -77,7 +79,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
   useEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
-    (adding || !hasKey ? input : signedInLine).current?.focus();
+    focusOn((adding || !hasKey ? input : signedInLine).current);
   }, [hasKey, adding]);
 
   // a key the server accepted is kept under its account's name, so that moving between clients takes one choice and no pasting
@@ -128,9 +130,16 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
   }, []);
 
   function save(key: string) {
-    const trimmed = key.trim();
+    // chat and email leave characters behind that cannot be seen
+    const trimmed = key.replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").trim();
     if (trimmed.length < KEY_MIN) {
       setProblem(`That key is too short. Paste all of it, at least ${KEY_MIN} characters.`);
+      focusOn(input.current);
+      return;
+    }
+    if (!typable(trimmed)) {
+      setProblem("That key was not accepted. Paste the whole key again.");
+      focusOn(input.current);
       return;
     }
     setProblem("");
@@ -236,6 +245,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
           maxLength={KEY_MAX}
           onChange={(e) => setValue(e.target.value)}
           aria-label="API key"
+          {...(problem ? { "aria-invalid": true, "aria-describedby": "key-problem" } : {})}
         />
         <button type="submit" className="primary" disabled={!value.trim()}>
           Use key
@@ -261,7 +271,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
         )}
       </form>
       {problem ? (
-        <p className="bad small" role="alert">
+        <p className="bad small" role="alert" id="key-problem">
           {problem}
         </p>
       ) : null}

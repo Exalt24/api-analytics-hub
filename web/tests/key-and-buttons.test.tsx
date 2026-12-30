@@ -322,3 +322,26 @@ describe("a wrong address", () => {
     expect(html).not.toContain("/reports");
   });
 });
+
+describe("a key that was not pasted whole", () => {
+  const box = () => host.querySelector<HTMLInputElement>('input[aria-label="API key"]') as HTMLInputElement;
+  const said = () => host.querySelector(`#${box().getAttribute("aria-describedby")}`)?.textContent;
+
+  it.each([
+    ["aah_", "That key is too short. Paste all of it, at least 8 characters."],
+    ["aah_admin_k\u2026", "That key was not accepted. Paste the whole key again."],
+  ])("marks and describes its box: %s", async (typed, words) => {
+    await mount(<Bar check={async () => ({ state: "ok", role: "admin" })} />);
+    await typeKey(typed);
+    await press("Use key");
+    expect([box().getAttribute("aria-invalid"), said(), document.activeElement === box()]).toEqual(["true", words, true]);
+    expect(window.localStorage.getItem("apiKey")).toBeNull();
+  });
+
+  it("loses the characters that cannot be seen", async () => {
+    await mount(<Bar check={async () => ({ state: "ok", role: "admin" })} />);
+    await typeKey("\ufeffaah_admin_key_1\u200b");
+    await press("Use key");
+    expect(window.localStorage.getItem("apiKey")).toBe("aah_admin_key_1");
+  });
+});

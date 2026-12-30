@@ -34,3 +34,16 @@ describe("the time limit on a dashboard call", () => {
     expect(errorText(new TypeError("offline"), "Request failed")).toBe("Request failed");
   });
 });
+
+describe("a saved key with a character no key has", () => {
+  it("is said to be refused, and nothing is sent", async () => {
+    const sent = vi.fn();
+    vi.stubGlobal("fetch", sent);
+    vi.stubGlobal("window", { localStorage: { getItem: () => "aah_admin_key_1\u200b\u2026" }, dispatchEvent: () => true });
+    const failure = await api.me().catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(ApiError);
+    expect((failure as ApiError).status).toBe(401);
+    expect(errorText(failure, "Could not reach the server.")).toContain("was not accepted");
+    expect(sent).not.toHaveBeenCalled();
+  });
+});

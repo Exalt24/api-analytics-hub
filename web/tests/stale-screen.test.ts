@@ -1,0 +1,70 @@
+/**
+ * A press is made against what the screen showed. Every call the pages can make is listed here with how it stands when that is no longer
+ * true, so a new one cannot be added without saying. A change to something that exists carries what was shown, and is refused without it.
+ */
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { createOrderSchema, editOrderSchema, expectedDateSchema, moveOrderSchema, receiptSchema } from "@/lib/inventory/input";
+import { CALLS } from "@/lib/server/calls";
+
+const base = { apiKey: "aah_some_key_1", orderId: "11111111-1111-4111-8111-111111111111" };
+
+/** The calls that change something that exists: a request that says what was shown, and the same request without saying it. */
+const CARRIES: Record<string, { schema: { safeParse: (raw: unknown) => { success: boolean } }; shown: object; bare: object }> = {
+  createOrder: { schema: createOrderSchema, shown: { ...base, supplier: "Acme Goods", seen: "s" }, bare: { ...base, supplier: "Acme Goods" } },
+  moveOrder: { schema: moveOrderSchema, shown: { ...base, to: "ordered", seen: "s" }, bare: { ...base, to: "ordered" } },
+  setExpectedDate: { schema: expectedDateSchema, shown: { ...base, expectedOn: "2026-12-01", seen: "s" }, bare: { ...base, expectedOn: "2026-12-01" } },
+  receiveOrder: { schema: receiptSchema, shown: { ...base, lines: [{ lineId: 1, quantity: 1, received: 0 }] }, bare: { ...base, lines: [{ lineId: 1, quantity: 1 }] } },
+  editOrder: { schema: editOrderSchema, shown: { ...base, lines: [{ lineId: 1, quantity: 2, seen: 1 }] }, bare: { ...base, lines: [{ lineId: 1, quantity: 2 }] } },
+};
+
+const READS = "reads only";
+const NEW = "makes something new and changes nothing that was there";
+const ONE = "takes away one named thing that cannot have changed since";
+const OTHERS: Record<string, string> = {
+  account: READS,
+  loadPlan: READS,
+  loadOrders: READS,
+  exportPurchaseOrders: READS,
+  exportOrder: READS,
+  downloadWorkbook: READS,
+  exportCsv: READS,
+  exportXlsx: READS,
+  exportPdf: READS,
+  addPromo: NEW,
+  createUploadUrl: NEW,
+  removePromo: ONE,
+  recalculatePlan: "works from what is stored, not from what was shown",
+};
+
+/** The presses that go straight to the backend (lib/api.ts). */
+const BACKEND: Record<string, string> = {
+  createSigning: NEW,
+  withdrawSigning: "the backend refuses a request that is no longer waiting",
+  saveMailSchedule: "carries the setting shown (tests/test_live_use_db.py)",
+  createKey: NEW,
+  revokeKey: ONE,
+  connectStore: NEW,
+  addClient: NEW,
+  syncNow: "works from what is stored, not from what was shown",
+};
+
+describe("a press made on a page that may be out of date", () => {
+  it("is accounted for, for every call this server takes", () => {
+    expect(Object.keys(CALLS).sort()).toEqual([...Object.keys(CARRIES), ...Object.keys(OTHERS)].sort());
+  });
+
+  it.each(Object.entries(CARRIES))("%s is not made without saying what was shown", (_name, { schema, shown, bare }) => {
+    expect(schema.safeParse(shown).success).toBe(true);
+    expect(schema.safeParse(bare).success).toBe(false);
+  });
+
+  it("is accounted for, for every change sent to the backend", () => {
+    const source = readFileSync("lib/api.ts", "utf8").replace(/\r\n/g, "\n");
+    const table = source.slice(source.indexOf("export const api = {"));
+    const entries = table.split(/\n(?= {2}\w+:)/).slice(1);
+    const changing = entries.filter((e) => e.includes('method: "POST"')).map((e) => e.trim().split(":")[0]);
+    expect(changing.sort()).toEqual(Object.keys(BACKEND).sort());
+    expect(source).toContain("saveMailSchedule: (body: MailSchedule & { seen: MailSchedule | null })");
+  });
+});

@@ -498,3 +498,29 @@ describe("a dashboard left open", () => {
     expect(host.textContent).toContain("Last sync 5 h ago.");
   });
 });
+
+describe("one list that cannot be read", () => {
+  it("takes no figure off the dashboard", async () => {
+    server.kpis.mockResolvedValue(answer("2026-12-29", 133));
+    server.connections.mockRejectedValue(new ApiError(500, "boom"));
+    await mount(<Dashboard />);
+    expect(host.textContent).toContain("133");
+    expect(host.textContent).toContain("The connection list could not be loaded.");
+    expect(host.textContent).not.toContain("could not be loaded.The daily");
+    expect(host.textContent).not.toContain("No store is connected");
+  });
+});
+
+describe("a copy", () => {
+  it.each([
+    ["works", async () => undefined, "Copied."],
+    ["is refused", async () => Promise.reject(new Error("denied")), "Copy failed. Select the text and copy it."],
+  ])("that %s is said beside its button", async (_name, writeText, words) => {
+    vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });
+    server.access.mockResolvedValue({ keys: [], portal_url: "https://alpha.example.test", can_connect_store: false, can_add_client: false });
+    await mount(<AccessPanel />);
+    await press("Copy the portal address");
+    expect(named("Copy the portal address")?.parentElement?.textContent).toContain(words);
+    vi.unstubAllGlobals();
+  });
+});

@@ -145,8 +145,8 @@ describe("what the planner reads", () => {
     await mount();
     await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
     expect(server.removePromoAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", promoId: "p1" });
-    // on Undo: the notice is at the top of the page, dozens of Shift+Tab presses from here
-    expect(document.activeElement?.textContent).toBe("Undo");
+    // on the notice, with Undo one Tab on: the top of the page is dozens of Shift+Tab presses from here
+    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["DIV", "Promotion removed.Undo"]);
   });
 });
 
@@ -476,14 +476,20 @@ describe("a saved draft, typed quantities and what backing out leaves", () => {
     expect(document.activeElement?.textContent).toBe("Receive all open");
   });
 
-  it("puts the focus on Undo after a promotion is saved", async () => {
+  it("puts the focus on the notice after a promotion is saved, so that a second press removes nothing, and its removal can be undone", async () => {
     server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
     await mount();
     await fill('input[name="startsOn"]', "2026-12-10");
     await fill('input[name="endsOn"]', "2026-12-12");
     await fill('input[name="factor"]', "2");
     await press("Save promotion");
-    expect(document.activeElement?.textContent).toBe("Undo");
+    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["DIV", "Promotion saved. Press Recalculate plan to use it.Undo"]);
+    // the plan on screen never listed it, and it can still be put back after Undo
+    server.removePromoAction.mockResolvedValue({ ok: true });
+    await press("Undo");
+    await press("Undo");
+    expect(server.addPromoAction).toHaveBeenLastCalledWith({ apiKey: "aah_stored_key_1", sku: undefined, startsOn: "2026-12-10", endsOn: "2026-12-12", factor: 2, note: undefined });
+    expect(server.addPromoAction).toHaveBeenCalledTimes(2);
   });
 
   it("says when an inbound date has moved since the plan, and that a saved date needs a recalculation", async () => {

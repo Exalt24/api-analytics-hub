@@ -306,6 +306,15 @@ def test_the_schedule_is_saved_by_a_key_that_may_send_reports_and_read_only_by_i
     assert call(client, "post", "/api/reports/schedule", world.keys["a_admin"], json=body).status_code == 200
     assert call(client, "get", "/api/reports/schedule", world.keys["a_viewer"]).json()["schedule"] == body
     assert call(client, "get", "/api/reports/schedule", world.keys["b_viewer"]).json()["schedule"] is None
+    # a page that showed an older setting, or none, saves nothing over the one stored
+    newer = {**body, "day_of_month": 9}
+    for seen in (None, {**body, "email": "older@example.com"}):
+        refused = call(client, "post", "/api/reports/schedule", world.keys["a_admin"], json={**newer, "seen": seen})
+        assert refused.status_code == 409 and "changed since this page was read" in refused.json()["detail"]
+    assert call(client, "get", "/api/reports/schedule", world.keys["a_viewer"]).json()["schedule"] == body
+    saved = call(client, "post", "/api/reports/schedule", world.keys["a_admin"], json={**newer, "seen": body})
+    assert saved.status_code == 200 and saved.json() == newer
+    assert call(client, "post", "/api/reports/schedule", world.keys["a_admin"], json={**body, "seen": newer}).status_code == 200
 
 
 def test_last_months_report_is_mailed_once_on_its_day_and_a_failure_is_tried_again(client, world):

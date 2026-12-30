@@ -67,10 +67,10 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
     if (saved) dispatch({ type: "restore", saved });
     setRestored(true);
   }, []);
-  const { month, format, includeSummary, attachment } = state;
+  const { month, format, includeSummary, attachment, attachmentOf } = state;
   useEffect(() => {
-    if (restored) keep(REPORTS, { month, format, includeSummary, attachment });
-  }, [restored, month, format, includeSummary, attachment]);
+    if (restored) keep(REPORTS, { month, format, includeSummary, attachment, attachmentOf });
+  }, [restored, month, format, includeSummary, attachment, attachmentOf]);
 
   // localStorage does not exist on the server, so the key is read after mount, and again when another tab changes it.
   useEffect(() => {
