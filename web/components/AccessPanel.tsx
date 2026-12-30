@@ -244,7 +244,11 @@ export function AccessPanel() {
     }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.", {
       at: "keys",
       form,
-      box: (refusal) => (refusal.status === 422 ? "label" : null),
+      box: (refusal) => {
+        if (refusal.status !== 422) return null;
+        if (/last day/i.test(refusal.message)) return "stops_on";
+        return /reports from/i.test(refusal.message) ? "reports_from" : "label";
+      },
     });
   }
 
@@ -356,6 +360,7 @@ export function AccessPanel() {
               {data.keys.map((k) => (
                 <li key={k.id}>
                   <strong>{k.label}</strong> ({ROLE_NAME[k.role]}){k.current ? ", the key you are using" : ""}
+                  {k.expired && !k.revoked_at ? <span className="bad"> Expired</span> : null}
                   <div className="muted small">
                     Made {utcStamp(k.created_at)}.{k.revoked_at ? ` Revoked ${utcStamp(k.revoked_at)}.` : ""}
                     {limitsOf(k)}

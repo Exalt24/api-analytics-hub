@@ -114,7 +114,9 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
         "can_add_client": agency_key() is not None,
         "keys": [{"id": str(r["id"]), "label": r["label"], "role": r["role"], "created_at": r["created_at"].isoformat(),
                   "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None, "current": str(r["id"]) == principal.key_id,
-                  "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"]} for r in rows],
+                  "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"],
+                  # by the same clock that refuses the key at sign in (app/access_rules.py)
+                  "expired": bool(r["stops_on"] and r["stops_on"] < date.today())} for r in rows],
     }
 
 

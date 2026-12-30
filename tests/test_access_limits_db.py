@@ -121,6 +121,7 @@ def test_a_key_past_its_last_day_no_longer_signs_in(call):
     assert call("get", "/api/me", contractor).status_code == 401
     listed = {k["label"]: k for k in call("get", "/api/access").json()["keys"]}
     assert listed["contractor"]["stops_on"] and listed["wall screen"]["downloads"] is False and listed["accountant"]["reports_from"] == "2026-03"
+    assert listed["contractor"]["expired"] is True and listed["accountant"]["expired"] is False
 
 
 def test_a_last_day_in_the_past_and_a_bad_month_are_refused(call):

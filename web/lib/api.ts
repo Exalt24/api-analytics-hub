@@ -110,7 +110,7 @@ export type SigningRow = {
   client_link: string | null;
 };
 
-export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null };
+export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null; expired?: boolean };
 /** What a new key may be limited to (app/access_rules.py). Left out, it has no limit. */
 export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?: string };
 
