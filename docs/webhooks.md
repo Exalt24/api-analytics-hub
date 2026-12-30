@@ -19,7 +19,7 @@
 | `META_TEST_EVENT_CODE` | send to Events Manager's test view; without it, `META_CAPI_LIVE=1` is required |
 | `EVENTS_ALLOWED_ORIGINS` | the store's address, for the tracking script |
 
-Subscribe the topics with `python scripts/subscribe_shopify_webhooks.py`. A free host sleeps when idle, so `deploy/clock-worker` is a Cloudflare cron that calls the tick route.
+Subscribe the topics with `python scripts/subscribe_shopify_webhooks.py`. A free host sleeps when idle, so `deploy/clock-worker` is a Cloudflare worker that calls the tick route every six hours from a Durable Object alarm, which costs none of the account's cron triggers. Deploy it with `npx wrangler deploy`, set `TICK_SECRET`, then open the worker's address once to arm the alarm.
 
 ## The store side
 
