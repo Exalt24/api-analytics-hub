@@ -213,6 +213,10 @@ def test_a_known_role_still_resolves():
         "tenant_id": tid,
         "role": "operator",
         "revoked_at": None,
+        # what the query selects for a key with no limits of its own
+        "stops_on": None,
+        "downloads": True,
+        "reports_from": None,
     }))
     principal = asyncio.run(auth.resolve("aah_whatever"))
     assert principal.role is Role.OPERATOR
