@@ -1,7 +1,7 @@
 /**
  * The upload request, start to finish, with no Next.js in it: validate with Zod, turn
  * the API key into a tenant, sign a URL under that tenant's prefix. app/reports/actions.ts
- * wraps it as a Server Action.
+ * wraps it as a call.
  */
 import type { S3Client } from "@aws-sdk/client-s3";
 import { AuthError, resolvePrincipal } from "@/lib/server/auth";

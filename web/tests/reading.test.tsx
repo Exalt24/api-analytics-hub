@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+/**
+ * What a person reads from the pages on an ordinary day: a month that is only partly there, a month before anything, what is on order, an order's number and its
+ * quantities, and who may open Access. The server is a stand-in.
+ */
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Dashboard from "@/app/page";
+import { POST } from "@/app/api/calls/[name]/route";
+import { AccessLink } from "@/components/AccessLink";
+import { AccessPanel } from "@/components/AccessPanel";
+import { InventoryPanel } from "@/components/InventoryPanel";
+import { PurchaseOrders } from "@/components/PurchaseOrders";
+import { ApiError, type KpiPoint, type KpiResponse } from "@/lib/api";
+import { useAccount } from "@/lib/account";
+import { isPdf, previewOf } from "@/lib/esign";
+import { firstDayStored, syncReach } from "@/lib/history";
+import type { OrderView } from "@/lib/inventory/orders";
+import type { LineView, PlanView } from "@/lib/inventory/view";
+import { compareMonth } from "@/lib/kpis";
+import { compareMonths, unfinishedMonth, type DailyRow } from "@/lib/report/data";
+
+const server = vi.hoisted(() => ({ me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), access: vi.fn(), syncNow: vi.fn() }));
+const actions = vi.hoisted(() => ({
+  accountAction: vi.fn(), loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), createOrderAction: vi.fn(), moveOrderAction: vi.fn(), receiveOrderAction: vi.fn(),
+  setExpectedDateAction: vi.fn(), addPromoAction: vi.fn(), removePromoAction: vi.fn(), exportPurchaseOrdersAction: vi.fn(), exportOrderAction: vi.fn(),
+  recalculatePlanAction: vi.fn(), downloadWorkbookAction: vi.fn(), editOrderAction: vi.fn(),
+}));
+vi.mock("@/lib/api", async (original) => {
+  const real = await original<typeof import("@/lib/api")>();
+  return { ...real, api: { ...real.api, ...server } };
+});
+vi.mock("@/app/inventory/actions", () => actions);
+vi.mock("@/app/account-actions", () => ({ accountAction: actions.accountAction }));
+vi.mock("next/link", () => ({ default: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+
+const point = (day: string, value: number): KpiPoint => ({ observed_on: day, metric_key: "orders", value_numeric: value, currency: null });
+const days = (month: string, from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => point(`${month}-${String(from + i).padStart(2, "0")}`, 1));
+/** Figures that begin on 2 September 2026, read on 30 December. */
+const kpis = (points: KpiPoint[], earlier: KpiPoint[] = []): KpiResponse => ({ window_days: 30, metrics: ["orders"], today: "2026-12-30", last_synced_at: null, points, earlier_points: earlier, history_from: "2026-09-02" });
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.localStorage.setItem("apiKey", "aah_admin_key_1");
+  for (const mock of [...Object.values(server), ...Object.values(actions)]) mock.mockReset();
+  server.me.mockResolvedValue({ role: "admin", account: "Alpha Outfitters", slug: "alpha" });
+  server.connections.mockResolvedValue({ connections: [{ id: "c1", platform: "shopify", external_account: "shop.example", display_name: "Main shop", status: "active", token_expires_at: null }] });
+  server.runs.mockResolvedValue({ runs: [] });
+  server.syncNow.mockResolvedValue({ accepted: true });
+  actions.accountAction.mockResolvedValue({ state: "ok", role: "admin" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  document.getElementById("announcer")?.remove();
+});
+
+const settle = () => act(async () => undefined);
+const mount = async (node: React.ReactNode) => {
+  await act(async () => root.render(node));
+  await settle();
+};
+const named = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+const press = async (name: string) => {
+  expect(named(name), name).toBeDefined();
+  await act(async () => named(name)?.click());
+  await settle();
+};
+const put = async (field: HTMLInputElement | HTMLSelectElement, value: string) => {
+  const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+  await settle();
+};
+const monthBox = () => [...host.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Month"))?.querySelector("select") as HTMLSelectElement;
+const text = () => host.textContent ?? "";
+
+describe("a month the stored figures begin in", () => {
+  it("is compared only over the days both months have, and not at all when less than half is there", () => {
+    const answer = compareMonth(days("2026-10", 1, 31), days("2026-09", 2, 30), "2026-10", "2026-12-30", "2026-09-02");
+    expect([answer?.from, answer?.through, answer?.current.orders.value, answer?.previous.orders.value]).toEqual([2, 30, 29, 29]);
+    expect(compareMonth(days("2026-10", 1, 31), days("2026-09", 20, 30), "2026-10", "2026-12-30", "2026-09-20")).toBeNull();
+    // figures that go back further leave whole months
+    expect(compareMonth(days("2026-10", 1, 31), days("2026-09", 2, 30), "2026-10", "2026-12-30", "2026-08-01")?.through).toBeNull();
+    expect([firstDayStored("2026-09", "2026-09-02"), firstDayStored("2026-10", "2026-09-02"), syncReach("2026-12", "2026-12-30"), syncReach("2026-08", "2026-12-30")]).toEqual([2, 1, 30, 90]);
+  });
+
+  it("is said the same way in the report", () => {
+    const row = (date: string): DailyRow => ({ date, metricKey: "orders", label: "Orders", unit: "count", currency: null, value: 1n });
+    const october = days("2026-10", 1, 31).map((p) => row(p.observed_on));
+    const september = days("2026-09", 2, 30).map((p) => row(p.observed_on));
+    const comparison = compareMonths("2026-10", october, september, "2026-12-30", "2026-09-02");
+    expect(comparison).toMatchObject({ against: "2 to 30 September, when the stored figures begin", days: "2 to 30 October", why: "history" });
+    expect([comparison?.current[0]?.total, comparison?.previous[0]?.total]).toEqual([29n, 29n]);
+    expect(unfinishedMonth("2026-12", [row("2026-12-30")], "2026-12-30", "2026-12-05")?.note).toBe("5 to 30 December, today not complete");
+  });
+
+  it("is named by its days on the dashboard, and the month after says what it is compared over", async () => {
+    server.kpis.mockImplementation(async (_days: number, _connection?: string, month?: string) =>
+      month === "2026-10" ? kpis(days("2026-10", 1, 31), days("2026-09", 2, 30)) : month === "2026-09" ? kpis(days("2026-09", 2, 30)) : kpis(days("2026-12", 23, 30)),
+    );
+    await mount(<Dashboard />);
+    await put(monthBox(), "2026-10");
+    expect(text()).toContain("Each change compares 2 to 30 October with 2 to 30 September. The stored figures begin on 2 September 2026.");
+    expect(text()).toContain("No change on 2 to 30 September");
+    await put(monthBox(), "2026-09");
+    expect(text()).toContain("September 2026 holds 2 to 30 September only: the stored figures begin on 2 September 2026.");
+  });
+});
+
+describe("a month before anything is stored", () => {
+  it("says when the figures begin, offers that month, and a sync asks for the month chosen", async () => {
+    server.kpis.mockImplementation(async (_days: number, _connection?: string, month?: string) => (month === "2026-08" ? kpis([]) : kpis(days("2026-09", 2, 30))));
+    await mount(<Dashboard />);
+    await put(monthBox(), "2026-08");
+    expect(text()).toContain("The stored figures begin on 2 September 2026, so there is nothing for August 2026.");
+    expect(text()).not.toContain("Run a sync, or widen the range.");
+    await press("Show September 2026");
+    expect(monthBox().value).toBe("2026-09");
+    // the sync reaches back as far as the chosen month starts, or as far as it can, never the last button's 7 days
+    await press("Sync now");
+    expect(server.syncNow.mock.calls[0]?.[1]).toBe(syncReach("2026-09", "2026-12-30"));
+    expect(server.syncNow.mock.calls[0]?.[1]).toBe(90);
+  });
+
+  it("a visitor with no key is told where the syncs will show, not that there were none", async () => {
+    window.localStorage.clear();
+    await mount(<Dashboard />);
+    expect(text()).toContain("Your sync log appears once you add your key.");
+    expect(host.querySelector<HTMLElement>('[aria-label="Sync log, scrollable"]')?.hidden).toBe(true);
+  });
+});
+
+const line: LineView = {
+  variantId: "v1", name: "Twill Cap", sku: "CAP-NVY", supplier: "Pacific Goods", status: "ok", stockReadOn: "2026-11-24", available: 10, incoming: 104, velocity: 2, velocitySd: 0,
+  countedDays: 20, outDays: 8, unknownDays: 0, windowDays: 28, trendRatio: null, revenue: "USD 1,000.00", coverDays: 5, forecastCoverDays: 5, stockoutDate: "2026-11-29", leadTimeDays: 9,
+  safetyStock: 0, reorderPoint: 18, needsReorder: true, suggestedQty: 0, orderedSince: 204, receivedSince: 100, openSince: 104, revenueValue: 0, abcClass: "A", label: "best_seller",
+  shortage: "cover_below_lead_time", inboundSource: "orders", inboundExpectedOn: null, inboundLate: false,
+};
+const PLAN: PlanView = { tenantName: "Alpha Outfitters", asOf: "2026-11-24", summary: { variants: 1, shortages: 1, toReorder: 1, bestSellers: 1, rising: 0, slowMovers: 0 }, lines: [line], alerts: [], orders: [], promos: [] };
+
+describe("a part receipt", () => {
+  it("gives one amount on order and one received, the same in both columns", async () => {
+    actions.loadPlanAction.mockResolvedValue({ ok: true, plan: PLAN });
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [] });
+    await mount(<InventoryPanel />);
+    expect(text()).toContain("+104 still on order100 received since the plan");
+    expect(text()).toContain("none, 104 on order and 100 received");
+    expect(text()).not.toContain("204");
+  });
+});
+
+const DRAFT = {
+  id: "3f9a2c1b-0000-4000-8000-000000000001", supplier: "Borealis", status: "draft", currency: "USD", leadTimeDays: 9, planAsOf: "2026-11-24", orderedOn: null, expectedOn: null, confirmedOn: null,
+  shippedOn: null, closedOn: null, note: null, createdBy: "admin", openUnits: 209, total: null, linesWithoutCost: 0, late: false, nextStatuses: ["ordered", "cancelled"], canReceive: false,
+  lines: [
+    { id: 7, sku: "SOCK", description: "Wool Sock", ordered: 204, received: 0, open: 204, overReceived: false },
+    { id: 8, sku: "HAT", description: "Felt Hat", ordered: 5, received: 0, open: 5, overReceived: false },
+  ],
+} as unknown as OrderView;
+
+describe("a draft order", () => {
+  const show = () =>
+    mount(<PurchaseOrders apiKey="aah_admin_key_1" ready writer reloadToken={0} setError={() => undefined} setNotice={() => undefined} onOrders={() => undefined} onChanged={() => undefined} onExport={() => undefined} />);
+  const box = (name: string) => host.querySelector<HTMLInputElement>(`[aria-label="${name}"]`) as HTMLInputElement;
+
+  it("has a number, takes a new quantity and drops a line, and is not placed with a quantity that was not saved", async () => {
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [DRAFT] });
+    actions.editOrderAction.mockResolvedValue({ ok: true, orders: [DRAFT] });
+    await show();
+    expect(text()).toContain("Order PO-3F9A2C1B.");
+    await put(box("Quantity of SOCK to order"), "250");
+    await press("Place order");
+    expect(text()).toContain("Save the quantities first, or put them back.");
+    expect(actions.moveOrderAction).not.toHaveBeenCalled();
+    await press("Save quantities");
+    expect(actions.editOrderAction).toHaveBeenLastCalledWith({ apiKey: "aah_admin_key_1", orderId: DRAFT.id, lines: [{ lineId: 7, quantity: 250, seen: 204 }] });
+    await press("Remove HAT from the draft");
+    expect(actions.editOrderAction).toHaveBeenLastCalledWith({ apiKey: "aah_admin_key_1", orderId: DRAFT.id, lines: [{ lineId: 8, quantity: 0, seen: 5 }] });
+    await put(box("Quantity of SOCK to order"), "2.5");
+    await press("Save quantities");
+    expect(box("Quantity of SOCK to order").getAttribute("aria-invalid")).toBe("true");
+    expect(actions.editOrderAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("is reached by the server under its own name", async () => {
+    const answer = await POST(new Request("http://hub.test/api/calls/editOrder", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), { params: Promise.resolve({ name: "editOrder" }) });
+    expect(answer.status).toBe(200);
+  });
+});
+
+function Signs({ role }: { role: string }) {
+  useAccount(role, check);
+  return <AccessLink />;
+}
+const check = async (key: string) => ({ state: "ok" as const, role: key });
+
+describe("the Access page", () => {
+  it("is linked for an admin key and not for a viewer's or an operator's", async () => {
+    for (const [role, linked] of [["viewer", false], ["admin", true], ["operator", false]] as const) {
+      await mount(<Signs role={role} />);
+      expect(host.querySelector('a[href="/access"]') !== null, role).toBe(linked);
+    }
+  });
+
+  it("tells a viewer why, with no Try again that could not work", async () => {
+    server.me.mockResolvedValue({ role: "viewer", account: "Alpha Outfitters", slug: "alpha" });
+    server.access.mockRejectedValue(new ApiError(403, "no"));
+    await mount(<AccessPanel />);
+    expect(text()).toContain("Only an admin key manages access. Sign in with one.");
+    expect(named("Try again")).toBeUndefined();
+  });
+});
+
+describe("a document to sign", () => {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  it("is shown as text, as PDF pages, or left as a download, by what it holds", () => {
+    expect(previewOf(bytes("the terms\n"))).toEqual({ kind: "text", text: "the terms\n", cut: false });
+    expect(previewOf(bytes("%PDF-1.7 ..."))).toEqual({ kind: "pdf" });
+    expect(previewOf(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]))).toEqual({ kind: "other" });
+    expect(previewOf(new Uint8Array([0xff, 0xfe, 0x80]))).toEqual({ kind: "other" });
+    expect([isPdf(bytes("%PDF-1.4")), isPdf(bytes("<svg onload=alert(1)>"))]).toEqual([true, false]);
+  });
+});

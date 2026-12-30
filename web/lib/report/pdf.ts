@@ -101,6 +101,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   }
   draw(`Monthly report for ${monthName(data.month)} (${data.month})`, text, 11);
   if (data.unfinished) draw(`Month to date: ${data.unfinished.note}.`, bold);
+  if (data.partial) draw(`Part month: ${data.partial}.`, bold);
 
   if (summary) {
     heading("Summary");

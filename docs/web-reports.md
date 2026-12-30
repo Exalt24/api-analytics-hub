@@ -13,7 +13,7 @@ DATABASE_URL="postgresql://analytics:analytics@127.0.0.1:5433/analytics" npm run
 DATABASE_URL="postgresql://analytics:analytics@127.0.0.1:5433/analytics" npm start
 ```
 
-Open `http://localhost:3000/reports`, paste a key, pick a month. The export runs in Next.js Server Actions, so the server needs `DATABASE_URL`. The other settings are optional.
+Open `http://localhost:3000/reports`, paste a key, pick a month. The export runs on the Next.js server (`POST /api/calls/{name}`, not Server Actions, which Next sends one at a time so a stuck one holds back the rest), so the server needs `DATABASE_URL`. The other settings are optional.
 
 | Variable | What it does |
 |---|---|
@@ -110,7 +110,7 @@ The shadcn style components in `web/components/ui/` sit on four Radix UI package
 
 ## Limits
 
-- The Reports page runs from `next start` with `DATABASE_URL` set, because the export is built in Server Actions that read Postgres.
+- The Reports page runs from `next start` with `DATABASE_URL` set, because the export is built on the Next.js server, which reads Postgres.
 - Only the node-postgres Kysely dialect was run.
 - The automated tests and the browser test use a scripted fake model and a stand-in server. The summary was run once through a real model on 2026-11-11 with `npm run live:model` (gpt-oss-120b on Groq, set with `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_MODEL`): one attempt, none refused, 3.6 seconds, and the guard agreed. Sample figures only, one run, not part of CI.
 - `exceljs` brings in `uuid` below 11.1.1, which `npm audit` rates moderate (a bounds check when a buffer argument is passed). This code never passes one.

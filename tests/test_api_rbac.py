@@ -404,6 +404,20 @@ def test_last_sync_is_the_chosen_connections_and_with_all_of_them_the_oldest(cli
         _rows("delete from platform_connection where id = %s returning id", stale, tenant=tenant)
 
 
+def test_the_figures_say_the_first_day_anything_is_stored_for(client, seeded):
+    tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    first = lambda query: call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()["history_from"]
+    before = first("")
+    try:
+        _rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s,%s,'orders', date '2001-02-03', 1, null) returning id", tenant, cid, tenant=tenant)
+        assert first("") == first("&connection_id=%s" % cid) == "2001-02-03"
+        # another account's history is not this one's
+        assert call(client, "get", "/api/kpis?days=7", key=seeded["keys"]["b_admin"]).json()["history_from"] != "2001-02-03"
+    finally:
+        _rows("delete from metric_snapshot where observed_on = date '2001-02-03' and connection_id = %s returning id", cid, tenant=tenant)
+    assert first("") == before
+
+
 def test_the_window_comes_with_the_days_before_it_to_compare_with(client, seeded):
     tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
     try:

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
+import { editOrderAction, loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
-import { DAY, type PoFormat } from "@/lib/inventory/input";
+import { DAY, orderRef, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView, OrdersResult } from "@/lib/inventory/orders";
 import { plural } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
@@ -32,12 +32,15 @@ type Props = {
 export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged, onExport }: Props) {
   // COPY-OK: code, not screen text
   const [orders, setOrders] = useState<OrderView[] | undefined>(undefined);
+  // True when the last read of the list failed, so what is shown, if anything, may be behind.
+  const [unread, setUnread] = useState(false);
   // The order whose pressed button is gone: its heading takes the focus, even when the card moved to Finished.
   const [focus, setFocus] = useState("");
 
   const take = useCallback(
     (next: OrderView[]) => {
       setOrders(next);
+      setUnread(false);
       onOrders(next);
     },
     [onOrders],
@@ -51,8 +54,12 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
     try {
       const result = await withTimeLimit(() => loadOrdersAction({ apiKey }));
       if (result.ok) take(result.orders);
-      else setError(result.message, result.code === "failed");
+      else {
+        setUnread(true);
+        setError(result.message, result.code === "failed");
+      }
     } catch {
+      setUnread(true);
       setError("Could not reach the server. Try again.", true);
     }
   }, [apiKey, setError, take]);
@@ -86,7 +93,29 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
     }
   };
 
-  if (!orders) return undefined;
+  const readAgain = unread ? (
+    <p className="inv-note bad">
+      {orders ? "The list could not be read again and may be out of date." : "The orders could not be loaded, so no new order is offered."}{" "}
+      <button
+        type="button"
+        className="linkish"
+        aria-label="Try again to load the purchase orders"
+        onClick={() => {
+          setError(undefined);
+          void load();
+        }}
+      >
+        Try again
+      </button>
+    </p>
+  ) : undefined;
+  if (!orders)
+    return unread ? (
+      <section className="inv-section" aria-labelledby="po-tracking">
+        <h2 id="po-tracking">Purchase orders</h2>
+        {readAgain}
+      </section>
+    ) : undefined;
   const live = orders.filter((o) => o.status !== "received" && o.status !== "cancelled");
   const closed = orders.filter((o) => o.status === "received" || o.status === "cancelled");
   const card = (o: OrderView) => (
@@ -96,6 +125,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
   return (
     <section className="inv-section" aria-labelledby="po-tracking">
       <h2 id="po-tracking">Purchase orders</h2>
+      {readAgain}
       {orders.length === 0 ? (
         <p className="empty">{writer ? "No order was made yet. Create one from a draft above." : "No order was made yet."}</p>
       ) : (
@@ -167,8 +197,19 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   const [asking, setAsking] = useState<Step | undefined>(undefined);
   // What is in flight, in the words the button shows. One change at a time, so stock is not counted twice.
   const [busy, setBusy] = useState("");
+  // the sentence that refuses, and the box it is about: a line of the receipt, or the expected date
+  // new quantities typed into a draft, by line
   // COPY-OK: code, not screen text
-  const [localError, setLocalError] = useState<string | undefined>(undefined);
+  const [edits, setEdits] = useState<Record<number, string>>({});
+  const editable = writer && order.status === "draft";
+  // COPY-OK: code, not screen text
+  const [localError, setLocalError] = useState<{ box: number | "date"; text: string } | undefined>(undefined);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // COPY-OK: a selector in code, not screen text
+    if (localError) card.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+  }, [localError]);
+  const marks = (box: number | "date") => (localError?.box === box ? { "aria-invalid": true, "aria-describedby": `refused-${order.id}` } : {});
   const key = apiKey ?? "";
   const label = order.supplier;
   // COPY-OK: code, not screen text
@@ -203,13 +244,45 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       .filter((l) => (quantities[l.lineId] ?? "") !== "");
   }
 
+  /** The boxes of a draft that no longer hold what is stored. */
+  const changed = () => order.lines.filter((l) => edits[l.id] !== undefined && edits[l.id].trim() !== String(l.ordered));
+
+  async function saveQuantities() {
+    if (busy) return;
+    setLocalError(undefined);
+    const lines = changed().map((l) => ({ lineId: l.id, quantity: Number(edits[l.id].trim() || "0"), seen: l.ordered }));
+    const wrong = lines.find((l) => !Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 1_000_000);
+    if (lines.length === 0) return setLocalError({ box: order.lines[0].id, text: "Change a quantity first." });
+    // COPY-OK: two short sentences, the second says what to press
+    if (wrong) return setLocalError({ box: wrong.lineId, text: "Enter a whole quantity from 1 to 1,000,000. To drop a line, press Remove." });
+    await edit("Saving", lines, `${label}: quantities saved.`);
+  }
+
+  async function removeLine(line: OrderView["lines"][number]) {
+    if (busy) return;
+    setLocalError(undefined);
+    await edit("Removing", [{ lineId: line.id, quantity: 0, seen: line.ordered }], `${label}: ${line.sku ?? line.description} removed. Cancel the order and make it again to get it back.`);
+  }
+
+  async function edit(doing: string, lines: { lineId: number; quantity: number; seen: number }[], done: string) {
+    if (!apiKey) return;
+    setBusy(doing);
+    const outcome = await apply(() => editOrderAction({ apiKey: key, orderId: order.id, lines }), done, "No answer came back. Check the quantities before changing them again.");
+    if (outcome !== "refused") setEdits({});
+    setBusy("");
+    setFocus(order.id);
+  }
+
   function ask(step: Step) {
     if (busy) return;
     setLocalError(undefined);
+    // an order is placed with what is on screen, never with quantities typed and not saved
+    if (step === "ordered" && editable && changed().length > 0) return setLocalError({ box: changed()[0].id, text: "Save the quantities first, or put them back." });
     if (step === "receipt") {
       const lines = received();
-      if (lines.length === 0 || lines.some((l) => !Number.isInteger(l.quantity) || l.quantity <= 0)) {
-        setLocalError("Enter a whole quantity above 0 on at least one line.");
+      const wrong = lines.find((l) => !Number.isInteger(l.quantity) || l.quantity <= 0);
+      if (lines.length === 0 || wrong) {
+        setLocalError({ box: wrong?.lineId ?? (order.lines.find((l) => l.open > 0) ?? order.lines[0]).id, text: "Enter a whole quantity above 0 on at least one line." });
         return;
       }
     }
@@ -257,7 +330,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
     if (busy) return;
     setLocalError(undefined);
     if (!DAY.test(expected)) {
-      setLocalError("Use a date like 2026-12-01");
+      setLocalError({ box: "date", text: "Use a date like 2026-12-01" });
       return;
     }
     setBusy("Saving date");
@@ -274,13 +347,14 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   const units = received().reduce((sum, l) => sum + l.quantity, 0);
 
   return (
-    <div className="inv-order" data-testid={`order-${order.id}`}>
+    <div ref={card} className="inv-order" data-testid={`order-${order.id}`}>
       <h3 ref={heading} tabIndex={-1}>
         {order.supplier} <span className={`inv-tag po-${order.status}`}>{ORDER_STATUS_TEXT[order.status]}</span>
         {order.late ? <span className="inv-tag short"> Late</span> : undefined}
       </h3>
       <div className="muted">
-        {order.orderedOn ? `Ordered ${order.orderedOn}` : "Not placed yet"}
+        {/* the name the owner and the supplier both use, on the card and in the files */}
+        Order {orderRef(order.id)}. {order.orderedOn ? `Ordered ${order.orderedOn}` : "Not placed yet"}
         {order.expectedOn ? `, expected ${order.expectedOn}` : ""}
         {order.total ? `, ${order.total}` : ""}
       </div>
@@ -289,7 +363,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
           <thead>
             <tr>
               <th>Line</th>
-              <th>Ordered</th>
+              <th>{order.status === "draft" ? "To order" : "Ordered"}</th>
               <th>Received</th>
               <th>Open</th>
               {writer && order.canReceive ? <th>Receive</th> : undefined}
@@ -298,11 +372,32 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
           <tbody>
             {order.lines.map((l) => (
               <tr key={l.id}>
-                <td>
+                <th scope="row">
                   {l.description}
                   {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
+                </th>
+                <td data-label={order.status === "draft" ? "To order" : "Ordered"}>
+                  {editable ? (
+                    <>
+                      <input
+                        className="inv-qty"
+                        inputMode="numeric"
+                        aria-label={`Quantity of ${l.sku ?? l.description} to order`}
+                        value={edits[l.id] ?? String(l.ordered)}
+                        disabled={busy !== ""}
+                        onChange={(e) => setEdits({ ...edits, [l.id]: e.target.value })}
+                        {...marks(l.id)}
+                      />
+                      {order.lines.length > 1 ? (
+                        <button type="button" className="linkish" disabled={!ready} aria-disabled={busy !== "" || undefined} aria-label={`Remove ${l.sku ?? l.description} from the draft`} onClick={() => void removeLine(l)}>
+                          Remove
+                        </button>
+                      ) : undefined}
+                    </>
+                  ) : (
+                    l.ordered
+                  )}
                 </td>
-                <td data-label="Ordered">{l.ordered}</td>
                 <td data-label="Received">
                   {l.received}
                   {l.overReceived ? <span className="muted"> accepted over</span> : undefined}
@@ -317,6 +412,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
                       value={quantities[l.id] ?? ""}
                       disabled={busy !== ""}
                       onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
+                      {...marks(l.id)}
                     />
                   </td>
                 ) : undefined}
@@ -327,13 +423,19 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       </div>
       {order.linesWithoutCost > 0 ? <p className="inv-note">{plural(order.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
       {writer && order.canReceive ? <p className="inv-note">Receive whole numbers, from 1 to 1,000,000.</p> : undefined}
+      {editable ? <p className="inv-note">A draft can still be changed. Save new quantities before you place the order.</p> : undefined}
       {localError ? (
-        <p className="inv-note" role="alert">
-          {localError}
+        <p className="inv-note bad" role="alert" id={`refused-${order.id}`}>
+          {localError.text}
         </p>
       ) : undefined}
       {writer ? (
         <div className="inv-actions">
+          {editable ? (
+            <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={() => void saveQuantities()}>
+              {busy === "Saving" ? "Saving" : "Save quantities"}
+            </button>
+          ) : undefined}
           {steps.map((to) =>
             asking === to ? undefined : (
               <button
@@ -410,7 +512,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
         <div className="inv-actions">
           <label className="inv-check">
             Expected date
-            <input type="date" aria-label={`Expected date for ${label}`} value={expected} onChange={(e) => setExpected(e.target.value)} />
+            <input type="date" aria-label={`Expected date for ${label}`} value={expected} onChange={(e) => setExpected(e.target.value)} {...marks("date")} />
           </label>
           <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={() => void saveDate()}>
             {busy === "Saving date" ? "Saving date" : "Save date"}

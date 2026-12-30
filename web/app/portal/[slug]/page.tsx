@@ -126,6 +126,12 @@ export default async function Page({
           </button>
         </form>
       </header>
+      {waiting.length > 0 ? (
+        // said at the top, since the list itself is below every figure
+        <p className="ok-note">
+          <a href="#waiting">{waiting.length === 1 ? "1 document is waiting for your signature" : `${waiting.length} documents are waiting for your signature`}</a>
+        </p>
+      ) : null}
       <h2>Your figures</h2>
       {!report || !figures ? (
         <p className="empty">No figures are stored yet. Ask your agency.</p>
@@ -148,8 +154,9 @@ export default async function Page({
           </form>
           <p className="sub">
             {today.startsWith(report.month) ? `${monthName(report.month)} so far, latest day ${summary.latestDay}.` : `${monthName(report.month)}.`}
+            {report.partial ? ` This month holds ${report.partial}.` : ""}
             {report.comparison ? ` Each change is against ${report.comparison.against}.` : ""}
-            {report.comparison?.days ? ` It is the change for ${report.comparison.days}, since today is not complete.` : ""}
+            {report.comparison?.days ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}
           </p>
           <div className="cards">
             {figures.columns.map((column, i) => {
@@ -205,7 +212,10 @@ export default async function Page({
               <tbody>
                 {[...figures.rows, { date: "Total", cells: figures.totals }].map((r) => (
                   <tr key={r.date}>
-                    <td>{r.date}</td>
+                    <th scope="row">
+                      {r.date}
+                      {r.date === today ? <span className="muted so-far"> today, so far</span> : null}
+                    </th>
                     {figures.columns.map((column, i) => {
                       const value = r.cells[i];
                       return <td key={column.id}>{value === undefined ? "-" : displayAmount(value, column.unit, column.currency)}</td>;
@@ -230,7 +240,7 @@ export default async function Page({
             <p className="empty">No document is waiting. New ones show here.</p>
           ) : (
             <>
-              <h3>Waiting for your signature</h3>
+              <h3 id="waiting">Waiting for your signature</h3>
               <Documents requests={waiting} />
             </>
           )}

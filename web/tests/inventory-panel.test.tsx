@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The Inventory page as a person meets it: what a viewer is offered, a press that cannot be taken back asking first, one change at a time, a lost answer,
- * a slow server, the promotions that were entered, what is on the way to a short variant, and a refused field named beside itself. The server actions are stand-ins.
+ * a slow server, the promotions that were entered, what is on the way to a short variant, and a refused field named beside itself. The calls to the server are stand-ins.
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -121,7 +121,7 @@ describe("a viewer key", () => {
 describe("what the planner reads", () => {
   it("shows what is on the way to a short variant and warns when the stock is gone first", async () => {
     await mount();
-    const rows = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody tr")].map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent));
+    const rows = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody tr")].map((r) => [...r.querySelectorAll("th, td")].map((td) => td.textContent));
     expect(rows[0]?.[2]).toBe("+408 inbound, due 2026-12-05Runs out before it arrives");
     // already at nothing on hand: the goods on the way do not close the gap until they land
     expect(rows[1]?.[2]).toBe("+408 inboundOut of stock until it arrives");
@@ -281,7 +281,7 @@ describe("what was ordered since the plan", () => {
       plan: { ...PLAN, lines: [line({ available: 0, suggestedQty: 0, orderedSince: 60, openSince: 60, shortage: "out_of_stock" })], orders: [] },
     });
     await mount();
-    const cells = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody td")].map((td) => td.textContent);
+    const cells = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody :is(th, td)")].map((td) => td.textContent);
     expect(cells[2]).toBe("+60 ordered since the planOut of stock until it arrives");
     expect(cells[6]).toBe("none, 60 ordered since the plan");
   });
@@ -383,7 +383,7 @@ describe("the alerts, the Sheets paste and a removed promotion", () => {
 
 describe("what was added after a week of real use", () => {
   const heads = (region: string) => [...host.querySelectorAll(`[aria-label="${region}"] th`)].map((th) => th.textContent?.replace(/ [▲▼]$/, ""));
-  const names = () => [...host.querySelectorAll('[aria-label="All variants, scrollable"] tbody tr td:first-child')].map((td) => td.textContent);
+  const names = () => [...host.querySelectorAll('[aria-label="All variants, scrollable"] tbody tr th:first-child')].map((td) => td.textContent);
 
   it("has the quantity to order beside the name, says the period of the revenue, and sorts by a column", async () => {
     await mount();
@@ -412,7 +412,7 @@ describe("what was added after a week of real use", () => {
     expect(server.receiveOrderAction).not.toHaveBeenCalled();
     await press("Yes, record receipt");
     expect(server.receiveOrderAction.mock.calls[0]?.[0]).toMatchObject({ lines: [{ lineId: 1, quantity: 100, received: 0 }] });
-    expect([...host.querySelectorAll('[data-testid="order-o1"] tbody td')].map((td) => td.getAttribute("data-label"))).toEqual([null, "Ordered", "Received", "Open", "Receive"]);
+    expect([...host.querySelectorAll('[data-testid="order-o1"] tbody :is(th, td)')].map((td) => td.getAttribute("data-label"))).toEqual([null, "Ordered", "Received", "Open", "Receive"]);
   });
 
   it("gives every order its file, in any state", async () => {
@@ -420,7 +420,7 @@ describe("what was added after a week of real use", () => {
     server.exportOrderAction.mockResolvedValue({ ok: false, code: "failed", message: "The export failed. Try again." });
     await mount();
     await press("Order from Cedar: CSV");
-    expect(server.exportOrderAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", orderId: "o2", format: "csv" });
+    expect(server.exportOrderAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", orderId: "o2", format: "csv" }, expect.any(AbortSignal));
     expect(button("Order from Borealis: Excel")).toBeDefined();
     expect(button("Order from Borealis: Copy for Sheets")).toBeDefined();
   });

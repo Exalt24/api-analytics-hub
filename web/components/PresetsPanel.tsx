@@ -190,7 +190,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
                       {p.includeSummary ? ", summary" : ""})
                     </span>
                   </span>
-                  <span className="flex gap-2">
+                  <span className="flex flex-wrap gap-2">
                     <Button
                       type="button"
                       variant="outline"
@@ -202,11 +202,13 @@ export function PresetsPanel({ account }: { account?: Account }) {
                         }
                       }}
                       onClick={() => onUse(p)}
+                      // the name is beside the buttons already, and a long one inside them pushed Delete off a phone
+                      aria-label={`Use ${p.name}`}
                     >
-                      Use {p.name}
+                      Use
                     </Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => void onDelete(p)}>
-                      Delete {p.name}
+                    <Button type="button" variant="outline" size="sm" aria-label={`Delete ${p.name}`} onClick={() => void onDelete(p)}>
+                      Delete
                     </Button>
                   </span>
                 </li>

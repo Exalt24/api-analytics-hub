@@ -94,7 +94,7 @@ const MUTANTS = [
   { name: "data.gauges_included", tests: [T.iso], edits: [e("lib/report/data.ts", '    .where("m.kind", "=", "delta")\n', "")] },
   { name: "data.month_end_inclusive", tests: [T.iso], edits: [e("lib/report/data.ts", '.where("s.observed_on", "<", end)', '.where("s.observed_on", "<=", end)')] },
   { name: "data.fold_overwrites", tests: [T.iso], edits: [e("lib/report/data.ts", "if (seen) seen.value += r.value;", "if (seen) seen.value = r.value;")] },
-  { name: "data.empty_month_exported", tests: [T.iso, T.exp], edits: [e("lib/report/data.ts", "if (daily.length === 0) throw new NoDataError(month);", "")] },
+  { name: "data.empty_month_exported", tests: [T.iso, T.exp], edits: [e("lib/report/data.ts", "if (daily.length === 0) throw new NoDataError(month, began);", "")] },
 
   // ---- the export and its input (lib/report/export.ts, input.ts)
   { name: "export.foreign_attachment_allowed", tests: [T.exp], edits: [e("lib/report/export.ts", "if (req.attachment && !req.attachment.objectKey.startsWith(`tenants/${principal.tenantId}/`)) {", "if (false) {")] },
@@ -127,7 +127,7 @@ const MUTANTS = [
   { name: "summary.no_deadline", tests: [T.sum], edits: [e("lib/report/summary.ts", "endsAt - Date.now(),", "600_000,")] },
   { name: "summary.bare_highlights_accepted", tests: [T.sum], edits: [e("lib/report/summary.ts", "if (unclear.length === 0) {", "if (true) {")] },
   { name: "api.no_time_limit", tests: [T.api], edits: [e("lib/api.ts", "await withTimeLimit((signal) => send<T>(path, signal, read, init))", "await send<T>(path, new AbortController().signal, read, init)")] },
-  { name: "context.export_no_time_limit", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "await withTimeLimit(() => actions[s.format](request))", "await actions[s.format](request)")] },
+  { name: "context.export_no_time_limit", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "await withTimeLimit(() => actions[s.format](request, stop.signal))", "await actions[s.format](request, stop.signal)")] },
   { name: "context.upload_no_time_limit", tests: [T.prov], edits: [e("components/ReportForm.tsx", "        return arrived ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      });", "        return arrived ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      }, 3_600_000);")] },
   { name: "summary.no_retry", tests: [T.sum, T.exp], edits: [e("lib/report/summary.ts", "export const MAX_ATTEMPTS = 2;", "export const MAX_ATTEMPTS = 1;")] },
   { name: "summary.guard_verdict_ignored", tests: [T.sum, T.exp], edits: [e("lib/report/summary.ts", "if (!verdict.ok) {", "if (false) {")] },
@@ -159,7 +159,7 @@ const MUTANTS = [
   { name: "context.failure_keeps_old_result", tests: [T.state], edits: [e("lib/report/reports-state.ts", 'const { lastExport: _l, ...rest } = state;\n      return { ...rest, exportStatus: "failed", error: action.message };', 'const { ...rest } = state;\n      return { ...rest, exportStatus: "failed", error: action.message };')] },
   { name: "context.hook_works_outside_provider", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "if (ctx === null) throw new Error(", "if (false) throw new Error(")] },
   { name: "context.export_without_key", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "if (!s.tenantKey) {", "if (false) {")] },
-  { name: "context.always_csv_action", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "actions[s.format](request)", "actions.csv(request)")] },
+  { name: "context.always_csv_action", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "actions[s.format](request, stop.signal)", "actions.csv(request, stop.signal)")] },
   { name: "context.file_not_saved", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "      save(result.base64, result.filename, result.mimeType);\n", "")] },
   { name: "context.double_export_allowed", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", 'if (s.exportStatus === "exporting") return;', "")] },
   { name: "context.other_tab_key_ignored", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", 'window.addEventListener("storage", onStorage);', "")] },

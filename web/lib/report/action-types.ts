@@ -1,4 +1,4 @@
-/** What a Server Action hands back to the form. A value, never a throw: a thrown message is hidden in production. */
+/** What a call to the server hands back to the form. A value, never a throw: a thrown message is hidden in production. */
 import type { ExportCode } from "@/lib/report/export";
 
 export type ExportActionResult =
@@ -6,7 +6,7 @@ export type ExportActionResult =
       ok: true;
       filename: string;
       mimeType: string;
-      /** The file, base64. A Server Action can return only serialisable values. */
+      /** The file, base64. A call can return only serialisable values. */
       base64: string;
       summary?: { source: "ai" | "template"; fallbackReason?: string };
     }

@@ -5,7 +5,7 @@ import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { isViewer, mayWrite, useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
-import { ApiError, api, errorText, type SigningRow } from "@/lib/api";
+import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api";
 import { signingDates } from "@/lib/esign";
 import { saveBlob, saveText } from "@/lib/report/download";
 
@@ -50,7 +50,7 @@ function ClientLink({ link, who }: { link: string; who: string }) {
   return (
     <span className="client-link">
       <code>{link}</code>{" "}
-      <button type="button" className="linkish" aria-label={`Copy the link for ${who}`} onClick={() => void copy()}>
+      <button type="button" className="linkish" aria-label={`Copy link for ${who}`} onClick={() => void copy()}>
         Copy link
       </button>
     </span>
@@ -65,7 +65,7 @@ export function SigningPanel() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null as Problem | null);
   const [made, setMade] = useState(null as SigningRow | null);
-  const account = useAccount(apiKey, checkKey);
+  const account = useAccount(apiKey, checkKey, rows);
   // the newest request: an answer to an older one, or to a key since signed out, is dropped
   const latest = useRef(0);
   const form = useRef(null as HTMLFormElement | null);
@@ -139,7 +139,12 @@ export function SigningPanel() {
       announce(`Request made for ${row.signer_name}. Send them the link.`);
       await load();
     } catch (err) {
-      setError(errorText(err, UNREACHED));
+      if (unanswered(err)) {
+        // the request may exist: the list is read again before anyone presses a second time
+        const answer = await api.signing().catch(() => null);
+        if (answer) setRows(answer.requests);
+        setError("No answer came back, so the request may have been made. Check Requests below before creating it again.");
+      } else setError(errorText(err, UNREACHED));
     } finally {
       setBusy(false);
     }
@@ -266,17 +271,17 @@ export function SigningPanel() {
                     {row.signer_name}, {row.signer_email}. {signingDates(row)}
                   </div>
                   {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} /> : null}
-                  <button type="button" className="linkish" aria-label={`Download the document ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>
+                  <button type="button" className="linkish" aria-label={`Download document ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>
                     Download document
-                  </button>
+                  </button>{" "}
                   {row.status === "signed" ? (
-                    <button type="button" className="linkish" aria-label={`Download the certificate for ${row.document_name}`} onClick={() => void certificate(row)}>
+                    <button type="button" className="linkish" aria-label={`Download certificate for ${row.document_name}`} onClick={() => void certificate(row)}>
                       Download certificate
                     </button>
                   ) : null}
                   {row.status === "pending" && mayWrite(account) && !isViewer(account) ? (
                     <details className="ask">
-                      <summary aria-label={`Withdraw the request for ${row.document_name}`}>Withdraw request</summary>
+                      <summary aria-label={`Withdraw request for ${row.document_name}`}>Withdraw request</summary>
                       <p>{row.signer_name} can then no longer sign it. This cannot be undone.</p>
                       <button type="button" className="linkish" aria-disabled={busy || undefined} onClick={() => void withdraw(row)}>
                         Yes, withdraw it

@@ -190,7 +190,8 @@ run("the Inventory page's data layer on the real database", () => {
     await admin.end();
     await db.destroy();
   });
-  const deps = () => ({ db });
+  // the day the tests stand on, so a promotion's dates stay ahead of it
+const deps = () => ({ db, today: () => PLAN_DAY });
 
   it("reads tenant A's stored plan as the fixture rows say, shortages first", async () => {
     const plan = await withTenant(db, TENANT_A, (trx) => readPlan(trx));
@@ -293,6 +294,26 @@ run("the Inventory page's data layer on the real database", () => {
     await admin.query("delete from inventory_promo where note in ('launch', 'everything')");
   });
 
+
+  it("refuses a promotion whose days are already over, which no plan would ever count", async () => {
+    const over = { startsOn: "2026-03-01", endsOn: "2026-03-07", factor: 2, apiKey: KEY_B, note: "long gone" };
+    expect(await addPromotion(deps(), over)).toMatchObject({ ok: false, code: "invalid_input", message: "Those days are over, so the promotion would never count. Check the year." });
+    expect((await admin.query("select count(*)::int as n from inventory_promo where note = 'long gone'")).rows[0].n).toBe(0);
+    // one that ends today still counts
+    expect(await addPromotion(deps(), { ...over, endsOn: PLAN_DAY })).toMatchObject({ ok: true });
+    await admin.query("delete from inventory_promo where note = 'long gone'");
+  });
+
+  it("enters one promotion once, however often it is sent, one after another or together", async () => {
+    const same = { startsOn: "2027-01-04", endsOn: "2027-01-06", factor: 1.25, apiKey: KEY_B, note: "once only" };
+    const both = await Promise.all([addPromotion(deps(), same), addPromotion(deps(), same)]);
+    expect(both.map((r) => r.ok).sort()).toEqual([false, true]);
+    expect(await addPromotion(deps(), { ...same, note: "other words" })).toEqual({ ok: false, code: "duplicate", message: "That promotion is already entered." });
+    // another factor, other days or one variant is another promotion
+    for (const other of [{ factor: 1.5 }, { endsOn: "2027-01-07" }, { sku: "LOAF-1" }]) expect(await addPromotion(deps(), { ...same, ...other })).toMatchObject({ ok: true });
+    expect((await admin.query("select count(*)::int as n from inventory_promo where note = 'once only'")).rows[0].n).toBe(4);
+    await admin.query("delete from inventory_promo where note = 'once only'");
+  });
   it("a promotion can be taken back by the tenant that entered it, and by nobody else", async () => {
     const saved = await addPromotion(deps(), { startsOn: "2026-12-10", endsOn: "2026-12-12", factor: 2, apiKey: KEY_B, note: "undo me" });
     const promoId = saved.ok ? saved.promoId : "";

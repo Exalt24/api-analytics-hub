@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import pg from "pg";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT, inboundText } from "@/lib/inventory/format";
 import { MANUAL_STATUSES, ORDER_STATUSES, createOrderSchema, moveOrderSchema, receiptSchema, workbookRequestSchema } from "@/lib/inventory/input";
-import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, failureOf, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
+import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, editOrder, failureOf, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
 import { runOrderExport } from "@/lib/inventory/export";
 import { readCsv } from "./readback";
 import { readPlan } from "@/lib/inventory/data";
@@ -304,9 +304,41 @@ run("purchase orders against Postgres, as the request role", () => {
     const file = await runOrderExport({ db }, { apiKey: KEY_A, orderId: draft.id, format: "csv" });
     expect(file.ok && file.filename).toMatch(/^purchase-order-\d{4}-\d{2}-\d{2}-acme-goods\.csv$/);
     const rows = readCsv(Buffer.from(file.ok ? file.base64 : "", "base64"));
-    expect(rows[1]).toEqual(["Acme Goods", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "", ""]);
+    expect(rows[1]).toEqual(["Acme Goods", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "", "", "PO-" + draft.id.slice(0, 8).toUpperCase()]);
+    // the files name the order by the number on its card
+    expect(rows[0]?.at(-1)).toBe("order_number");
     // another account's order is not there
     expect(await runOrderExport({ db }, { apiKey: KEY_B, orderId: draft.id, format: "csv" })).toMatchObject({ ok: false, code: "no_data" });
+  });
+
+  it("changes a draft's quantities and takes a line off, each written down, and touches no other order", async () => {
+    const list = async () => {
+      const r = await loadOrders(deps(), { apiKey: KEY_A });
+      return r.ok ? r.orders : [];
+    };
+    for (const o of (await list()).filter((o) => o.status === "draft")) await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: o.id, to: "cancelled" });
+    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    const draft = (made.ok ? made.orders.find((o) => o.status === "draft") : undefined) as OrderView;
+    await admin.query("insert into inventory_purchase_order_line (tenant_id, order_id, description, quantity_ordered) values ($1, $2, 'Extra line', 5)", [TENANT_A, draft.id]);
+    const lines = async () => ((await list()).find((o) => o.id === draft.id) as OrderView).lines;
+    const first = (await lines()).find((l) => l.description !== "Extra line") as OrderView["lines"][number];
+    const extra = (await lines()).find((l) => l.description === "Extra line") as OrderView["lines"][number];
+    const change = (changes: { lineId: number; quantity: number; seen: number }[], apiKey = KEY_A_OPERATOR) => editOrder(deps(), { apiKey, orderId: draft.id, lines: changes });
+
+    expect(await change([{ lineId: first.id, quantity: 250, seen: first.ordered }], KEY_A)).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await change([{ lineId: first.id, quantity: 250, seen: first.ordered }], KEY_B)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await change([{ lineId: first.id, quantity: 250, seen: first.ordered + 1 }])).toMatchObject({ ok: false, code: "stale" });
+    expect(await change([{ lineId: first.id, quantity: 250, seen: first.ordered }])).toMatchObject({ ok: true });
+    expect((await lines()).find((l) => l.id === first.id)?.ordered).toBe(250);
+    expect(await change([{ lineId: extra.id, quantity: 0, seen: 5 }])).toMatchObject({ ok: true });
+    expect((await lines()).map((l) => l.id)).toEqual([first.id]);
+    // the last line stays: an order with nothing on it is cancelled instead
+    expect(await change([{ lineId: first.id, quantity: 0, seen: 250 }])).toMatchObject({ ok: false, code: "conflict", message: "an order keeps at least one line: cancel the order instead" });
+    const events = (await admin.query("select detail from inventory_po_event where order_id = $1 and kind = 'line' order by id", [draft.id])).rows;
+    expect(events.map((e) => [e.detail.from, e.detail.to])).toEqual([[first.ordered, 250], [5, 0]]);
+    // a placed order's quantities are what was sent to the supplier
+    await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+    expect(await change([{ lineId: first.id, quantity: 9, seen: 250 }])).toMatchObject({ ok: false, code: "conflict", message: "only a draft order can be changed, this one is ordered" });
   });
 
   it("asks the backend to work the plan out again, with the key and no tenant, and says why it could not", async () => {

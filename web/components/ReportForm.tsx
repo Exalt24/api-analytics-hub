@@ -83,7 +83,7 @@ export function ReportForm() {
       const request = { apiKey: state.tenantKey, month: state.month, filename: file.name, contentType: type, size: file.size };
       // One time limit for both steps: asking for the upload address, then sending the file to it.
       const outcome = await withTimeLimit(async (signal) => {
-        const signed = await createUploadUrlAction(request);
+        const signed = await createUploadUrlAction(request, controller.signal);
         if (!signed.ok) return { error: signed.message };
         if (controller.signal.aborted) return { error: "" };
         signal.addEventListener("abort", () => controller.abort(), { once: true });

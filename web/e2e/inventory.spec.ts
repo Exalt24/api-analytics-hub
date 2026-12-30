@@ -103,8 +103,8 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(page.getByLabel("From", { exact: true })).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 
-    await page.getByLabel("From", { exact: true }).fill("2026-12-10");
-    await page.getByLabel("To", { exact: true }).fill("2026-12-12");
+    await page.getByLabel("From", { exact: true }).fill("2030-01-10");
+    await page.getByLabel("To", { exact: true }).fill("2030-01-12");
     await page.getByLabel("Factor", { exact: true }).fill("0");
     await page.getByRole("button", { name: "Save promotion" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Factor: The factor must be above 0" })).toBeVisible();
@@ -114,7 +114,7 @@ test.describe("Inventory page on the built dashboard", () => {
 
     // Undo is gone after a reload: the list is where the wrong one is taken out
     await page.reload();
-    const entered = page.getByRole("button", { name: /Remove promotion: .*2026-12-10 to 2026-12-12/ });
+    const entered = page.getByRole("button", { name: /Remove promotion: .*2030-01-10 to 2030-01-12/ });
     await expect(entered).toHaveCount(1);
     await entered.click();
     await expect(page.getByRole("status")).toContainText("Promotion removed.");
@@ -210,7 +210,7 @@ test.describe("Inventory page on the built dashboard", () => {
     }
     await expect(live).toHaveCount(2);
     // the fixtures' product names are short; a real one is this long
-    await live.locator("tbody td:first-child").evaluateAll((cells) => cells.forEach((c) => (c.textContent = "Heavyweight Pullover Hoodie - Charcoal Grey / Extra Large")));
+    await live.locator("tbody th:first-child").evaluateAll((cells) => cells.forEach((c) => (c.textContent = "Heavyweight Pullover Hoodie - Charcoal Grey / Extra Large")));
 
     const measure = () =>
       live.evaluateAll((cards) =>

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { announce } from "@/lib/announce";
-import { api, errorText, type MailScheduleState } from "@/lib/api";
+import { api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
 import { monthName } from "@/lib/report/format";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -15,10 +15,14 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
+  // the key whose read failed, and how often it was asked again
+  const [unread, setUnread] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setError("");
     setSaved("");
+    setUnread("");
     if (!apiKey) return;
     let current = true;
     api
@@ -26,14 +30,28 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       .then((state) => {
         if (current) setRead({ key: apiKey, state });
       })
-      // a server without this address has nothing to offer here, and the rest of the page says when the key is wrong
-      .catch(() => undefined);
+      .catch((err: unknown) => {
+        // a server without this address has nothing to offer here, and the rest of the page says when the key is wrong
+        if (current && unanswered(err)) setUnread(apiKey);
+      });
     return () => {
       current = false;
     };
-  }, [apiKey]);
+  }, [apiKey, attempt]);
 
   const state = apiKey && read?.key === apiKey ? read.state : null;
+  if (apiKey && unread === apiKey && !state)
+    return (
+      <section aria-labelledby="email-heading">
+        <h2 id="email-heading">Monthly email</h2>
+        <p className="bad small">
+          The monthly email could not be loaded.{" "}
+          <button type="button" className="linkish" aria-label="Try again to load the monthly email" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        </p>
+      </section>
+    );
   if (!apiKey || !state?.available) return null;
   const { schedule, mail_set: mailSet, last_sent: lastSent } = state;
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The export form as a person meets it: a file dropped or pasted, a refusal, progress, a retry, a stop, a stopped export, and
- * the form surviving a reload. The server actions and the upload request are stand-ins; no server and no store are involved.
+ * the form surviving a reload. The calls to the server and the upload request are stand-ins; no server and no store are involved.
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";

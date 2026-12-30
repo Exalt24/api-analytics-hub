@@ -8,7 +8,7 @@ import { initialReportsState, isFormat, isKept, reportsReducer, type Attachment,
 import { keep, recall } from "@/lib/remember";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 
-export type ExportActions = Record<Format, (raw: unknown) => Promise<ExportActionResult>>;
+export type ExportActions = Record<Format, (raw: unknown, stop?: AbortSignal) => Promise<ExportActionResult>>;
 
 export type ReportsContextValue = {
   state: ReportsState;
@@ -41,7 +41,7 @@ function storedKey(): string | null {
 
 type ProviderProps = {
   children: ReactNode;
-  /** One Server Action per format. Passed in, so a test can hand in a fake. */
+  /** One call to the server per format. Passed in, so a test can hand in a fake. */
   actions: ExportActions;
   /** What happens to the file the action returned; the browser download by default. */
   save?: (base64: string, filename: string, mimeType: string) => void;
@@ -57,6 +57,8 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
   latest.current = state;
   // Which export is current. A stopped one that answers late is ignored.
   const run = useRef(0);
+  // Its request, which Stop gives up.
+  const stopper = useRef<AbortController | null>(null);
   const [restored, setRestored] = useState(false);
 
   // The form as it was before a reload, or before a trip to another page. Saving starts only once that is read back.
@@ -102,7 +104,9 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
         ...(s.attachment ? { attachment: s.attachment } : {}),
         apiKey: s.tenantKey,
       };
-      const result = await withTimeLimit(() => actions[s.format](request));
+      const stop = new AbortController();
+      stopper.current = stop;
+      const result = await withTimeLimit(() => actions[s.format](request, stop.signal));
       if (mine !== run.current) return;
       if (!result.ok) {
         dispatch({ type: "exportFailed", message: result.message });
@@ -119,6 +123,7 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
   const stopExport = useCallback(() => {
     if (latest.current.exportStatus !== "exporting") return;
     run.current++;
+    stopper.current?.abort();
     dispatch({ type: "exportStopped" });
   }, []);
 

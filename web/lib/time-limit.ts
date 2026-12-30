@@ -1,7 +1,7 @@
 /**
  * A time limit on work that would otherwise leave a button spinning for as long as the other side stays silent.
  *
- * The signal aborts a fetch or a model call. A Server Action cannot be aborted from the browser, so its late
+ * The signal aborts a fetch or a model call. A server cannot be told to stop what it began, so its late
  * answer is simply ignored.
  */
 

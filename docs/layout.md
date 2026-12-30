@@ -155,7 +155,7 @@ scripts/job_pipeline_live_check.py   the parts run against a real service: Upsta
 migrations/016_esign.sql   the three tables: forced row level security, append only, a frozen request, one signature for each request
 web/lib/esign.ts, web/app/portal/[slug]/sign/   the portal page where the client reads, signs or declines, and the portal route that serves the document
 web/                 Next.js dashboard
-  app/reports/       the Reports page and its Server Actions (CSV, Excel, PDF, presigned upload)
+  app/reports/       the Reports page and its calls to the server (CSV, Excel, PDF, presigned upload)
   app/signing/       the agency's Signing page: send a document, copy the client's link, download the certificate, download or withdraw it
   app/access/        the Access page: keys, connecting a store, adding a client (components/AccessPanel.tsx); components/MonthlyEmail.tsx is the email setting on Reports
   app/portal/[slug]/ a client's portal: sign in and out, a month's figures, the report download and the signing pages

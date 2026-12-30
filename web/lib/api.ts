@@ -33,6 +33,8 @@ export type KpiResponse = {
   today?: string | null;
   /** The days before the window, as many again, to compare it with. */
   earlier_points?: KpiPoint[];
+  /** The first day anything is stored for. */
+  history_from?: string | null;
 };
 
 export type Connection = {
@@ -114,6 +116,11 @@ export function errorText(err: unknown, otherwise: string): string {
   // a 409 from Sync Now is already a whole sentence saying why nothing was started
   if (err.status === 409) return err.message;
   return err.status ? `The request was refused (${err.message}).` : err.message;
+}
+
+/** True when a change may have been made although the page did not hear so: no answer came, or the server failed after the request reached it. */
+export function unanswered(err: unknown): boolean {
+  return !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
 }
 
 async function request<T>(path: string, init?: RequestInit, read: (res: Response) => Promise<T> = (res) => res.json() as Promise<T>): Promise<T> {

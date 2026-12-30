@@ -16,7 +16,7 @@ const checkKey = (apiKey: string): Promise<Account> => accountAction({ apiKey })
 /** The key bar writes the key into the Reports context; the form reads it from there at submit. What the server said of the key is shared with the presets. */
 function ReportsBody() {
   const { state, setTenantKey } = useReports();
-  const account = useAccount(state.tenantKey, checkKey);
+  const account = useAccount(state.tenantKey, checkKey, state.lastExport);
   return (
     <>
       <KeyGate onSet={setTenantKey} next="Pick a month and a format, then press Export report." account={account} />

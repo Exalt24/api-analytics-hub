@@ -1,5 +1,5 @@
 /**
- * The plan as the page receives it: plain JSON values (a Server Action returns only what can be serialised, and money
+ * The plan as the page receives it: plain JSON values (a call returns only what can be serialised, and money
  * is shown as text built by the same integer arithmetic the exports use), with the purchase order drafts beside it.
  */
 import { displayName, summarise, type Label, type LineStatus, type PlanAlert, type PlanData, type PlanPromo, type PlanSummary, type Shortage } from "@/lib/inventory/data";

@@ -1,12 +1,64 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
-import { SIGN_DRAFT_COOKIE, TYPED_NAME_MAX, isRequestId, openSigningRequest, readSignDraft, refusalMessage, signDoneText, signErrorField, signErrorText, signingOutcome } from "@/lib/esign";
+import {
+  SIGN_DRAFT_COOKIE,
+  TYPED_NAME_MAX,
+  fetchDocument,
+  isRequestId,
+  openSigningRequest,
+  previewOf,
+  readSignDraft,
+  refusalMessage,
+  senderName,
+  signDoneText,
+  signErrorField,
+  signErrorText,
+  signingOutcome,
+  type Preview,
+} from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
 import { getDb } from "@/lib/server/db";
 
 export const metadata: Metadata = { title: "Sign a document" };
 export const dynamic = "force-dynamic";
+
+/** The document as it can be read here. A document that could not be fetched is said as that, and the page still loads. */
+async function readPreview(key: string, id: string): Promise<Preview> {
+  try {
+    const fetched = await fetchDocument(key, id);
+    if (fetched?.ok) return previewOf(new Uint8Array(await fetched.res.arrayBuffer()));
+  } catch {
+    /* the answer stopped part way */
+  }
+  return { kind: "unavailable" };
+}
+
+function Document({ id, name, preview }: { id: string; name: string; preview: Preview }) {
+  if (preview.kind === "text")
+    return (
+      <>
+        <pre className="document" tabIndex={0} role="region" aria-label={`The text of ${name}`}>
+          {preview.text}
+        </pre>
+        {preview.cut ? <p className="muted small">Only the start is shown. Download the document to read all of it.</p> : null}
+      </>
+    );
+  if (preview.kind === "pdf")
+    return (
+      <>
+        <p>
+          <a href={`/sign/${id}/document?view=1`} target="_blank" rel="noreferrer">
+            Open the document in a new tab
+          </a>
+        </p>
+        <object className="document" data={`/sign/${id}/document?view=1`} type="application/pdf" aria-label={`The pages of ${name}`}>
+          <p className="muted">This screen cannot show the pages here. Open the document with the link above.</p>
+        </object>
+      </>
+    );
+  return <p>{preview.kind === "other" ? "This kind of file cannot be shown on the page. Download it and read it before you sign." : "The document could not be shown just now. Download it and read it before you sign."}</p>;
+}
 
 /**
  * One signing request in one client's portal. The key is checked against the host's tenant first; the request is then read from the backend with that key, which writes a
@@ -71,19 +123,28 @@ export default async function Page({
   }
 
   const req = found.value;
+  const sender = senderName();
+  const preview = await readPreview(key, id);
   const problem = signErrorText(error, req.status);
   const said = signDoneText(done, req.status);
   const draft = problem ? readSignDraft(jar.get(SIGN_DRAFT_COOKIE)?.value) : undefined;
   // after a post the person is put where the answer is: the box to correct, or the sentence that says what happened
   const faulty = problem && req.status === "pending" ? signErrorField(error) : null;
   const marked = (field: "name" | "consent") => (faulty === field ? { autoFocus: true, "aria-invalid": true, "aria-describedby": "sign-problem" } : {});
+  // the sentence that refuses a box is under that box: at the top of the page it was above a phone's window
+  const under = (field: "name" | "consent") =>
+    faulty === field ? (
+      <p id="sign-problem" className="bad small" role="alert">
+        {problem}
+      </p>
+    ) : null;
   return (
     <main>
       <header className="top">
         <div>
           <h1>{req.document_name}</h1>
           <p className="sub">
-            For {req.signer_name}. Status: {req.status}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
+            {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {req.status}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
           </p>
         </div>
       </header>
@@ -95,15 +156,18 @@ export default async function Page({
           {said}
         </p>
       ) : null}
-      {problem ? (
-        <p id="sign-problem" className="error" role="alert" tabIndex={-1} autoFocus={faulty === null}>
+      {problem && faulty === null ? (
+        <p id="sign-problem" className="error" role="alert" tabIndex={-1} autoFocus>
           {problem}
         </p>
       ) : null}
+      <h2>The document</h2>
+      <Document id={id} name={req.document_name} preview={preview} />
       <p>
         Document fingerprint (SHA-256): <code>{req.document_sha256}</code> ({req.document_bytes} bytes). <a href={`/sign/${id}/document`}>Download the document</a>
       </p>
       <h2>Consent</h2>
+      <p>In the text below, &quot;the firm&quot; means {sender}.</p>
       <pre style={{ whiteSpace: "pre-wrap" }}>{req.consent_text}</pre>
       {req.status === "withdrawn" ? <p>The sender withdrew this request. There is nothing to sign.</p> : null}
       {req.signature ? (
@@ -126,10 +190,12 @@ export default async function Page({
               Type your full name
               <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
             </label>
+            {under("name")}
             <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
             <label className="check">
               <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
             </label>
+            {under("consent")}
             <button type="submit" name="intent" value="sign" className="primary">
               Sign
             </button>

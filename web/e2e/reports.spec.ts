@@ -69,7 +69,7 @@ test.describe("Reports page on the built dashboard", () => {
 
   test("CSV: the downloaded file holds tenant A's October, row for row", async ({ page }) => {
     await openReports(page, KEY_A);
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     const { download, bytes } = await exportAndRead(page);
     expect(download.suggestedFilename()).toBe("report-alpha-2026-10.csv");
     expect(readCsv(bytes)).toEqual(CSV_A);
@@ -78,7 +78,7 @@ test.describe("Reports page on the built dashboard", () => {
 
   test("Excel: the downloaded workbook holds the same figures as numbers", async ({ page }) => {
     await openReports(page, KEY_A);
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     await chooseFormat(page, "Excel (.xlsx)");
     const { download, bytes } = await exportAndRead(page);
     expect(download.suggestedFilename()).toBe("report-alpha-2026-10.xlsx");
@@ -103,7 +103,7 @@ test.describe("Reports page on the built dashboard", () => {
 
   test("PDF: the text extracted from the downloaded file holds the tenant, totals and every day", async ({ page }) => {
     await openReports(page, KEY_A);
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     await chooseFormat(page, "PDF");
     const { download, bytes } = await exportAndRead(page);
     expect(download.suggestedFilename()).toBe("report-alpha-2026-10.pdf");
@@ -120,7 +120,7 @@ test.describe("Reports page on the built dashboard", () => {
 
   test("another tenant's key gets its own figures and none of tenant A's", async ({ page }) => {
     await openReports(page, KEY_B);
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     const { bytes } = await exportAndRead(page);
     const text = bytes.toString("utf8");
     expect(readCsv(bytes)).toContainEqual(["2026-10-01", "777", "77700.00", "100.00", "EUR"]);
@@ -130,7 +130,7 @@ test.describe("Reports page on the built dashboard", () => {
 
   test("AI summary on: the model is called with the data and its checked summary is in the file", async ({ page, request }) => {
     await openReports(page, KEY_A);
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     await page.getByRole("switch", { name: "Include AI summary" }).click();
     const { bytes } = await exportAndRead(page);
     const rows = readCsv(bytes);
@@ -146,7 +146,7 @@ test.describe("Reports page on the built dashboard", () => {
 
   test("AI summary on, and a model that invents a figure twice: the file says it fell back to the template", async ({ page, request }) => {
     await openReports(page, KEY_A);
-    await page.getByLabel("Month").fill("2026-09");
+    await page.getByLabel("Month", { exact: true }).fill("2026-09");
     await page.getByRole("switch", { name: "Include AI summary" }).click();
     await chooseFormat(page, "PDF");
     const { bytes } = await exportAndRead(page);
@@ -164,28 +164,45 @@ test.describe("Reports page on the built dashboard", () => {
 
   test("an unknown key, and a month with no data, each show an error and no download", async ({ page }) => {
     await openReports(page, "aah_not_a_real_key_000000", "The saved API key was not accepted.");
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     await page.getByRole("button", { name: "Export report" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "invalid API key" })).toBeVisible();
 
     await page.getByRole("button", { name: "sign out" }).click();
     await page.getByLabel("API key").fill(KEY_A);
     await page.getByRole("button", { name: "Use key" }).click();
-    await page.getByLabel("Month").fill("2025-01");
+    await page.getByLabel("Month", { exact: true }).fill("2025-01");
     await page.getByRole("button", { name: "Export report" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "No stored data for 2025-01" })).toBeVisible();
   });
 
+  test("an export that is stopped does not hold the next one back", async ({ page }) => {
+    await openReports(page, KEY_A);
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
+    let sent = 0;
+    // the first is never answered
+    await page.route("**/api/calls/exportCsv", async (route) => {
+      sent += 1;
+      if (sent > 1) await route.continue();
+    });
+    await page.getByRole("button", { name: "Export report" }).click();
+    await expect.poll(() => sent).toBe(1);
+    await page.getByRole("button", { name: "Stop" }).click();
+    const { bytes } = await exportAndRead(page);
+    expect(sent).toBe(2);
+    expect(readCsv(bytes)).toContainEqual(CSV_A[1]);
+  });
+
   test("the export button shows a working state until the server answers", async ({ page }) => {
     await openReports(page, KEY_A);
-    await page.getByLabel("Month").fill("2026-10");
-    // hold the Server Action request until the test has looked at the page, then let it through
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
+    // hold the export's request until the test has looked at the page, then let it through
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route("**/reports", async (route) => {
-      if (route.request().method() === "POST") await held;
+    await page.route("**/api/calls/exportCsv", async (route) => {
+      await held;
       await route.continue();
     });
     const downloadDone = page.waitForEvent("download");
@@ -200,7 +217,7 @@ test.describe("Reports page on the built dashboard", () => {
   test("a document attached through a presigned URL is stored in S3 and named in the export", async ({ page }) => {
     test.skip(!process.env.E2E_S3_UP, "the S3 stand-in is not running (docker compose --profile s3 up -d --wait s3)");
     await openReports(page, KEY_A);
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     const content = Buffer.from("date,amount\n2026-10-01,1234.56\n", "utf8");
     await page.getByLabel("Source document").setInputFiles({ name: "bank statement.csv", mimeType: "text/csv", buffer: content });
     await expect(page.getByRole("main").getByText("Attached bank statement.csv.")).toBeVisible();

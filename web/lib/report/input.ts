@@ -1,6 +1,6 @@
 /**
  * What an export request may contain. The same schemas run in the browser (the form,
- * through react-hook-form) and on the server (every Server Action), so a request that
+ * through react-hook-form) and on the server (every call), so a request that
  * skips the form and posts straight to the action is held to the same rules.
  */
 import { z } from "zod";

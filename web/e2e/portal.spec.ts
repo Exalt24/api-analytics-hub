@@ -12,6 +12,7 @@ import { readCsv } from "../tests/readback";
 const PORTAL = "http://alpha.localhost:3101";
 const PENDING = "11111111-1111-4111-8111-111111111111";
 const DOWN = "22222222-2222-4222-8222-222222222222";
+const OPEN = "33333333-3333-4333-8333-333333333333";
 
 /** The agency's dashboard must never be what a client is shown. */
 async function onThePortal(page: Page): Promise<void> {
@@ -88,6 +89,30 @@ test.describe("the client portal on the built app", () => {
       const box = await page.getByLabel("Viewer key").boundingBox();
       expect(box?.height, `${width} wide`).toBeLessThan(60);
     }
+  });
+
+  test("a refused signature is said under the name box, which is marked in red, on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto(PORTAL);
+    await signIn(page);
+    await expect(page.getByRole("heading", { name: "Alpha Outfitters", level: 1 })).toBeVisible();
+    await page.goto(`${PORTAL}/sign/${OPEN}`);
+    // the document is read on the page, and the sender is named
+    await expect(page.getByRole("region", { name: "The text of Service terms.txt" })).toContainText("the terms");
+    await expect(page.getByText("Sent by your agency, who asks you to sign it.")).toBeVisible();
+    const box = page.getByLabel("Type your full name");
+    const plain = await box.evaluate((el) => getComputedStyle(el).borderTopColor);
+    await box.fill("Somebody Else");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Sign", exact: true }).click();
+    const said = page.getByRole("alert").filter({ hasText: "The typed name is not the signer's name." });
+    await expect(said).toBeInViewport();
+    const [under, above] = [(await said.boundingBox())!, (await box.boundingBox())!];
+    expect(under.y).toBeGreaterThanOrEqual(above.y + above.height);
+    expect(under.y - (above.y + above.height)).toBeLessThan(30);
+    await expect(box).toHaveAttribute("aria-invalid", "true");
+    await box.blur();
+    expect(await box.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe(plain);
   });
 
   test("the signer keeps the document and the certificate", async ({ page }) => {

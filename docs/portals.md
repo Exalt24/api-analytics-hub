@@ -12,7 +12,9 @@
 
 Signing in and out is a plain form post to `/session` on the subdomain, answered with a 303 back to the portal. A Server Action was used before, and its redirect was rendered without the browser's Host header, so the client saw the ordinary dashboard until a reload.
 
-The portal home shows one month's figures, each with its change against the month before, and offers that month as PDF, CSV or Excel (`/report?month=YYYY-MM&format=pdf`, with the same cookie). Below them are the documents to sign, with when each was sent, when it is due or when it was signed.
+The portal home shows one month's figures, each with its change against the month before, and offers that month as PDF, CSV or Excel (`/report?month=YYYY-MM&format=pdf`, with the same cookie). Below them are the documents to sign, with when each was sent, when it is due or when it was signed. A document that is waiting is also said at the top of the page.
+
+The sign page shows the document itself (a PDF in the browser's viewer, plain text as text, anything else as a download) and says who sent it. Set `AGENCY_NAME` on the web server to name yourself there; without it the page says "your agency".
 
 ## What each failure looks like
 

@@ -13,6 +13,8 @@ import { promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/in
 import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
 import { plural, withFix } from "@/lib/messages";
+import { announce } from "@/lib/announce";
+import { padPinned } from "@/lib/pinned";
 import { keep, recall } from "@/lib/remember";
 import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
@@ -58,7 +60,7 @@ function OnTheWay({ line }: { line: LineView }) {
   return (
     <>
       {inboundText(line)}
-      {line.openSince > 0 ? <div>+{line.openSince} ordered since the plan</div> : undefined}
+      {line.openSince > 0 ? <div>{line.receivedSince > 0 ? `+${line.openSince} still on order` : `+${line.openSince} ordered since the plan`}</div> : undefined}
       {line.receivedSince > 0 ? <div>{line.receivedSince} received since the plan</div> : undefined}
       {line.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
       {out ? <div className="bad">{expected === null ? "Out of stock until it arrives" : `Out of stock until ${expected}`}</div> : undefined}
@@ -70,7 +72,10 @@ function OnTheWay({ line }: { line: LineView }) {
 /** The suggested order cell: the quantity, or why there is none. */
 function suggestedText(line: LineView): string {
   if (line.suggestedQty > 0) return String(line.suggestedQty);
-  if (line.orderedSince > 0 && line.openSince === 0 && line.receivedSince > 0) return `none, ${line.receivedSince} received since the plan`;
+  if (line.orderedSince > 0 && line.receivedSince > 0) {
+    // part of it may be in: the two amounts are said apart, as the On the way column says them
+    return line.openSince > 0 ? `none, ${line.openSince} on order and ${line.receivedSince} received` : `none, ${line.receivedSince} received since the plan`;
+  }
   if (line.orderedSince > 0) return `none, ${line.orderedSince} ordered since the plan`;
   return line.incoming > 0 ? `none, ${line.incoming} on the way` : "-";
 }
@@ -111,7 +116,10 @@ function WideTable({ label, children }: { label: string; children: ReactNode }) 
   useEffect(() => {
     const element = box.current;
     if (!element) return;
-    const look = () => setOver(element.scrollWidth > element.clientWidth + 1);
+    const look = () => {
+      setOver(element.scrollWidth > element.clientWidth + 1);
+      padPinned(element);
+    };
     look();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(look);
@@ -152,10 +160,15 @@ export function InventoryPanel() {
   const [recalculating, setRecalculating] = useState(false);
   // The supplier whose draft order is being made, and the suppliers that already have a draft.
   const [creating, setCreating] = useState("");
+  // null until the purchase orders were read: an order is only offered once it is known which suppliers have a draft already
   // COPY-OK: code, not screen text
-  const [drafts, setDrafts] = useState<ReadonlySet<string>>(new Set());
+  const [drafts, setDrafts] = useState<ReadonlySet<string> | null>(null);
   // Which download is current. A stopped one that answers late saves nothing.
   const job = useRef(0);
+  // Its request, which Stop gives up.
+  const stopper = useRef<AbortController | null>(null);
+  // Promotions being removed or put back, so that a second press of the same button sends nothing.
+  const removing = useRef(new Set<string>());
   // The button that started it, which takes the focus back when the person stops it.
   const startedBy = useRef<HTMLElement | null>(null);
   // The key now in use, and the number of the newest read. An answer asked for with another key is dropped, so a sign out leaves nothing behind.
@@ -166,7 +179,8 @@ export function InventoryPanel() {
   // COPY-OK: code, not screen text
   const promoHeading = useRef<HTMLHeadingElement>(null);
   const { filter, query } = view;
-  const account = useAccount(key, checkKey);
+  // a plan that arrives shows the server answers, so a key it could not check is checked again
+  const account = useAccount(key, checkKey, plan);
   const writer = mayWrite(account);
 
   // COPY-OK: code, not screen text
@@ -180,6 +194,8 @@ export function InventoryPanel() {
   const takeOrders = useCallback((orders: OrderView[]) => setDrafts(new Set(orders.filter((o) => o.status === "draft").map((o) => o.supplier))), []);
 
   function show(next: View) {
+    // said aloud, so that typing in Find says what it found
+    if (plan) announce(`${plan.lines.filter((l) => matchesFilter(l, next.filter) && found(l, next.query)).length} of ${plan.lines.length} variants`);
     setView(next);
     keep(VIEW, next);
   }
@@ -227,11 +243,12 @@ export function InventoryPanel() {
     // nothing read, made or being made with the old key stays on screen
     current.current = next;
     job.current++;
+    stopper.current?.abort();
     setWorking("");
     setCreating("");
     setPlan(undefined);
     setKey(next);
-    setDrafts(new Set());
+    setDrafts(null);
     setError(undefined);
     say(undefined);
     void load(next);
@@ -263,14 +280,16 @@ export function InventoryPanel() {
   }
 
   /** A file made by the server: say what is being made, let it be stopped, hand it over when it arrives. */
-  async function fetchFile(what: string, make: () => Promise<ExportActionResult>, deliver: (file: Made) => void | Promise<void> = saveIt) {
+  async function fetchFile(what: string, make: (stop: AbortSignal) => Promise<ExportActionResult>, deliver: (file: Made) => void | Promise<void> = saveIt) {
     setError(undefined);
     say(undefined);
     startedBy.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const mine = ++job.current;
+    const stop = new AbortController();
+    stopper.current = stop;
     setWorking(what);
     try {
-      const result = await withTimeLimit(make);
+      const result = await withTimeLimit(() => make(stop.signal));
       if (mine !== job.current) return;
       if (!result.ok) {
         setError(result.message, result.code === "failed");
@@ -286,6 +305,7 @@ export function InventoryPanel() {
 
   function stopFile() {
     job.current++;
+    stopper.current?.abort();
     startedBy.current?.focus();
     setWorking("");
     say("Stopped. No file was saved.");
@@ -293,14 +313,14 @@ export function InventoryPanel() {
 
   async function download(format: PoFormat, supplier?: string) {
     if (!key) return;
-    const make = () => exportPurchaseOrdersAction({ apiKey: key, format, ...(supplier ? { supplier } : {}) });
+    const make = (stop: AbortSignal) => exportPurchaseOrdersAction({ apiKey: key, format, ...(supplier ? { supplier } : {}) }, stop);
     if (format === "sheets") await fetchFile("Making the copy", make, copyIt);
     else await fetchFile("Making the file", make);
   }
 
   async function exportOrder(orderId: string, format: PoFormat) {
     if (!key) return;
-    const make = () => exportOrderAction({ apiKey: key, orderId, format });
+    const make = (stop: AbortSignal) => exportOrderAction({ apiKey: key, orderId, format }, stop);
     if (format === "sheets") await fetchFile("Making the copy", make, copyIt);
     else await fetchFile("Making the file", make);
   }
@@ -351,6 +371,7 @@ export function InventoryPanel() {
     } catch {
       // the order may have been made: the list is read again, so the person sees which it is before pressing again
       setError("No answer came back. Check Purchase orders before making the order again.");
+      setDrafts(null);
       setOrdersToken((n) => n + 1);
     } finally {
       setCreating("");
@@ -359,12 +380,13 @@ export function InventoryPanel() {
 
   async function downloadWorkbook(settings: { promoFactor?: number; promoFrom?: string; promoTo?: string }) {
     if (!key) return;
-    await fetchFile("Making the workbook", () => downloadWorkbookAction({ apiKey: key, ...settings }));
+    await fetchFile("Making the workbook", (stop) => downloadWorkbookAction({ apiKey: key, ...settings }, stop));
   }
 
   async function removePromo(promoId: string) {
     const apiKey = key;
-    if (!apiKey) return;
+    if (!apiKey || removing.current.has(promoId)) return;
+    removing.current.add(promoId);
     // what was removed, kept for Undo. A promotion on one variant can only be entered again by its SKU.
     const was = plan?.promos.find((p) => p.id === promoId);
     const again = was && (was.sku || was.name === null) ? was : undefined;
@@ -375,27 +397,37 @@ export function InventoryPanel() {
       if (!result.ok) setError(result.message, result.code === "failed");
       else say("Promotion removed.", again ? () => putBack(apiKey, again) : undefined);
     } catch {
-      setError("No answer came back. Check the list of promotions.");
+      setError("No answer came back. Check the list of promotions.", true);
     }
     // the button that was pressed is gone, or about to be
     promoHeading.current?.focus();
     await load(apiKey);
+    removing.current.delete(promoId);
   }
 
-  /** The Undo of a removal: the same promotion is entered again. */
+  /** The Undo of a removal: the same promotion is entered again. Undo stays until the server says it is back. */
   async function putBack(apiKey: string, promo: PlanView["promos"][number]) {
+    if (removing.current.has(promo.id)) return;
+    removing.current.add(promo.id);
     setError(undefined);
     say(undefined);
+    const offerAgain = (words: string) => say(words, () => putBack(apiKey, promo));
     const { sku, startsOn, endsOn, factor, note } = promo;
     try {
       const result = await withTimeLimit(() => addPromoAction({ apiKey, sku: sku ?? undefined, startsOn, endsOn, factor, note: note ?? undefined }));
-      if (!result.ok) setError(result.message, result.code === "failed");
-      else say("Promotion put back.");
+      // already there: an earlier try went through although its answer was lost
+      if (result.ok || result.code === "duplicate") say("Promotion put back.");
+      else {
+        setError(result.message, result.code === "failed");
+        offerAgain("The promotion is not back yet.");
+      }
     } catch {
-      setError("No answer came back. Check the list of promotions.");
+      setError("No answer came back. Check the list of promotions.", true);
+      offerAgain("The promotion may not be back yet.");
     }
     promoHeading.current?.focus();
     await load(apiKey);
+    removing.current.delete(promo.id);
   }
 
   /** A promotion was saved: offer to take it back, and read the plan again. */
@@ -406,7 +438,7 @@ export function InventoryPanel() {
 
   /** The save got no answer: read the list, so the person sees whether it is there. */
   async function promoUnknown() {
-    setError("No answer came back. Check the list before saving the promotion again.");
+    setError("No answer came back, so it may still be saved. Check the list before saving it again.", true);
     await load(key);
   }
 
@@ -512,7 +544,7 @@ export function InventoryPanel() {
                     <tbody>
                       {shortages.map((l) => (
                         <tr key={l.variantId}>
-                          <td>{l.name}</td>
+                          <th scope="row">{l.name}</th>
                           <td>
                             <span className="inv-tag short">{l.shortage ? SHORTAGE_TEXT[l.shortage] : ""}</span>
                           </td>
@@ -556,7 +588,7 @@ export function InventoryPanel() {
                         ))}
                       </ul>
                       {o.linesWithoutCost > 0 ? <p className="inv-note">{plural(o.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
-                      {writer && drafts.has(o.supplier) ? (
+                      {writer && drafts?.has(o.supplier) ? (
                         <p
                           className="inv-note"
                           tabIndex={-1}
@@ -571,7 +603,7 @@ export function InventoryPanel() {
                         </p>
                       ) : undefined}
                       <div className="inv-actions">
-                        {writer && !drafts.has(o.supplier) ? (
+                        {writer && drafts && !drafts.has(o.supplier) ? (
                           <button type="button" disabled={!ready} aria-disabled={creating !== "" || undefined} onClick={() => void createOrder(o.supplier)}>
                             {creating === o.supplier ? `Creating order for ${o.supplier}` : `Create order for ${o.supplier}`}
                           </button>
@@ -659,11 +691,11 @@ export function InventoryPanel() {
                 <tbody>
                   {sortLines(lines, sort).map((l) => (
                     <tr key={l.variantId}>
-                      <td>
+                      <th scope="row">
                         {l.name}
                         {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
                         {STATUS_TEXT[l.status] ? <div className="muted">{STATUS_TEXT[l.status]}</div> : undefined}
-                      </td>
+                      </th>
                       <td>{l.suggestedQty > 0 ? l.suggestedQty : "-"}</td>
                       <td>{l.abcClass}</td>
                       <td>
@@ -807,6 +839,12 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: P
         else setError(result.message, result.code === "failed");
         return;
       }
+      // emptied, so that a second press cannot enter the same promotion again
+      setSku("");
+      setStartsOn("");
+      setEndsOn("");
+      setFactor("1.5");
+      setNote("");
       await onSaved(result.promoId);
     } catch {
       await onUnknown();

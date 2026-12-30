@@ -59,7 +59,7 @@ async function signIn(page: Page, key = "aah_browser_test_key"): Promise<void> {
 }
 
 const byDay = (page: Page) => page.getByRole("region", { name: "Daily figures, scrollable" });
-const firstDay = (page: Page) => byDay(page).locator("tbody tr").first().locator("td").first();
+const firstDay = (page: Page) => byDay(page).locator("tbody tr").first().locator("th").first();
 
 test.describe("The dashboard, to the standard", () => {
   test.afterEach(async ({ page }, testInfo) => {
@@ -226,8 +226,8 @@ test.describe("The dashboard, to the standard", () => {
     await expect(table.getByRole("row", { name: /Bravo Loaf/ })).toBeVisible();
 
     await expect(page.getByText("The factor is above 0 and at most 20.")).toBeVisible();
-    await page.getByLabel("From", { exact: true }).fill("2026-12-10");
-    await page.getByLabel("To", { exact: true }).fill("2026-12-12");
+    await page.getByLabel("From", { exact: true }).fill("2030-01-10");
+    await page.getByLabel("To", { exact: true }).fill("2030-01-12");
     await page.getByLabel("Factor", { exact: true }).fill("2");
     await page.getByRole("button", { name: "Save promotion" }).click();
     await expect(page.getByRole("status")).toContainText("Promotion saved.");
@@ -243,8 +243,8 @@ test.describe("The dashboard, to the standard", () => {
     // a file being made says so and can be stopped; nothing is saved when it arrives afterwards
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route("**/inventory", async (route) => {
-      if (route.request().method() === "POST") await held;
+    await page.route("**/api/calls/exportPurchaseOrders", async (route) => {
+      await held;
       await route.continue();
     });
     const saved: string[] = [];
@@ -297,7 +297,7 @@ test.describe("The dashboard, to the standard", () => {
     await signIn(page, KEY_A_OPERATOR);
     for (const name of ["Short variants, scrollable", "All variants, scrollable"]) {
       const holder = page.getByRole("region", { name });
-      const first = holder.locator("tbody td:first-child").first();
+      const first = holder.locator("tbody th:first-child").first();
       await expect(first).toBeVisible();
       const before = (await first.boundingBox())?.x;
       await holder.evaluate((el) => (el.scrollLeft = el.scrollWidth));

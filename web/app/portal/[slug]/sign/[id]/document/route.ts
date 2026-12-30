@@ -1,4 +1,4 @@
-import { fetchDocument, isRequestId } from "@/lib/esign";
+import { fetchDocument, isPdf, isRequestId } from "@/lib/esign";
 import { refusalPage } from "@/lib/portal";
 import { portalKey } from "@/lib/server/portal-key";
 
@@ -7,7 +7,7 @@ import { portalKey } from "@/lib/server/portal-key";
  * this tenant's, the answer is the same empty 404, so the route says nothing about which ids exist. When the document cannot be fetched for any other reason the client is
  * told so, with a way to try again: an empty error there reads as a document that does not exist.
  */
-export async function GET(_request: Request, { params }: { params: Promise<{ slug: string; id: string }> }): Promise<Response> {
+export async function GET(request: Request, { params }: { params: Promise<{ slug: string; id: string }> }): Promise<Response> {
   const { slug, id } = await params;
   const notFound = () => new Response(null, { status: 404 });
   if (!isRequestId(id)) return notFound();
@@ -16,11 +16,20 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   if (!access.ok) return access.status === 503 ? later() : notFound();
   const upstream = await fetchDocument(key, id);
   if (!upstream.ok) return [401, 403, 404].includes(upstream.status) ? notFound() : later();
-  return new Response(upstream.res.body, {
+  const disposition = upstream.res.headers.get("content-disposition") ?? "attachment";
+  // asked for to be read: only a PDF is opened in the browser, whatever the file is called; anything else is still a download
+  let body: BodyInit | null = upstream.res.body;
+  let read = false;
+  if (new URL(request.url).searchParams.has("view")) {
+    const bytes = new Uint8Array(await upstream.res.arrayBuffer());
+    read = isPdf(bytes);
+    body = bytes;
+  }
+  return new Response(body, {
     status: 200,
     headers: {
-      "Content-Type": "application/octet-stream",
-      "Content-Disposition": upstream.res.headers.get("content-disposition") ?? "attachment",
+      "Content-Type": read ? "application/pdf" : "application/octet-stream",
+      "Content-Disposition": read ? disposition.replace(/^attachment/, "inline") : disposition,
       "X-Document-SHA256": upstream.res.headers.get("x-document-sha256") ?? "",
       "Cache-Control": "no-store",
     },

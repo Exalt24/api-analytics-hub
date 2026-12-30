@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AccessLink } from "@/components/AccessLink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
@@ -20,6 +21,9 @@ import {
   type KpiResponse,
   type SyncRun,
 } from "@/lib/api";
+import { announce } from "@/lib/announce";
+import { dayWords, firstDayStored, daysIn, spanWords, syncReach } from "@/lib/history";
+import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, daysCsv, METRICS, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { keep, recall } from "@/lib/remember";
@@ -47,9 +51,6 @@ function lastMonths(now: Date): string[] {
   return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
 }
 
-/** "December" of "2026-12". */
-const monthWord = (month: string): string => monthName(month).split(" ")[0];
-
 async function checkKey(): Promise<Account> {
   try {
     const me = await api.me();
@@ -60,12 +61,14 @@ async function checkKey(): Promise<Account> {
 }
 
 export default function Page() {
+  const days_table = usePinned();
   const [days, setDays] = useState(7);
   // a calendar month when one is chosen, which then stands in place of the last N days
   const [month, setMonth] = useState<string | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [data, setData] = useState<KpiResponse | null>(null);
+  // the figures with the window, month and connection they were read for: figures of another period are never shown under this one's name
+  const [answer, setData] = useState<{ view: string; figures: KpiResponse } | null>(null);
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,6 +96,11 @@ export default function Page() {
     if (ready) keep(VIEW, { days, selected, month });
   }, [ready, days, selected, month]);
 
+  const view = `${days} ${selected ?? ""} ${month ?? ""}`;
+  const data = answer?.view === view ? answer.figures : null;
+  // true from the moment the period changes until its own answer, or its failure, is in
+  const waiting = loading || (answer !== null && data === null);
+
   const load = useCallback(async () => {
     const mine = ++latest.current;
     setError(null);
@@ -116,7 +124,10 @@ export default function Page() {
         api.runs(),
       ]);
       if (mine !== latest.current) return;
-      setData(k);
+      setData({ view: `${days} ${selected ?? ""} ${month ?? ""}`, figures: k });
+      // said aloud, since a screen reader is not told that the figures on the page changed
+      const period = month ? monthName(month) : `the last ${days} days`;
+      announce(k.points.length > 0 ? `Figures loaded for ${period}.` : `No stored data for ${period}.`);
       setConnections(c.connections);
       setRuns(r.runs);
       // A remembered connection this key does not have is let go.
@@ -151,7 +162,8 @@ export default function Page() {
   const rows = data ? sortDays(byDay(data.points), sort) : [];
   const today = data?.today ?? null;
   const all = data ? [...(data.earlier_points ?? []), ...data.points] : [];
-  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today) : null;
+  const began = data?.history_from ?? null;
+  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today, began) : null;
   const moved = data && today ? (month ? byMonth : compare(all, today, data.window_days)) : null;
   // what each change is against, the days it is of when they are not all of those on the card, and the sentence under the cards
   let against: number | string = data?.window_days ?? 0;
@@ -159,13 +171,24 @@ export default function Page() {
   let note = `Each change compares the last ${data?.window_days} full days with the ${data?.window_days} before them. Today is left out.`;
   let missing = `Not enough history to compare ${data?.window_days} days with the ${data?.window_days} before them.`;
   if (month) {
-    const before = monthName(monthBefore(month));
+    const earlier = monthBefore(month);
+    const before = monthName(earlier);
     const through = byMonth?.through ?? null;
-    compared = through === null ? monthName(month) : `1 to ${through} ${monthWord(month)}`;
-    against = through === null ? before : `1 to ${through} ${before.split(" ")[0]}`;
-    note = through === null ? `Each change compares ${monthName(month)} with ${before}.` : `Each change compares ${compared} with ${against}. Today is left out.`;
+    const from = byMonth?.from ?? 1;
+    compared = through === null ? monthName(month) : spanWords(month, from, through);
+    against = through === null ? before : spanWords(earlier, from, through);
+    note = through === null ? `Each change compares ${monthName(month)} with ${before}.` : `Each change compares ${compared} with ${against}.`;
+    if (from > 1 && began) note += ` The stored figures begin on ${dayWords(began)}.`;
+    if (today?.startsWith(month)) note += " Today is left out.";
     missing = `Not enough history to compare ${monthName(month)} with ${before}.`;
+    if (began && firstDayStored(earlier, began) > 1) missing += ` The stored figures begin on ${dayWords(began)}.`;
   }
+  // the month the figures begin in holds only part of itself
+  const partFrom = month ? firstDayStored(month, began) : 1;
+  const part = month && today && partFrom > 1 ? spanWords(month, partFrom, today.startsWith(month) ? Number(today.slice(8)) : daysIn(month)) : null;
+  // a month that ends before anything is stored
+  const tooEarly = Boolean(month && began && `${month}-31` < began);
+  const reach = month ? syncReach(month, today) : null;
   // the chart's days are the period's own, with the matching earlier day behind each: one window back, or the same day of the month before
   const chartDays = data && today ? (month ? monthDays(month, today) : Array.from({ length: data.window_days }, (_, i) => shiftDay(today, i - data.window_days + 1))) : [];
   const figures = new Map(byDay(all).map((r) => [r.day, r.values]));
@@ -173,7 +196,7 @@ export default function Page() {
   const series = (metric: string, earlier = false) => chartDays.map((day) => figures.get(earlier ? earlierDay(day) : day)?.[metric]?.value_numeric);
   const behind = chartDays.some((day) => figures.has(earlierDay(day)));
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
-  const account = useAccount(apiKey, checkKey);
+  const account = useAccount(apiKey, checkKey, answer);
   const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
   const failed = runs.filter((r) => r.status === "failed");
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
@@ -202,9 +225,7 @@ export default function Page() {
           <Link href="/signing" className="linkish">
             Signing
           </Link>
-          <Link href="/access" className="linkish">
-            Access
-          </Link>
+          <AccessLink />
           <label className="field">
             <span>Connection</span>
             <select
@@ -226,7 +247,7 @@ export default function Page() {
               setMonth(null);
               setDays(next);
             }}
-            disabled={loading}
+            disabled={waiting}
           />
           <label className="field">
             <span>Month</span>
@@ -241,7 +262,7 @@ export default function Page() {
                 : null}
             </select>
           </label>
-          {isViewer(account) ? null : <SyncButton key={keyNumber} targets={syncTargets} days={days} onAccepted={() => void load()} />}
+          {isViewer(account) ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} onAccepted={() => void load()} />}
         </div>
       </header>
 
@@ -260,7 +281,7 @@ export default function Page() {
           </button>
         </div>
       ) : null}
-      {loading && signedIn ? <Waiting what="Loading the stored figures" /> : null}
+      {waiting && signedIn ? <Waiting what="Loading the stored figures" /> : null}
 
       <section className="cards">
         {METRICS.map((spec) => {
@@ -276,7 +297,7 @@ export default function Page() {
               key={spec.key}
               label={spec.label}
               value={value}
-              loading={loading && !data && signedIn}
+              loading={waiting && !data && signedIn}
               change={
                 moved
                   ? changeText(
@@ -304,6 +325,11 @@ export default function Page() {
         })}
       </section>
       {data && today && rows.length > 0 ? <p className="muted small">{moved ? note : missing}</p> : null}
+      {part && month && began && rows.length > 0 ? (
+        <p className="muted small">
+          {monthName(month)} holds {part} only: the stored figures begin on {dayWords(began)}.
+        </p>
+      ) : null}
 
       {data && today && rows.length > 0 ? (
         <section aria-labelledby="trend">
@@ -335,15 +361,25 @@ export default function Page() {
         <h2>By day</h2>
         {!signedIn ? (
           <p className="empty">Your orders and sales for each day show here once you add your key above.</p>
-        ) : loading && !data ? (
+        ) : waiting && !data ? (
           <p className="empty">Loading.</p>
         ) : !data ? (
           <p className="empty">The daily figures could not be loaded.</p>
         ) : rows.length === 0 ? (
           <div className="empty">
-            <p>No stored data for {month ? monthName(month) : "this window"}. Run a sync, or widen the range.</p>
+            {tooEarly && month && began ? (
+              <p>
+                The stored figures begin on {dayWords(began)}, so there is nothing for {monthName(month)}.
+              </p>
+            ) : (
+              <p>No stored data for {month ? monthName(month) : "this window"}. Run a sync, or widen the range.</p>
+            )}
             {connections.length === 0 ? <p>No store is connected to this account yet, so an admin connects one first.</p> : null}
-            {days < 90 || month ? (
+            {tooEarly && began ? (
+              <button type="button" className="primary" onClick={() => setMonth(began.slice(0, 7))}>
+                Show {monthName(began.slice(0, 7))}
+              </button>
+            ) : days < 90 || month ? (
               <button
                 type="button"
                 className="primary"
@@ -364,7 +400,7 @@ export default function Page() {
                 Download CSV
               </button>
             </p>
-            <div className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+            <div ref={days_table} className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
               <table>
                 <thead>
                   <tr>
@@ -381,10 +417,10 @@ export default function Page() {
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.day}>
-                      <td>
+                      <th scope="row">
                         {row.day}
-                        {row.day === today ? <span className="muted"> today, so far</span> : null}
-                      </td>
+                        {row.day === today ? <span className="muted so-far"> today, so far</span> : null}
+                      </th>
                       {METRICS.map((m) => {
                         const p = row.values[m.key];
                         if (!p) return <td key={m.key} className="muted">-</td>;
@@ -417,7 +453,8 @@ export default function Page() {
             </label>
           </p>
         ) : null}
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Sync log, scrollable">
+        {!signedIn ? <p className="empty">Your sync log appears once you add your key.</p> : null}
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Sync log, scrollable" hidden={!signedIn}>
           <table>
             <thead>
               <tr>
@@ -434,13 +471,13 @@ export default function Page() {
               {shownRuns.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="muted">
-                    {loading && signedIn ? "Loading." : error ? "The sync log could not be loaded." : "No syncs recorded yet."}
+                    {waiting && signedIn ? "Loading." : error ? "The sync log could not be loaded." : "No syncs recorded yet."}
                   </td>
                 </tr>
               ) : (
                 shownRuns.map((r) => (
                   <tr key={r.id}>
-                    <td>{r.started_at?.replace("T", " ").slice(0, 16) ?? "-"}</td>
+                    <th scope="row">{r.started_at?.replace("T", " ").slice(0, 16) ?? "-"}</th>
                     <td>{r.trigger}</td>
                     <td className={r.status === "failed" ? "bad" : ""}>{r.status}</td>
                     <td>{r.rows_written}</td>

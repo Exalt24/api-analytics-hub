@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AccessLink } from "@/components/AccessLink";
 import { SigningPanel } from "@/components/SigningPanel";
 
 export const metadata: Metadata = { title: "Signing" };
@@ -19,9 +20,7 @@ export default function Page() {
           <Link href="/inventory" className="linkish">
             Inventory
           </Link>
-          <Link href="/access" className="linkish">
-            Access
-          </Link>
+          <AccessLink />
           <Link href="/" className="linkish">
             Back to the dashboard
           </Link>

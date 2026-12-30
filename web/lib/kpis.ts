@@ -10,6 +10,7 @@
  * combines and the reducer obeys that, rather than every caller remembering.
  */
 
+import { HALF_A_MONTH, daysIn, firstDayStored } from "@/lib/history";
 import { csvCell } from "@/lib/report/csv";
 import { plainAmount } from "@/lib/report/format";
 import type { KpiPoint } from "./api";
@@ -246,16 +247,24 @@ export function compare(points: readonly KpiPoint[], today: string, days: number
 }
 
 /**
- * A calendar month against the one before. A month still running is compared over its full days only, against the same days of the month before.
- * Null when there is nothing on either side to compare.
+ * A calendar month against the one before, over days `from` to `through` of each (`through` null: the whole months). A month still running is
+ * compared over its full days only. `began` is the first day anything is stored for: when that is part way through the month before, only the
+ * days both months have are compared, and not at all when less than half of the earlier month is there. Null when there is nothing to compare.
  */
-export function compareMonth(points: readonly KpiPoint[], earlier: readonly KpiPoint[], month: string, today: string): { current: Totals; previous: Totals; through: number | null } | null {
-  const through = today.slice(0, 7) === month ? Number(today.slice(8)) - 1 : null;
-  const kept = (p: KpiPoint) => through === null || Number(p.observed_on.slice(8)) <= through;
+export function compareMonth(points: readonly KpiPoint[], earlier: readonly KpiPoint[], month: string, today: string, began?: string | null): { current: Totals; previous: Totals; from: number; through: number | null } | null {
+  const before = monthBefore(month);
+  const from = firstDayStored(before, began);
+  if (from > HALF_A_MONTH) return null;
+  let through = today.slice(0, 7) === month ? Number(today.slice(8)) - 1 : null;
+  if (from > 1) through = Math.min(through ?? 31, daysIn(before), daysIn(month));
+  const kept = (p: KpiPoint) => {
+    const day = Number(p.observed_on.slice(8));
+    return day >= from && (through === null || day <= through);
+  };
   const current = points.filter(kept);
   const previous = earlier.filter(kept);
   if (current.length === 0 || previous.length === 0) return null;
-  return { current: totals(current), previous: totals(previous), through };
+  return { current: totals(current), previous: totals(previous), from, through };
 }
 
 /** The days of a month, `YYYY-MM-DD`, up to and including `today` when the month is still running. */

@@ -1,11 +1,12 @@
 /**
  * One export, start to finish, with no Next.js in it so the tests can call it directly:
  * key to tenant, tenant-scoped read, optional summary, one of three file formats.
- * The Server Actions in app/reports/actions.ts are thin wrappers over `runExport`.
+ * The calls in lib/server/calls.ts are thin wrappers over `runExport`.
  */
 import type { LanguageModel } from "ai";
 import { AuthError, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
+import { dayWords } from "@/lib/history";
 import { NoDataError, readMonthlySnapshot } from "@/lib/report/data";
 import { buildCsv } from "@/lib/report/csv";
 import { buildPdf } from "@/lib/report/pdf";
@@ -85,7 +86,9 @@ export async function runExport(deps: ExportDeps, raw: unknown, onlyFormat?: For
       return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
     }
     if (err instanceof NoDataError) {
-      return { ok: false, code: "no_data", message: `No stored data for ${req.month}. Run a sync or pick another month.` };
+      // a month before anything is stored cannot be had by running a sync again, so it is not suggested
+      const tooEarly = err.began && `${req.month}-31` < err.began;
+      return { ok: false, code: "no_data", message: tooEarly ? `No stored data for ${req.month}: the stored figures begin on ${dayWords(err.began as string)}. Pick that month or a later one.` : `No stored data for ${req.month}. Run a sync or pick another month.` };
     }
     return { ok: false, code: "failed", message: "The export failed. Try again." };
   }

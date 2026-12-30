@@ -1,5 +1,5 @@
 /**
- * What an Inventory request may contain. Every Server Action takes `unknown` (it can be POSTed to directly) and
+ * What an Inventory request may contain. Every call takes `unknown` (it can be POSTed to directly) and
  * these schemas decide what it is. The API key in the request names the tenant; no action accepts a tenant id.
  */
 import { z } from "zod";
@@ -111,3 +111,16 @@ export const workbookRequestSchema = workbookFormSchema.superRefine(wholePromoti
 export type WorkbookRequest = z.infer<typeof workbookRequestSchema>;
 
 export const WORKBOOK_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** The short number an order is named by, on its card and in its files: the start of its id. */
+export const orderRef = (id: string): string => `PO-${id.slice(0, 8).toUpperCase()}`;
+
+/** New quantities for lines of a draft order, 0 taking a line off. `seen` is what the screen showed, so a change made against an old screen is refused. */
+export const editOrderSchema = z.object({
+  apiKey: KEY,
+  orderId: ORDER_ID,
+  lines: z
+    .array(z.object({ lineId: z.number().int().positive(), quantity: z.number("Enter a whole number").int("Enter a whole number").min(0, "Enter a whole number").max(1_000_000, "A quantity is at most 1,000,000"), seen: z.number().int().min(0) }))
+    .min(1, "Change a quantity first")
+    .max(500),
+});

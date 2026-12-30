@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
+import pg from "pg";
 import { runExport, type ExportFile, type ExportFailure } from "@/lib/report/export";
 import { exportRequestSchema } from "@/lib/report/input";
 import { createDb, pgDialect, type Db } from "@/lib/server/db";
-import { KEY_A, KEY_A_REVOKED, KEY_B, TENANT_A, TENANT_B } from "./fixtures";
+import { CONN_A1, KEY_A, KEY_A_REVOKED, KEY_B, TENANT_A, TENANT_B } from "./fixtures";
 import { readCsv, readPdf, readXlsx } from "./readback";
 
 const adminDsn = inject("adminDsn");
@@ -86,9 +87,21 @@ run("exporting a tenant's month through the real database layer", () => {
   });
 
   it("pdf: the text extracted from the file has the tenant, the totals, the change on September and every day", async () => {
+    // the figures otherwise begin part way through September: a day in August makes September a whole month to compare with
+    const admin = new pg.Client({ connectionString: adminDsn });
+    await admin.connect();
+    await admin.query("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values ($1, $2, 'orders', '2026-08-31', 1, null)", [TENANT_A, CONN_A1]);
+    const part = ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "pdf" }).finally(() => admin.query("delete from metric_snapshot where observed_on = '2026-08-31'")));
     const file = ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "pdf" }));
-    expect(file.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    const pdf = await readPdf(file.bytes);
+    await admin.end();
+    // begun on 15 September, so only the days both months have are compared, and October has none of them
+    expect((await readPdf(file.bytes)).lines.join("\n")).not.toContain("Change is against");
+    const september = ok(await runExport(deps(), { ...base, month: "2026-09", apiKey: KEY_A, format: "pdf" }));
+    expect((await readPdf(september.bytes)).lines.join("\n")).toContain("Part month: 15 to 30 September only: the stored figures begin on 15 September 2026.");
+    // and a month before anything is stored is said as that, with no sync to run for it
+    expect(fail(await runExport(deps(), { ...base, month: "2026-08", apiKey: KEY_A, format: "csv" })).message).toBe("No stored data for 2026-08: the stored figures begin on 15 September 2026. Pick that month or a later one.");
+    expect(part.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    const pdf = await readPdf(part.bytes);
     const flat = pdf.lines.join("\n");
     expect(flat).toContain("Alpha Outfitters");
     expect(flat).toMatch(/Gross sales\s+\$3,722\.21\s+3 days/);

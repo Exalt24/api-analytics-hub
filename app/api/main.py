@@ -83,6 +83,8 @@ class KpiResponse(BaseModel):
     today: date | None = None
     #: The days before the window, as far back again as it is long, to compare it with.
     earlier_points: list[KpiPoint] = []
+    #: The first day anything is stored for, so a month the figures begin part way through is not read or compared as a whole one.
+    history_from: date | None = None
 
 
 class SyncRequest(BaseModel):
@@ -238,6 +240,7 @@ async def kpis(
             days = (end - start).days
             rows = await fetch_kpis_between(conn, start=start, end=end, connection_id=connection_id)
             earlier = await fetch_kpis_between(conn, start=before, end=start, connection_id=connection_id)
+        history_from = await conn.fetchval("select min(observed_on) from metric_snapshot where $1::uuid is null or connection_id = $1::uuid", connection_id)
         if connection_id:
             last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
         else:
@@ -252,6 +255,7 @@ async def kpis(
         last_synced_at=last.isoformat() if last else None,
         today=today,
         earlier_points=[KpiPoint(**r) for r in earlier],
+        history_from=history_from,
     )
 
 

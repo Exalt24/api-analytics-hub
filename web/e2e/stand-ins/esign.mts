@@ -9,6 +9,8 @@ import http from "node:http";
 
 const PENDING = "11111111-1111-4111-8111-111111111111";
 const DOWN = "22222222-2222-4222-8222-222222222222";
+/** A request nobody signs, so a refused signature can be tried whatever ran before. */
+const OPEN = "33333333-3333-4333-8333-333333333333";
 const SIGNER = "Dana Whitfield";
 let signedAt: string | null = null;
 
@@ -37,6 +39,9 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/esign/requests") return json(res, 200, { requests: [request()] });
   const [, , , , id, action] = url.pathname.split("/");
   if (id === DOWN) return json(res, 503, { detail: "OperationalError" });
+  if (id === OPEN && !action) return json(res, 200, { ...request(), id: OPEN, status: "pending", signed_at: null, signature: null });
+  if (id === OPEN && action === "document") return res.writeHead(200, { "content-disposition": 'attachment; filename="Service terms.txt"' }).end("the terms\n");
+  if (id === OPEN && action === "sign") return json(res, 422, { detail: "the typed name is not the signer's name" });
   if (id !== PENDING) return json(res, 404, { detail: "signing request not found" });
   if (!action) return json(res, 200, request());
   if (action === "document") return res.writeHead(200, { "content-disposition": 'attachment; filename="Service terms.txt"' }).end("the terms\n");

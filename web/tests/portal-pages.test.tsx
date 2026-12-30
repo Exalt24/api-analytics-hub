@@ -213,6 +213,57 @@ describe("what the sign page takes from its address", () => {
   });
 });
 
+describe("what a client is told first", () => {
+  const request = { id: ID, document_name: "Service terms", signer_name: "Dana Whitfield", status: "pending", expires_at: "2026-12-01T09:30:00+00:00", document_sha256: "a".repeat(64), document_bytes: 12, consent_version: "v1", consent_text: "I consent.", signature: null };
+
+  it("that a document is waiting, above every figure", async () => {
+    seen.signing.mockResolvedValue({ ok: true, value: [{ id: "b", document_name: "New terms", status: "pending" }] });
+    const html = await home();
+    expect(html).toContain('<a href="#waiting">1 document is waiting for your signature</a>');
+    expect(html.indexOf('href="#waiting"')).toBeLessThan(html.indexOf("Your figures"));
+    expect(html).toContain('id="waiting"');
+    seen.signing.mockResolvedValue({ ok: true, value: [] });
+    expect(await home()).not.toContain('href="#waiting"');
+  });
+
+  it("that today's row is not a whole day, and that the month shown is only part of one", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    seen.summary.mockResolvedValue({ months: [today.slice(0, 7)], latestDay: today });
+    seen.month.mockResolvedValue({ ...REPORT, month: today.slice(0, 7), daily: [{ date: today, metricKey: "orders", label: "Orders", unit: "count", currency: null, value: 13n }], partial: "2 to 30 September only: the stored figures begin on 2 September 2026" });
+    const html = (await home()).replaceAll("<!-- -->", "");
+    expect(html).toContain(`<th scope="row">${today}<span class="muted so-far"> today, so far</span></th>`);
+    expect(html).toContain("This month holds 2 to 30 September only: the stored figures begin on 2 September 2026.");
+  });
+
+  it("who is asking them to sign, with the document itself on the page", async () => {
+    seen.open.mockResolvedValue({ ok: true, value: request });
+    seen.document.mockResolvedValue({ ok: true, res: new Response("Clause 1. <b>The terms.</b>\n") });
+    vi.stubEnv("AGENCY_NAME", "Northwind Agency");
+    const html = (await sign()).replaceAll("<!-- -->", "");
+    expect(html).toContain("Sent by Northwind Agency, who asks you to sign it.");
+    expect(html).toContain("&quot;the firm&quot; means Northwind Agency.");
+    expect(html).toContain("Clause 1. &lt;b&gt;The terms.&lt;/b&gt;");
+    vi.unstubAllEnvs();
+    seen.document.mockResolvedValue({ ok: true, res: new Response("%PDF-1.7 pages") });
+    const pdf = await sign();
+    expect(pdf).toContain(`data="/sign/${ID}/document?view=1"`);
+    expect(pdf).toContain("Sent by your agency");
+    seen.document.mockResolvedValue({ ok: false, status: 503 });
+    expect(await sign()).toContain("The document could not be shown just now. Download it and read it before you sign.");
+  });
+
+  it("opens only a PDF in the browser; anything else asked for that way is still a download", async () => {
+    const open = async (body: string, query = "?view=1") => {
+      seen.document.mockResolvedValue({ ok: true, res: new Response(body, { headers: { "content-disposition": 'attachment; filename="terms.pdf"' } }) });
+      const res = await document(new Request(`http://alpha.portal.test/sign/${ID}/document${query}`), { params: Promise.resolve({ slug: "alpha", id: ID }) });
+      return [res.headers.get("content-type"), res.headers.get("content-disposition"), await res.text()];
+    };
+    expect(await open("%PDF-1.7 pages")).toEqual(["application/pdf", 'inline; filename="terms.pdf"', "%PDF-1.7 pages"]);
+    expect(await open("<script>alert(1)</script>")).toEqual(["application/octet-stream", 'attachment; filename="terms.pdf"', "<script>alert(1)</script>"]);
+    expect((await open("%PDF-1.7 pages", ""))[0]).toBe("application/octet-stream");
+  });
+});
+
 describe("the figures on the portal", () => {
   it("shows the month's totals with how each moved, and the three downloads", async () => {
     const html = (await home()).replaceAll("<!-- -->", "");
@@ -380,8 +431,8 @@ describe("what a client runs into", () => {
     const html = await home();
     expect(html).toContain('aria-label="Orders by day.');
     expect(html).toContain('aria-label="Gross sales by day.');
-    expect(html).toContain("<td>2026-10-02</td>");
-    expect(html).toContain("<td>Total</td>");
+    expect(html).toContain('<th scope="row">2026-10-02</th>');
+    expect(html).toContain('<th scope="row">Total</th>');
   });
 
   it("finds what waits for a signature apart from what is finished, with the date it was answered", async () => {

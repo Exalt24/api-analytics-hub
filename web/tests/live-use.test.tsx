@@ -201,15 +201,21 @@ describe("signing", () => {
     for (const other of [`//evil.example/sign/${id}`, `/sign/${id}/submit`, "/sign/nope", "https://evil.example", null, undefined]) expect(signInNext(other)).toBeNull();
   });
 
+  it("reads the two downloads of a signed request as two things, not one run together", async () => {
+    server.signing.mockResolvedValue({ requests: [{ ...REQUEST, status: "signed", signed_at: "2026-12-30T02:00:00Z" }] });
+    await mount(<SigningPanel />);
+    expect(host.textContent).toContain("Download document Download certificate");
+  });
+
   it("offers the file on every row and a two press withdrawal on a waiting one", async () => {
     server.signing.mockResolvedValue({ requests: [{ ...REQUEST, status: "pending" }, { ...REQUEST, id: "r2", document_name: "Old.pdf", status: "declined", declined_at: "2026-12-30T02:00:00Z" }] });
     server.signingDocument.mockResolvedValue(new Blob(["pdf"]));
     server.withdrawSigning.mockResolvedValue({ status: "withdrawn" });
     await mount(<SigningPanel />);
-    await press("Download the document Old.pdf, sent to Ana Reyes");
+    await press("Download document Old.pdf, sent to Ana Reyes");
     expect(server.signingDocument).toHaveBeenCalledWith("r2");
     expect(saved).toEqual(["Old.pdf"]);
-    expect([...host.querySelectorAll("summary")].map((s) => s.getAttribute("aria-label"))).toEqual(["Withdraw the request for Service agreement.pdf"]);
+    expect([...host.querySelectorAll("summary")].map((s) => s.getAttribute("aria-label"))).toEqual(["Withdraw request for Service agreement.pdf"]);
     expect(server.withdrawSigning).not.toHaveBeenCalled();
     await press("Yes, withdraw it");
     expect(server.withdrawSigning).toHaveBeenCalledWith("r1");

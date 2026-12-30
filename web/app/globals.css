@@ -116,7 +116,10 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { font-size: 12px; color: var(--muted); font-weight: 500; }
-tbody tr:last-child td { border-bottom: 0; }
+/* the first cell of a row is its header for a screen reader, and reads like the other cells */
+tbody th { font-size: inherit; color: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; }
+tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
+.so-far { display: block; font-size: 12px; }
 /* the day stays in view while the figures beside it are scrolled */
 .table-wrap.days th:first-child, .table-wrap.days td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 td { font-variant-numeric: tabular-nums; }
@@ -170,7 +173,7 @@ a { color: var(--accent); }
   padding: 10px 14px; margin: 0 0 12px; font-size: 14px;
 }
 .table-tools { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin: 0 0 8px; font-size: 13px; }
-.sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.sort { background: none; border: 0; padding: 0; min-height: 24px; font: inherit; color: inherit; cursor: pointer; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
 .ask summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 .keybar-client { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
@@ -193,6 +196,28 @@ h1, h3, li, p { overflow-wrap: anywhere; }
   padding: 7px 10px; font-size: 14px; max-width: 100%; box-sizing: border-box;
   border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg);
 }
-.signing-form input[aria-invalid="true"], .keygate input[aria-invalid="true"] { border-color: var(--bad); }
+/* the second selector outranks the plain look of a box inside a sign-in card, which left a refused one grey */
+.signing-form input[aria-invalid="true"], .keygate form input[aria-invalid="true"]:not([type="checkbox"]), .keygate input[aria-invalid="true"] { border-color: var(--bad); }
+.keygate input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--bad); outline-offset: 1px; }
+.field-box { display: flex; flex-direction: column; gap: 4px; align-self: flex-start; max-width: 100%; }
+.field-box p { margin: 0; }
+/* a press target is at least 24 pixels high, so that a thumb does not hit the link below */
+.linkish { min-height: 24px; }
+summary { line-height: 24px; }
+.signing-list .linkish { margin-right: 14px; }
 .sub + .cards { margin-top: 10px; }
 .signing-list li { margin-bottom: 14px; }
+
+/* A contrast theme takes the page's own colours away, so what was told by colour alone is drawn with a system colour or a line. */
+@media (forced-colors: active) {
+  .seg.active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .primary, [data-slot="button"] { border: 1px solid transparent; }
+  [data-slot="switch"] { forced-color-adjust: none; border-color: CanvasText; background: Canvas; }
+  [data-slot="switch-thumb"] { background: CanvasText; }
+  [data-slot="switch"][data-state="checked"] { background: Highlight; border-color: Highlight; }
+  [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] { background: HighlightText; }
+}
+
+/* the document to be signed, read on the page itself */
+.document { display: block; width: 100%; max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+object.document { height: 60vh; padding: 0; }

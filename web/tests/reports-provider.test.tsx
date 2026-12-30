@@ -181,7 +181,7 @@ describe("exportReport with a fake export action", () => {
     click("summary-btn");
     await runExport();
     expect(call).toHaveBeenCalledTimes(1);
-    expect(call).toHaveBeenCalledWith({ format: "pdf", month: "2026-03", includeSummary: true, apiKey: "aah_test_key_1" });
+    expect(call).toHaveBeenCalledWith({ format: "pdf", month: "2026-03", includeSummary: true, apiKey: "aah_test_key_1" }, expect.any(AbortSignal));
     expect(save).toHaveBeenCalledWith("YQ==", "report-2026-03.pdf", "application/pdf");
     expect(read()).toBe("2026-03|pdf|true|aah_test_key_1|saved|report-2026-03.pdf|-|false");
     expect(host.textContent).toContain("Saved report-2026-03.pdf");
@@ -307,7 +307,7 @@ describe("the real ReportForm on the context", () => {
     await act(async () => setValue(month as HTMLInputElement, "2026-03"));
     expect(read()).toContain("2026-03|csv|");
     await submit();
-    expect(call).toHaveBeenCalledWith({ format: "csv", month: "2026-03", includeSummary: false, apiKey: "aah_stored_key_1" });
+    expect(call).toHaveBeenCalledWith({ format: "csv", month: "2026-03", includeSummary: false, apiKey: "aah_stored_key_1" }, expect.any(AbortSignal));
     expect(host.textContent).toContain("Saved report-2026-10.csv");
   });
 
@@ -324,7 +324,7 @@ describe("the real ReportForm on the context", () => {
     await act(async () => host.querySelector<HTMLElement>("#includeSummary")?.click());
     expect(read()).toContain("|csv|true|");
     await submit();
-    expect(call).toHaveBeenCalledWith(expect.objectContaining({ includeSummary: true }));
+    expect(call).toHaveBeenCalledWith(expect.objectContaining({ includeSummary: true }), expect.any(AbortSignal));
   });
 
   it("an upload that never gets its address ends after 90 seconds with a plain message", async () => {
@@ -378,7 +378,7 @@ describe("the real ReportsPanel: the key bar and the form share one provider", (
     await act(async () => {
       host.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
     });
-    expect(actionMocks.exportCsvAction).toHaveBeenCalledWith(expect.objectContaining({ apiKey: "aah_typed_key_123", format: "csv" }));
+    expect(actionMocks.exportCsvAction).toHaveBeenCalledWith(expect.objectContaining({ apiKey: "aah_typed_key_123", format: "csv" }), expect.any(AbortSignal));
     expect(host.textContent).toContain("Saved report-2026-10.csv");
   });
 });

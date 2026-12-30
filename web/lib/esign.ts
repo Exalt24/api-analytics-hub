@@ -278,6 +278,33 @@ export function fetchDocument(key: string, id: string, fetchImpl: Fetch = fetch)
   return fetchFile(key, id, "document", fetchImpl);
 }
 
+/** A PDF starts with these bytes, whatever its name says. */
+export function isPdf(bytes: Uint8Array): boolean {
+  return new TextDecoder("latin1").decode(bytes.subarray(0, 5)) === "%PDF-";
+}
+
+/** The most of a text document put on the sign page, in characters. */
+export const PREVIEW_MAX = 200_000;
+
+export type Preview = { kind: "pdf" } | { kind: "text"; text: string; cut: boolean } | { kind: "other" } | { kind: "unavailable" };
+
+/** What of the document can be read on the sign page: a PDF in the browser's own viewer, plain text as text, anything else only as a download. */
+export function previewOf(bytes: Uint8Array): Preview {
+  if (isPdf(bytes)) return { kind: "pdf" };
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (!text.includes("\u0000")) return { kind: "text", text: text.slice(0, PREVIEW_MAX), cut: text.length > PREVIEW_MAX };
+  } catch {
+    /* not text */
+  }
+  return { kind: "other" };
+}
+
+/** Who sent the request, as the client knows them. The server's owner names themselves in AGENCY_NAME. */
+export function senderName(): string {
+  return process.env.AGENCY_NAME?.trim() || "your agency";
+}
+
 /** The completion certificate of a signed request, as text to read or as the data `python -m app.esign.certificate verify` checks. */
 export function fetchCertificate(key: string, id: string, format: "text" | "json", fetchImpl: Fetch = fetch): Promise<Fetched> {
   return fetchFile(key, id, `certificate?format=${format}`, fetchImpl);

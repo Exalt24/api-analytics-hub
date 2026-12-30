@@ -18,6 +18,7 @@ import type { PurchaseOrderStatus } from "@/lib/server/schema";
 import {
   WORKBOOK_MIME,
   createOrderSchema,
+  editOrderSchema,
   expectedDateSchema,
   moveOrderSchema,
   orderListSchema,
@@ -215,6 +216,19 @@ export async function createOrder(deps: OrdersDeps, raw: unknown): Promise<Order
   if (!parsed.success) return invalid(parsed.error.issues);
   return change(deps, parsed.data.apiKey, async (trx, by) => {
     await sql`select (inventory_po_create_from_plan(${parsed.data.supplier}, ${by})).id`.execute(trx);
+  });
+}
+
+/** Change or take off lines of a draft, all or none. The database keeps the rules (migrations/037). */
+export async function editOrder(deps: OrdersDeps, raw: unknown): Promise<OrdersResult> {
+  const parsed = editOrderSchema.safeParse(raw);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  const req = parsed.data;
+  return change(deps, req.apiKey, async (trx, by) => {
+    for (const l of req.lines) {
+      // COPY-OK: SQL, not screen text
+      await sql`select (inventory_po_set_line(${req.orderId}::uuid, ${l.lineId}, ${l.quantity}, ${l.seen}, ${by})).id`.execute(trx);
+    }
   });
 }
 

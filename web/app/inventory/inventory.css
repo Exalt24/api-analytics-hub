@@ -15,7 +15,7 @@
   padding: 7px 10px; border-radius: var(--radius); border: 1px solid var(--control);
   background: var(--bg); color: var(--fg); font-size: 14px; min-width: 120px;
 }
-.inv-form input[aria-invalid="true"] { border-color: var(--bad); }
+.inv-form input[aria-invalid="true"], .inv-qty[aria-invalid="true"], .inv-check input[aria-invalid="true"] { border-color: var(--bad); }
 .inv-form input:disabled, .inv-form button:disabled, .inv-form button[aria-disabled="true"] { opacity: .55; }
 .inv-orders { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 /* a placed order holds a table: two share a row only when both have room for it */
@@ -31,6 +31,7 @@
 }
 .inv-actions button:disabled, .inv-actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .inv-note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.inv-note.bad { color: var(--bad); }
 /* the answer to a press anywhere on the page stays at the top of the window */
 .answers { position: sticky; top: 8px; z-index: 10; }
 /* a control reached by the keyboard is scrolled clear of the notice stuck to the top, not under it */
@@ -45,11 +46,11 @@ html:has(.answers :is(.ok-note, .error, .waiting)) { scroll-padding-top: 150px; 
 @media (max-width: 720px) { .inv-cue { display: block; } }
 /* a phone has no room for an order's columns side by side: each line is a block, and its receive box sits under it */
 @media (max-width: 720px) {
-  .inv-order table, .inv-order tbody, .inv-order tr, .inv-order td { display: block; width: 100%; }
+  .inv-order table, .inv-order tbody, .inv-order tr, .inv-order tbody th, .inv-order td { display: block; width: 100%; }
   .inv-order thead { display: none; }
   .inv-order tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .inv-order tbody tr:last-child { border-bottom: 0; }
-  .inv-order td { border-bottom: 0; padding: 3px 10px; white-space: normal; }
+  .inv-order tbody th, .inv-order td { border-bottom: 0; padding: 3px 10px; white-space: normal; }
   .inv-order td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
   .inv-order .inv-qty { width: 96px; }
 }

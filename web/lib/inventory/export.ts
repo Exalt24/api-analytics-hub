@@ -1,7 +1,7 @@
 /**
  * The three things the Inventory page does, start to finish and with no Next.js in them so the tests can call them directly:
  * read the stored plan, enter a promotion, and write the purchase order drafts as CSV, Excel or a paste for Google Sheets.
- * The Server Actions in app/inventory/actions.ts are thin wrappers. The files reuse the Reports page's own code: the same
+ * The calls in lib/server/calls.ts are thin wrappers. The files reuse the Reports page's own code: the same
  * CSV cell quoting (`csvCell`, which also defuses a formula), the same money text and the same ExcelJS workbook style, and the
  * same result type the download helper already understands.
  */
@@ -9,7 +9,7 @@ import ExcelJS from "exceljs";
 import { AuthError, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
 import { NoPlanError, readPlan } from "@/lib/inventory/data";
-import { PO_EXTENSION, PO_MIME, orderExportSchema, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
+import { PO_EXTENSION, PO_MIME, orderRef, orderExportSchema, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
 import { PO_HEADER, buildPurchaseOrders, poRows } from "@/lib/inventory/po";
 import { toView, type PlanView } from "@/lib/inventory/view";
 import { csvCell } from "@/lib/report/csv";
@@ -17,11 +17,11 @@ import { plainAmount } from "@/lib/report/format";
 import { sql } from "kysely";
 import type { ExportActionResult } from "@/lib/report/action-types";
 
-export type InventoryCode = "invalid_input" | "unauthorized" | "forbidden" | "no_plan" | "failed";
+export type InventoryCode = "invalid_input" | "unauthorized" | "forbidden" | "no_plan" | "duplicate" | "failed";
 export type InventoryFailure = { ok: false; code: InventoryCode; message: string; fieldErrors?: Record<string, string[]> };
 export type PlanResult = { ok: true; plan: PlanView } | InventoryFailure;
 export type PromoResult = { ok: true; promoId: string } | InventoryFailure;
-export type InventoryDeps = { db: Db };
+export type InventoryDeps = { db: Db; today?: () => string };
 
 function fieldErrorsOf(issues: readonly { path: readonly PropertyKey[]; message: string }[]): Record<string, string[]> {
   const out: Record<string, string[]> = {};
@@ -60,6 +60,11 @@ export async function addPromotion(deps: InventoryDeps, raw: unknown): Promise<P
   try {
     const principal = await resolvePrincipal(deps.db, req.apiKey);
     if (principal.role === "viewer") return { ok: false, code: "forbidden", message: "A viewer key cannot enter a promotion." };
+    // a plan looks only forward, so days already gone never count: almost always a mistyped year
+    if (req.endsOn < (deps.today?.() ?? new Date().toISOString().slice(0, 10))) {
+      const message = "Those days are over, so the promotion would never count. Check the year.";
+      return { ok: false, code: "invalid_input", message, fieldErrors: { endsOn: [message] } };
+    }
     const promoId = await withTenant(deps.db, principal.tenantId, async (trx) => {
       let variantId: string | null = null;
       if (req.sku) {
@@ -67,6 +72,17 @@ export async function addPromotion(deps: InventoryDeps, raw: unknown): Promise<P
         if (found.length !== 1 || !found[0]) return null;
         variantId = found[0].id;
       }
+      // one save at a time for an account, so that two requests arriving together cannot both find nothing and both enter it
+      await sql`select pg_advisory_xact_lock(hashtextextended(${`promo:${principal.tenantId}`}, 0))`.execute(trx);
+      const same = await trx
+        .selectFrom("inventory_promo")
+        .select("id")
+        .where("variant_id", variantId === null ? "is" : "=", variantId)
+        .where("starts_on", "=", req.startsOn)
+        .where("ends_on", "=", req.endsOn)
+        .where("factor", "=", req.factor)
+        .executeTakeFirst();
+      if (same) return { duplicate: true } as const;
       const row = await trx
         .insertInto("inventory_promo")
         .values({
@@ -82,6 +98,7 @@ export async function addPromotion(deps: InventoryDeps, raw: unknown): Promise<P
         .executeTakeFirstOrThrow();
       return row.id;
     });
+    if (typeof promoId === "object" && promoId !== null) return { ok: false, code: "duplicate", message: "That promotion is already entered." };
     if (promoId === null) return { ok: false, code: "invalid_input", message: "No single variant has that SKU.", fieldErrors: { sku: ["No single variant has that SKU."] } };
     return { ok: true, promoId };
   } catch (err) {
@@ -172,13 +189,13 @@ export async function runOrderExport(deps: InventoryDeps, raw: unknown): Promise
     if (!found) return { ok: false, code: "no_data", message: "That order was not found." };
     const { order, lines } = found;
     const rows: string[][] = [
-      [...PO_HEADER],
+      [...PO_HEADER, "order_number"],
       ...lines.map((l) => {
         const currency = (l.currency ?? order.currency)?.trim() ?? "";
         const unit = l.unit_cost_minor === null ? null : BigInt(l.unit_cost_minor);
         const money = (minor: bigint | null) => (minor === null ? "" : plainAmount(minor, "minor_currency", currency || null));
         // days of cover and class belong to a plan, not to an order that is already made
-        return [order.supplier_name, order.expectedOn ?? "", l.sku ?? "", l.description, String(l.quantity_ordered), money(unit), money(unit === null ? null : unit * BigInt(l.quantity_ordered)), currency, "", ""];
+        return [order.supplier_name, order.expectedOn ?? "", l.sku ?? "", l.description, String(l.quantity_ordered), money(unit), money(unit === null ? null : unit * BigInt(l.quantity_ordered)), currency, "", "", orderRef(req.orderId)];
       }),
     ];
     const date = order.orderedOn ?? new Date().toISOString().slice(0, 10);

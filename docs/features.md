@@ -80,7 +80,7 @@ Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](
 
 ## Report export from the dashboard
 
-The Reports page in `web/` (Next.js App Router, strict TypeScript, Tailwind CSS 4, shadcn/ui) exports a tenant's month as CSV, Excel or PDF through Server Actions with Zod checks. An optional AI summary passes a code guard that refuses any figure not in the data. Tested on real Postgres and a free Neon project ([detail](web-reports.md#the-neon-run)): 156 tests, 12 browser tests, 76 deliberate breakages each caught.
+The Reports page in `web/` (Next.js App Router, strict TypeScript, Tailwind CSS 4, shadcn/ui) exports a tenant's month as CSV, Excel or PDF through its own request route (`/api/calls`) with Zod checks. An optional AI summary passes a code guard that refuses any figure not in the data. Tested on real Postgres and a free Neon project ([detail](web-reports.md#the-neon-run)): 156 tests, 12 browser tests, 76 deliberate breakages each caught.
 
 ---
 

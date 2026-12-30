@@ -1,0 +1,344 @@
+// @vitest-environment jsdom
+/**
+ * What goes wrong on an ordinary day: an answer that is slow, lost or refused, a press made twice, and a reader who hears the page instead of seeing it.
+ * The server is a stand-in.
+ */
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Dashboard from "@/app/page";
+import { AccessPanel } from "@/components/AccessPanel";
+import { InventoryPanel } from "@/components/InventoryPanel";
+import { MonthlyEmail } from "@/components/MonthlyEmail";
+import { SigningPanel } from "@/components/SigningPanel";
+import { ApiError, type KpiPoint, type KpiResponse } from "@/lib/api";
+import type { OrderView } from "@/lib/inventory/orders";
+import type { LineView, PlanView } from "@/lib/inventory/view";
+
+const server = vi.hoisted(() => ({
+  me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), signing: vi.fn(), createSigning: vi.fn(),
+  access: vi.fn(), createKey: vi.fn(), mailSchedule: vi.fn(), syncNow: vi.fn(),
+}));
+const actions = vi.hoisted(() => ({
+  accountAction: vi.fn(), loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), createOrderAction: vi.fn(), moveOrderAction: vi.fn(), receiveOrderAction: vi.fn(),
+  setExpectedDateAction: vi.fn(), addPromoAction: vi.fn(), removePromoAction: vi.fn(), exportPurchaseOrdersAction: vi.fn(), exportOrderAction: vi.fn(),
+  recalculatePlanAction: vi.fn(), downloadWorkbookAction: vi.fn(),
+}));
+vi.mock("@/lib/api", async (original) => {
+  const real = await original<typeof import("@/lib/api")>();
+  return { ...real, api: { ...real.api, ...server } };
+});
+vi.mock("@/app/inventory/actions", () => actions);
+vi.mock("@/app/account-actions", () => ({ accountAction: actions.accountAction }));
+vi.mock("next/link", () => ({ default: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+
+const line: LineView = {
+  variantId: "v1", name: "Studio Tee", sku: "TEE-1", supplier: "Acme Goods", status: "ok", stockReadOn: "2026-11-24", available: 10, incoming: 0, velocity: 2, velocitySd: 0,
+  countedDays: 20, outDays: 8, unknownDays: 0, windowDays: 28, trendRatio: null, revenue: "USD 1,000.00", coverDays: 5, forecastCoverDays: 5, stockoutDate: "2026-11-29", leadTimeDays: 9,
+  safetyStock: 0, reorderPoint: 18, needsReorder: true, suggestedQty: 60, orderedSince: 0, receivedSince: 0, openSince: 0, revenueValue: 0, abcClass: "A", label: "best_seller",
+  shortage: "cover_below_lead_time", inboundSource: "none", inboundExpectedOn: null, inboundLate: false,
+};
+const PROMO = { id: "p1", name: "Studio Tee", sku: "TEE-1", startsOn: "2026-12-01", endsOn: "2026-12-07", factor: 1.5, note: "fixture" };
+const PLAN: PlanView = {
+  tenantName: "Alpha Outfitters",
+  asOf: "2026-11-24",
+  summary: { variants: 1, shortages: 1, toReorder: 1, bestSellers: 1, rising: 0, slowMovers: 0 },
+  lines: [line],
+  alerts: [],
+  orders: [{ supplier: "Acme Goods", leadTimeDays: 9, expectedOn: "2026-12-03", lines: [{ sku: "TEE-1", description: "Studio Tee", quantity: 60 }], total: null, linesWithoutCost: 1 }],
+  promos: [PROMO],
+};
+const ORDER = {
+  id: "o1", supplier: "Borealis", status: "ordered", currency: "USD", leadTimeDays: 9, planAsOf: "2026-11-24", orderedOn: "2026-11-24", expectedOn: "2026-12-03", confirmedOn: null,
+  shippedOn: null, closedOn: null, note: null, createdBy: "admin", lines: [{ id: 7, sku: "SOCK", description: "Wool Sock", ordered: 100, received: 0, open: 100, overReceived: false }],
+  openUnits: 100, total: null, linesWithoutCost: 0, late: false, nextStatuses: ["confirmed"], canReceive: true,
+} as unknown as OrderView;
+
+const point = (day: string, value: number): KpiPoint => ({ observed_on: day, metric_key: "orders", value_numeric: value, currency: null });
+const answer = (day: string, value: number): KpiResponse => ({ window_days: 7, metrics: ["orders"], today: "2026-12-30", last_synced_at: null, points: [point(day, value)], earlier_points: [] });
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.localStorage.setItem("apiKey", "aah_admin_key_1");
+  for (const mock of [...Object.values(server), ...Object.values(actions)]) mock.mockReset();
+  server.me.mockResolvedValue({ role: "admin", account: "Alpha Outfitters", slug: "alpha" });
+  server.connections.mockResolvedValue({ connections: [] });
+  server.runs.mockResolvedValue({ runs: [] });
+  server.mailSchedule.mockResolvedValue({ available: true, mail_set: true, schedule: null, last_sent: null });
+  actions.accountAction.mockResolvedValue({ state: "ok", role: "admin" });
+  actions.loadPlanAction.mockResolvedValue({ ok: true, plan: PLAN });
+  actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [ORDER] });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  document.getElementById("announcer")?.remove();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const settle = () => act(async () => undefined);
+const mount = async (node: React.ReactNode) => {
+  await act(async () => root.render(node));
+  await settle();
+};
+const named = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+const press = async (name: string) => {
+  expect(named(name), name).toBeDefined();
+  await act(async () => named(name)?.click());
+  await settle();
+};
+const put = async (selector: string, value: string) =>
+  act(async () => {
+    const field = host.querySelector<HTMLInputElement>(selector);
+    expect(field, selector).not.toBeNull();
+    const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, value);
+    field?.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+const month = () => [...host.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Month"))?.querySelector("select") as HTMLSelectElement;
+const chooseMonth = async (at: number) => {
+  const value = [...month().options].map((o) => o.value).filter(Boolean)[at] as string;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(month(), value);
+    month().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  return value;
+};
+const spoken = () => document.getElementById("announcer")?.textContent;
+const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+const refusedBox = (selector: string) => {
+  const box = host.querySelector<HTMLInputElement>(selector) as HTMLInputElement;
+  return [box.getAttribute("aria-invalid"), host.querySelector(`#${box.getAttribute("aria-describedby")}`)?.textContent, document.activeElement === box];
+};
+
+describe("figures of another period", () => {
+  it("leave the page, and the CSV with them, until the chosen month's own answer is in, which is then said aloud", async () => {
+    server.kpis.mockResolvedValue(answer("2026-12-29", 133));
+    await mount(<Dashboard />);
+    expect(host.textContent).toContain("133");
+    expect(named("Download CSV")).toBeDefined();
+    let arrive: (value: KpiResponse) => void = () => undefined;
+    server.kpis.mockReturnValue(new Promise<KpiResponse>((resolve) => (arrive = resolve)));
+    await chooseMonth(1);
+    expect(host.textContent).not.toContain("133");
+    expect(named("Download CSV")).toBeUndefined();
+    expect(host.textContent).toContain("Loading the stored figures");
+    await act(async () => arrive({ ...answer("2026-11-02", 0), points: [] }));
+    await wait(80);
+    expect(spoken()).toBe("No stored data for November 2026.");
+  });
+
+  it("are announced with the period they are of when they arrive", async () => {
+    server.kpis.mockResolvedValue(answer("2026-12-29", 3));
+    await mount(<Dashboard />);
+    await wait(80);
+    expect(spoken()).toBe("Figures loaded for the last 7 days.");
+  });
+});
+
+describe("a key that could not be checked", () => {
+  it("is checked again once the server answers, so a viewer is not offered a sync", async () => {
+    server.me.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValue({ role: "viewer", account: "Alpha Outfitters" });
+    server.kpis.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValue(answer("2026-12-29", 3));
+    await mount(<Dashboard />);
+    expect(host.textContent).toContain("It could not be checked yet.");
+    await press("Try again");
+    await settle();
+    expect(host.textContent).toContain("Your role: viewer.");
+    expect(host.textContent).not.toContain("Sync now");
+  });
+});
+
+describe("a reply that never arrives", () => {
+  it("reads the signing requests again and says to look before making another", async () => {
+    server.signing.mockResolvedValueOnce({ requests: [] }).mockResolvedValue({
+      requests: [{ id: "r1", document_name: "Agreement.pdf", signer_name: "Ana", signer_email: "ana@example.com", status: "pending", created_at: "2026-12-30T01:00:00Z", expires_at: "2027-01-02T01:00:00Z", client_link: null }],
+    });
+    server.createSigning.mockRejectedValue(new TypeError("reply lost"));
+    await mount(<SigningPanel />);
+    const file = new File(["text"], "Agreement.pdf");
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode("text").buffer });
+    Object.defineProperty(host.querySelector('input[name="file"]') as HTMLInputElement, "files", { value: [file] });
+    await put('input[name="name"]', "Ana");
+    await put('input[name="email"]', "ana@example.com");
+    await press("Create signing request");
+    await settle();
+    expect(host.textContent).toContain("the request may have been made. Check Requests below before creating it again.");
+    expect(host.querySelector(".signing-list")?.textContent).toContain("Agreement.pdf");
+  });
+
+  const ACCESS = { portal_url: null, can_connect_store: true, can_add_client: true, keys: [{ id: "k1", label: "owner", role: "admin", created_at: "2026-12-01T00:00:00Z", revoked_at: null, current: true }] };
+
+  it("reads the keys again and says the key may exist", async () => {
+    server.access.mockResolvedValueOnce(ACCESS).mockResolvedValue({ ...ACCESS, keys: [...ACCESS.keys, { id: "k2", label: "Ben", role: "viewer", created_at: "2026-12-30T00:00:00Z", revoked_at: null, current: false }] });
+    server.createKey.mockRejectedValue(new ApiError(0, "The server took too long to answer. Try again."));
+    await mount(<AccessPanel />);
+    await put('input[name="label"]', "Ben");
+    await press("Make key");
+    await settle();
+    expect(host.textContent).toContain("the key may have been made. If it is in the list, revoke it");
+    expect(host.textContent).toContain("Ben (Viewer)");
+  });
+
+  it("keeps a new key on screen when the list cannot be read afterwards, and through Try again", async () => {
+    server.access.mockResolvedValueOnce(ACCESS).mockRejectedValue(new TypeError("offline"));
+    server.createKey.mockResolvedValue({ key: "aah_shown_once", label: "Ben", role: "viewer" });
+    await mount(<AccessPanel />);
+    await put('input[name="label"]', "Ben");
+    await press("Make key");
+    await settle();
+    expect(host.textContent).toContain("aah_shown_once");
+    expect(host.textContent).toContain("Done, but the list could not be read again.");
+    await press("Try again");
+    expect(host.textContent).toContain("aah_shown_once");
+  });
+});
+
+describe("a box that is refused on the Access page", () => {
+  it("has the sentence under it, is marked, tied to it and focused, with nothing to try again", async () => {
+    server.access.mockResolvedValue({ portal_url: null, can_connect_store: true, can_add_client: true, keys: [] });
+    await mount(<AccessPanel />);
+    for (const [button, box, words] of [
+      ["Make key", 'input[name="label"]', "Say who the key is for."],
+      ["Connect store", 'input[name="shop"]', "Give the store's myshopify.com address."],
+      ["Add client", 'input[name="client"]', "Type the client's name."],
+    ] as const) {
+      await press(button);
+      expect(refusedBox(box), button).toEqual(["true", words, true]);
+      expect(host.querySelector(box)?.closest(".field-box")?.querySelector('[role="alert"]')?.textContent).toBe(words);
+      expect(named("Try again")).toBeUndefined();
+    }
+  });
+});
+
+describe("the monthly email that cannot be read", () => {
+  it("keeps its heading, says so and tries again", async () => {
+    server.mailSchedule.mockRejectedValueOnce(new ApiError(500, "boom")).mockResolvedValue({ available: true, mail_set: true, schedule: null, last_sent: null });
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    expect(host.textContent).toContain("Monthly email");
+    expect(host.textContent).toContain("The monthly email could not be loaded.");
+    await press("Try again to load the monthly email");
+    expect(host.querySelector('input[name="email"]')).not.toBeNull();
+  });
+});
+
+describe("the inventory page when things fail", () => {
+  it("offers no new order until the purchase orders are known, and says they could not be loaded", async () => {
+    actions.loadOrdersAction.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValue({ ok: true, orders: [] });
+    await mount(<InventoryPanel />);
+    expect(host.textContent).toContain("The orders could not be loaded, so no new order is offered.");
+    expect(named("Create order for Acme Goods")).toBeUndefined();
+    await press("Try again to load the purchase orders");
+    expect(named("Create order for Acme Goods")).toBeDefined();
+  });
+
+  it("sends one removal for a double click", async () => {
+    actions.removePromoAction.mockReturnValue(new Promise(() => undefined));
+    await mount(<InventoryPanel />);
+    const remove = "Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07";
+    await press(remove);
+    await press(remove);
+    expect(actions.removePromoAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Undo until the promotion is back, and takes an entry already there as back", async () => {
+    actions.removePromoAction.mockResolvedValue({ ok: true, promoId: "p1" });
+    actions.addPromoAction
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce({ ok: false, code: "failed", message: "The request failed. Try again." })
+      .mockResolvedValue({ ok: false, code: "duplicate", message: "That promotion is already entered." });
+    await mount(<InventoryPanel />);
+    await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
+    await press("Undo");
+    expect(host.textContent).toContain("The promotion may not be back yet.");
+    await press("Undo");
+    expect(host.textContent).toContain("The promotion is not back yet.");
+    await press("Undo");
+    expect(host.textContent).toContain("Promotion put back.");
+    expect(named("Undo")).toBeUndefined();
+  });
+
+  it("empties the promotion form once it is saved", async () => {
+    actions.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    await mount(<InventoryPanel />);
+    await put('input[name="startsOn"]', "2026-12-10");
+    await put('input[name="endsOn"]', "2026-12-12");
+    await put('input[name="factor"]', "2");
+    await press("Save promotion");
+    expect([...host.querySelectorAll<HTMLInputElement>(".inv-form input[name]")].filter((i) => ["startsOn", "endsOn", "factor"].includes(i.name)).map((i) => i.value)).toEqual(["", "", "1.5"]);
+  });
+
+  it("says a refused receipt in red and marks and focuses the box it is about", async () => {
+    await mount(<InventoryPanel />);
+    await put('input[aria-label="Received for SOCK"]', "abc");
+    await press("Record receipt");
+    expect(refusedBox('input[aria-label="Received for SOCK"]')).toEqual(["true", "Enter a whole quantity above 0 on at least one line.", true]);
+    expect(host.querySelector('[data-testid="order-o1"] [role="alert"]')?.className).toContain("bad");
+  });
+
+  it("gives a stopped file's request up", async () => {
+    let signal: AbortSignal | undefined;
+    actions.exportPurchaseOrdersAction.mockImplementation((_raw: unknown, stop: AbortSignal) => {
+      signal = stop;
+      return new Promise(() => undefined);
+    });
+    await mount(<InventoryPanel />);
+    await press("CSV for Acme Goods");
+    expect(signal?.aborted).toBe(false);
+    await press("Stop");
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("says the number of variants Find leaves in a live region", async () => {
+    await mount(<InventoryPanel />);
+    await put('input[type="search"]', "zzz");
+    await act(async () => await new Promise((done) => setTimeout(done, 60)));
+    expect(document.getElementById("announcer")?.textContent).toBe("0 of 1 variants");
+  });
+});
+
+describe("every table", () => {
+  it("starts each row with its header", async () => {
+    server.kpis.mockResolvedValue(answer("2026-12-29", 3));
+    server.runs.mockResolvedValue({ runs: [{ id: "s1", connection_id: "c1", trigger: "manual", status: "ok", started_at: "2026-12-30T01:00:00Z", finished_at: null, rows_written: 1, api_calls: 1, throttle_waits: 0, error_detail: null }] });
+    for (const [page, tables] of [[<Dashboard key="d" />, 2], [<InventoryPanel key="i" />, 3]] as const) {
+      await mount(page);
+      await settle();
+      const rows = [...host.querySelectorAll("tbody tr")];
+      expect(host.querySelectorAll("tbody")).toHaveLength(tables);
+      for (const row of rows) expect(row.firstElementChild?.matches('th[scope="row"]'), row.textContent ?? "").toBe(true);
+    }
+  });
+});
+
+describe("every control that has a spoken name of its own", () => {
+  it("has the words written on it inside that name, on every page", async () => {
+    server.kpis.mockResolvedValue(answer("2026-12-29", 3));
+    server.signing.mockResolvedValue({ requests: [{ id: "r1", document_name: "A.pdf", signer_name: "Ana", signer_email: "a@example.com", status: "pending", created_at: "2026-12-30T01:00:00Z", expires_at: "2027-01-02T01:00:00Z", client_link: "https://a.example/sign/r1" }, { id: "r2", document_name: "B.pdf", signer_name: "Ben", signer_email: "b@example.com", status: "signed", created_at: "2026-12-30T01:00:00Z", expires_at: "2027-01-02T01:00:00Z", client_link: null }] });
+    server.access.mockResolvedValue({ portal_url: "https://a.example/", can_connect_store: true, can_add_client: true, keys: [{ id: "k2", label: "Ana", role: "viewer", created_at: "2026-12-01T00:00:00Z", revoked_at: null, current: false }] });
+    server.mailSchedule.mockRejectedValue(new TypeError("offline"));
+    let seen = 0;
+    for (const page of [<Dashboard key="d" />, <InventoryPanel key="i" />, <SigningPanel key="s" />, <AccessPanel key="a" />, <MonthlyEmail key="m" apiKey="aah_admin_key_1" writer />]) {
+      await mount(page);
+      await settle();
+      for (const control of host.querySelectorAll("button[aria-label], summary[aria-label], a[aria-label]")) {
+        const written = (control.textContent ?? "").replace(/[^\p{L}\p{N} ]/gu, "").trim().toLowerCase();
+        const name = (control.getAttribute("aria-label") ?? "").toLowerCase();
+        seen += 1;
+        expect(name, `"${written}" is not in "${name}"`).toContain(written);
+      }
+    }
+    expect(seen).toBeGreaterThan(10);
+  });
+});

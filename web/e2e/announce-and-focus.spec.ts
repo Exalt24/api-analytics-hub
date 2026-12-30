@@ -108,6 +108,10 @@ test.describe("no press drops the keyboard, and nothing is said by a region born
     await press(page, "Undo");
     await expect(page.getByRole("status").filter({ hasText: "Promotion removed." })).toBeVisible();
     await kept(page, "Undo");
+    // the form is emptied by a save, so the promotion is typed again
+    await page.getByLabel("From", { exact: true }).fill("2027-02-10");
+    await page.getByLabel("To", { exact: true }).fill("2027-02-12");
+    await page.getByLabel("Factor", { exact: true }).fill("2");
     await press(page, "Save promotion");
     await expect(page.getByRole("status").filter({ hasText: "Promotion saved." })).toBeVisible();
     await press(page, /Remove promotion: .*2027-02-10/);
@@ -116,8 +120,8 @@ test.describe("no press drops the keyboard, and nothing is said by a region born
 
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route("**/inventory", async (route) => {
-      if (route.request().method() === "POST") await held;
+    await page.route("**/api/calls/exportPurchaseOrders", async (route) => {
+      await held;
       await route.continue();
     });
     await press(page, "CSV for Acme Goods");
@@ -134,9 +138,9 @@ test.describe("no press drops the keyboard, and nothing is said by a region born
     await page.goto("/reports");
     await signIn(page, KEY_B);
     await kept(page, "Use key");
-    await page.getByLabel("Month").fill("2026-10");
+    await page.getByLabel("Month", { exact: true }).fill("2026-10");
     const download = page.waitForEvent("download");
-    await page.getByLabel("Month").press("Enter");
+    await page.getByLabel("Month", { exact: true }).press("Enter");
     await download;
     await said(page, "Saved report-bravo-2026-10.csv");
     await kept(page, "Enter in Month");
@@ -152,8 +156,8 @@ test.describe("no press drops the keyboard, and nothing is said by a region born
 
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route("**/reports", async (route) => {
-      if (route.request().method() === "POST") await held;
+    await page.route("**/api/calls/export*", async (route) => {
+      await held;
       await route.continue();
     });
     await press(page, "Export report");
