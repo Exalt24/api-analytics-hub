@@ -15,3 +15,6 @@ export function utcStamp(iso: string): string {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
+
+/** A date or time box filled in only in part reads as empty, so a form asks the box itself (validity.badInput) before it sends. */
+export const UNFINISHED_TIME = "Finish the date and time, or clear it.";

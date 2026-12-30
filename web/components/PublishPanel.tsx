@@ -6,7 +6,7 @@ import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, unanswered, type Social } from "@/lib/api";
-import { utcStamp } from "@/lib/messages";
+import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
@@ -29,6 +29,7 @@ export function PublishPanel() {
   const [done, setDone] = useState("");
   const [doing, setDoing] = useState("");
   const [network, setNetwork] = useState("bluesky");
+  const [unfinished, setUnfinished] = useState(false);
   const account = useAccount(apiKey, checkKey, data);
   const latest = useRef(0);
   const admin = account.state === "ok" && account.role === "admin";
@@ -106,8 +107,16 @@ export function PublishPanel() {
               <form
                 className="signing-form"
                 aria-label="Write a post"
-                onSubmit={(e) =>
-                  change(e, "Queueing the post", async (form) => {
+                onSubmit={(e) => {
+                  // left in part, the box reads as empty and the post would go out at once
+                  const when = e.currentTarget.elements.namedItem("at") as HTMLInputElement;
+                  setUnfinished(when.validity.badInput);
+                  if (when.validity.badInput) {
+                    e.preventDefault();
+                    when.focus();
+                    return;
+                  }
+                  void change(e, "Queueing the post", async (form) => {
                     const at = read(form, "at");
                     await api.queuePost({
                       account_id: read(form, "account"),
@@ -119,8 +128,8 @@ export function PublishPanel() {
                       ...(at ? { publish_at: new Date(at).toISOString() } : {}),
                     });
                     return at ? "The post is scheduled." : "The post is on its way.";
-                  })
-                }
+                  });
+                }}
                 noValidate
               >
                 <label className="field">
@@ -151,8 +160,13 @@ export function PublishPanel() {
                 </label>
                 <label className="field">
                   When (leave empty for now)
-                  <input type="datetime-local" name="at" />
+                  <input type="datetime-local" name="at" {...(unfinished ? { "aria-invalid": true, "aria-describedby": "publish-when-problem" } : {})} />
                 </label>
+                {unfinished ? (
+                  <p id="publish-when-problem" className="bad small" role="alert">
+                    {UNFINISHED_TIME}
+                  </p>
+                ) : null}
                 <button type="submit" className="primary">
                   Post
                 </button>
