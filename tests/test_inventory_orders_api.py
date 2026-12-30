@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 httpx = pytest.importorskip("httpx")
 pytest.importorskip("fastapi")
 
-from inventory_fixtures import DSN, TODAY, add_tenant, admin_rows, needs_db, reset_schema, run  # noqa: E402
+from inventory_fixtures import DSN, TODAY, add_tenant, admin_rows, needs_db, plan_seen_the_orders, reset_schema, run  # noqa: E402
 
 pytestmark = needs_db
 
@@ -88,6 +88,7 @@ def call(client, method, url, key=None, **kw):
 
 
 def make_draft(client, seeded):
+    plan_seen_the_orders()
     r = call(client, "post", "/api/inventory/orders", seeded.keys["a_operator"], json={"supplier": "Acme Goods"})
     assert r.status_code == 201, r.text
     return r.json()

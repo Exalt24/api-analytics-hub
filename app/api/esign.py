@@ -19,6 +19,7 @@ import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -60,6 +61,34 @@ def client_address(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def portal_link_base() -> tuple[str, str] | None:
+    """(scheme, host) of the client portals, from PORTAL_BASE_URL (`https://portal.example.com`, with a port if there is one) or, without it, PORTAL_BASE_DOMAIN
+    served over https. None when neither is set: the portals are then not known to this server."""
+    url = os.environ.get("PORTAL_BASE_URL", "").strip() or os.environ.get("PORTAL_BASE_DOMAIN", "").strip()
+    if not url:
+        return None
+    parts = urlsplit(url if "://" in url else "https://" + url)
+    return (parts.scheme, parts.netloc) if parts.netloc else None
+
+
+async def with_client_links(db, tenant_id: str, views: list[dict]) -> list[dict]:
+    """Each request with `client_link`, the address of its sign page on the tenant's own portal, or null when the portals are not configured. The hub sends no email:
+    whoever made the request passes the link on."""
+    base = portal_link_base()
+    slug = None
+    if base:
+        async with db.tenant(tenant_id) as conn:
+            slug = await conn.fetchval("select slug from tenant")
+    return [{**v, "client_link": "%s://%s.%s/sign/%s" % (base[0], slug, base[1], v["id"]) if base and slug else None} for v in views]
+
+
+def attachment_header(name: str) -> str:
+    """Content-Disposition for a download. A header is Latin-1 only, so the plain `filename` is ASCII and the real name travels as `filename*` (RFC 6266)."""
+    safe = "".join(c for c in name if c.isalnum() or c in "._- ")[:100] or "document"
+    plain = "".join(c if c.isascii() else "_" for c in safe)
+    return "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(safe, safe=""))
+
+
 def refuse(exc: EsignError) -> HTTPException:
     """The HTTP form of a refusal. The text is the refusal's own and never includes another tenant's data."""
     code = _STATUS_OF.get(type(exc), 400)
@@ -90,16 +119,18 @@ async def create_request(body: CreateRequest, request: Request, principal: Princ
     except (binascii.Error, ValueError):
         raise HTTPException(status_code=422, detail="document_b64 is not valid base64") from None
     try:
-        return await service.create_request(request.app.state.db, principal.tenant_id, actor=principal.key_id, document=document, document_name=body.document_name,
+        made = await service.create_request(request.app.state.db, principal.tenant_id, actor=principal.key_id, document=document, document_name=body.document_name,
                                             signer_name=body.signer_name, signer_email=body.signer_email,
                                             expires_at=datetime.now(timezone.utc) + timedelta(hours=body.expires_in_hours))
     except EsignError as exc:
         raise refuse(exc) from None
+    return (await with_client_links(request.app.state.db, principal.tenant_id, [made]))[0]
 
 
 @router.get("/api/esign/requests")
 async def list_requests(request: Request, principal: Principal = Depends(requires("read:esign"))):
-    return {"requests": await service.list_requests(request.app.state.db, principal.tenant_id)}
+    listed = await service.list_requests(request.app.state.db, principal.tenant_id)
+    return {"requests": await with_client_links(request.app.state.db, principal.tenant_id, listed)}
 
 
 @router.post("/api/esign/expire")
@@ -122,8 +153,7 @@ async def document(request_id: str, request: Request, principal: Principal = Dep
         name, data, digest = await service.get_document(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id, role=principal.role.value)
     except EsignError as exc:
         raise refuse(exc) from None
-    safe = "".join(c for c in name if c.isalnum() or c in "._- ")[:100] or "document"
-    return Response(content=data, media_type="application/octet-stream", headers={"X-Document-SHA256": digest, "Content-Disposition": 'attachment; filename="%s"' % safe})
+    return Response(content=data, media_type="application/octet-stream", headers={"X-Document-SHA256": digest, "Content-Disposition": attachment_header(name)})
 
 
 @router.post("/api/esign/requests/{request_id}/sign")

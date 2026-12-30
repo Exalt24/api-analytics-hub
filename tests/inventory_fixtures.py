@@ -25,7 +25,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 TODAY = date(2026, 11, 24)
-MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "020_inventory_planning.sql", "021_purchase_orders.sql")
+MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql")
 
 psycopg = pytest.importorskip("psycopg", reason="psycopg not installed")
 pytest.importorskip("asyncpg")
@@ -70,6 +70,12 @@ def admin_rows(sql: str, params: tuple = ()) -> list[tuple]:
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute(sql, params)
         return cur.fetchall() if cur.description else []
+
+
+def plan_seen_the_orders() -> None:
+    """Stamp the stored plans as made after every order placed so far, so a test can make another draft from the same numbers. Without it what was ordered since a plan
+    was run is not ordered again (migrations/033); a real rerun of the plan would also count those orders as inbound stock."""
+    admin_rows("update inventory_plan_run set created_at = clock_timestamp()")
 
 
 def gid(kind: str, n: int) -> str:

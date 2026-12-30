@@ -10,6 +10,7 @@ Like the other database suites this drops and recreates the `public` schema it p
 """
 from __future__ import annotations
 
+import asyncio
 import random
 import sys
 from datetime import date, timedelta
@@ -22,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from inventory_fixtures import DSN, TODAY, admin_rows, needs_db, psycopg, reset_schema, run  # noqa: E402
+from inventory_fixtures import DSN, TODAY, admin_rows, needs_db, plan_seen_the_orders, psycopg, reset_schema, run  # noqa: E402
 
 pytestmark = needs_db
 
@@ -203,7 +204,8 @@ def test_without_a_tenant_nothing_is_visible_and_the_draft_function_refuses(worl
 def test_the_migration_can_run_twice_and_the_table_matches_the_python_rules():
     reset_schema()
     with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute((ROOT / "migrations" / "021_purchase_orders.sql").read_text(encoding="utf-8"))
+        for name in ("021_purchase_orders.sql", "033_ordered_since_plan.sql"):
+            conn.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
     rows = admin_rows("select from_status, to_status from inventory_po_transition")
     assert len(rows) == 15 and {(a, b) for a, b in rows} == {(a, b) for a, tos in orders.TRANSITIONS.items() for b in tos}
 
@@ -542,6 +544,8 @@ def test_a_receipt_of_nothing_a_negative_one_an_unknown_line_and_a_receipt_on_a_
     assert isinstance(refused(world, lambda c: order_store.receive(c, oid, [], "dock")), orders.BadQuantity)
     assert isinstance(refused(world, lambda c: order_store.receive(c, oid, [(line + 999, 1)], "dock")), orders.NotFound)
 
+    plan_seen_the_orders()
+
     async def draft(conn):
         d = await order_store.create_from_plan(conn, "Acme Goods", "buyer")
         await order_store.receive(conn, d, [(await order_store.find_line(conn, d, "TEE-1"), 1)], "dock")
@@ -555,6 +559,8 @@ def test_nothing_can_be_received_on_a_cancelled_or_a_received_order(world):
     async def go(db):
         async with db.tenant(world.a) as conn:
             await order_store.receive(conn, done, [(line, 60)], "dock")
+        plan_seen_the_orders()
+        async with db.tenant(world.a) as conn:
             second = await order_store.create_from_plan(conn, "Acme Goods", "buyer")
             await order_store.move(conn, second, "cancelled", "buyer")
         return second
@@ -722,6 +728,7 @@ def test_a_received_a_cancelled_and_a_draft_order_are_never_late(world):
             await order_store.move(conn, d1, "ordered", "buyer", on=TODAY - timedelta(days=30), expected_on=TODAY - timedelta(days=10))
             for ref in ("TEE-1", "MUG-1"):
                 await order_store.receive(conn, d1, [(await order_store.find_line(conn, d1, ref), 60 if ref == "TEE-1" else 10)], "dock")
+            await conn.execute("update inventory_plan_run set created_at = clock_timestamp()")
             d2 = await order_store.create_from_plan(conn, "Acme Goods", "buyer")
             await order_store.move(conn, d2, "ordered", "buyer", on=TODAY - timedelta(days=30), expected_on=TODAY - timedelta(days=10))
             await order_store.move(conn, d2, "cancelled", "buyer")
@@ -869,3 +876,97 @@ def test_property_the_database_and_the_pure_rules_agree_over_random_worlds(world
         return steps, accepted, refusals
     steps, accepted, refusals = with_db(go)
     assert steps > 600 and accepted > 200 and refusals > 200
+
+
+# ------------------------------------------------------------------------------------------------ what was ordered since the plan is not ordered again
+
+def again(world):
+    """A second draft from the same stored plan: the refusal, or None when the database made it."""
+    return refused(world, lambda conn: order_store.create_from_plan(conn, "Acme Goods", "buyer"))
+
+
+def test_a_placed_order_is_not_ordered_again_from_the_same_plan_until_it_is_cancelled(world):
+    oid = place(world)
+    assert "already ordered" in str(again(world))                                  # placed: the create button came back with the same 60 units
+
+    def move(to):
+        async def go(db):
+            async with db.tenant(world.a) as conn:
+                await order_store.move(conn, oid, to, "buyer")
+        with_db(go)
+    move("confirmed")
+    assert "already ordered" in str(again(world))
+    move("cancelled")
+    assert again(world) is None                                                    # nothing is coming, so it may be ordered
+
+
+def test_goods_received_since_the_plan_are_not_ordered_again(world):
+    oid = place(world)
+    line = _line_id(world, oid)
+    ordered = order_of(world, oid)["lines"][0]["quantity_ordered"]
+
+    async def go(db):
+        async with db.tenant(world.a) as conn:
+            await order_store.receive(conn, oid, [(line, ordered)], "dock")
+    with_db(go)
+    assert order_of(world, oid)["status"] == "received"
+    assert "already ordered" in str(again(world))                                  # they arrived after the stock the plan was run on
+
+
+def test_a_part_that_was_cancelled_is_offered_again_as_whole_packs(world):
+    oid = place(world)
+    admin_rows("update inventory_variant set moq = 1, pack_size = 6 where sku = 'TEE-1'")        # so the minimum order does not hide the sum
+
+    async def go(db):
+        async with db.tenant(world.a) as conn:
+            line = await conn.fetchrow("select id, quantity_ordered from inventory_purchase_order_line where order_id = $1::uuid", oid)
+            await order_store.receive(conn, oid, [(line["id"], 20)], "dock")
+            await order_store.move(conn, oid, "cancelled", "buyer")
+            second = await order_store.create_from_plan(conn, "Acme Goods", "buyer")
+            return line["quantity_ordered"], await conn.fetchval("select sum(quantity_ordered) from inventory_purchase_order_line where order_id = $1::uuid", second)
+    first, second = with_db(go)
+    assert (first, second) == (60, 42)                                            # the 20 that arrived are not asked for again; 40 are wanted, in packs of 6
+
+
+def test_two_people_creating_the_order_at_once_make_one(world):
+    async def go(db):
+        async def one(who):
+            try:
+                async with db.tenant(world.a) as conn:
+                    oid = await order_store.create_from_plan(conn, "Acme Goods", who)
+                    await order_store.move(conn, oid, "ordered", who, on=TODAY)
+                return "made"
+            except orders.OrderError:
+                return "refused"
+        return sorted(await asyncio.gather(*(one("p%d" % n) for n in range(3))))
+    assert with_db(go) == ["made", "refused", "refused"]
+
+
+def test_a_receipt_typed_from_a_screen_that_is_out_of_date_is_refused(world):
+    oid = place(world)
+    line = _line_id(world, oid)
+
+    async def record(db, who):
+        async with db.tenant(world.a) as conn:
+            return await conn.fetchrow("select inventory_po_receive_seen($1::uuid, $2::bigint, 10, 0, false, $3)", oid, line, who)
+
+    async def go(db):
+        await record(db, "first")
+        try:
+            await record(db, "second")                                             # the same delivery, from a page that still says nothing was received
+        except asyncpg.PostgresError as exc:
+            return exc.sqlstate, str(exc)
+        return None, ""
+    state, message = with_db(go)
+    assert state == "PO007" and "10 are received now" in message
+    assert order_of(world, oid)["lines"][0]["quantity_received"] == 10
+
+
+def test_the_plan_workbook_counts_what_was_ordered_since_as_on_the_way(world):
+    async def tee(db):
+        async with db.tenant(world.a) as conn:
+            inputs = await store.workbook_inputs(conn)
+            return next(v.inbound for v in inputs.variants if v.sku == "TEE-1")
+    before = with_db(tee)
+    place(world)
+    assert with_db(tee) == before + 60

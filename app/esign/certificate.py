@@ -21,8 +21,8 @@ from .chain import Event, Problem, check_chain, fmt_time, genesis_hash, sha256_h
 from .consent import CONSENT_TEXTS
 
 FORMAT = "esign-certificate-v1"
-REGISTER = ("A signing record with a tamper evident audit trail, built and tested against a local Postgres. It is not a certified e-signature service, "
-            "not legal advice and not used by a firm.")
+REGISTER = ("A signing record with a tamper evident audit trail, built and tested against a local Postgres. It is not a certified e-signature service "
+            "and not legal advice.")
 
 
 def parse_time(text: str) -> datetime:

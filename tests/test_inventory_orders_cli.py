@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from inventory_fixtures import DSN, TODAY, add_tenant, needs_db, reset_schema, run  # noqa: E402
+from inventory_fixtures import DSN, TODAY, add_tenant, needs_db, plan_seen_the_orders, reset_schema, run  # noqa: E402
 
 pytestmark = needs_db
 
@@ -83,6 +83,7 @@ def test_the_order_commands_take_an_order_from_the_plan_to_received(tenant, tmp_
 
 
 def test_a_late_order_is_raised_by_the_alerts_command_and_listed_by_the_digest(tenant):
+    plan_seen_the_orders()
     made = cli(tenant, "order-create", "--supplier", "Acme Goods")
     oid = made.stdout.split()[1]
     assert cli(tenant, "order-move", "--order", oid[:8], "--to", "ordered", "--on", "2026-10-01", "--expected", "2026-10-15").returncode == 0

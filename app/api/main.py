@@ -35,7 +35,7 @@ from app.api.stripe_webhook import build_stripe_webhook_runtime, close_stripe_we
 from app.api.reports import router as reports_router
 from app.connectors.shopify import ShopifyConnector
 from app.crypto import CredentialCipher, CryptoError
-from app.db import Database, fetch_kpis, latest_runs
+from app.db import Database, fetch_kpis, fetch_kpis_before, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
 from app.sync.runner import SyncRunner
@@ -61,9 +61,15 @@ class KpiResponse(BaseModel):
     #: sales or a metric this connection is not permitted to read.
     metrics: list[str]
     points: list[KpiPoint]
-    #: The freshest snapshot timestamp, so the UI can show how stale the numbers
-    #: are instead of implying they are live.
+    #: When the figures shown were last synced, so the UI can show how stale they
+    #: are instead of implying they are live. With every connection chosen it is
+    #: the OLDEST of their latest syncs, so one store that stopped is not hidden
+    #: behind another that did not.
     last_synced_at: str | None = None
+    #: The day the database calls today. Its figures are not complete yet.
+    today: date | None = None
+    #: The days before the window, as far back again as it is long, to compare it with.
+    earlier_points: list[KpiPoint] = []
 
 
 class SyncRequest(BaseModel):
@@ -189,8 +195,10 @@ async def ready():
 
 @app.get("/api/me")
 async def me(principal: Principal = Depends(requires("read:kpis"))):
-    """The role of the key, so the dashboard can offer only what it may do."""
-    return {"role": principal.role.value}
+    """The role of the key, so the dashboard can offer only what it may do, and the account it opens, so the page can say whose figures it shows."""
+    async with app.state.db.tenant(principal.tenant_id) as conn:
+        tenant = await conn.fetchrow("select name, slug from tenant")
+    return {"role": principal.role.value, "account": tenant["name"] if tenant else None, "slug": tenant["slug"] if tenant else None}
 
 
 @app.get("/api/kpis", response_model=KpiResponse)
@@ -206,14 +214,22 @@ async def kpis(
         )
     async with app.state.db.tenant(principal.tenant_id) as conn:
         rows = await fetch_kpis(conn, days=days, connection_id=connection_id)
-        last = await conn.fetchval(
-            "select max(synced_at) from metric_snapshot"
-        )
+        earlier = await fetch_kpis_before(conn, days=days, connection_id=connection_id)
+        if connection_id:
+            last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
+        else:
+            # the oldest of each connection's newest; a connection with nothing stored has no age to report
+            last = await conn.fetchval(
+                "select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s"
+            )
+        today = await conn.fetchval("select current_date")
     return KpiResponse(
         window_days=days,
         metrics=sorted({r["metric_key"] for r in rows}),
         points=[KpiPoint(**r) for r in rows],
         last_synced_at=last.isoformat() if last else None,
+        today=today,
+        earlier_points=[KpiPoint(**r) for r in earlier],
     )
 
 

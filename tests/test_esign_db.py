@@ -231,6 +231,22 @@ def test_listing_shows_only_the_tenants_own_requests_newest_first(world):
     assert all("consent_text" not in r for r in mine)
 
 
+def test_a_listed_request_past_its_expiry_is_reported_expired_and_a_signed_one_carries_when(world):
+    async def go(db):
+        due = await make_request(db, world.a, name="due.pdf")
+        signed = await make_request(db, world.a, name="signed.pdf", now=T0 + HOUR)
+        await sign_as(db, world.a, signed)
+        before = await service.list_requests(db, world.a, now=T0 + HOUR)
+        after = await service.list_requests(db, world.a, now=T0 + timedelta(days=400))
+        return due, before, after
+    due, before, after = with_db(go)
+    by = lambda rows: {r["document_name"]: r for r in rows}
+    assert [by(before)[n]["status"] for n in ("due.pdf", "signed.pdf")] == ["pending", "signed"]
+    assert [by(after)[n]["status"] for n in ("due.pdf", "signed.pdf")] == ["expired", "signed"]
+    assert by(after)["signed.pdf"]["signed_at"] and by(after)["due.pdf"]["signed_at"] is None and by(after)["due.pdf"]["signer_email"]
+    assert kinds(due["id"]) == ["created"]                    # listing writes no audit row
+
+
 # ---- signing ---------------------------------------------------------------------------------------------------------------------------
 
 def test_signing_records_every_field_and_only_hashes_of_the_agent_and_the_address(world):

@@ -24,7 +24,8 @@ psycopg = pytest.importorskip("psycopg", reason="psycopg not installed")
 
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 
-FRESHNESS = "select max(synced_at) from metric_snapshot"
+FRESHNESS = ("select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s")
+ONE_CONNECTION = "select max(synced_at) from metric_snapshot where connection_id = "
 SYNC_LOG = ("select id, connection_id, trigger, status, started_at, finished_at, rows_written, api_calls, throttle_waits, error_detail "
             "from sync_run order by started_at desc limit 10")
 
@@ -44,12 +45,12 @@ ROWS_PER_TENANT = 6000
 
 @pytest.fixture(scope="module")
 def world():
-    """Two tenants with 6,000 snapshots and 6,000 runs each (a plan on a handful of rows proves nothing), the migrations through 030, statistics gathered."""
+    """Two tenants with 6,000 snapshots and 6,000 runs each (a plan on a handful of rows proves nothing), the read path migrations, statistics gathered."""
     a, b = uuid.uuid4(), uuid.uuid4()
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade")
         cur.execute("create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "030_read_path_indexes.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "030_read_path_indexes.sql", "034_freshness_per_connection.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for tid, slug in ((a, "tenant-a"), (b, "tenant-b")):
             cur.execute("insert into tenant (id, slug, name) values (%s,%s,%s)", (tid, slug, slug))
@@ -83,17 +84,25 @@ def _shared_blocks(plan: str) -> int:
     return int(m.group(1)) + int(m.group(2) or 0)
 
 
-def test_the_two_indexes_exist(world):
+def test_the_indexes_exist(world):
+    names = {"idx_snapshot_tenant_synced", "idx_run_tenant_started", "idx_snapshot_connection_synced"}
     with psycopg.connect(DSN) as conn, conn.cursor() as cur:
-        cur.execute("select indexname from pg_indexes where indexname in ('idx_snapshot_tenant_synced', 'idx_run_tenant_started')")
-        assert {r[0] for r in cur.fetchall()} == {"idx_snapshot_tenant_synced", "idx_run_tenant_started"}
+        cur.execute("select indexname from pg_indexes where indexname = any(%s)", (list(names),))
+        assert {r[0] for r in cur.fetchall()} == names
 
 
-def test_freshness_query_uses_its_index_and_reads_almost_nothing(world):
-    plan = _plan(FRESHNESS, world["a"])
-    assert "idx_snapshot_tenant_synced" in plan, plan
-    assert "Bitmap Heap Scan" not in plan and "Seq Scan" not in plan, plan
-    assert _shared_blocks(plan) < 20, plan          # the tenant's 6,000 rows are about 50 heap blocks; one index walk is a handful
+def _one_connection(tenant: str) -> str:
+    with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+        cur.execute("select id from platform_connection where tenant_id = %s", (tenant,))
+        return "%s'%s'::uuid" % (ONE_CONNECTION, cur.fetchone()[0])
+
+
+def test_freshness_queries_use_the_connection_index_and_read_almost_nothing(world):
+    for sql in (FRESHNESS, _one_connection(world["a"])):
+        plan = _plan(sql, world["a"])
+        assert "idx_snapshot_connection_synced" in plan, plan
+        assert "Seq Scan on metric_snapshot" not in plan, plan
+        assert _shared_blocks(plan) < 20, plan          # the tenant's 6,000 rows are about 50 heap blocks; one index walk is a handful
 
 
 def test_sync_log_query_uses_its_index_and_reads_almost_nothing(world):
@@ -107,6 +116,7 @@ def test_control_without_the_indexes_the_same_queries_read_the_whole_tenant(worl
     """The same statements with the indexes dropped (in a transaction that is rolled back): the plans change and the block count rises, so the cases above fail for a reason."""
     with psycopg.connect(DSN) as conn, conn.cursor() as cur:
         cur.execute("drop index idx_snapshot_tenant_synced")
+        cur.execute("drop index idx_snapshot_connection_synced")
         cur.execute("drop index idx_run_tenant_started")
         cur.execute('set local role "app_request"')
         cur.execute("select set_config('app.tenant_id', %s, true)", (world["a"],))
@@ -115,7 +125,7 @@ def test_control_without_the_indexes_the_same_queries_read_the_whole_tenant(worl
             cur.execute("explain (analyze, buffers, costs off, timing off) " + sql)
             out[name] = "\n".join(r[0] for r in cur.fetchall())
         conn.rollback()
-    assert "idx_snapshot_tenant_synced" not in out["freshness"] and _shared_blocks(out["freshness"]) > 40, out["freshness"]
+    assert "idx_snapshot_connection_synced" not in out["freshness"] and _shared_blocks(out["freshness"]) > 40, out["freshness"]
     assert "idx_run_tenant_started" not in out["sync_log"] and _shared_blocks(out["sync_log"]) > 40, out["sync_log"]
 
 
@@ -125,9 +135,9 @@ def test_answers_are_unchanged(world):
         cur.execute('set local role "app_request"')
         cur.execute("select set_config('app.tenant_id', %s, true)", (world["a"],))
         cur.execute(FRESHNESS)
-        newest = cur.fetchone()[0]
-        cur.execute("select max(synced_at) from (select synced_at from metric_snapshot) s")
-        assert newest == cur.fetchone()[0]
+        oldest_newest = cur.fetchone()[0]
+        cur.execute("select min(latest) from (select max(synced_at) as latest from metric_snapshot group by connection_id) s")
+        assert oldest_newest == cur.fetchone()[0]
         cur.execute(SYNC_LOG)
         rows = cur.fetchall()
         assert len(rows) == 10
@@ -140,5 +150,6 @@ def test_answers_are_unchanged(world):
 def test_the_statements_here_are_the_ones_the_api_runs():
     main = (ROOT / "app" / "api" / "main.py").read_text(encoding="utf-8")
     db = (ROOT / "app" / "db.py").read_text(encoding="utf-8")
-    assert '"select max(synced_at) from metric_snapshot"' in main
+    assert '"%s"' % FRESHNESS in main
+    assert '"%s$1::uuid"' % ONE_CONNECTION in main
     assert "order by started_at desc" in db and "limit $1" in db

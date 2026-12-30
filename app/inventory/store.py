@@ -239,8 +239,11 @@ async def workbook_inputs(conn: asyncpg.Connection, as_of: date | None = None, *
     if await conn.fetchval("select count(*) from inventory_promo where variant_id is not null and ends_on >= $1", plan_day):
         notes.append("A promotion entered in the hub for a single variant is not in this file: the promotion on this sheet applies to every variant.")
     lines = await conn.fetch(
-        """select l.*, v.moq, v.pack_size from inventory_plan_line l join inventory_variant v on v.id = l.variant_id where l.run_id = $1
+        """select l.*, v.moq, v.pack_size, s.ordered_since from inventory_plan_line l join inventory_variant v on v.id = l.variant_id
+             join inventory_plan_still_to_order($1) s on s.line_id = l.id where l.run_id = $1
             order by l.product_title, l.variant_title, l.id""", run["id"])
+    # goods on an order placed since the plan was run are on the way too, so the workbook's formulas do not order them again
+    lines = [{**dict(line), "incoming": line["incoming"] + line["ordered_since"]} for line in lines]
     left_out = sum(1 for l in lines if l["status"] not in ("ok", "no_supplier"))
     if left_out:
         notes.append("%d variant(s) are left out: the shop does not track their stock or no stock reading exists." % left_out)

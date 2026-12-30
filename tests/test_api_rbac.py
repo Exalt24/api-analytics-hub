@@ -23,7 +23,7 @@ import json
 import os
 import sys
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -225,7 +225,8 @@ def test_a_valid_viewer_can_read(client, seeded):
 @pytest.mark.parametrize("key, role", [("a_viewer", "viewer"), ("a_operator", "operator"), ("a_admin", "admin")])
 def test_me_names_the_role_of_the_key(client, seeded, key, role):
     r = call(client, "get", "/api/me", key=seeded["keys"][key])
-    assert r.status_code == 200 and r.json() == {"role": role}
+    slug = "tenant-b" if key.startswith("b_") else "tenant-a"
+    assert r.status_code == 200 and r.json() == {"role": role, "account": slug.upper(), "slug": slug}
 
 
 def test_me_refuses_a_key_that_is_not_accepted(client, seeded):
@@ -379,3 +380,39 @@ def test_connections_never_expose_the_credential_column(client, seeded):
     body = r.text
     assert "credentials_enc" not in body
     assert "ciphertext" not in body
+
+
+# ------------------------------------------------------------------ how old the figures are, and what they are compared with
+
+def test_last_sync_is_the_chosen_connections_and_with_all_of_them_the_oldest(client, seeded):
+    tenant, fresh = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    stale = _rows("insert into platform_connection (tenant_id, platform, external_account, credentials_enc) values (%s,'shopify','stale.myshopify.com',%s) returning id",
+                  tenant, b"ciphertext", tenant=tenant)[0][0]
+    try:
+        _rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency, synced_at) "
+              "values (%s,%s,'orders', current_date - 1, 1, null, now() - interval '9 days') returning id", tenant, stale, tenant=tenant)
+
+        def age_days(query):
+            last = call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()["last_synced_at"]
+            return (datetime.now(timezone.utc) - datetime.fromisoformat(last)).days
+
+        assert age_days("") == 9                                      # the store that stopped is not hidden behind the fresh one
+        assert age_days("&connection_id=%s" % fresh) == 0
+        assert age_days("&connection_id=%s" % stale) == 9
+    finally:
+        _rows("delete from metric_snapshot where connection_id = %s returning id", stale, tenant=tenant)
+        _rows("delete from platform_connection where id = %s returning id", stale, tenant=tenant)
+
+
+def test_the_window_comes_with_the_days_before_it_to_compare_with(client, seeded):
+    tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    try:
+        for ago in (7, 14, 15):
+            _rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) "
+                  "values (%s,%s,'orders', current_date - %s::int, %s, null) returning id", tenant, cid, ago, ago, tenant=tenant)
+        body = call(client, "get", "/api/kpis?days=7", key=seeded["keys"]["a_viewer"]).json()
+        today = date.fromisoformat(body["today"])
+        assert [(today - date.fromisoformat(p["observed_on"])).days for p in body["earlier_points"]] == [14, 7]
+        assert all((today - date.fromisoformat(p["observed_on"])).days < 7 for p in body["points"])
+    finally:
+        _rows("delete from metric_snapshot where metric_key = 'orders' and connection_id = %s returning id", cid, tenant=tenant)

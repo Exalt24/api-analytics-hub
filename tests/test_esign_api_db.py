@@ -285,3 +285,24 @@ def test_every_refusal_type_has_an_http_status():
     assert refusals and all(c in _STATUS_OF for c in refusals), [c.__name__ for c in refusals if c not in _STATUS_OF]
     assert all(400 <= v < 500 for v in _STATUS_OF.values())
     json.dumps({c.__name__: v for c, v in _STATUS_OF.items()})
+
+
+def test_a_file_name_outside_latin_1_still_downloads_under_its_own_name(client, seeded):
+    view = create(client, seeded, document_name="Łódź umowa.pdf").json()
+    got = call(client, "get", "/api/esign/requests/%s/document" % view["id"], seeded["keys"]["a_viewer"])
+    assert got.status_code == 200 and got.content == DOCUMENT
+    header = got.headers["content-disposition"]
+    assert header == "attachment; filename=\"__d_ umowa.pdf\"; filename*=UTF-8''%C5%81%C3%B3d%C5%BA%20umowa.pdf"
+
+
+def test_a_new_request_comes_with_the_link_for_the_client_when_the_portals_are_configured(client, seeded, monkeypatch):
+    monkeypatch.delenv("PORTAL_BASE_URL", raising=False)
+    monkeypatch.delenv("PORTAL_BASE_DOMAIN", raising=False)
+    assert create(client, seeded).json()["client_link"] is None
+    monkeypatch.setenv("PORTAL_BASE_DOMAIN", "portal.example.com")
+    view = create(client, seeded).json()
+    assert view["client_link"] == "https://api-firm-a.portal.example.com/sign/%s" % view["id"]
+    monkeypatch.setenv("PORTAL_BASE_URL", "http://localhost:3000")
+    listed = call(client, "get", "/api/esign/requests", seeded["keys"]["a_viewer"]).json()["requests"]
+    mine = next(r for r in listed if r["id"] == view["id"])
+    assert mine["client_link"] == "http://api-firm-a.localhost:3000/sign/%s" % view["id"]

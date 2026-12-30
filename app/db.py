@@ -182,6 +182,28 @@ async def fetch_kpis(
     return [dict(r) for r in rows]
 
 
+async def fetch_kpis_before(
+    conn: asyncpg.Connection,
+    *,
+    days: int,
+    connection_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """The daily rows just before the window of `fetch_kpis`, as far back again as it is long: what the window is compared with."""
+    sql = """
+        select observed_on,
+               metric_key,
+               value_numeric,
+               currency
+          from metric_snapshot
+         where observed_on >= current_date - 2 * $1::int
+           and observed_on <= current_date - $1::int
+           and ($2::uuid is null or connection_id = $2::uuid)
+         order by observed_on, metric_key
+    """
+    rows = await conn.fetch(sql, days, connection_id)
+    return [dict(r) for r in rows]
+
+
 async def latest_runs(conn: asyncpg.Connection, limit: int = 10) -> list[dict[str, Any]]:
     """Recent sync runs. Surfacing these is what makes "the number looks wrong"
     answerable: without a run log there is no way to tell a stale figure from a

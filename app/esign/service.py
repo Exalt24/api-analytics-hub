@@ -173,12 +173,17 @@ async def create_request(db, tenant_id: str, *, actor: str, document: bytes, doc
     return _view(req, "pending", None)
 
 
-async def list_requests(db, tenant_id: str) -> list[dict]:
-    """The tenant's requests, newest first, without the consent text and without a single audit row written."""
+async def list_requests(db, tenant_id: str, *, now: datetime | None = None) -> list[dict]:
+    """The tenant's requests, newest first, without the consent text and without a single audit row written. A pending request past its expiry is reported as expired,
+    since it can no longer be signed; the 'expired' row itself is written by the next call that touches the request (or by expire_due)."""
+    now = _now(now)
     async with db.tenant(tenant_id) as conn:
-        rows = await conn.fetch("select id, document_name, document_sha256, signer_name, status, created_at, expires_at from esign_request order by created_at desc, id")
-    return [{"id": str(r["id"]), "document_name": r["document_name"], "document_sha256": r["document_sha256"], "signer_name": r["signer_name"], "status": r["status"],
-             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"])} for r in rows]
+        rows = await conn.fetch("""select r.id, r.document_name, r.document_sha256, r.signer_name, r.signer_email, r.status, r.created_at, r.expires_at, s.signed_at
+                                     from esign_request r left join esign_signature s on s.request_id = r.id order by r.created_at desc, r.id""")
+    return [{"id": str(r["id"]), "document_name": r["document_name"], "document_sha256": r["document_sha256"], "signer_name": r["signer_name"], "signer_email": r["signer_email"],
+             "status": "expired" if r["status"] == "pending" and now >= r["expires_at"] else r["status"],
+             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"]), "signed_at": None if r["signed_at"] is None else fmt_time(r["signed_at"])}
+            for r in rows]
 
 
 async def view_request(db, tenant_id: str, request_id: str, *, actor: str, role: str, now: datetime | None = None) -> dict:
