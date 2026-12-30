@@ -23,5 +23,10 @@
     "config": {
       "omitOperationSuffix": true
     }
+  },
+  "overrides": {
+    "@graphql-tools/utils": "^12.0.2",
+    "lodash": "^4.18.1",
+    "minimatch": "^11.0.1"
   }
 }

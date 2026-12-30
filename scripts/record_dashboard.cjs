@@ -40,7 +40,7 @@ async function until(page, fn, arg, tries = 32) {
   await caption("Signed in as admin. The default window is the last 7 days");
   await page.waitForTimeout(1800);
   await page.getByRole("button", { name: "90 days" }).click();
-  if (!(await until(page, () => !/ORDERS\s*not available/i.test(document.body.innerText)))) throw new Error("no KPI numbers appeared for 90 days");
+  if (!(await until(page, () => !/ORDERS\s*(not available|loading)/i.test(document.body.innerText)))) throw new Error("no KPI numbers appeared for 90 days");
   await caption("90 days: orders, gross, refunds, net and buyers per day, read from stored Shopify data");
   await page.waitForTimeout(3600);
   await page.getByRole("button", { name: "30 days" }).click();
@@ -66,7 +66,7 @@ async function until(page, fn, arg, tries = 32) {
   await page.getByRole("button", { name: "Use key" }).click();
   if (!(await until(page, () => /Signed in with an API key/.test(document.body.innerText)))) throw new Error("the viewer key was not accepted");
   await page.getByRole("button", { name: "90 days" }).click();
-  if (!(await until(page, () => !/ORDERS\s*not available/i.test(document.body.innerText)))) throw new Error("the viewer saw no numbers for 90 days");
+  if (!(await until(page, () => !/ORDERS\s*(not available|loading)/i.test(document.body.innerText)))) throw new Error("the viewer saw no numbers for 90 days");
   await page.waitForTimeout(2200);
   await page.getByRole("button", { name: "Sync now" }).click();
   const refused = await until(page, () => /may not write:sync/i.test(document.body.innerText), null, 32);

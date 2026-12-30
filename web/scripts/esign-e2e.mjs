@@ -1,9 +1,9 @@
 // LIFESPAN: permanent
 // Drives the built portal in a real browser against a RUNNING backend: a firm creates a signing request over the API, the client signs in at their subdomain, reads the page,
-// is refused with a wrong name, signs, and the audit log and the other tenant's key are checked. Chromium maps every *.portal.example.com name to 127.0.0.1, so no DNS is used.
+// is refused with a wrong name, signs, and the audit log and the other tenant's key are checked. Chromium maps every *.localhost name to 127.0.0.1, and treats it as secure, so the Secure sign-in cookie is kept over plain http.
 //
 //   backend: DATABASE_URL=<the analytics database> ESIGN_PII_KEY=<any text> ESIGN_TRUST_FORWARDED=1 uvicorn app.api.main:app --port 8100
-//   portal:  PORTAL_BASE_DOMAIN=portal.example.com DATABASE_URL=<same database> ESIGN_API_BASE=http://127.0.0.1:8100 npx next start -p 3200
+//   portal:  PORTAL_BASE_DOMAIN=localhost DATABASE_URL=<same database> ESIGN_API_BASE=http://127.0.0.1:8100 npx next start -p 3200
 //   run:     ESIGN_E2E_OPERATOR_KEY=<alpha operator key> ESIGN_E2E_ALPHA_VIEWER_KEY=<alpha viewer key> ESIGN_E2E_BRAVO_VIEWER_KEY=<bravo viewer key> \
 //            node scripts/esign-e2e.mjs http://127.0.0.1:3200 http://127.0.0.1:8100
 //
@@ -14,7 +14,7 @@ import { chromium } from "@playwright/test";
 
 const web = new URL(process.argv[2] ?? "http://127.0.0.1:3200");
 const api = (process.argv[3] ?? "http://127.0.0.1:8100").replace(/\/+$/, "");
-const BASE = process.env.PORTAL_BASE_DOMAIN ?? "portal.example.com";
+const BASE = process.env.PORTAL_BASE_DOMAIN ?? "localhost";
 const need = (name) => {
   const v = process.env[name];
   if (!v) throw new Error(`${name} is not set`);
