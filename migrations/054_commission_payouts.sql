@@ -1,7 +1,7 @@
 -- Paying sales reps their commission through Stripe Connect (app/billing/payouts.py), on top of the commissions of 023 and the access matrix of 022.
 --   commission_payout_account  the Stripe account a rep is paid into, one per rep.
 --   commission_payout          one transfer to a rep in one currency. It is written as 'sending' before Stripe is asked; the unique idempotency key means a repeated request settles
---                              the same row. 'failed' (Stripe said no) leaves the money owed; 'unknown' (no answer) stays counted until the same request is sent again.
+--                              the same row. 'failed' (Stripe said no) leaves the money owed; 'unknown' (no answer) stays counted until it is settled.
 -- An admin, who may create commission rows, opens accounts and pays; a rep reads their own. Row level security is forced on both. Safe to run twice. Needs 022 and 023.
 
 create table if not exists commission_payout_account (

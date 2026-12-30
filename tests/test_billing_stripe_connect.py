@@ -16,7 +16,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
@@ -190,3 +190,34 @@ def test_a_provider_whose_payout_failed_is_not_marked_paid_by_a_later_unrelated_
     seq = [classify_event(event("payout.failed", {"id": "po_1", "amount": 100, "failure_code": "x"})),
            classify_event(event("account.updated", {"id": "acct_9", "charges_enabled": True, "payouts_enabled": True}, account=None))]
     assert [e.kind for e in seq] == ["payout_failed", "account_ready"]       # the two are separate facts: an account becoming ready does not settle a failed payout
+
+
+def test_the_transfer_of_a_payout_is_found_across_pages_and_none_is_said_when_there_is_none():
+    """Canned pages, since stripe-mock keeps no state: what is checked is the matching, the paging and the query."""
+    def item(n, payout):
+        return {"id": "tr_%d" % n, "object": "transfer", "amount": 450, "currency": "usd", "destination": "acct_9", "reversed": False, "metadata": {"payout_id": payout}}
+
+    def page(more, *items):
+        return {"object": "list", "url": "/v1/transfers", "has_more": more, "data": list(items)}
+
+    pages = [page(True, item(1, "other")), page(False, item(2, "wanted")), page(False, item(3, "other"))]
+    seen: list[dict] = []
+
+    class Pages(stripe_sdk.stripe.HTTPXClient):
+        async def request_async(self, method, url, headers, post_data=None):
+            seen.append(dict(parse_qsl(urlsplit(url).query)))
+            return json.dumps(pages[len(seen) - 1]).encode(), 200, {}
+
+    async def go():
+        p = StripeConnectProvider(MOCK_API_KEY, max_network_retries=0, http_client=Pages())
+        return (await p.find_transfer(destination="acct_9", payout_id="wanted", since=1700000000),
+                await p.find_transfer(destination="acct_9", payout_id="wanted", since=1700000000))
+
+    found, missing = asyncio.run(go())
+    assert (found.id, found.amount, found.currency, found.reversed) == ("tr_2", 450, "USD", False) and missing is None
+    assert seen[0] == {"destination": "acct_9", "created[gte]": "1700000000", "limit": "100"} and seen[1]["starting_after"] == "tr_1"
+
+
+@needs_stripe_mock
+def test_stripe_mock_takes_the_transfer_lookup():
+    assert run(lambda p: p.find_transfer(destination="acct_123", payout_id="no-such-payout", since=1700000000)) is None
