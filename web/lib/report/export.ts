@@ -4,7 +4,7 @@
  * The calls in lib/server/calls.ts are thin wrappers over `runExport`.
  */
 import type { LanguageModel } from "ai";
-import { AuthError, resolvePrincipal } from "@/lib/server/auth";
+import { AuthError, requireReportDownload, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
 import { dayWords } from "@/lib/history";
 import { NoDataError, readMonthlySnapshot } from "@/lib/report/data";
@@ -61,6 +61,7 @@ export async function runExport(deps: ExportDeps, raw: unknown, onlyFormat?: For
 
   try {
     const principal = await resolvePrincipal(deps.db, req.apiKey);
+    requireReportDownload(principal, req.month);
     if (req.attachment && !req.attachment.objectKey.startsWith(`tenants/${principal.tenantId}/`)) {
       return { ok: false, code: "forbidden", message: "That document belongs to another tenant." };
     }

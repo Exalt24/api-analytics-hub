@@ -97,7 +97,8 @@ def make(call, label, **limits):
 
 def test_a_key_without_downloads_reads_but_takes_no_file(call):
     screen = make(call, "wall screen", downloads=False)
-    assert call("get", "/api/me", screen).status_code == 200
+    assert call("get", "/api/me", screen).json()["downloads"] is False  # the pages leave the download buttons out for it
+    assert call("get", "/api/me").json()["downloads"] is True
     refused = call("get", "/api/reports/monthly/2026-03/deck", screen)
     assert refused.status_code == 403 and refused.json()["detail"] == "Downloads are off for this key."
     assert call("get", "/api/inventory/workbook", screen).status_code == 403

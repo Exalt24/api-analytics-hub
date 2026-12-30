@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { KeyGate } from "@/components/KeyGate";
 import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
-import { isViewer, mayWrite, useAccount, type Account } from "@/lib/account";
+import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api";
 import { signingDates } from "@/lib/esign";
@@ -26,7 +26,7 @@ type Problem = { field: Field; text: string };
 async function checkKey(): Promise<Account> {
   try {
     const me = await api.me();
-    return { state: "ok", role: me.role, name: me.account, slug: me.slug };
+    return { state: "ok", role: me.role, name: me.account, slug: me.slug, downloads: me.downloads };
   } catch (err) {
     return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
   }
@@ -302,9 +302,13 @@ export function SigningPanel() {
                     {row.signer_name}, {row.signer_email}. {signingDates(row)}
                   </div>
                   {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} /> : null}
-                  <button type="button" className="linkish" aria-label={`Download document ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>
-                    Download document
-                  </button>{" "}
+                  {mayDownload(account) ? (
+                    <>
+                      <button type="button" className="linkish" aria-label={`Download document ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>
+                        Download document
+                      </button>{" "}
+                    </>
+                  ) : null}
                   {row.status === "signed" ? (
                     <button type="button" className="linkish" aria-label={`Download certificate for ${row.document_name}`} onClick={() => void certificate(row)}>
                       Download certificate

@@ -70,7 +70,7 @@ export function otherCsv(columns: readonly Column[], days: readonly string[]): s
   return [head, ...rows].join("\n") + "\n";
 }
 
-export function OtherFigures({ points, catalog, fileName }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string }) {
+export function OtherFigures({ points, catalog, fileName, download = true }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string; download?: boolean }) {
   const columns = columnsOf(points, catalog);
   const days = [...new Set(points.map((p) => p.observed_on))].sort().reverse();
   return (
@@ -89,11 +89,13 @@ export function OtherFigures({ points, catalog, fileName }: { points: readonly K
           );
         })}
       </div>
-      <p className="table-tools">
-        <button type="button" className="linkish" onClick={() => saveText(otherCsv(columns, days), fileName, "text/csv; charset=utf-8")}>
-          Download platform CSV
-        </button>
-      </p>
+      {download ? (
+        <p className="table-tools">
+          <button type="button" className="linkish" onClick={() => saveText(otherCsv(columns, days), fileName, "text/csv; charset=utf-8")}>
+            Download platform CSV
+          </button>
+        </p>
+      ) : null}
       <div className="table-wrap days" tabIndex={0} role="region" aria-label="Platform figures by day, scrollable">
         <table>
           <thead>

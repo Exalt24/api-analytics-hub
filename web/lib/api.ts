@@ -252,7 +252,7 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
 }
 
 export const api = {
-  me: () => request<{ role: string; account?: string; slug?: string }>("/api/me"),
+  me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>
     request<KpiResponse>(
       `/api/kpis?${month ? `month=${month}` : `days=${days}`}${connectionId ? `&connection_id=${connectionId}` : ""}`,

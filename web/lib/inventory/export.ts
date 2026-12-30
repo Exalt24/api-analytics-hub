@@ -6,7 +6,7 @@
  * same result type the download helper already understands.
  */
 import ExcelJS from "exceljs";
-import { AuthError, resolvePrincipal } from "@/lib/server/auth";
+import { AuthError, requireDownloads, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db, type TenantTx } from "@/lib/server/db";
 import { NoPlanError, readPlan } from "@/lib/inventory/data";
 import { NO_PLAN } from "@/lib/inventory/format";
@@ -215,6 +215,7 @@ export async function runOrderExport(deps: InventoryDeps, raw: unknown): Promise
   const req = parsed.data;
   try {
     const principal = await resolvePrincipal(deps.db, req.apiKey);
+    requireDownloads(principal);
     const found = await withTenant(deps.db, principal.tenantId, async (trx) => {
       const order = await trx
         .selectFrom("inventory_purchase_order as o")
@@ -248,6 +249,7 @@ export async function runPoExport(deps: InventoryDeps, raw: unknown): Promise<Ex
   const req = parsed.data;
   try {
     const principal = await resolvePrincipal(deps.db, req.apiKey);
+    requireDownloads(principal);
     const { plan, orders, rows } = await withTenant(deps.db, principal.tenantId, async (trx) => {
       const plan = await readPlan(trx);
       const orders = buildPurchaseOrders(plan.lines, plan.asOf, req.supplier);

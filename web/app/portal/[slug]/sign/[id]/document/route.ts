@@ -1,4 +1,5 @@
 import { fetchDocument, isPdf, isRequestId } from "@/lib/esign";
+import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { refusalPage } from "@/lib/portal";
 import { portalKey } from "@/lib/server/portal-key";
 
@@ -14,6 +15,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const later = () => refusalPage(503, "The document could not be fetched just now. Do not sign before you have read it.", `/sign/${id}/document`);
   const { key, access } = await portalKey(slug);
   if (!access.ok) return access.status === 503 ? later() : notFound();
+  if (access.principal?.downloads === false) return refusalPage(403, DOWNLOADS_OFF, "/");
   const upstream = await fetchDocument(key, id);
   if (!upstream.ok) return [401, 403, 404].includes(upstream.status) ? notFound() : later();
   const disposition = upstream.res.headers.get("content-disposition") ?? "attachment";

@@ -296,7 +296,7 @@ async def me(principal: Principal = Depends(requires("read:kpis"))):
     """The role of the key, so the dashboard can offer only what it may do, and the account it opens, so the page can say whose figures it shows."""
     async with app.state.db.tenant(principal.tenant_id) as conn:
         tenant = await conn.fetchrow("select name, slug from tenant")
-    return {"role": principal.role.value, "account": tenant["name"] if tenant else None, "slug": tenant["slug"] if tenant else None}
+    return {"role": principal.role.value, "account": tenant["name"] if tenant else None, "slug": tenant["slug"] if tenant else None, "downloads": principal.downloads}
 
 
 @app.get("/api/kpis", response_model=KpiResponse)

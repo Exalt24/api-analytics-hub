@@ -354,7 +354,9 @@ export async function downloadWorkbook(deps: WorkbookDeps, raw: unknown): Promis
   }
   // COPY-OK: the dashboard already calls it an API key
   if (response.status === 401) return { ok: false, code: "unauthorized", message: "The API key was not accepted." };
-  if (response.status === 403) return { ok: false, code: "forbidden", message: "This key cannot read inventory." };
+  // a limit on the key is said in the backend's own sentence; a refused role is not one, so it gets these words
+  const limit = response.status === 403 ? await refusalOf(response) : undefined;
+  if (response.status === 403) return { ok: false, code: "forbidden", message: limit && /^[A-Z].*\.$/.test(limit) ? limit : "This key cannot read inventory." };
   if (response.status === 404) return { ok: false, code: "no_data", message: NO_PLAN };
   if (response.status === 422) return { ok: false, code: "invalid_input", message: (await refusalOf(response)) ?? "The workbook settings were not accepted." };
   if (!response.ok) return { ok: false, code: "failed", message: "The workbook could not be made. Try again." };

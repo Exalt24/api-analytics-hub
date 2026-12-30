@@ -537,3 +537,33 @@ describe("the state of a request, as the client reads it", () => {
     expect(page).not.toContain("Status: pending");
   });
 });
+
+describe("a portal key with limits of its own", () => {
+  const limited = (over: object) => seen.access.mockResolvedValue({ ok: true, tenant: { id: "t1", name: "Alpha Outfitters" }, principal: { role: "viewer", downloads: true, reportsFrom: null, ...over } });
+  const request = { id: ID, document_name: "Service terms", signer_name: "Dana Whitfield", status: "signed", expires_at: "2026-12-01T09:30:00+00:00", document_sha256: "a".repeat(64), document_bytes: 12, consent_version: "v1", consent_text: "I consent.", signature: { id: "s1", signed_at: "2026-10-02T09:30:00+00:00", signature_hash: "h", signer_name_typed: "Dana Whitfield" } };
+
+  it("is shown only the months from its first on", async () => {
+    limited({ reportsFrom: "2026-10" });
+    const html = await home(undefined, "2026-09");
+    expect(html).not.toContain('value="2026-09"');
+    expect(seen.month.mock.lastCall?.[2]).toBe("2026-10");
+    limited({ reportsFrom: "2026-11" });
+    expect(await home()).toContain("This key sees reports from a later month. Ask your agency.");
+  });
+
+  it("is offered no download when downloads are off, on the home page or on a document", async () => {
+    limited({ downloads: false });
+    const html = await home();
+    expect(html).toContain("Downloads are off for this key.");
+    expect(html).not.toContain('href="/report?');
+    seen.open.mockResolvedValue({ ok: true, value: request });
+    const page = await sign();
+    expect(page).toContain("Downloads are off for this key.");
+    expect(page).not.toContain(`href="/sign/${ID}/document`);
+    expect(page).toContain(`href="/sign/${ID}/certificate"`);
+    expect(seen.document).not.toHaveBeenCalled();
+    const answer = await document(new Request(`http://alpha.portal.test/sign/${ID}/document`), { params: Promise.resolve({ slug: "alpha", id: ID }) });
+    expect(answer.status).toBe(403);
+    expect(await answer.text()).toContain("Downloads are off for this key.");
+  });
+});

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { KpiCard } from "@/components/KpiCard";
 import { TrendChart } from "@/components/TrendChart";
+import { DOWNLOADS_OFF, LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
 import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSearch, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
 import { SIGN_STATUS_TEXT, listSigningRequests, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
@@ -109,7 +110,9 @@ export default async function Page({
     );
   }
 
-  const summary = await readPortalSummary(db, access.tenant.id);
+  const stored = await readPortalSummary(db, access.tenant.id);
+  // a key may start at a later month than the figures do
+  const summary = { ...stored, months: stored.months.filter((m) => mayReadMonth(access.principal.reportsFrom, m)) };
   const signing = await listSigningRequests(key);
   const search = await readPortalSearch(db, access.tenant.id, typeof q === "string" ? q : "");
   const month = summary.months.find((m) => m === asked) ?? summary.months[0];
@@ -172,7 +175,7 @@ export default async function Page({
       ) : null}
       <h2>Your figures</h2>
       {!report || !figures ? (
-        <p className="empty">No figures are stored yet. Ask your agency.</p>
+        <p className="empty">{stored.months.length > 0 ? LATER_MONTH : "No figures are stored yet."} Ask your agency.</p>
       ) : (
         <>
           <form className="controls" method="get" action="/">
@@ -213,10 +216,14 @@ export default async function Page({
               );
             })}
           </div>
-          <p>
-            Download the {monthName(report.month)} report: <a href={`/report?month=${report.month}&format=pdf`}>PDF</a>, <a href={`/report?month=${report.month}&format=csv`}>CSV</a> or{" "}
-            <a href={`/report?month=${report.month}&format=xlsx`}>Excel</a>
-          </p>
+          {access.principal.downloads === false ? (
+            <p className="muted">{DOWNLOADS_OFF}</p>
+          ) : (
+            <p>
+              Download the {monthName(report.month)} report: <a href={`/report?month=${report.month}&format=pdf`}>PDF</a>, <a href={`/report?month=${report.month}&format=csv`}>CSV</a> or{" "}
+              <a href={`/report?month=${report.month}&format=xlsx`}>Excel</a>
+            </p>
+          )}
           <div className="trends">
             {charted.map(({ column, i }) => (
               <TrendChart

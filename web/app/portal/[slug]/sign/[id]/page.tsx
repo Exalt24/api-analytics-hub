@@ -18,6 +18,7 @@ import {
   signingOutcome,
   type Preview,
 } from "@/lib/esign";
+import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { utcStamp } from "@/lib/messages";
 import { getDb } from "@/lib/server/db";
 
@@ -125,7 +126,9 @@ export default async function Page({
 
   const req = found.value;
   const sender = senderName();
-  const preview = await readPreview(key, id);
+  // the backend gives this key no file, so neither the document nor a link to it is offered
+  const noFiles = access.principal.downloads === false;
+  const preview: Preview = noFiles ? { kind: "unavailable" } : await readPreview(key, id);
   const problem = signErrorText(error, req.status);
   const said = signDoneText(done, req.status);
   const draft = problem ? readSignDraft(jar.get(SIGN_DRAFT_COOKIE)?.value) : undefined;
@@ -163,9 +166,9 @@ export default async function Page({
         </p>
       ) : null}
       <h2>The document</h2>
-      <Document id={id} name={req.document_name} preview={preview} />
+      {noFiles ? <p>{DOWNLOADS_OFF} Ask your agency for the document before you sign.</p> : <Document id={id} name={req.document_name} preview={preview} />}
       <p>
-        Document fingerprint (SHA-256): <code>{req.document_sha256}</code> ({req.document_bytes} bytes). <a href={`/sign/${id}/document`}>Download the document</a>
+        Document fingerprint (SHA-256): <code>{req.document_sha256}</code> ({req.document_bytes} bytes). {noFiles ? null : <a href={`/sign/${id}/document`}>Download the document</a>}
       </p>
       <h2>Consent</h2>
       <p>In the text below, &quot;the firm&quot; means {sender}.</p>
@@ -178,7 +181,7 @@ export default async function Page({
       ) : null}
       {req.signature ? (
         <p>
-          Keep your copy: <a href={`/sign/${id}/document`}>the signed document</a>, <a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
+          Keep your copy: {noFiles ? null : <><a href={`/sign/${id}/document`}>the signed document</a>, </>}<a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
           <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a>
         </p>
       ) : null}
