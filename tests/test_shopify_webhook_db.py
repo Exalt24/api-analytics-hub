@@ -357,7 +357,6 @@ def test_meta_saying_no_is_a_failure_that_never_quotes_the_token(monkeypatch):
 def test_the_clock_loop_keeps_going_after_a_failure_and_stops_when_cancelled(monkeypatch):
     from app.api import main
 
-    monkeypatch.setattr(main, "CLOCK_SECONDS", 0)
     seen = []
 
     async def run():
@@ -366,7 +365,7 @@ def test_the_clock_loop_keeps_going_after_a_failure_and_stops_when_cancelled(mon
             raise OSError("the database blinked")
 
     async def drive():
-        task = asyncio.create_task(main._clock_loop(run))
+        task = asyncio.create_task(main._clock_loop(run, 0))
         for _ in range(50):
             await asyncio.sleep(0)
         task.cancel()

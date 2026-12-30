@@ -5,9 +5,11 @@ import asyncio
 import json
 import os
 import sys
+import threading
 import uuid
 from contextlib import AsyncExitStack
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -79,6 +81,7 @@ def client(world, networks):
         return loop.run_until_complete(getattr(c, method)(url, headers={"Authorization": "Bearer " + world["keys"][role]}, **kw))
 
     call.turn = lambda: loop.run_until_complete(fastapi_app.state.run_due())
+    call.tick = lambda: loop.run_until_complete(c.post("/api/webhooks/tick", headers={"Authorization": "Bearer timer-secret"})).json()
     yield call
     loop.run_until_complete(stack.aclose())
     loop.run_until_complete(c.aclose())
@@ -150,3 +153,55 @@ def test_disconnecting_cancels_what_was_waiting(client, networks):
     assert client("post", "/api/social/accounts/%s/remove" % bsky).status_code == 200
     assert next(p for p in posts(client) if p["text"] == "never")["state"] == "cancelled"
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "after"}).status_code == 404
+
+
+class ClockStandIn:
+    """Stands in for the clock worker: keeps what the hub tells it."""
+
+    def __enter__(self):
+        told = self.told = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                told.append((self.headers["authorization"], body))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = "http://127.0.0.1:%s" % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_the_clock_worker_is_told_when_a_post_waits_and_the_tick_says_when_the_next_one_is_due(client, networks, monkeypatch):
+    assert connect(client, "bluesky", handle="clock.bsky.social", app_password="app-pass").status_code == 201
+    bsky = next(a["id"] for a in client("get", "/api/social").json()["accounts"] if a["account"] == "clock.bsky.social")
+    for p in posts(client):
+        if p["state"] == "queued":
+            client("post", "/api/social/posts/%s/cancel" % p["id"])
+    monkeypatch.setenv("TICK_SECRET", "timer-secret")
+    assert client.tick()["next_due"] is None
+
+    with ClockStandIn() as clock:
+        monkeypatch.setenv("CLOCK_URL", clock.url)
+        later, sooner = (datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=h) for h in (30, 3))
+        for when in (later, sooner):
+            queued = client("post", "/api/social/posts", json={"account_id": bsky, "text": "on time", "publish_at": when.isoformat()})
+            assert queued.status_code == 202
+        assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "now"}).status_code == 202
+        assert [(who, datetime.fromisoformat(body["at"])) for who, body in clock.told] == [("Bearer timer-secret", later), ("Bearer timer-secret", sooner)]
+    assert datetime.fromisoformat(client.tick()["next_due"]) == sooner
+
+    # a clock that cannot be reached loses nothing: the post is queued, and the next tick says when it is due
+    monkeypatch.setenv("CLOCK_URL", "http://127.0.0.1:9")
+    soonest = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
+    assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "soonest", "publish_at": soonest.isoformat()}).status_code == 202
+    assert datetime.fromisoformat(client.tick()["next_due"]) == soonest

@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 import httpx
@@ -93,6 +93,27 @@ def _send(network: str, values: dict[str, str], post: Mapping[str, Any]) -> tupl
     kept = {**values, "refresh_token": token.get("refresh_token") or values["refresh_token"]}
     pin = client.create_pin(token["access_token"], values["board_id"], post["image_url"], post["title"], post["text"], post["link"])
     return pin, kept
+
+
+async def next_due(db) -> datetime | None:
+    """When the clock next has a post to send: the earliest one still ahead, or in a minute when more are due than one pass takes."""
+    async with db.unscoped() as conn:
+        row = await conn.fetchrow("select count(*) filter (where publish_at <= now()) > $1 as more, min(publish_at) filter (where publish_at > now()) as later "
+                                  "from social_post where state = 'queued'", BATCH)
+    return datetime.now(timezone.utc) + timedelta(minutes=1) if row["more"] else row["later"]
+
+
+async def tell_clock(when: datetime) -> None:
+    """Tell the outside timer (deploy/clock-worker, at CLOCK_URL) that a post waits for this time, so that a sleeping host is woken for it. A timer
+    that cannot be told loses nothing: every tick's answer names the next time too."""
+    url, secret = os.environ.get("CLOCK_URL", ""), os.environ.get("TICK_SECRET", "")
+    if not url or not secret:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            (await client.post(url, headers={"Authorization": "Bearer " + secret}, json={"at": when.isoformat()})).raise_for_status()
+    except httpx.HTTPError:
+        log.warning("the clock was not told of a waiting post", extra={"event": "clock_not_told"})
 
 
 async def publish_due(db) -> int:
