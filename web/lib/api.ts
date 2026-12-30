@@ -13,6 +13,7 @@
  */
 
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
+import { keyRefused } from "@/lib/key-refused";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 
@@ -155,6 +156,8 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
     } catch {
       /* a non-JSON error body is still an error, just a less useful one */
     }
+    // not for the key check itself, which would then ask about its own answer for ever
+    if (res.status === 401 && path !== "/api/me") keyRefused();
     throw new ApiError(res.status, detail);
   }
   return await read(res);

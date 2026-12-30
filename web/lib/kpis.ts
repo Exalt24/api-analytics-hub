@@ -209,8 +209,9 @@ export function sortDays(rows: readonly DayRow[], sort: DaySort): DayRow[] {
 }
 
 /** The day table as CSV: money in plain decimal units with its currency in the last column, an unknown figure left empty. */
-export function daysCsv(rows: readonly DayRow[]): string {
-  const lines = [["day", ...METRICS.map((m) => m.key), "currency"].join(",")];
+export function daysCsv(rows: readonly DayRow[], today?: string): string {
+  // the last column says which day is not over, so that its figures are not read as a fall
+  const lines = [["day", ...METRICS.map((m) => m.key), "currency", "note"].join(",")];
   for (const row of rows) {
     const currency = Object.values(row.values).find((p) => p.currency)?.currency ?? "";
     const cells = METRICS.map((m) => {
@@ -218,7 +219,7 @@ export function daysCsv(rows: readonly DayRow[]): string {
       if (!p) return "";
       return plainAmount(BigInt(Math.round(p.value_numeric)), m.kind === "money" ? "minor_currency" : "count", p.currency);
     });
-    lines.push([csvCell(row.day), ...cells, csvCell(currency)].join(","));
+    lines.push([csvCell(row.day), ...cells, csvCell(currency), row.day === today ? "today not complete" : ""].join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }

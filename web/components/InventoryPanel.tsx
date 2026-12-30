@@ -9,7 +9,7 @@ import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { Waiting } from "@/components/Waiting";
 import { mayWrite, useAccount, type Account } from "@/lib/account";
 import { FILTERS, LABEL_TEXT, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
-import { promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
+import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
 import { plural, withFix } from "@/lib/messages";
@@ -63,6 +63,7 @@ function OnTheWay({ line }: { line: LineView }) {
       {line.openSince > 0 ? <div>{line.receivedSince > 0 ? `+${line.openSince} still on order` : `+${line.openSince} ordered since the plan`}</div> : undefined}
       {line.receivedSince > 0 ? <div>{line.receivedSince} received since the plan</div> : undefined}
       {line.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
+      {line.inboundWas ? <div className="muted">The plan had {line.inboundWas}. Recalculate it for new run-out dates.</div> : undefined}
       {out ? <div className="bad">{expected === null ? "Out of stock until it arrives" : `Out of stock until ${expected}`}</div> : undefined}
       {gap ? <div className="bad">Runs out before it arrives</div> : undefined}
     </>
@@ -158,11 +159,15 @@ export function InventoryPanel() {
   const [working, setWorking] = useState("");
   const [sort, setSort] = useState<LineSort | null>(null);
   const [recalculating, setRecalculating] = useState(false);
+  // said under the promotions while one is being removed or put back
+  const [changing, setChanging] = useState("");
+  // whether a plan is on the screen, for a read that fails
+  const shown = useRef(false);
   // The supplier whose draft order is being made, and the suppliers that already have a draft.
   const [creating, setCreating] = useState("");
   // null until the purchase orders were read: an order is only offered once it is known which suppliers have a draft already
   // COPY-OK: code, not screen text
-  const [drafts, setDrafts] = useState<ReadonlySet<string> | null>(null);
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, OrderView> | null>(null);
   // Which download is current. A stopped one that answers late saves nothing.
   const job = useRef(0);
   // Its request, which Stop gives up.
@@ -178,9 +183,18 @@ export function InventoryPanel() {
   const made = useRef("");
   // COPY-OK: code, not screen text
   const promoHeading = useRef<HTMLHeadingElement>(null);
+  // the notice sits at the top of the window, far from the promotion form by the keyboard, so its Undo is given the focus
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const toUndo = useRef(false);
+  useEffect(() => {
+    if (!toUndo.current || !undoButton.current) return;
+    toUndo.current = false;
+    undoButton.current.focus();
+  }, [notice, undo]);
   const { filter, query } = view;
   // a plan that arrives shows the server answers, so a key it could not check is checked again
   const account = useAccount(key, checkKey, plan);
+  shown.current = plan !== undefined;
   const writer = mayWrite(account);
 
   // COPY-OK: code, not screen text
@@ -191,7 +205,7 @@ export function InventoryPanel() {
     setUndo({ run: takeBack });
   }, []);
 
-  const takeOrders = useCallback((orders: OrderView[]) => setDrafts(new Set(orders.filter((o) => o.status === "draft").map((o) => o.supplier))), []);
+  const takeOrders = useCallback((orders: OrderView[]) => setDrafts(new Map(orders.filter((o) => o.status === "draft").map((o) => [o.supplier, o]))), []);
 
   function show(next: View) {
     // said aloud, so that typing in Find says what it found
@@ -215,6 +229,8 @@ export function InventoryPanel() {
         const result = await withTimeLimit(() => loadPlanAction({ apiKey }));
         if (mine !== reading.current) return;
         if (result.ok) setPlan(result.plan);
+        // a fault on the server says nothing about the account: what was read stays, with what was typed on it
+        else if (result.code === "failed" && shown.current) setError(`${result.message} What is below was read earlier and may be out of date.`, true);
         else {
           setPlan(undefined);
           if (result.code === "no_plan") setNoPlan(true);
@@ -311,8 +327,20 @@ export function InventoryPanel() {
     say("Stopped. No file was saved.");
   }
 
+  // suppliers whose draft has quantities typed and not saved
+  const unsaved = useRef(new Set<string>());
+  const takeUnsaved = useCallback((supplier: string, is: boolean) => {
+    if (is) unsaved.current.add(supplier);
+    else unsaved.current.delete(supplier);
+  }, []);
+
   async function download(format: PoFormat, supplier?: string) {
     if (!key) return;
+    if (supplier ? unsaved.current.has(supplier) : unsaved.current.size > 0) {
+      say(undefined);
+      return setError("Save the new quantities under Purchase orders first, or put them back: the file would hold the old ones.");
+    }
+    setError(undefined);
     const make = (stop: AbortSignal) => exportPurchaseOrdersAction({ apiKey: key, format, ...(supplier ? { supplier } : {}) }, stop);
     if (format === "sheets") await fetchFile("Making the copy", make, copyIt);
     else await fetchFile("Making the file", make);
@@ -342,7 +370,7 @@ export function InventoryPanel() {
       setOrdersToken((n) => n + 1);
       await load(key);
     } catch {
-      setError("No answer came back. Check the plan's date before trying again.", true);
+      if (key === current.current) setError("No answer came back. Check the plan's date before trying again.", true);
     } finally {
       setRecalculating(false);
     }
@@ -369,6 +397,7 @@ export function InventoryPanel() {
       say(`Draft order made for ${supplier}. Place it below when it is sent.`);
       void load(key);
     } catch {
+      if (key !== current.current) return;
       // the order may have been made: the list is read again, so the person sees which it is before pressing again
       setError("No answer came back. Check Purchase orders before making the order again.");
       setDrafts(null);
@@ -392,15 +421,24 @@ export function InventoryPanel() {
     const again = was && (was.sku || was.name === null) ? was : undefined;
     setError(undefined);
     say(undefined);
+    setChanging("Removing the promotion");
     try {
       const result = await withTimeLimit(() => removePromoAction({ apiKey, promoId }));
+      // the key changed while this was on its way: its answer is not the new account's
+      if (apiKey !== current.current) return void removing.current.delete(promoId);
       if (!result.ok) setError(result.message, result.code === "failed");
-      else say("Promotion removed.", again ? () => putBack(apiKey, again) : undefined);
+      else {
+        toUndo.current = again !== undefined;
+        say("Promotion removed.", again ? () => putBack(apiKey, again) : undefined);
+      }
     } catch {
+      if (apiKey !== current.current) return void removing.current.delete(promoId);
       setError("No answer came back. Check the list of promotions.", true);
+    } finally {
+      setChanging("");
     }
-    // the button that was pressed is gone, or about to be
-    promoHeading.current?.focus();
+    // the button that was pressed is gone, or about to be: Undo takes the focus when it is offered
+    if (!toUndo.current) promoHeading.current?.focus();
     await load(apiKey);
     removing.current.delete(promoId);
   }
@@ -413,8 +451,10 @@ export function InventoryPanel() {
     say(undefined);
     const offerAgain = (words: string) => say(words, () => putBack(apiKey, promo));
     const { sku, startsOn, endsOn, factor, note } = promo;
+    setChanging("Putting the promotion back");
     try {
       const result = await withTimeLimit(() => addPromoAction({ apiKey, sku: sku ?? undefined, startsOn, endsOn, factor, note: note ?? undefined }));
+      if (apiKey !== current.current) return void removing.current.delete(promo.id);
       // already there: an earlier try went through although its answer was lost
       if (result.ok || result.code === "duplicate") say("Promotion put back.");
       else {
@@ -422,8 +462,11 @@ export function InventoryPanel() {
         offerAgain("The promotion is not back yet.");
       }
     } catch {
+      if (apiKey !== current.current) return void removing.current.delete(promo.id);
       setError("No answer came back. Check the list of promotions.", true);
       offerAgain("The promotion may not be back yet.");
+    } finally {
+      setChanging("");
     }
     promoHeading.current?.focus();
     await load(apiKey);
@@ -432,6 +475,7 @@ export function InventoryPanel() {
 
   /** A promotion was saved: offer to take it back, and read the plan again. */
   async function promoSaved(promoId: string) {
+    toUndo.current = true;
     say("Promotion saved. Press Recalculate plan to use it.", () => removePromo(promoId));
     await load(key);
   }
@@ -470,7 +514,7 @@ export function InventoryPanel() {
         <div className={notice ? "ok-note" : undefined}>
           <span role="status">{notice}</span>
           {notice && undo.run ? (
-            <button type="button" className="linkish" onClick={() => void undo.run?.()}>
+            <button ref={undoButton} type="button" className="linkish" onClick={() => void undo.run?.()}>
               Undo
             </button>
           ) : null}
@@ -572,22 +616,29 @@ export function InventoryPanel() {
             ) : (
               <>
                 <div className="inv-orders">
-                  {plan.orders.map((o) => (
+                  {plan.orders.map((o) => {
+                    // once a draft is saved, it is what will be sent: its quantities are shown, not the plan's suggestion
+                    const saved = drafts?.get(o.supplier);
+                    const total = saved ? saved.total : o.total;
+                    const without = saved ? saved.linesWithoutCost : o.linesWithoutCost;
+                    const lines = saved ? saved.lines.map((l) => ({ sku: l.sku ?? "", description: l.description, quantity: l.ordered })) : o.lines;
+                    return (
                     <div className="inv-order" key={o.supplier} data-testid={`po-${o.supplier}`}>
                       <h3>{o.supplier}</h3>
                       <div className="muted">
-                        Lead time {o.leadTimeDays} days, expected {o.expectedOn}
-                        {o.total ? `, ${o.total}` : ""}
+                        Lead time {o.leadTimeDays} days, expected {saved?.expectedOn ?? o.expectedOn}
+                        {total ? `, ${total}` : ""}
                       </div>
+                      {saved ? <p className="inv-note">Saved as order {orderRef(saved.id)}. These quantities and files are the saved ones.</p> : undefined}
                       <ul>
-                        {o.lines.map((l) => (
+                        {lines.map((l) => (
                           <li key={l.sku + l.description}>
                             {l.quantity} x {l.description}
                             {l.sku ? ` (${l.sku})` : ""}
                           </li>
                         ))}
                       </ul>
-                      {o.linesWithoutCost > 0 ? <p className="inv-note">{plural(o.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
+                      {without > 0 ? <p className="inv-note">{plural(without, "line")} without a unit cost, left out of the total.</p> : undefined}
                       {writer && drafts?.has(o.supplier) ? (
                         <p
                           className="inv-note"
@@ -619,7 +670,8 @@ export function InventoryPanel() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="inv-actions">
                   <button type="button" disabled={!ready} onClick={() => void download("csv")}>
@@ -637,7 +689,7 @@ export function InventoryPanel() {
             )}
           </section>
 
-          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} onChanged={() => void load(key)} onExport={(orderId, format) => void exportOrder(orderId, format)} />
+          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} onChanged={() => void load(key)} onExport={(orderId, format) => void exportOrder(orderId, format)} onUnsaved={takeUnsaved} />
 
           <WorkbookForm ready={ready} onDownload={downloadWorkbook} />
 
@@ -735,6 +787,7 @@ export function InventoryPanel() {
               Promotion
             </h2>
             {writer ? <PromoForm apiKey={key} ready={ready} onSaved={promoSaved} onUnknown={promoUnknown} setError={setError} setNotice={say} /> : undefined}
+            {changing ? <Waiting what={changing} /> : undefined}
             <PromoList promos={plan.promos} onRemove={writer ? removePromo : undefined} />
           </section>
         </>
@@ -801,6 +854,14 @@ const PROMO_FIELDS: Record<string, string> = { sku: "SKU", startsOn: "From", end
 
 /** A dated promotion factor, entered by a person; the next plan run multiplies the forecast by it. */
 function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: PromoProps) {
+  // the form leaves the page with the plan, at a change of key: an answer that arrives after that is dropped
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const [sku, setSku] = useState("");
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
@@ -833,6 +894,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: P
     setBusy(true);
     try {
       const result = await withTimeLimit(() => addPromoAction({ ...checked.data, apiKey }));
+      if (!here.current) return;
       if (!result.ok) {
         const field = Object.keys(result.fieldErrors ?? {})[0];
         if (field && PROMO_FIELDS[field]) setProblem({ field, text: `${PROMO_FIELDS[field]}: ${result.message}` });
@@ -847,7 +909,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: P
       setNote("");
       await onSaved(result.promoId);
     } catch {
-      await onUnknown();
+      if (here.current) await onUnknown();
     } finally {
       setBusy(false);
     }

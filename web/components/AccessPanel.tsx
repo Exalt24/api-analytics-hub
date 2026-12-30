@@ -41,7 +41,8 @@ function Copyable({ text, label }: { text: string; label: string }) {
   );
 }
 
-type Made = { who: string; key: string; portal: string | null };
+/** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
+type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string> };
 type Field = "label" | "shop" | "token" | "client" | "slug" | "agency";
 type Problem = { field: Field; text: string };
 
@@ -70,10 +71,22 @@ export function AccessPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Access | null);
   const [error, setError] = useState(null as string | null);
-  const [busy, setBusy] = useState(false);
+  // what is being done, named while the reply is awaited
+  const [doing, setDoing] = useState("");
+  const busy = doing !== "";
+  // counts the changes of key: an answer asked for with an earlier one is dropped, so one client's key is never shown under another's name
+  const session = useRef(0);
   const [loading, setLoading] = useState(false);
   const [made, setMade] = useState(null as Made | null);
   const [client, setClient] = useState(null as Made | null);
+  const madeBox = useRef<HTMLDivElement>(null);
+  const clientBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (made) madeBox.current?.querySelector("button")?.focus();
+  }, [made]);
+  useEffect(() => {
+    if (client) clientBox.current?.querySelector("button")?.focus();
+  }, [client]);
   const [connected, setConnected] = useState("");
   const [problem, setProblem] = useState(null as Problem | null);
   const account = useAccount(apiKey, checkKey, data);
@@ -104,6 +117,8 @@ export function AccessPanel() {
 
   const keyChanged = useCallback(
     (key: string | null) => {
+      session.current += 1;
+      setDoing("");
       setApiKey(key);
       setData(null);
       setMade(null);
@@ -133,21 +148,24 @@ export function AccessPanel() {
   }
 
   /** One change at a time: run it, then read the page's facts again. `lost` is what to say when nobody knows whether it happened. */
-  async function change(run: () => Promise<void>, lost: string) {
+  async function change(what: string, run: (here: () => boolean) => Promise<void>, lost: string) {
     if (busy) return;
-    setBusy(true);
+    const mine = session.current;
+    const here = () => mine === session.current;
+    setDoing(what);
     setError(null);
     setProblem(null);
     try {
-      await run();
-      if (!(await readAgain())) setError("Done, but the list could not be read again. Press Try again.");
+      await run(here);
+      if (here() && !(await readAgain()) && here()) setError("Done, but the list could not be read again. Press Try again.");
     } catch (err) {
+      if (!here()) return;
       if (unanswered(err)) {
         await readAgain();
         setError(lost);
       } else setError(errorText(err, UNREACHED));
     } finally {
-      setBusy(false);
+      if (here()) setDoing("");
     }
   }
 
@@ -169,9 +187,11 @@ export function AccessPanel() {
     const [label] = fields(event, "label");
     const role = String(new FormData(form).get("role") ?? "viewer");
     if (!label) return refuse(form, "label", "Say who the key is for.");
-    void change(async () => {
+    void change("Making the key", async (here) => {
+      const before = new Set(data?.keys.map((k) => k.id));
       const answer = await api.createKey(label, role);
-      setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null });
+      if (!here()) return;
+      setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before });
       form.reset();
       announce(`Key made for ${answer.label}. Copy it now.`);
     }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.");
@@ -182,8 +202,9 @@ export function AccessPanel() {
     const [shop, token, name] = [...fields(event, "shop", "token"), String(new FormData(form).get("name") ?? "").trim()];
     if (!shop) return refuse(form, "shop", "Give the store's myshopify.com address.");
     if (token.length < 8) return refuse(form, "token", "Paste the whole access token.");
-    void change(async () => {
+    void change("Connecting the store", async (here) => {
       const answer = await api.connectStore(shop, token, name);
+      if (!here()) return;
       form.reset();
       setConnected(answer.shop);
       announce(`${answer.shop} is connected.`);
@@ -196,8 +217,9 @@ export function AccessPanel() {
     if (!name) return refuse(form, "client", "Type the client's name.");
     if (!slug) return refuse(form, "slug", "Give the client a short name.");
     if (!agency) return refuse(form, "agency", "Paste the agency key.");
-    void change(async () => {
+    void change("Adding the client", async (here) => {
       const answer = await api.addClient(name, slug, agency);
+      if (!here()) return;
       setClient({ who: answer.name, key: answer.key, portal: answer.portal_url });
       form.reset();
       announce(`${answer.name} is added. Copy its admin key now.`);
@@ -247,7 +269,7 @@ export function AccessPanel() {
                         className="linkish"
                         aria-disabled={busy || undefined}
                         onClick={() =>
-                          void change(async () => {
+                          void change("Revoking the key", async () => {
                             await api.revokeKey(k.id);
                             announce(`The key of ${k.label} is revoked.`);
                           }, "No answer came back. Check in the list whether the key is revoked.")
@@ -278,8 +300,9 @@ export function AccessPanel() {
                 Make key
               </button>
             </form>
-            {made ? (
-              <div className="ok-note">
+            {doing === "Making the key" || doing === "Revoking the key" ? <Waiting what={doing} /> : null}
+            {made && !data.keys.some((k) => k.revoked_at && k.label === made.who && !made.before?.has(k.id)) ? (
+              <div ref={madeBox} className="ok-note">
                 <span>Key for {made.who}. Copy it now, it is shown once.</span>
                 <Copyable text={made.key} label="Copy the new key" />
               </div>
@@ -305,6 +328,7 @@ export function AccessPanel() {
                     Connect store
                   </button>
                 </form>
+                {doing === "Connecting the store" ? <Waiting what={doing} /> : null}
                 <p className="muted small">After connecting, press Sync now on the dashboard.</p>
                 {connected ? <p className="ok-note">{connected} is connected.</p> : null}
               </>
@@ -332,8 +356,9 @@ export function AccessPanel() {
                     Add client
                   </button>
                 </form>
+                {doing === "Adding the client" ? <Waiting what={doing} /> : null}
                 {client ? (
-                  <div className="ok-note">
+                  <div ref={clientBox} className="ok-note">
                     <span>{client.who} is added. Copy its admin key now, it is shown once.</span>
                     <Copyable text={client.key} label="Copy the client's admin key" />
                     {client.portal ? <Copyable text={client.portal} label="Copy the client's portal address" /> : null}

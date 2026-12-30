@@ -64,17 +64,20 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
   const [problem, setProblem] = useState("");
   // A press here removes the control that was pressed, so focus is put on what took its place. Never on a page load.
   const pressed = useRef(false);
-  const signOut = useRef<HTMLButtonElement>(null);
+  // never "Sign out": the next Space or Enter, meant for the page, would forget the key
+  const signedInLine = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
   // the other accounts this browser has signed in to, and whether the box for one more is open
   const [clients, setClients] = useState<KeptClient[]>([]);
   const [adding, setAdding] = useState(false);
   const addAnother = useRef<HTMLButtonElement>(null);
+  // the key that was working when another was typed: it comes back if the server refuses the new one
+  const working = useRef<{ key: string; name?: string } | null>(null);
 
   useEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
-    (adding || !hasKey ? input : signOut).current?.focus();
+    (adding || !hasKey ? input : signedInLine).current?.focus();
   }, [hasKey, adding]);
 
   // a key the server accepted is kept under its account's name, so that moving between clients takes one choice and no pasting
@@ -88,7 +91,18 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
 
   // what the server said of a key it did not take is read out: the line it is written in was made with its words already in it
   const state = hasKey ? account.state : "none";
+  const restore = useRef(onSet);
+  restore.current = onSet;
   useEffect(() => {
+    const before = working.current;
+    if (state === "ok") working.current = null;
+    if (state === "refused" && before) {
+      working.current = null;
+      window.localStorage.setItem("apiKey", before.key);
+      setProblem(`That key was not accepted, so you are still signed in to ${before.name ?? "the account you had"}.`);
+      restore.current(before.key);
+      return;
+    }
     if (state === "refused" || state === "unchecked") announce(KEY_LINE[state]);
   }, [state]);
 
@@ -121,6 +135,8 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     }
     setProblem("");
     pressed.current = true;
+    const current = window.localStorage.getItem("apiKey");
+    if (current && current !== trimmed && account.state === "ok") working.current = { key: current, name: account.name };
     window.localStorage.setItem("apiKey", trimmed);
     setAdding(false);
     setValue("");
@@ -135,6 +151,8 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
 
   function clear() {
     pressed.current = true;
+    working.current = null;
+    setProblem("");
     window.localStorage.removeItem("apiKey");
     // signing out leaves no key behind, the kept ones included
     forgetClients();
@@ -152,13 +170,20 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     return (
       <>
         <div className="keybar">
-          <span className={account.state === "refused" ? "bad" : "muted"}>{KEY_LINE[account.state]}</span>
+          <span ref={signedInLine} tabIndex={-1} className={account.state === "refused" ? "bad" : "muted"}>
+            {KEY_LINE[account.state]}
+          </span>
           {account.state === "ok" && account.name ? <span className="muted">Account: {account.name}.</span> : null}
           {account.state === "ok" ? <span className="muted">Your role: {account.role}.</span> : null}
-          {clients.length > 1 ? (
+          {clients.length > 1 || (clients.length === 1 && clients[0].key !== current && (account.state === "refused" || account.state === "unchecked")) ? (
             <label className="keybar-client">
               Client
-              <select value={current ?? ""} onChange={(e) => save(e.target.value)}>
+              <select value={clients.some((c) => c.key === current) ? (current ?? "") : ""} onChange={(e) => save(e.target.value)}>
+                {clients.some((c) => c.key === current) ? null : (
+                  <option value="" disabled>
+                    Choose a client
+                  </option>
+                )}
                 {clients.map((c) => (
                   <option key={c.key} value={c.key}>
                     {c.name} ({c.role})
@@ -178,10 +203,15 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
           >
             Add another key
           </button>
-          <button ref={signOut} type="button" className="linkish" onClick={clear}>
+          <button type="button" className="linkish" onClick={clear}>
             Sign out
           </button>
         </div>
+        {problem ? (
+          <p className="bad small" role="alert">
+            {problem}
+          </p>
+        ) : null}
         {readOnly && isViewer(account) ? <p className="muted small">{readOnly}</p> : null}
       </>
     );

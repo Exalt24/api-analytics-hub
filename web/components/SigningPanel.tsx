@@ -69,6 +69,11 @@ export function SigningPanel() {
   // the newest request: an answer to an older one, or to a key since signed out, is dropped
   const latest = useRef(0);
   const form = useRef(null as HTMLFormElement | null);
+  // counts the changes of key: an answer asked for with an earlier one is dropped
+  const session = useRef(0);
+  // the downloads on their way, so that a second press asks for nothing and the row says it is waiting
+  const asked = useRef(new Set<string>());
+  const [getting, setGetting] = useState<readonly string[]>([]);
 
   const load = useCallback(async () => {
     const mine = ++latest.current;
@@ -93,6 +98,10 @@ export function SigningPanel() {
 
   const keyChanged = useCallback(
     (key: string | null) => {
+      session.current += 1;
+      asked.current.clear();
+      setGetting([]);
+      setBusy(false);
       setApiKey(key);
       setRows(null);
       setMade(null);
@@ -132,13 +141,26 @@ export function SigningPanel() {
     setError(null);
     setMade(null);
     setBusy(true);
+    const mine = session.current;
+    // read before anything is sent: a file saved again since it was chosen cannot be read, and no request was made then
+    let document_b64: string;
     try {
-      const row = await api.createSigning({ document_b64: await base64Of(file), document_name: file.name.slice(-NAME_MAX), signer_name: name, signer_email: email, expires_in_hours: days * 24 });
+      document_b64 = await base64Of(file);
+    } catch {
+      setBusy(false);
+      (target.elements.namedItem("file") as HTMLInputElement).value = "";
+      return refuse({ field: "file", text: "That file changed or could not be read. Choose it again." });
+    }
+    if (mine !== session.current) return;
+    try {
+      const row = await api.createSigning({ document_b64, document_name: file.name.slice(-NAME_MAX), signer_name: name, signer_email: email, expires_in_hours: days * 24 });
+      if (mine !== session.current) return;
       setMade(row);
       target.reset();
       announce(`Request made for ${row.signer_name}. Send them the link.`);
       await load();
     } catch (err) {
+      if (mine !== session.current) return;
       if (unanswered(err)) {
         // the request may exist: the list is read again before anyone presses a second time
         const answer = await api.signing().catch(() => null);
@@ -146,49 +168,64 @@ export function SigningPanel() {
         setError("No answer came back, so the request may have been made. Check Requests below before creating it again.");
       } else setError(errorText(err, UNREACHED));
     } finally {
-      setBusy(false);
+      if (mine === session.current) setBusy(false);
     }
   }
 
-  async function document_(row: SigningRow) {
+  /** One download at a time for each thing on a row. A file that arrives after the key changed is not saved. */
+  async function fetchOnce(tag: string, get: () => Promise<() => string>) {
+    if (asked.current.has(tag)) return;
+    asked.current.add(tag);
+    setGetting([...asked.current]);
     setError(null);
+    const mine = session.current;
     try {
-      saveBlob(await api.signingDocument(row.id), row.document_name);
-      announce(`Saved ${row.document_name}`);
+      const save = await get();
+      if (mine === session.current) announce(`Saved ${save()}`);
     } catch (err) {
-      setError(errorText(err, UNREACHED));
+      if (mine === session.current) setError(errorText(err, UNREACHED));
+    } finally {
+      if (mine === session.current) {
+        asked.current.delete(tag);
+        setGetting([...asked.current]);
+      }
     }
   }
+
+  const document_ = (row: SigningRow) =>
+    fetchOnce(`document ${row.id}`, async () => {
+      const file = await api.signingDocument(row.id);
+      return () => (saveBlob(file, row.document_name), row.document_name);
+    });
 
   async function withdraw(row: SigningRow) {
     if (busy) return;
     setError(null);
     setBusy(true);
+    const mine = session.current;
     try {
       await api.withdrawSigning(row.id);
+      if (mine !== session.current) return;
       announce(`The request for ${row.signer_name} is withdrawn.`);
       setMade(null);
       await load();
     } catch (err) {
+      if (mine !== session.current) return;
       setError(errorText(err, UNREACHED));
       // the signer may have answered in the meantime: the list is read again, and the reason stays on screen
       const answer = await api.signing().catch(() => null);
-      if (answer) setRows(answer.requests);
+      if (answer && mine === session.current) setRows(answer.requests);
     } finally {
-      setBusy(false);
+      if (mine === session.current) setBusy(false);
     }
   }
 
-  async function certificate(row: SigningRow) {
-    setError(null);
-    try {
+  const certificate = (row: SigningRow) =>
+    fetchOnce(`certificate ${row.id}`, async () => {
       const name = `certificate-${row.id}.txt`;
-      saveText(await api.certificate(row.id), name, "text/plain;charset=utf-8");
-      announce(`Saved ${name}`);
-    } catch (err) {
-      setError(errorText(err, UNREACHED));
-    }
-  }
+      const text = await api.certificate(row.id);
+      return () => (saveText(text, name, "text/plain;charset=utf-8"), name);
+    });
 
   const marked = (field: Field) => (problem?.field === field ? { "aria-invalid": true, "aria-describedby": "signing-problem" } : {});
 
@@ -279,6 +316,8 @@ export function SigningPanel() {
                       Download certificate
                     </button>
                   ) : null}
+                  {getting.includes(`document ${row.id}`) ? <Waiting what="Getting the document" /> : null}
+                  {getting.includes(`certificate ${row.id}`) ? <Waiting what="Getting the certificate" /> : null}
                   {row.status === "pending" && mayWrite(account) && !isViewer(account) ? (
                     <details className="ask">
                       <summary aria-label={`Withdraw request for ${row.document_name}`}>Withdraw request</summary>

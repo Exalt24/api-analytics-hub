@@ -3,6 +3,7 @@
  * and offers no write button to a viewer.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { KEY_REFUSED } from "@/lib/key-refused";
 import { withTimeLimit } from "@/lib/time-limit";
 
 export type Account =
@@ -26,6 +27,12 @@ export function useAccount(key: string | null | undefined, check: (key: string) 
     tried.current = heard;
     setAttempt((n) => n + 1);
   }, [unchecked, heard]);
+  // a key can be revoked while the page is open: a request refused for it asks about it again
+  useEffect(() => {
+    const again = () => setAttempt((n) => n + 1);
+    window.addEventListener(KEY_REFUSED, again);
+    return () => window.removeEventListener(KEY_REFUSED, again);
+  }, []);
   useEffect(() => {
     if (!key) {
       setAnswer(undefined);

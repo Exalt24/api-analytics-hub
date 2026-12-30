@@ -17,7 +17,7 @@ import type { LineView, PlanView } from "@/lib/inventory/view";
 
 const server = vi.hoisted(() => ({
   me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), signing: vi.fn(), createSigning: vi.fn(),
-  access: vi.fn(), createKey: vi.fn(), mailSchedule: vi.fn(), syncNow: vi.fn(),
+  access: vi.fn(), createKey: vi.fn(), mailSchedule: vi.fn(), syncNow: vi.fn(), revokeKey: vi.fn(), saveMailSchedule: vi.fn(), signingDocument: vi.fn(),
 }));
 const actions = vi.hoisted(() => ({
   accountAction: vi.fn(), loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), createOrderAction: vi.fn(), moveOrderAction: vi.fn(), receiveOrderAction: vi.fn(),
@@ -340,5 +340,161 @@ describe("every control that has a spoken name of its own", () => {
       }
     }
     expect(seen).toBeGreaterThan(10);
+  });
+});
+
+/** A reply the test lets through when it likes. */
+function held<T>(mock: ReturnType<typeof vi.fn>): (value: T) => Promise<void> {
+  let release: (value: T) => void = () => undefined;
+  mock.mockImplementation(() => new Promise<T>((resolve) => (release = resolve)));
+  return async (value: T) => {
+    await act(async () => release(value));
+    await settle();
+  };
+}
+const useKey = async (key: string) => {
+  await press("Add another key");
+  await put('input[aria-label="API key"]', key);
+  await press("Use key");
+};
+const ACCESS = { portal_url: null, can_connect_store: true, can_add_client: true, keys: [{ id: "k2", label: "Ana", role: "viewer", created_at: "2026-12-02T00:00:00Z", revoked_at: null, current: false }] };
+const REQUEST = { id: "r1", document_name: "Agreement.pdf", signer_name: "Ana", signer_email: "ana@example.com", status: "pending", created_at: "2026-12-30T01:00:00Z", expires_at: "2027-01-02T01:00:00Z", client_link: null };
+const chooseFile = async (read: () => Promise<ArrayBuffer>) => {
+  const file = new File(["text"], "Agreement.pdf");
+  Object.defineProperty(file, "arrayBuffer", { value: read });
+  Object.defineProperty(host.querySelector('input[name="file"]') as HTMLInputElement, "files", { value: [file], configurable: true });
+  await put('input[name="name"]', "Ana");
+  await put('input[name="email"]', "ana@example.com");
+};
+
+describe("an answer that arrives after a change of account", () => {
+  it("shows no key of the first account on the second one's page", async () => {
+    server.access.mockResolvedValue(ACCESS);
+    const release = held(server.createKey);
+    await mount(<AccessPanel />);
+    await put('input[name="label"]', "Ben");
+    await press("Make key");
+    await useKey("aah_second_key_1");
+    await release({ key: "aah_first_accounts_key", label: "Ben", role: "viewer" });
+    expect(host.textContent).not.toContain("aah_first_accounts_key");
+    expect(named("Make key")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("does not say a signing request was made under the second account", async () => {
+    server.signing.mockResolvedValue({ requests: [] });
+    const release = held(server.createSigning);
+    await mount(<SigningPanel />);
+    await chooseFile(async () => new TextEncoder().encode("text").buffer as ArrayBuffer);
+    await press("Create signing request");
+    await useKey("aah_second_key_1");
+    await release(REQUEST);
+    expect(host.textContent).not.toContain("Request made for");
+  });
+
+  it("says nothing of a promotion on a signed out inventory page", async () => {
+    const release = held(actions.addPromoAction);
+    await mount(<InventoryPanel />);
+    await put('input[name="startsOn"]', "2026-12-10");
+    await put('input[name="endsOn"]', "2026-12-12");
+    await put('input[name="factor"]', "2");
+    await press("Save promotion");
+    await press("Sign out");
+    await release({ ok: true, promoId: "p2" });
+    expect(host.textContent).not.toContain("Promotion saved.");
+    expect(named("Undo")).toBeUndefined();
+  });
+});
+
+describe("a part that cannot be read", () => {
+  it("leaves the figures on the dashboard when only the sync log fails", async () => {
+    server.kpis.mockResolvedValue(answer("2026-12-29", 133));
+    server.runs.mockRejectedValue(new ApiError(500, "boom"));
+    await mount(<Dashboard />);
+    expect(host.textContent).toContain("133");
+    expect(named("Download CSV")).toBeDefined();
+    expect(host.textContent).toContain("The sync log could not be loaded.");
+    expect(named("Try again to load the sync log")).toBeDefined();
+  });
+
+  it("keeps the inventory page, and what was typed on it, when reading the plan again fails", async () => {
+    actions.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    await mount(<InventoryPanel />);
+    await put('input[aria-label="Received for SOCK"]', "7");
+    actions.loadPlanAction.mockResolvedValue({ ok: false, code: "failed", message: "The plan could not be read. Try again." });
+    await put('input[name="startsOn"]', "2026-12-10");
+    await put('input[name="endsOn"]', "2026-12-12");
+    await put('input[name="factor"]', "2");
+    await press("Save promotion");
+    expect(host.textContent).toContain("What is below was read earlier and may be out of date.");
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Received for SOCK"]')?.value).toBe("7");
+    expect(host.querySelector("[data-testid=plan-date]")).not.toBeNull();
+  });
+
+  it("says a file saved again since it was chosen has to be chosen again, and that nothing was sent", async () => {
+    server.signing.mockResolvedValue({ requests: [] });
+    await mount(<SigningPanel />);
+    await chooseFile(async () => {
+      throw new DOMException("changed on disk", "NotReadableError");
+    });
+    await press("Create signing request");
+    expect(host.textContent).toContain("That file changed or could not be read. Choose it again.");
+    expect(host.textContent).not.toContain("the request may have been made");
+    expect(server.createSigning).not.toHaveBeenCalled();
+  });
+});
+
+describe("a slow reply", () => {
+  it("is waited for in words after a press, and two presses on a download save one file", async () => {
+    server.access.mockResolvedValue(ACCESS);
+    server.createKey.mockImplementation(() => new Promise(() => undefined));
+    await mount(<AccessPanel />);
+    await put('input[name="label"]', "Ben");
+    await press("Make key");
+    expect(host.querySelector(".waiting")?.textContent).toContain("Making the key.");
+    act(() => root.unmount());
+    root = createRoot(host);
+
+    server.signing.mockResolvedValue({ requests: [REQUEST] });
+    server.signingDocument.mockImplementation(() => new Promise(() => undefined));
+    await mount(<SigningPanel />);
+    await press("Download document Agreement.pdf, sent to Ana");
+    await press("Download document Agreement.pdf, sent to Ana");
+    expect(server.signingDocument).toHaveBeenCalledTimes(1);
+    expect(host.querySelector(".signing-list .waiting")?.textContent).toContain("Getting the document.");
+  });
+
+  it("is said while a key is revoked, a promotion removed and the monthly email saved", async () => {
+    server.access.mockResolvedValue(ACCESS);
+    server.revokeKey.mockImplementation(() => new Promise(() => undefined));
+    await mount(<AccessPanel />);
+    await press("Yes, revoke it");
+    expect(host.querySelector(".waiting")?.textContent).toContain("Revoking the key.");
+    act(() => root.unmount());
+    root = createRoot(host);
+
+    actions.removePromoAction.mockImplementation(() => new Promise(() => undefined));
+    await mount(<InventoryPanel />);
+    await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
+    expect(host.textContent).toContain("Removing the promotion.");
+    act(() => root.unmount());
+    root = createRoot(host);
+
+    server.saveMailSchedule.mockImplementation(() => new Promise(() => undefined));
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    await put('input[name="email"]', "owner@example.com");
+    await press("Save email");
+    expect(host.querySelector(".waiting")?.textContent).toContain("Saving.");
+  });
+});
+
+describe("a dashboard left open", () => {
+  it("goes on counting the age of the last sync", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-12-30T09:00:00Z"));
+    server.kpis.mockResolvedValue({ ...answer("2026-12-29", 133), last_synced_at: "2026-12-30T08:47:00Z" });
+    await mount(<Dashboard />);
+    expect(host.textContent).toContain("Last sync 13 min ago.");
+    await act(async () => vi.advanceTimersByTimeAsync(5 * 3_600_000));
+    expect(host.textContent).toContain("Last sync 5 h ago.");
   });
 });

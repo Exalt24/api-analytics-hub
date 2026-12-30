@@ -16,6 +16,8 @@ import { Waiting } from "@/components/Waiting";
 import { WindowPicker } from "@/components/WindowPicker";
 import { mayWrite, useAccount, type Account } from "@/lib/account";
 import { ApiError } from "@/lib/api";
+import { call } from "@/lib/call";
+import { KEY_REFUSED } from "@/lib/key-refused";
 
 const sync = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (original) => {
@@ -103,9 +105,69 @@ describe("the key bar says what the server said of the key", () => {
     expect(document.activeElement).toBe(document.body);
     await typeKey("aah_typed_key_1");
     await press("Use key");
-    expect(document.activeElement).toBe(button("Sign out"));
+    // on the words that say the key was taken: a Space or Enter meant to scroll must not land on Sign out
+    expect(document.activeElement?.textContent).toBe("Signed in with an API key.");
+    expect(document.activeElement?.tagName).toBe("SPAN");
     await press("Sign out");
     expect(document.activeElement).toBe(host.querySelector('input[aria-label="API key"]'));
+  });
+});
+
+describe("a second key the server refuses", () => {
+  const check = async (key: string): Promise<Account> => (key === "aah_good_key_1" ? { state: "ok", role: "admin", name: "Alpha Outfitters", slug: "alpha" } : { state: "refused" });
+
+  it("does not take the place of the one that works", async () => {
+    window.localStorage.setItem("apiKey", "aah_good_key_1");
+    await mount(<Bar check={check} />);
+    await press("Add another key");
+    await typeKey("aah_wrong_key_1");
+    await press("Use key");
+    await act(async () => undefined);
+    expect(window.localStorage.getItem("apiKey")).toBe("aah_good_key_1");
+    expect(host.textContent).toContain("That key was not accepted, so you are still signed in to Alpha Outfitters.");
+    expect(host.textContent).toContain("Signed in with an API key.");
+  });
+
+  it("leaves a kept account to choose when the saved key is refused", async () => {
+    window.localStorage.setItem("apiClients", JSON.stringify([{ key: "aah_good_key_1", name: "Alpha Outfitters", slug: "alpha", role: "admin" }]));
+    window.localStorage.setItem("apiKey", "aah_wrong_key_1");
+    await mount(<Bar check={check} />);
+    await act(async () => undefined);
+    const choose = host.querySelector<HTMLSelectElement>(".keybar select") as HTMLSelectElement;
+    expect([...choose.options].map((o) => o.textContent)).toEqual(["Choose a client", "Alpha Outfitters (admin)"]);
+  });
+});
+
+describe("a key revoked while the page is open", () => {
+  it("is asked about again once a request is refused for it, and the bar says it is not accepted", async () => {
+    window.localStorage.setItem("apiKey", "aah_stored_key_1");
+    let revoked = false;
+    await mount(<Bar check={async () => (revoked ? { state: "refused" } : { state: "ok", role: "operator" })} />);
+    expect(host.textContent).toContain("Your role: operator.");
+    revoked = true;
+    await act(async () => void window.dispatchEvent(new Event(KEY_REFUSED)));
+    await act(async () => undefined);
+    expect(host.textContent).toContain("The saved API key was not accepted.");
+    expect(host.textContent).not.toContain("Your role: operator.");
+  });
+
+  it("is noticed on any refused request, from the API or from this app's server, and never by the key check itself", async () => {
+    const heard = vi.fn();
+    window.addEventListener(KEY_REFUSED, heard);
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "invalid credentials" }), { status: 401 })));
+      const { api: real } = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+      await expect(real.me()).rejects.toThrow();
+      expect(heard).not.toHaveBeenCalled();
+      await expect(real.signing()).rejects.toThrow();
+      expect(heard).toHaveBeenCalledTimes(1);
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: false, code: "unauthorized", message: "no" }), { status: 200 })));
+      await call("loadPlan", {});
+      expect(heard).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener(KEY_REFUSED, heard);
+      vi.unstubAllGlobals();
+    }
   });
 });
 

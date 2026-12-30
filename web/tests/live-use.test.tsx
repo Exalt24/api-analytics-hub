@@ -282,7 +282,38 @@ describe("clients and access", () => {
   });
 });
 
+describe("a key that is shown once", () => {
+  const key = (id: string, revoked_at: string | null) => ({ id, label: "Ben", role: "viewer", created_at: "2026-12-30T00:00:00Z", revoked_at, current: false });
+  const listed = (...keys: ReturnType<typeof key>[]) => ({ ...ACCESS, keys: [ACCESS.keys[0], key("k0", "2026-12-01T00:00:00Z"), ...keys] });
+
+  it("is brought to the person, and is taken off the page once it is revoked", async () => {
+    server.access.mockResolvedValueOnce(listed()).mockResolvedValueOnce(listed(key("k3", null))).mockResolvedValue(listed(key("k3", "2026-12-30T01:00:00Z")));
+    server.createKey.mockResolvedValue({ key: "aah_new_viewer_key", label: "Ben", role: "viewer" });
+    server.revokeKey.mockResolvedValue({ revoked: true });
+    await mount(<AccessPanel />);
+    await put('input[name="label"]', "Ben");
+    await press("Make key");
+    // an older revoked key of the same name does not hide the new one
+    expect(host.textContent).toContain("aah_new_viewer_key");
+    // the focus is on its Copy button, which also scrolls it into view on a phone
+    expect(document.activeElement).toBe(host.querySelector(".ok-note button"));
+    await press("Yes, revoke it");
+    expect(server.revokeKey).toHaveBeenCalledWith("k3");
+    expect(host.textContent).not.toContain("aah_new_viewer_key");
+  });
+});
+
 describe("the monthly email", () => {
+  it("marks, focuses and describes the box of a refused address", async () => {
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    await press("Save email");
+    const address = host.querySelector<HTMLInputElement>('input[name="email"]') as HTMLInputElement;
+    expect(address.getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector(`#${address.getAttribute("aria-describedby")}`)?.textContent).toBe("Type one email address.");
+    expect(document.activeElement).toBe(address);
+    expect(server.saveMailSchedule).not.toHaveBeenCalled();
+  });
+
   it("is saved with its address and day", async () => {
     server.saveMailSchedule.mockImplementation(async (body) => body);
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);

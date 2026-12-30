@@ -173,8 +173,8 @@ const DRAFT = {
 } as unknown as OrderView;
 
 describe("a draft order", () => {
-  const show = () =>
-    mount(<PurchaseOrders apiKey="aah_admin_key_1" ready writer reloadToken={0} setError={() => undefined} setNotice={() => undefined} onOrders={() => undefined} onChanged={() => undefined} onExport={() => undefined} />);
+  const show = (onExport: (id: string, format: string) => void = () => undefined) =>
+    mount(<PurchaseOrders apiKey="aah_admin_key_1" ready writer reloadToken={0} setError={() => undefined} setNotice={() => undefined} onOrders={() => undefined} onChanged={() => undefined} onExport={onExport} />);
   const box = (name: string) => host.querySelector<HTMLInputElement>(`[aria-label="${name}"]`) as HTMLInputElement;
 
   it("has a number, takes a new quantity and drops a line, and is not placed with a quantity that was not saved", async () => {
@@ -194,6 +194,23 @@ describe("a draft order", () => {
     await press("Save quantities");
     expect(box("Quantity of SOCK to order").getAttribute("aria-invalid")).toBe("true");
     expect(actions.editOrderAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves on Enter, and gives no file of a quantity that was not saved", async () => {
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [DRAFT] });
+    actions.editOrderAction.mockResolvedValue({ ok: true, orders: [DRAFT] });
+    const exported = vi.fn();
+    await show(exported);
+    await put(box("Quantity of SOCK to order"), "250");
+    const csv = [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.endsWith(": CSV")) as HTMLButtonElement;
+    await act(async () => csv.click());
+    expect(exported).not.toHaveBeenCalled();
+    expect(text()).toContain("Save the quantities first, or put them back.");
+    await act(async () => {
+      box("Quantity of SOCK to order").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await settle();
+    expect(actions.editOrderAction).toHaveBeenLastCalledWith({ apiKey: "aah_admin_key_1", orderId: DRAFT.id, lines: [{ lineId: 7, quantity: 250, seen: 204 }] });
   });
 
   it("is reached by the server under its own name", async () => {

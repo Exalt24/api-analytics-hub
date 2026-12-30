@@ -205,6 +205,25 @@ describe("what the sign page takes from its address", () => {
     expect(await sign()).not.toContain("Dana Whitfeld");
   });
 
+  it("says a signature pressed after signing out was not recorded, and leads back to the document", async () => {
+    seen.key = "";
+    for (const [intent, code, words] of [["sign", "3", "Your signature was not recorded."], ["decline", "4", "Your answer was not recorded."]]) {
+      const answer = await post({ ...fields, intent: intent as string });
+      expect(answer.headers.get("location")).toBe(`/?error=${code}&next=${encodeURIComponent(`/sign/${ID}`)}`);
+      const html = renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ error: code, next: `/sign/${ID}` }) }));
+      expect(html).toContain(words);
+      expect(html).toContain(`name="next" value="/sign/${ID}"`);
+    }
+    expect(seen.sign).not.toHaveBeenCalled();
+  });
+
+  it("says the service could not be reached, and keeps what was typed, when the key check itself fails", async () => {
+    seen.access.mockRejectedValue(new Error("database down"));
+    const answer = await post(fields);
+    expect(answer.headers.get("location")).toBe(`/sign/${ID}?error=unreachable`);
+    expect(answer.headers.get("set-cookie")).toContain("Dana");
+  });
+
   it("forgets what was typed once the signature is taken", async () => {
     seen.sign.mockResolvedValue({ ok: true, value: { replayed: false } });
     const answer = await post(fields);

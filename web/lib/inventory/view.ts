@@ -42,6 +42,7 @@ export type LineView = {
   inboundSource: "orders" | "shopify" | "none";
   inboundExpectedOn: string | null;
   inboundLate: boolean;
+  inboundWas?: string | null;
 };
 
 export type OrderView = {
@@ -99,6 +100,7 @@ export function toView(plan: PlanData): PlanView {
     inboundSource: l.inboundSource,
     inboundExpectedOn: l.inboundExpectedOn,
     inboundLate: l.inboundLate,
+    inboundWas: l.inboundWas,
   }));
   const orders: OrderView[] = buildPurchaseOrders(plan.lines, plan.asOf).map((o) => ({
     supplier: o.supplier,

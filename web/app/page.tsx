@@ -70,6 +70,14 @@ export default function Page() {
   // the figures with the window, month and connection they were read for: figures of another period are never shown under this one's name
   const [answer, setData] = useState<{ view: string; figures: KpiResponse } | null>(null);
   const [runs, setRuns] = useState<SyncRun[]>([]);
+  // the sync log is a side table: its own failure is said there and takes nothing else off the page
+  const [runsUnread, setRunsUnread] = useState(false);
+  // drawn again twice a minute, so that "13 min ago" goes on counting on a page left open
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   // False until the remembered window is read, so the first call already asks for it.
@@ -121,7 +129,7 @@ export default function Page() {
       const [k, c, r] = await Promise.all([
         api.kpis(days, selected ?? undefined, month ?? undefined),
         api.connections(),
-        api.runs(),
+        api.runs().catch(() => null),
       ]);
       if (mine !== latest.current) return;
       setData({ view: `${days} ${selected ?? ""} ${month ?? ""}`, figures: k });
@@ -129,7 +137,8 @@ export default function Page() {
       const period = month ? monthName(month) : `the last ${days} days`;
       announce(k.points.length > 0 ? `Figures loaded for ${period}.` : `No stored data for ${period}.`);
       setConnections(c.connections);
-      setRuns(r.runs);
+      setRuns(r?.runs ?? []);
+      setRunsUnread(r === null);
       // A remembered connection this key does not have is let go.
       if (selected && !c.connections.some((x) => x.id === selected)) setSelected(null);
     } catch (err) {
@@ -262,7 +271,7 @@ export default function Page() {
                 : null}
             </select>
           </label>
-          {isViewer(account) ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} onAccepted={() => void load()} />}
+          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} onAccepted={() => void load()} />}
         </div>
       </header>
 
@@ -396,7 +405,7 @@ export default function Page() {
           <>
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
-              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
+              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
                 Download CSV
               </button>
             </p>
@@ -454,6 +463,13 @@ export default function Page() {
           </p>
         ) : null}
         {!signedIn ? <p className="empty">Your sync log appears once you add your key.</p> : null}
+        {signedIn && runsUnread && !waiting ? (
+          <p className="table-tools">
+            <button type="button" className="linkish" aria-label="Try again to load the sync log" onClick={() => void load()}>
+              Try again
+            </button>
+          </p>
+        ) : null}
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Sync log, scrollable" hidden={!signedIn}>
           <table>
             <thead>
@@ -471,7 +487,7 @@ export default function Page() {
               {shownRuns.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="muted">
-                    {waiting && signedIn ? "Loading." : error ? "The sync log could not be loaded." : "No syncs recorded yet."}
+                    {waiting && signedIn ? "Loading." : error || runsUnread ? "The sync log could not be loaded." : "No syncs recorded yet."}
                   </td>
                 </tr>
               ) : (

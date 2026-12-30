@@ -83,3 +83,14 @@ describe("the other fields", () => {
     expect(reportsReducer(start(), { type: "includeSummary", value: true }).includeSummary).toBe(true);
   });
 });
+
+describe("a refused export", () => {
+  it("is not said any more once the month or the format it was asked with changes", () => {
+    const refused: ReportsState = { ...start(), exportStatus: "failed", error: "There are no figures for that month." };
+    for (const action of [{ type: "month", month: "2026-09" } as const, { type: "format", format: "pdf" } as const]) {
+      const after = reportsReducer(refused, action);
+      expect([after.exportStatus, after.error]).toEqual(["idle", undefined]);
+    }
+    expect(reportsReducer(refused, { type: "format", format: "docx" })).toBe(refused);
+  });
+});

@@ -54,6 +54,8 @@ export type PlanLine = {
   inboundSource: "orders" | "shopify" | "none";
   inboundExpectedOn: string | null;
   inboundLate: boolean;
+  /** The date the plan was worked out with, when an order's expected date has moved since. */
+  inboundWas?: string | null;
 };
 
 export type PlanAlert = { kind: Shortage; eventRef: string; asOf: string; sku: string | null; product: string; raisedAt: string };
@@ -79,6 +81,12 @@ export class NoPlanError extends Error {
 /** The name a person sees for a variant: the product, and the variant when it is not the only one. */
 export function displayName(line: Pick<PlanLine, "product" | "variant">): string {
   return line.variant === "" || line.variant === "Default Title" ? line.product : `${line.product} - ${line.variant}`;
+}
+
+/** The inbound date of a line: the orders' own when it has moved since the plan was worked out, with the plan's kept in `inboundWas`. */
+function datedNow(now: string | null | undefined, planned: string | null, late: boolean, asOf: string): Pick<PlanLine, "inboundExpectedOn" | "inboundLate" | "inboundWas"> {
+  if (!now || now === planned) return { inboundExpectedOn: planned, inboundLate: late };
+  return { inboundExpectedOn: now, inboundLate: now < asOf, inboundWas: planned };
 }
 
 /**
@@ -122,6 +130,16 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
      where r.id = ${run.id}::uuid
      group by l.variant_id`.execute(trx);
   const came = new Map(arrived.rows.map((a) => [a.variant_id, a]));
+  // when the orders the plan counted as inbound are expected now: a supplier's new date is true before the plan is worked out again
+  const expected = await sql<{ variant_id: string; due: string | null }>`
+    select l.variant_id::text as variant_id, to_char(min(o.expected_on), 'YYYY-MM-DD') as due
+      from inventory_plan_run r
+      join inventory_purchase_order o on o.tenant_id = r.tenant_id and o.status in ('ordered', 'confirmed', 'shipped', 'partly_received')
+      join inventory_purchase_order_line l on l.order_id = o.id and l.variant_id is not null and l.quantity_ordered > l.quantity_received
+     where r.id = ${run.id}::uuid
+       and not exists (select 1 from inventory_po_event e where e.order_id = o.id and e.kind = 'status' and e.to_status = 'ordered' and e.created_at > r.created_at)
+     group by l.variant_id`.execute(trx);
+  const due = new Map(expected.rows.map((e) => [e.variant_id, e.due]));
 
   const lines: PlanLine[] = rows.map((r) => ({
     variantId: r.variant_id,
@@ -160,8 +178,7 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
     label: r.label,
     shortage: r.shortage,
     inboundSource: r.inbound_source,
-    inboundExpectedOn: r.inboundExpectedOn,
-    inboundLate: r.inbound_late,
+    ...datedNow(r.inbound_source === "orders" ? due.get(String(r.variant_id)) : null, r.inboundExpectedOn, r.inbound_late, run.asOf),
   }));
   lines.sort(compareLines);
 

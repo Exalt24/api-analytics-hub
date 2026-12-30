@@ -3,7 +3,7 @@ import pg from "pg";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT, inboundText } from "@/lib/inventory/format";
 import { MANUAL_STATUSES, ORDER_STATUSES, createOrderSchema, moveOrderSchema, receiptSchema, workbookRequestSchema } from "@/lib/inventory/input";
 import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, editOrder, failureOf, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
-import { runOrderExport } from "@/lib/inventory/export";
+import { runOrderExport, runPoExport } from "@/lib/inventory/export";
 import { readCsv } from "./readback";
 import { readPlan } from "@/lib/inventory/data";
 import { createDb, pgDialect, withTenant, type Db } from "@/lib/server/db";
@@ -330,6 +330,15 @@ run("purchase orders against Postgres, as the request role", () => {
     expect(await change([{ lineId: first.id, quantity: 250, seen: first.ordered + 1 }])).toMatchObject({ ok: false, code: "stale" });
     expect(await change([{ lineId: first.id, quantity: 250, seen: first.ordered }])).toMatchObject({ ok: true });
     expect((await lines()).find((l) => l.id === first.id)?.ordered).toBe(250);
+    // the files made from the plan hold the saved draft's quantity and number, not what the plan suggested
+    for (const supplier of ["Borealis Textiles", undefined]) {
+      const file = await runPoExport({ db }, { apiKey: KEY_A, format: "csv", ...(supplier ? { supplier } : {}) });
+      const rows = readCsv(Buffer.from(file.ok ? file.base64 : "", "base64"));
+      const own = rows.filter((r) => r[0] === "Borealis Textiles");
+      expect(own.map((r) => [r[3], r[4]])).toContainEqual([first.description, "250"]);
+      expect(own.map((r) => r.at(-1))).toContain("PO-" + draft.id.slice(0, 8).toUpperCase());
+      expect(rows[0]?.at(-1)).toBe("order_number");
+    }
     expect(await change([{ lineId: extra.id, quantity: 0, seen: 5 }])).toMatchObject({ ok: true });
     expect((await lines()).map((l) => l.id)).toEqual([first.id]);
     // the last line stays: an order with nothing on it is cancelled instead
@@ -339,6 +348,26 @@ run("purchase orders against Postgres, as the request role", () => {
     // a placed order's quantities are what was sent to the supplier
     await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
     expect(await change([{ lineId: first.id, quantity: 9, seen: 250 }])).toMatchObject({ ok: false, code: "conflict", message: "only a draft order can be changed, this one is ordered" });
+  });
+
+  it("gives a shortage row the date its order is expected now, and keeps the plan's beside it", async () => {
+    // the plan has run again since the orders above were placed, so the supplier can be ordered from
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    const draft = (made.ok ? made.orders.find((o) => o.supplier === "Borealis Textiles" && o.status === "draft") : undefined) as OrderView;
+    await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+    await setExpectedDate(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, expectedOn: "2027-01-11" });
+    const variant = (await admin.query("select variant_id::text as id from inventory_purchase_order_line where order_id = $1 and variant_id is not null limit 1", [draft.id])).rows[0].id as string;
+    // the plan run after that order was placed, counting it as inbound with the date it then had
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+    await admin.query("update inventory_plan_line set inbound_source = 'orders', inbound_expected_on = '2026-12-01', inbound_late = true where variant_id = $1::uuid", [variant]);
+    try {
+      const plan = await withTenant(db, TENANT_A, (trx) => readPlan(trx));
+      expect(plan.lines.find((l) => l.variantId === variant)).toMatchObject({ inboundExpectedOn: "2027-01-11", inboundWas: "2026-12-01", inboundLate: false });
+    } finally {
+      await admin.query("update inventory_plan_line set inbound_source = 'none', inbound_expected_on = null, inbound_late = false where variant_id = $1::uuid", [variant]);
+      await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+    }
   });
 
   it("asks the backend to work the plan out again, with the key and no tenant, and says why it could not", async () => {

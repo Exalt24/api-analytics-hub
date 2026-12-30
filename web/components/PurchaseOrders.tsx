@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { editOrderAction, loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
 import { DAY, orderRef, type PoFormat } from "@/lib/inventory/input";
@@ -26,10 +26,12 @@ type Props = {
   onChanged: () => void;
   /** Hand over one order as a file or a paste, to send its supplier. */
   onExport: (orderId: string, format: PoFormat) => void;
+  /** A draft's quantities were typed and not saved, or no longer are: no file may be made for that supplier meanwhile. */
+  onUnsaved?: (supplier: string, unsaved: boolean) => void;
 };
 
 /** The purchase orders of the tenant: what was ordered, where each one stands, when it is expected, and what has arrived. The rules are the database's; this draws the next legal buttons. */
-export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged, onExport }: Props) {
+export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged, onExport, onUnsaved }: Props) {
   // COPY-OK: code, not screen text
   const [orders, setOrders] = useState<OrderView[] | undefined>(undefined);
   // True when the last read of the list failed, so what is shown, if anything, may be behind.
@@ -68,12 +70,22 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
     void load();
   }, [load, reloadToken]);
 
+  // the list leaves the page with the plan, at a change of key: an answer that arrives after that is dropped
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   /** Run a change, show its refusal or its notice, and take the orders it returns. With no answer the orders are read again. */
   const apply: Apply = async (change, done, lost) => {
     setError(undefined);
     setNotice(undefined);
     try {
       const result = await withTimeLimit(change);
+      if (!here.current) return "lost";
       if (!result.ok) {
         setError(result.message, result.code === "failed");
         // a refusal usually means the screen is behind: it is read again, so only the buttons that are still valid are offered
@@ -86,6 +98,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
       onChanged();
       return "ok";
     } catch {
+      if (!here.current) return "lost";
       setError(lost);
       await load();
       onChanged();
@@ -119,7 +132,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
   const live = orders.filter((o) => o.status !== "received" && o.status !== "cancelled");
   const closed = orders.filter((o) => o.status === "received" || o.status === "cancelled");
   const card = (o: OrderView) => (
-    <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} onExport={onExport} />
+    <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} onExport={onExport} onUnsaved={onUnsaved} />
   );
 
   return (
@@ -152,6 +165,7 @@ type CardProps = {
   focused: boolean;
   setFocus: (orderId: string) => void;
   onExport: Props["onExport"];
+  onUnsaved: Props["onUnsaved"];
 };
 
 /** The presses that cannot be taken back. Each asks first. */
@@ -188,7 +202,7 @@ const EXPORTS: [PoFormat, string][] = [
   ["sheets", "Copy for Sheets"],
 ];
 
-function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onExport }: CardProps) {
+function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onExport, onUnsaved }: CardProps) {
   const [expected, setExpected] = useState(order.expectedOn ?? "");
   // COPY-OK: code, not screen text
   const [quantities, setQuantities] = useState<Record<number, string>>({});
@@ -215,10 +229,12 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   // COPY-OK: code, not screen text
   const heading = useRef<HTMLHeadingElement>(null);
   // COPY-OK: code, not screen text
-  const openers = useRef<Partial<Record<Step, HTMLButtonElement | null>>>({});
+  const openers = useRef<Partial<Record<Step | "all", HTMLButtonElement | null>>>({});
+  // what the Receive boxes held before "Receive all open" filled them
+  const before = useRef<Record<number, string> | null>(null);
   // The step whose question was put away unanswered: its own button takes the focus back.
   // COPY-OK: code, not screen text
-  const back = useRef<Step | undefined>(undefined);
+  const back = useRef<Step | "all" | undefined>(undefined);
 
   // placing an order gives it a date and a person can change it on the server, so the field follows the order it belongs to
   useEffect(() => {
@@ -246,6 +262,28 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
 
   /** The boxes of a draft that no longer hold what is stored. */
   const changed = () => order.lines.filter((l) => edits[l.id] !== undefined && edits[l.id].trim() !== String(l.ordered));
+
+  const unsaved = editable && changed().length > 0;
+  const supplier = order.supplier;
+  useEffect(() => {
+    if (!unsaved) return;
+    onUnsaved?.(supplier, true);
+    return () => onUnsaved?.(supplier, false);
+  }, [unsaved, supplier, onUnsaved]);
+
+  /** A file of this order holds what is stored: with other numbers on screen it is refused, as placing it is. */
+  function exportIt(format: PoFormat) {
+    setLocalError(undefined);
+    if (unsaved) return setLocalError({ box: changed()[0].id, text: "Save the quantities first, or put them back." });
+    onExport(order.id, format);
+  }
+
+  /** Enter in a box presses the button the box belongs to. */
+  const onEnter = (press: () => void) => (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    press();
+  };
 
   async function saveQuantities() {
     if (busy) return;
@@ -293,6 +331,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   function receiveAll() {
     if (busy) return;
     setLocalError(undefined);
+    before.current = quantities;
     setQuantities(Object.fromEntries(order.lines.filter((l) => l.open > 0).map((l) => [l.id, String(l.open)])));
     setAsking("receipt");
   }
@@ -300,11 +339,18 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   function putAway() {
     if (busy) return;
     back.current = asking;
+    // backed out of "Receive all open": the boxes go back too, so that one line typed over is not recorded with all the others
+    if (asking === "receipt" && before.current) {
+      setQuantities(before.current);
+      back.current = "all";
+      before.current = null;
+    }
     setAsking(undefined);
   }
 
   async function confirm(step: Step) {
     if (!apiKey || busy) return;
+    before.current = null;
     setBusy(STEPS[step].doing);
     if (step === "receipt") {
       const outcome = await apply(
@@ -336,7 +382,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
     setBusy("Saving date");
     await apply(
       () => setExpectedDateAction({ apiKey: key, orderId: order.id, expectedOn: expected }),
-      `${label}: expected ${expected}.`,
+      `${label}: expected ${expected}. Press Recalculate plan to update the run-out dates and suggested quantities.`,
       "No answer came back. Check the order's expected date before saving again.",
     );
     setBusy("");
@@ -386,6 +432,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
                         value={edits[l.id] ?? String(l.ordered)}
                         disabled={busy !== ""}
                         onChange={(e) => setEdits({ ...edits, [l.id]: e.target.value })}
+                        onKeyDown={onEnter(() => void saveQuantities())}
                         {...marks(l.id)}
                       />
                       {order.lines.length > 1 ? (
@@ -412,6 +459,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
                       value={quantities[l.id] ?? ""}
                       disabled={busy !== ""}
                       onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
+                      onKeyDown={onEnter(() => ask("receipt"))}
                       {...marks(l.id)}
                     />
                   </td>
@@ -470,7 +518,15 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
                 </button>
               )}
               {asking === "receipt" || order.openUnits === 0 ? undefined : (
-                <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={receiveAll}>
+                <button
+                  ref={(el) => {
+                    openers.current.all = el;
+                  }}
+                  type="button"
+                  disabled={!ready}
+                  aria-disabled={busy !== "" || undefined}
+                  onClick={receiveAll}
+                >
                   Receive all open
                 </button>
               )}
@@ -503,7 +559,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       ) : undefined}
       <div className="inv-actions">
         {EXPORTS.map(([format, name]) => (
-          <button key={format} type="button" disabled={!ready} aria-label={`Order from ${label}: ${name}`} onClick={() => onExport(order.id, format)}>
+          <button key={format} type="button" disabled={!ready} aria-label={`Order from ${label}: ${name}`} onClick={() => exportIt(format)}>
             {name}
           </button>
         ))}
@@ -512,7 +568,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
         <div className="inv-actions">
           <label className="inv-check">
             Expected date
-            <input type="date" aria-label={`Expected date for ${label}`} value={expected} onChange={(e) => setExpected(e.target.value)} {...marks("date")} />
+            <input type="date" aria-label={`Expected date for ${label}`} value={expected} onChange={(e) => setExpected(e.target.value)} onKeyDown={onEnter(() => void saveDate())} {...marks("date")} />
           </label>
           <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={() => void saveDate()}>
             {busy === "Saving date" ? "Saving date" : "Save date"}

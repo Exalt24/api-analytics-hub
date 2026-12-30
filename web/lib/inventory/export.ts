@@ -7,10 +7,10 @@
  */
 import ExcelJS from "exceljs";
 import { AuthError, resolvePrincipal } from "@/lib/server/auth";
-import { withTenant, type Db } from "@/lib/server/db";
+import { withTenant, type Db, type TenantTx } from "@/lib/server/db";
 import { NoPlanError, readPlan } from "@/lib/inventory/data";
 import { PO_EXTENSION, PO_MIME, orderRef, orderExportSchema, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
-import { PO_HEADER, buildPurchaseOrders, poRows } from "@/lib/inventory/po";
+import { PO_HEADER, buildPurchaseOrders, poRows, type PurchaseOrder } from "@/lib/inventory/po";
 import { toView, type PlanView } from "@/lib/inventory/view";
 import { csvCell } from "@/lib/report/csv";
 import { plainAmount } from "@/lib/report/format";
@@ -168,6 +168,45 @@ async function fileOf(rows: readonly string[][], format: PoFormat, filename: str
   return { ok: true, filename, mimeType: PO_MIME[format], base64: bytes.toString("base64") };
 }
 
+type StoredOrder = { supplier_name: string; currency: string | null; expectedOn: string | null };
+type StoredLine = { sku: string | null; description: string; quantity_ordered: number; unit_cost_minor: string | number | bigint | null; currency: string | null };
+
+/** A stored order's lines as the same columns a draft has, with its number last. Days of cover and class belong to a plan, not to an order that is already made. */
+function storedRows(order: StoredOrder, lines: readonly StoredLine[], orderId: string, expectedOn: string): string[][] {
+  return lines.map((l) => {
+    const currency = (l.currency ?? order.currency)?.trim() ?? "";
+    const unit = l.unit_cost_minor === null ? null : BigInt(l.unit_cost_minor);
+    const money = (minor: bigint | null) => (minor === null ? "" : plainAmount(minor, "minor_currency", currency || null));
+    return [order.supplier_name, expectedOn, l.sku ?? "", l.description, String(l.quantity_ordered), money(unit), money(unit === null ? null : unit * BigInt(l.quantity_ordered)), currency, "", "", orderRef(orderId)];
+  });
+}
+
+/**
+ * The plan's drafts as rows, with each supplier that has a saved draft order written from that order instead: the quantities a person changed
+ * and saved are what goes to the supplier, and the plan's suggestion is no longer true of them.
+ */
+async function draftRows(trx: TenantTx, orders: readonly PurchaseOrder[]): Promise<string[][]> {
+  const saved = await trx
+    .selectFrom("inventory_purchase_order as o")
+    .select(["o.id", "o.supplier_name", "o.currency"])
+    .select(sql<string | null>`to_char(o.expected_on, 'YYYY-MM-DD')`.as("expectedOn"))
+    .where("o.status", "=", "draft")
+    .execute();
+  const bySupplier = new Map(saved.map((o) => [o.supplier_name, o]));
+  if (!orders.some((o) => bySupplier.has(o.supplier))) return poRows(orders);
+  const rows: string[][] = [[...PO_HEADER, "order_number"]];
+  for (const order of orders) {
+    const own = bySupplier.get(order.supplier);
+    if (!own) {
+      rows.push(...poRows([order]).slice(1).map((r) => [...r, ""]));
+      continue;
+    }
+    const lines = await trx.selectFrom("inventory_purchase_order_line as l").selectAll("l").where("l.order_id", "=", own.id).orderBy("l.sku").orderBy("l.id").execute();
+    rows.push(...storedRows(own, lines, own.id, own.expectedOn ?? order.expectedOn));
+  }
+  return rows;
+}
+
 /** One stored purchase order, in any state, as the file to send its supplier: the same columns as a draft, with the quantities as ordered. */
 export async function runOrderExport(deps: InventoryDeps, raw: unknown): Promise<ExportActionResult> {
   const parsed = orderExportSchema.safeParse(raw);
@@ -188,16 +227,7 @@ export async function runOrderExport(deps: InventoryDeps, raw: unknown): Promise
     });
     if (!found) return { ok: false, code: "no_data", message: "That order was not found." };
     const { order, lines } = found;
-    const rows: string[][] = [
-      [...PO_HEADER, "order_number"],
-      ...lines.map((l) => {
-        const currency = (l.currency ?? order.currency)?.trim() ?? "";
-        const unit = l.unit_cost_minor === null ? null : BigInt(l.unit_cost_minor);
-        const money = (minor: bigint | null) => (minor === null ? "" : plainAmount(minor, "minor_currency", currency || null));
-        // days of cover and class belong to a plan, not to an order that is already made
-        return [order.supplier_name, order.expectedOn ?? "", l.sku ?? "", l.description, String(l.quantity_ordered), money(unit), money(unit === null ? null : unit * BigInt(l.quantity_ordered)), currency, "", "", orderRef(req.orderId)];
-      }),
-    ];
+    const rows = [[...PO_HEADER, "order_number"], ...storedRows(order, lines, req.orderId, order.expectedOn ?? "")];
     const date = order.orderedOn ?? new Date().toISOString().slice(0, 10);
     return await fileOf(rows, req.format, poFilename(date, req.format, order.supplier_name).replace(/^purchase-orders-/, "purchase-order-"));
   } catch (err) {
@@ -213,12 +243,15 @@ export async function runPoExport(deps: InventoryDeps, raw: unknown): Promise<Ex
   const req = parsed.data;
   try {
     const principal = await resolvePrincipal(deps.db, req.apiKey);
-    const plan = await withTenant(deps.db, principal.tenantId, (trx) => readPlan(trx));
-    const orders = buildPurchaseOrders(plan.lines, plan.asOf, req.supplier);
+    const { plan, orders, rows } = await withTenant(deps.db, principal.tenantId, async (trx) => {
+      const plan = await readPlan(trx);
+      const orders = buildPurchaseOrders(plan.lines, plan.asOf, req.supplier);
+      return { plan, orders, rows: await draftRows(trx, orders) };
+    });
     if (orders.length === 0) {
       return { ok: false, code: "no_data", message: req.supplier ? `Nothing to order from ${req.supplier}.` : "Nothing needs ordering from a supplier on this plan." };
     }
-    return await fileOf(poRows(orders), req.format, poFilename(plan.asOf, req.format, req.supplier));
+    return await fileOf(rows, req.format, poFilename(plan.asOf, req.format, req.supplier));
   } catch (err) {
     if (err instanceof AuthError) return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
     if (err instanceof NoPlanError) return { ok: false, code: "no_data", message: "No inventory plan is stored yet. Run a sync, then the plan." };

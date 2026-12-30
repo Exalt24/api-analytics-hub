@@ -145,7 +145,8 @@ describe("what the planner reads", () => {
     await mount();
     await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
     expect(server.removePromoAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", promoId: "p1" });
-    expect(document.activeElement?.id).toBe("promo");
+    // on Undo: the notice is at the top of the page, dozens of Shift+Tab presses from here
+    expect(document.activeElement?.textContent).toBe("Undo");
   });
 });
 
@@ -431,5 +432,67 @@ describe("what was added after a week of real use", () => {
     expect(host.textContent).toContain("204 received since the plan");
     expect(host.textContent).toContain("none, 204 received since the plan");
     expect(host.textContent).not.toContain("+204 ordered since the plan");
+  });
+});
+
+describe("a saved draft, typed quantities and what backing out leaves", () => {
+  const draft = () =>
+    order({
+      id: "3f9a2c1b-0000-4000-8000-000000000001", supplier: "Acme Goods", status: "draft", nextStatuses: ["ordered", "cancelled"], canReceive: false, expectedOn: null,
+      lines: [{ id: 5, sku: "TEE-1", description: "Studio Tee", ordered: 250, received: 0, open: 250, overReceived: false, unitCost: null }],
+    });
+  const box = 'input[aria-label="Quantity of TEE-1 to order"]';
+
+  it("shows the saved quantities on the supplier's card, not the plan's suggestion", async () => {
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [draft()] });
+    await mount();
+    const card = host.querySelector('[data-testid="po-Acme Goods"]')?.textContent ?? "";
+    expect(card).toContain("250 x Studio Tee (TEE-1)");
+    expect(card).toContain("Saved as order PO-3F9A2C1B.");
+    expect(card).not.toContain("60 x");
+  });
+
+  it("makes no file from the plan's side while a quantity is typed and not saved", async () => {
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [draft()] });
+    server.exportPurchaseOrdersAction.mockResolvedValue({ ok: false, code: "failed", message: "The export failed. Try again." });
+    await mount();
+    await fill(box, "300");
+    for (const name of ["CSV for Acme Goods", "All suppliers, CSV"]) {
+      await press(name);
+      expect(alerts().join(" "), name).toContain("Save the new quantities under Purchase orders first");
+    }
+    expect(server.exportPurchaseOrdersAction).not.toHaveBeenCalled();
+    await fill(box, "250");
+    await press("CSV for Acme Goods");
+    expect(server.exportPurchaseOrdersAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the Receive boxes back, and the focus on the button, when Receive all open is put off", async () => {
+    await mount();
+    await press("Receive all open");
+    expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("100");
+    await press("Not yet");
+    expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("");
+    expect(document.activeElement?.textContent).toBe("Receive all open");
+  });
+
+  it("puts the focus on Undo after a promotion is saved", async () => {
+    server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    await mount();
+    await fill('input[name="startsOn"]', "2026-12-10");
+    await fill('input[name="endsOn"]', "2026-12-12");
+    await fill('input[name="factor"]', "2");
+    await press("Save promotion");
+    expect(document.activeElement?.textContent).toBe("Undo");
+  });
+
+  it("says when an inbound date has moved since the plan, and that a saved date needs a recalculation", async () => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...PLAN, lines: [line({ incoming: 408, inboundSource: "orders", inboundExpectedOn: "2027-01-11", inboundWas: "2026-12-05" })] } });
+    server.setExpectedDateAction.mockResolvedValue({ ok: true, orders: [order({ expectedOn: "2027-01-11" })] });
+    await mount();
+    expect(host.textContent).toContain("+408 inbound, due 2027-01-11The plan had 2026-12-05. Recalculate it for new run-out dates.");
+    await fill('input[type="date"][aria-label^="Expected date for"]', "2027-01-11");
+    await press("Save date");
+    expect(host.querySelector(".answers [role=status]")?.textContent).toContain("Press Recalculate plan to update the run-out dates and suggested quantities.");
   });
 });

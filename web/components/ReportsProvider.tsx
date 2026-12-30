@@ -82,6 +82,15 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  // another key, or a sign out: the export under way was the old account's, so no file of it is saved
+  const keyNow = useRef(state.tenantKey);
+  useEffect(() => {
+    if (keyNow.current === state.tenantKey) return;
+    keyNow.current = state.tenantKey;
+    run.current++;
+    stopper.current?.abort();
+  }, [state.tenantKey]);
+
   const setFormat = useCallback((format: string) => {
     dispatch({ type: "format", format });
     return isFormat(format);

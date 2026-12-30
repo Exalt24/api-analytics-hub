@@ -81,7 +81,12 @@ afterEach(() => {
 
 function KeySwitch() {
   const r = useReports();
-  return <button data-testid="other-key" onClick={() => r.setTenantKey("aah_other_key_2")} />;
+  return (
+    <>
+      <button data-testid="other-key" onClick={() => r.setTenantKey("aah_other_key_2")} />
+      <button data-testid="sign-out" onClick={() => r.setTenantKey(null)} />
+    </>
+  );
 }
 
 async function mount(): Promise<void> {
@@ -259,5 +264,32 @@ describe("the export button on the keyboard", () => {
   it("says what attaching a source document does", async () => {
     await mount();
     expect(host.textContent).toContain("The export names this file; what is inside it is not read or copied in.");
+  });
+});
+
+describe("a sign out while something is on its way", () => {
+  const signOut = () => act(async () => host.querySelector<HTMLButtonElement>('[data-testid="sign-out"]')?.click());
+  const signIn = () => act(async () => host.querySelector<HTMLButtonElement>('[data-testid="other-key"]')?.click());
+
+  it("saves no report that arrives afterwards", async () => {
+    let release: (result: ExportActionResult) => void = () => undefined;
+    call.mockImplementation(() => new Promise<ExportActionResult>((resolve) => (release = resolve)));
+    await mount();
+    await press("Export report");
+    await signOut();
+    await act(async () => release(OK));
+    expect(save).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("report-2026-10.csv");
+    expect(button("Export report")).toBeDefined();
+  });
+
+  it("attaches no file that arrives afterwards, not even under the next key", async () => {
+    await mount();
+    await fire("drop", [csv()]);
+    await signOut();
+    await act(async () => FakeXhr.made[0]?.finish(200));
+    await signIn();
+    expect(host.textContent).not.toContain("Attached bank.csv.");
+    expect(host.textContent).not.toContain("Uploading.");
   });
 });

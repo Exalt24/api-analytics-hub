@@ -44,6 +44,18 @@ export function ReportForm() {
   // The button stays off until the page is interactive, so an early click cannot submit the form as a plain page load.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
+  // another key, or a sign out: a file still on its way belongs to the old account
+  const uploadedAs = useRef(state.tenantKey);
+  useEffect(() => {
+    if (uploadedAs.current === state.tenantKey) return;
+    uploadedAs.current = state.tenantKey;
+    upload.current?.abort();
+    upload.current = undefined;
+    setUploading(false);
+    setSent("");
+    setUnsent(undefined);
+    setUploadProblem("");
+  }, [state.tenantKey]);
   const attachment = state.attachment;
   const attached = attachment?.filename;
   useEffect(() => {

@@ -128,6 +128,8 @@ describe("two connections reporting the same day", () => {
     // the day's order value is its gross sales over its orders, not one store's figure
     expect(day.values.avg_order_value.value_numeric).toBe(2500);
     expect(daysCsv(byDay(twoStores))).toContain("2026-01-01,4,100.00,,,25.00,,USD");
+    // the day that is not over is marked, as the screen and the monthly report mark it
+    expect(daysCsv(byDay(twoStores), "2026-01-01")).toContain("2026-01-01,4,100.00,,,25.00,,USD,today not complete");
   });
 
   it("gives no figure for money in two currencies", () => {

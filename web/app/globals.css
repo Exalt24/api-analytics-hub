@@ -177,6 +177,8 @@ a { color: var(--accent); }
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--card);
   padding: 10px 14px; margin: 0 0 12px; font-size: 14px;
 }
+/* a name with no spaces wraps here as it does in a list: a flex item is otherwise as wide as its longest word */
+.ok-note > * { min-width: 0; overflow-wrap: anywhere; }
 .table-tools { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin: 0 0 8px; font-size: 13px; }
 .sort { background: none; border: 0; padding: 0; min-height: 24px; font: inherit; color: inherit; cursor: pointer; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }

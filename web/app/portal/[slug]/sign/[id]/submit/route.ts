@@ -22,12 +22,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
 
   const key = (await cookies()).get(PORTAL_COOKIE)?.value ?? "";
   let allowed = false;
+  // the check itself failed, which says nothing about the key
+  let unchecked = false;
   try {
-    allowed = key !== "" && (await authorizePortal(await getDb(), slug, key)).ok;
+    if (key !== "") {
+      const access = await authorizePortal(await getDb(), slug, key);
+      allowed = access.ok;
+      unchecked = !access.ok && access.status === 503;
+    }
   } catch {
-    allowed = false;
+    unchecked = true;
   }
-  if (!allowed) return seeOther("/");
 
   const back = (params: Record<string, string>, draft: { name: string; agreed: boolean } | null = null) => {
     const response = seeOther(`/sign/${id}?${new URLSearchParams(params)}`);
@@ -36,9 +41,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   };
   const caller = { userAgent: request.headers.get("user-agent"), forwardedFor: request.headers.get("x-forwarded-for") };
   const form = await request.formData();
+  // signed out, or the key no longer opens this portal: nothing was recorded, and that is said where the person signs in again, which leads back here
+  if (!allowed && !unchecked) return seeOther(`/?error=${form.get("intent") === "decline" ? "4" : "3"}&next=${encodeURIComponent(`/sign/${id}`)}`);
 
   const draft = { name: String(form.get("typed_name") ?? ""), agreed: form.get("consent") === "on" };
   const refused = (status: number, message: string) => back({ error: signErrorCode(status, message) }, draft);
+  if (unchecked) return refused(503, "");
   if (form.get("intent") === "decline") {
     const result = await declineRequest(key, id, caller);
     return result.ok ? back({ done: "declined" }) : refused(result.status, result.message);

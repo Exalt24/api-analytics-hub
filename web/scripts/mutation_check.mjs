@@ -154,7 +154,7 @@ const MUTANTS = [
   { name: "search.limit_unchecked", tests: [T.search], edits: [e("lib/server/search.ts", "if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw", "if (false) throw")] },
 
   // ---- the Reports context (lib/report/reports-state.ts, components/ReportsProvider.tsx, ReportForm.tsx, ReportsPanel.tsx)
-  { name: "context.format_not_validated", tests: [T.state, T.prov], edits: [e("lib/report/reports-state.ts", "return isFormat(action.format) ? { ...state, format: action.format } : state;", "return { ...state, format: action.format as Format };")] },
+  { name: "context.format_not_validated", tests: [T.state, T.prov], edits: [e("lib/report/reports-state.ts", "return isFormat(action.format) ? { ...withoutRefusal(state), format: action.format } : state;", "return { ...state, format: action.format as Format };")] },
   { name: "context.old_result_kept_on_new_export", tests: [T.state], edits: [e("lib/report/reports-state.ts", 'const { error: _e, lastExport: _l, stopped: _s, ...rest } = state;\n      return { ...rest, exportStatus: "exporting" };', 'const { error: _e, stopped: _s, ...rest } = state;\n      return { ...rest, exportStatus: "exporting" };')] },
   { name: "context.failure_keeps_old_result", tests: [T.state], edits: [e("lib/report/reports-state.ts", 'const { lastExport: _l, ...rest } = state;\n      return { ...rest, exportStatus: "failed", error: action.message };', 'const { ...rest } = state;\n      return { ...rest, exportStatus: "failed", error: action.message };')] },
   { name: "context.hook_works_outside_provider", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "if (ctx === null) throw new Error(", "if (false) throw new Error(")] },

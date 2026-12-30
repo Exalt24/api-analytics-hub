@@ -12,7 +12,9 @@ const PHONE = { width: 390, height: 700 };
 
 const days = Array.from({ length: 7 }, (_, i) => `2026-11-0${i + 1}`);
 const request = { document_name: "kb agreement.txt", signer_name: "Ana Reyes", signer_email: "ana@example.com", created_at: "2026-12-30T01:00:00Z", expires_at: "2027-01-02T01:00:00Z" };
+const LONG_NAME = "kb_accounts_department_of_the_finance_team_at_demo_agency_client";
 const ANSWERS: Record<string, unknown> = {
+  "access/keys": { key: "aah_kb_shown_once_key", label: LONG_NAME, role: "viewer" },
   me: { role: "admin", account: "Alpha Outfitters", slug: "alpha" },
   connections: { connections: [] },
   runs: { runs: [] },
@@ -94,6 +96,17 @@ test.describe("within reach", () => {
     await expect(page.getByText("$6,913,578.00")).toBeVisible();
     // the widest faces a phone is likely to draw figures in
     await page.addStyleTag({ content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("a new key with a long name is on a phone's screen, with the focus on its Copy button", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await open(page, "/access");
+    await page.getByLabel("Who the key is for").fill(LONG_NAME);
+    await page.getByLabel("Who the key is for").press("Enter");
+    const copy = page.getByRole("button", { name: /copy the new key/i });
+    await expect(copy).toBeFocused();
+    await expect(copy).toBeInViewport();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   });
 

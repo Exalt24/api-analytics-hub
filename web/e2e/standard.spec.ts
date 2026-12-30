@@ -166,7 +166,7 @@ test.describe("The dashboard, to the standard", () => {
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
     expect(download.suggestedFilename()).toBe("analytics-by-day-7-days.csv");
     const lines = readFileSync(await download.path(), "utf8").trimEnd().split("\r\n");
-    expect(lines[0]).toBe("day,orders,gross_sales,refunds,net_sales,avg_order_value,customers,currency");
+    expect(lines[0]).toBe("day,orders,gross_sales,refunds,net_sales,avg_order_value,customers,currency,note");
     expect(lines[1]).toContain("2026-11-02,9,40.00,");
   });
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
 import { api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
 import { monthName } from "@/lib/report/format";
@@ -13,14 +14,19 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   // held with the key it was read for, so that one account's address is never shown to another
   const [read, setRead] = useState(null as { key: string; state: MailScheduleState } | null);
   const [error, setError] = useState("");
+  // true while the sentence shown is about the address typed, so the box carries it
+  const [badAddress, setBadAddress] = useState(false);
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
+  const keyNow = useRef(apiKey);
+  keyNow.current = apiKey;
   // the key whose read failed, and how often it was asked again
   const [unread, setUnread] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setError("");
+    setBadAddress(false);
     setSaved("");
     setUnread("");
     if (!apiKey) return;
@@ -60,18 +66,24 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     if (busy || !apiKey) return;
     const data = new FormData(event.currentTarget);
     const email = String(data.get("email") ?? "").trim();
-    if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)) return setError("Type one email address.");
+    if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)) {
+      setBadAddress(true);
+      (event.currentTarget.elements.namedItem("email") as HTMLInputElement).focus();
+      return setError("Type one email address.");
+    }
+    setBadAddress(false);
     setBusy(true);
     setError("");
     setSaved("");
     try {
       const next = await api.saveMailSchedule({ email, day_of_month: Number(data.get("day")), enabled: data.get("enabled") === "on" });
+      if (keyNow.current !== apiKey) return;
       setRead({ key: apiKey, state: { ...(read as { state: MailScheduleState }).state, schedule: next } });
       const said = next.enabled ? `Saved. Each month's report goes to ${next.email}.` : "Saved. The monthly email is off.";
       setSaved(said);
       announce(said);
     } catch (err) {
-      setError(errorText(err, UNREACHED));
+      if (keyNow.current === apiKey) setError(errorText(err, UNREACHED));
     } finally {
       setBusy(false);
     }
@@ -86,7 +98,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         <form className="signing-form" onSubmit={(e) => void save(e)} noValidate>
           <label className="field">
             Send to
-            <input type="email" name="email" autoComplete="off" maxLength={254} defaultValue={schedule?.email ?? ""} />
+            <input type="email" name="email" autoComplete="off" maxLength={254} defaultValue={schedule?.email ?? ""} {...(badAddress ? { "aria-invalid": true, "aria-describedby": "email-refused" } : {})} />
           </label>
           <label className="field">
             Day of the month
@@ -108,9 +120,10 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       ) : (
         <p className="muted">{schedule?.enabled ? `Sent to ${schedule.email}.` : "Switched off."}</p>
       )}
+      {busy ? <Waiting what="Saving" /> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {error ? (
-        <p className="bad small" role="alert">
+        <p className="bad small" role="alert" id="email-refused">
           {error}
         </p>
       ) : null}

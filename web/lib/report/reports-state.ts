@@ -70,21 +70,28 @@ export function initialReportsState(now: Date = new Date()): ReportsState {
   return { tenantKey: null, month: lastMonth(now), format: "csv", includeSummary: false, exportStatus: "idle" };
 }
 
+/** A refused export is about the month and format it was asked with: once either changes, its sentence would be said of another. */
+function withoutRefusal(state: ReportsState): ReportsState {
+  if (state.exportStatus !== "failed") return state;
+  const { error: _old, ...rest } = state;
+  return { ...rest, exportStatus: "idle" };
+}
+
 export function reportsReducer(state: ReportsState, action: ReportsAction): ReportsState {
   switch (action.type) {
     case "tenantKey": {
       // A document belongs to the account of the key that uploaded it, so another key, or a sign out, lets it go.
       if (state.tenantKey === null || action.key === state.tenantKey) return { ...state, tenantKey: action.key };
-      const { attachment: _old, ...rest } = state;
-      return { ...rest, tenantKey: action.key };
+      const { attachment: _old, lastExport: _l, error: _e, stopped: _s, ...rest } = state;
+      return { ...rest, tenantKey: action.key, exportStatus: "idle" };
     }
     case "restore":
       return { ...state, ...action.saved };
     case "month":
-      return { ...state, month: action.month };
+      return { ...withoutRefusal(state), month: action.month };
     case "format":
       // A format outside csv, xlsx and pdf is refused: the state stays as it was, same object.
-      return isFormat(action.format) ? { ...state, format: action.format } : state;
+      return isFormat(action.format) ? { ...withoutRefusal(state), format: action.format } : state;
     case "includeSummary":
       return { ...state, includeSummary: action.value };
     case "attachment": {

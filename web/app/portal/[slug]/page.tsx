@@ -15,7 +15,12 @@ export const dynamic = "force-dynamic";
 const WRONG_KEY = "That key does not open this portal. Paste the whole key your agency sent.";
 // COPY-OK: two short sentences, so that nobody throws away a good key
 const NOT_CHECKED = "The key could not be checked just now. Try again in a moment.";
-const SIGN_IN_ERRORS: Record<string, string> = { "1": WRONG_KEY, "2": NOT_CHECKED };
+const SIGN_IN_ERRORS: Record<string, string> = {
+  "1": WRONG_KEY,
+  "2": NOT_CHECKED,
+  "3": "Your signature was not recorded. Sign in again to go back to the document.",
+  "4": "Your answer was not recorded. Sign in again to go back to the document.",
+};
 
 const titleOf = (column: Column, columns: readonly Column[]): string =>
   columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;

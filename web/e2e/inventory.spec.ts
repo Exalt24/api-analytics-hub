@@ -119,7 +119,7 @@ test.describe("Inventory page on the built dashboard", () => {
     await entered.click();
     await expect(page.getByRole("status")).toContainText("Promotion removed.");
     await expect(entered).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Promotion", level: 2 })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
   });
 
   test("a key with nothing to order says so, and another tenant's page shows only its own plan", async ({ page }) => {
