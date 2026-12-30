@@ -42,6 +42,7 @@ from app.api.reports import router as reports_router
 from app.api.platforms import router as platforms_router
 from app.api.shopify_webhook import router as shopify_webhook_router
 from app.api.sms import router as sms_router
+from app.api.search import router as search_router
 from app.connectors.base import Connector
 from app.smsgate import service as sms_service
 from app.connectors.registry import registry
@@ -188,6 +189,7 @@ app.include_router(stripe_webhook_router)
 app.include_router(shopify_webhook_router)
 app.include_router(platforms_router)
 app.include_router(sms_router)
+app.include_router(search_router)
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.

@@ -12,7 +12,7 @@ import { GET as certificate } from "@/app/portal/[slug]/sign/[id]/certificate/ro
 import { GET as document } from "@/app/portal/[slug]/sign/[id]/document/route";
 import { POST as session } from "@/app/portal/[slug]/session/route";
 
-const seen = vi.hoisted(() => ({ key: "", draft: "", signing: vi.fn(), open: vi.fn(), access: vi.fn(), sign: vi.fn(), summary: vi.fn(), month: vi.fn(), document: vi.fn(), certificate: vi.fn() }));
+const seen = vi.hoisted(() => ({ key: "", draft: "", signing: vi.fn(), open: vi.fn(), access: vi.fn(), sign: vi.fn(), summary: vi.fn(), month: vi.fn(), document: vi.fn(), certificate: vi.fn(), search: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => {
@@ -28,6 +28,7 @@ vi.mock("@/lib/portal", async (original) => ({
   authorizePortal: seen.access,
   readPortalSummary: seen.summary,
   readPortalMonth: seen.month,
+  readPortalSearch: seen.search,
 }));
 vi.mock("@/lib/esign", async (original) => ({
   ...(await original<object>()),
@@ -63,6 +64,22 @@ beforeEach(() => {
   seen.month.mockReset().mockImplementation(async (_db, _tenant, month) => ({ ...REPORT, month }));
   seen.document.mockReset();
   seen.certificate.mockReset();
+  seen.search.mockReset().mockResolvedValue({ top: [], like: [] });
+});
+
+describe("what people searched to find the client", () => {
+  it("is left out until a property has been synced", async () => {
+    expect(await home()).not.toContain("What people searched to find you");
+  });
+
+  it("lists the most clicked, and the ones like what was typed", async () => {
+    seen.search.mockResolvedValue({ top: [{ query: "roof repair near me", clicks: 9, impressions: 100 }], like: ["roof repair cost"] });
+    const html = await home();
+    expect(html).toContain("What people searched to find you");
+    expect(html).toContain("roof repair near me");
+    expect(html).toContain("9 clicks from 100 showings");
+    expect(html).toContain("roof repair cost");
+  });
 });
 
 describe("the portal home page", () => {

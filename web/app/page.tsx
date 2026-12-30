@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { hasCore, otherPoints, OtherFigures } from "@/components/OtherFigures";
+import { SearchPanel } from "@/components/SearchPanel";
 import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
@@ -401,6 +402,8 @@ export default function Page() {
       ) : null}
 
       {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
+
+      {apiKey ? <SearchPanel key={keyNumber} /> : null}
 
       <section hidden={onlyOthers}>
         <h2>By day</h2>

@@ -27,12 +27,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from app import similar_queries
 from app.connectors.base import ConnectorError, ProtectedDataDenied
 
 #: How long a claim is good for before the reaper may take it. Long enough that a
@@ -210,7 +212,18 @@ class SyncRunner:
             written = await conn.fetchval(
                 "select upsert_search_rows($1::jsonb)", json.dumps(payload)
             )
+        await self._write_query_vectors(tenant_id, [r.key for r in rows if r.dimension == "query"])
         return int(written or 0)
+
+    async def _write_query_vectors(self, tenant_id, queries: list[str]) -> None:
+        """The vectors behind "queries like this one". A lookup writes any that are missing, so a fault here does not fail a sync."""
+        if not queries:
+            return
+        try:
+            async with self._db.unscoped() as conn:
+                await similar_queries.store(conn, str(tenant_id), queries)
+        except Exception as exc:  # noqa: BLE001  the figures are saved; the vectors are written again by the first lookup
+            logging.getLogger("hub").warning("query vectors were not written", extra={"event": "query_vectors_failed", "error": type(exc).__name__})
 
     async def _record_cursor(self, run_id, token, cursor, calls, waits, rows) -> None:
         async with self._db.unscoped() as conn:

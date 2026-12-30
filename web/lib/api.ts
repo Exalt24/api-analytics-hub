@@ -24,6 +24,10 @@ export type KpiPoint = {
   currency: string | null;
 };
 
+export type SearchRow = { query: string; clicks: number; impressions: number; position: number | null; similarity?: number };
+/** The search queries the synced properties were found by (app/api/search.py). */
+export type SearchQueries = { days: number; top: SearchRow[]; like: SearchRow[] | null };
+
 /** Texting as the server holds it (app/api/sms.py). */
 export type Texting = {
   can_send: boolean;
@@ -216,6 +220,7 @@ export const api = {
   access: () => request<Access>("/api/access"),
   createKey: (label: string, role: string) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role }) }),
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
+  searchQueries: (like?: string) => request<SearchQueries>(like ? `/api/search?like=${encodeURIComponent(like)}` : "/api/search"),
   texting: () => request<Texting>("/api/sms"),
   countSegments: (text: string) => request<{ segments: number; encoding: string }>("/api/sms/segments", { method: "POST", body: JSON.stringify({ text }) }),
   sendText: (body: { from_number: string; to_number: string; text: string; key: string }) =>

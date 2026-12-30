@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { KpiCard } from "@/components/KpiCard";
 import { TrendChart } from "@/components/TrendChart";
-import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSummary } from "@/lib/portal";
+import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSearch, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
 import { SIGN_STATUS_TEXT, listSigningRequests, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
 import { monthDays } from "@/lib/kpis";
@@ -50,10 +50,10 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string; month?: string; next?: string }>;
+  searchParams: Promise<{ error?: string; month?: string; next?: string; q?: string }>;
 }) {
   const { slug } = await params;
-  const { error, month: asked, next: wanted } = await searchParams;
+  const { error, month: asked, next: wanted, q } = await searchParams;
   const next = signInNext(wanted);
 
   let db;
@@ -111,6 +111,7 @@ export default async function Page({
 
   const summary = await readPortalSummary(db, access.tenant.id);
   const signing = await listSigningRequests(key);
+  const search = await readPortalSearch(db, access.tenant.id, typeof q === "string" ? q : "");
   const month = summary.months.find((m) => m === asked) ?? summary.months[0];
   const today = new Date().toISOString().slice(0, 10);
   const report = month ? await readPortalMonth(db, access.tenant.id, month, today) : undefined;
@@ -140,6 +141,34 @@ export default async function Page({
         <p className="ok-note">
           <a href="#waiting">{waiting.length === 1 ? "1 document is waiting for your signature" : `${waiting.length} documents are waiting for your signature`}</a>
         </p>
+      ) : null}
+      {search.top.length > 0 ? (
+        <section aria-labelledby="searches">
+          <h2 id="searches">What people searched to find you</h2>
+          <ul>
+            {search.top.map((row) => (
+              <li key={row.query}>
+                {row.query} <span className="muted small">{row.clicks} clicks from {row.impressions} showings in 28 days</span>
+              </li>
+            ))}
+          </ul>
+          <form className="controls" method="get" action="/">
+            <label className="field">
+              Searches like
+              <input type="search" name="q" defaultValue={typeof q === "string" ? q : ""} maxLength={300} />
+            </label>
+            <button type="submit" className="primary">
+              Find
+            </button>
+          </form>
+          {search.like.length > 0 ? (
+            <ul aria-label="Searches like yours">
+              {search.like.map((query) => (
+                <li key={query}>{query}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
       ) : null}
       <h2>Your figures</h2>
       {!report || !figures ? (

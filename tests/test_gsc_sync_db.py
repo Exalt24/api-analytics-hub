@@ -51,7 +51,8 @@ TOKEN = "tok-gsc-db-SECRET"
 SITE = "sc-domain:example.com"
 OTHER_SITE = "sc-domain:other.org"
 TODAY = date(2026, 11, 2)
-MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "006_ga4_metrics.sql", "008_search_metrics.sql")
+MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "006_ga4_metrics.sql", "008_search_metrics.sql", "010_query_embeddings.sql",
+              "051_search_lookup.sql")
 
 DAYS = {date(2026, 10, 1): (10, 100, 7.5), date(2026, 10, 2): (20, 200, 6.25), date(2026, 10, 31): (4, 90, 8.0)}
 QUERIES = {date(2026, 10, 1): [("shoes", 6, 60, 5.0), ("boots", 4, 40, 10.0)],
@@ -311,3 +312,10 @@ def test_the_dimension_writer_returns_what_the_database_wrote_and_zero_for_nothi
     finally:
         sql("delete from search_top_row where connection_id = %s and observed_on = '2026-09-20'", (world["a_gsc"],))
     assert counts(world["a_gsc"]) == (9, 6)
+
+
+def test_each_synced_query_gets_its_vector_so_it_can_be_found_by_likeness(world, server):
+    run(sync(world, "a_gsc", "a", server, date(2026, 10, 1), date(2026, 10, 2)))
+    stored = sql("select query_text from query_embedding where tenant_id = %s order by 1", (world["a"],))
+    queries = {r[0] for r in stored}
+    assert {"boots", "shoes"} <= queries and "secret query" not in queries
