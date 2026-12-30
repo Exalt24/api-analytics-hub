@@ -61,8 +61,14 @@ try {
   if (!loaded) throw new Error("this is not the dashboard (a login wall?), so nothing else was checked");
   await until(page, 10, () => page.getByRole("button", { name: /demo key/i }).count());
   await useDemoKey(page);
-  const figures = await until(page, 120, async () => /ORDERS\s+[\d,]+\s+GROSS SALES\s+\S*\d/i.exec(await body(page)));
-  check("dashboard shows figures", Boolean(figures), figures ? figures[0].replace(/\s+/g, " ") : (await alertText(page)) || `after 120 s the page read: ${(await body(page)).replace(/\s+/g, " ").slice(0, 300)}`);
+  // each card is its name, its figure and then a sentence comparing it with the period before, so the two are read apart
+  const figures = await until(page, 120, async () => {
+    const text = await body(page);
+    const orders = /ORDERS\s+([\d,]+)/i.exec(text);
+    const gross = /GROSS SALES\s+(\S*\d)/i.exec(text);
+    return orders && gross ? `orders ${orders[1]}, gross sales ${gross[1]}` : null;
+  });
+  check("dashboard shows figures", Boolean(figures), figures ?? ((await alertText(page)) || `after 120 s the page read: ${(await body(page)).replace(/\s+/g, " ").slice(0, 300)}`));
 
   const links = await page.locator("header a[href^='/']").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))]);
   check("navigation has a Reports link", links.includes("/reports"), links.join(" "));
