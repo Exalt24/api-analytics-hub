@@ -26,6 +26,8 @@ export function PublishPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Social | null);
   const [error, setError] = useState(null as string | null);
+  // a read that failed is kept apart from a refused action: the next read that works clears it
+  const [unread, setUnread] = useState(null as string | null);
   const [done, setDone] = useState("");
   const [doing, setDoing] = useState("");
   const [network, setNetwork] = useState("bluesky");
@@ -40,11 +42,13 @@ export function PublishPanel() {
     if (!window.localStorage.getItem("apiKey")) return setData(null);
     try {
       const answer = await api.social();
-      if (mine === latest.current) setData(answer);
+      if (mine !== latest.current) return;
+      setData(answer);
+      setUnread(null);
     } catch (err) {
       if (mine !== latest.current) return;
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
-      setError(errorText(err, UNREACHED));
+      setUnread(errorText(err, UNREACHED));
     }
   }, []);
 
@@ -53,6 +57,7 @@ export function PublishPanel() {
       setApiKey(key);
       setData(null);
       setError(null);
+      setUnread(null);
       setDone("");
       void load();
     },
@@ -94,9 +99,26 @@ export function PublishPanel() {
           {error}
         </div>
       ) : null}
+      {unread ? (
+        <div className="error">
+          <span role="alert">{unread}</span>
+          {data ? null : (
+            <button
+              type="button"
+              className="linkish"
+              onClick={() => {
+                setUnread(null);
+                void load();
+              }}
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      ) : null}
       {done ? <p className="ok-note">{done}</p> : null}
       {doing ? <Waiting what={doing} /> : null}
-      {apiKey && !data && !error ? <Waiting what="Loading" /> : null}
+      {apiKey && !data && !error && !unread ? <Waiting what="Loading" /> : null}
 
       {data ? (
         <>
