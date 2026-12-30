@@ -325,6 +325,8 @@ ROUTE_CELLS = {
     ("POST", "/api/portal/invoices/{invoice_id}/finalize"): ("invoices", "update"), ("POST", "/api/portal/invoices/{invoice_id}/void"): ("invoices", "update"),
     ("POST", "/api/portal/invoices/{invoice_id}/pay"): ("invoices", "settle"), ("POST", "/api/portal/invoices/{invoice_id}/refund"): ("invoices", "refund"),
     ("GET", "/api/portal/payments"): ("payments", "read"), ("POST", "/api/portal/payments"): ("payments", "create"), ("GET", "/api/portal/commissions"): ("commissions", "read"),
+    ("GET", "/api/portal/commissions/payouts"): ("commissions", "read"), ("POST", "/api/portal/commissions/payouts"): ("commissions", "create"),
+    ("POST", "/api/portal/commissions/payout-accounts"): ("commissions", "create"),
 }
 
 

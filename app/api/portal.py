@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -25,7 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.access.principal import PortalAuthenticator, PortalPrincipal, requires_access
-from app.billing import commissions, invoices, payments
+from app.billing import commissions, invoices, payments, payouts
 from app.billing.errors import BillingError, IdempotencyConflict, InvoiceNotFound, InvoicePaymentPending, InvoiceStateError, InvalidInvoice
 from app.billing.provider import PaymentProvider, ProviderError
 from app.db import Database
@@ -43,6 +44,8 @@ class PortalRuntime:
     db: Database
     authenticator: PortalAuthenticator
     provider: PaymentProvider | None = None
+    #: Stripe Connect, for paying sales reps (billing/payouts.py).
+    connect: Any = None
     partner: PartnerClient | None = None
     fulfillment_router: Database | None = None
     partner_secrets: tuple[str, ...] = ()
@@ -55,6 +58,8 @@ async def build_portal_runtime(db: Database) -> PortalRuntime:
     if os.environ.get("PORTAL_STRIPE_API_KEY"):
         from app.billing.stripe_sdk import StripeSdkProvider
         runtime.provider = StripeSdkProvider(os.environ["PORTAL_STRIPE_API_KEY"], api_base=os.environ.get("PORTAL_STRIPE_API_BASE") or None)
+        from app.billing.stripe_connect import StripeConnectProvider
+        runtime.connect = StripeConnectProvider(os.environ["PORTAL_STRIPE_API_KEY"], api_base=os.environ.get("PORTAL_STRIPE_API_BASE") or None)
     if os.environ.get("PORTAL_PARTNER_BASE_URL") and os.environ.get("PORTAL_PARTNER_API_KEY"):
         http = httpx.AsyncClient(timeout=10)
         runtime.partner = PartnerClient(http, os.environ["PORTAL_PARTNER_BASE_URL"], os.environ["PORTAL_PARTNER_API_KEY"])
@@ -300,6 +305,43 @@ async def create_payment(body: TopupBody, request: Request, key: str = Depends(k
     except Exception as exc:
         raise refuse(exc) from None
     return {"payment_id": res.payment_id, "status": res.status, "replayed": res.replayed, "failure_code": res.failure_code}
+
+
+class PayoutAccountBody(Body):
+    rep_user_id: uuid.UUID
+    email: str = Field(max_length=254, pattern=r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
+    country: str = Field(pattern="^[A-Za-z]{2}$")
+    return_url: str = Field(max_length=500, pattern=r"^https?://")
+
+
+class PayoutBody(Body):
+    rep_user_id: uuid.UUID
+    currency: str = Field(pattern="^[A-Za-z]{3}$")
+
+
+@router.get("/commissions/payouts")
+async def commission_payouts(request: Request, principal: PortalPrincipal = Depends(requires_access("commissions", "read"))):
+    return await payouts.overview(principal.acting(rt(request).db), principal.tenant_id)
+
+
+@router.post("/commissions/payout-accounts")
+async def open_payout_account(body: PayoutAccountBody, request: Request, principal: PortalPrincipal = Depends(requires_access("commissions", "create"))):
+    runtime = rt(request)
+    needs(runtime.connect, "paying reps")
+    try:
+        return await payouts.open_account(principal.acting(runtime.db), runtime.connect, principal.tenant_id, str(body.rep_user_id), email=body.email, country=body.country, return_url=body.return_url)
+    except Exception as exc:
+        raise refuse(exc) from None
+
+
+@router.post("/commissions/payouts")
+async def pay_commission(body: PayoutBody, request: Request, key: str = Depends(key_header), principal: PortalPrincipal = Depends(requires_access("commissions", "create"))):
+    runtime = rt(request)
+    needs(runtime.connect, "paying reps")
+    try:
+        return await payouts.pay(principal.acting(runtime.db), runtime.connect, principal.tenant_id, str(body.rep_user_id), body.currency, key=key)
+    except Exception as exc:
+        raise refuse(exc) from None
 
 
 @router.get("/commissions")
