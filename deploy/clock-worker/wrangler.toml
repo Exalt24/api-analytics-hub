@@ -2,9 +2,14 @@ name = "hub-sync-clock"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
-[triggers]
-crons = ["17 */6 * * *"]
-
 [vars]
 HUB_URL = "https://analytics-hub-api.onrender.com"
 # TICK_SECRET is set with: npx wrangler secret put TICK_SECRET
+
+[[durable_objects.bindings]]
+name = "CLOCK"
+class_name = "Clock"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Clock"]
