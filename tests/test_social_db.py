@@ -146,6 +146,27 @@ def test_a_pin_keeps_the_rotated_refresh_token_and_a_refusal_is_said(client, net
     assert refused["state"] == "failed" and "403" in refused["detail"]
 
 
+def test_a_server_error_on_the_create_call_is_unknown_since_the_post_may_be_up(client, networks):
+    pin = {"account_id": account(client, "pinterest"), "title": "Summer", "image_url": "https://cdn.example.com/b.png"}
+    note = {"account_id": account(client, "bluesky")}
+    networks.refuse_pins, networks.answer_after_post = False, 502
+    for body in ({**note, "text": "blue maybe"}, {**pin, "text": "pin maybe"}):
+        assert client("post", "/api/social/posts", json=body).status_code == 202
+    client.turn()
+    networks.answer_after_post = None
+    states = {p["text"]: (p["state"], p["detail"]) for p in posts(client)}
+    assert states["blue maybe"][0] == states["pin maybe"][0] == "unknown"
+    assert "502" in states["pin maybe"][1] and "may be up" in states["pin maybe"][1]
+    assert networks.pins[-1]["title"] == "Summer"  # it was made, which is why it is not called failed
+
+    # the same answer before anything was asked to be made is a plain failure
+    networks.token_status = 503
+    client("post", "/api/social/posts", json={**pin, "text": "never asked"})
+    client.turn()
+    networks.token_status = None
+    assert next(p for p in posts(client) if p["text"] == "never asked")["state"] == "failed"
+
+
 def test_disconnecting_cancels_what_was_waiting(client, networks):
     bsky = account(client, "bluesky")
     later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()

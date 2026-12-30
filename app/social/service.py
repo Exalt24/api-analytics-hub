@@ -138,9 +138,9 @@ async def publish_due(db) -> int:
             state, published = "published", published + 1
             kept = None if kept == values else kept
         except PublishError as exc:
-            # no status means no answer came back: it may be up, so it is not called failed
-            state = "unknown" if exc.status is None and "no answer" in str(exc) else "failed"
-            detail = str(exc)
+            # no answer, or a server error from the call that makes the post: it may be up, so it is not called failed
+            state = "unknown" if exc.may_exist or (exc.status is None and "no answer" in str(exc)) else "failed"
+            detail = str(exc) + (", so the post may be up: check the network before posting it again" if exc.may_exist else "")
         except ValueError as exc:
             detail = str(exc)
         except Exception as exc:  # noqa: BLE001  one post's fault must not leave the others claimed
