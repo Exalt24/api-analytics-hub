@@ -10,7 +10,7 @@ export type Account =
   | { state: "none" }
   | { state: "checking" }
   /** `name` and `slug` are the account the key belongs to, so a page can say whose figures it shows. */
-  | { state: "ok"; role: string; name?: string; slug?: string }
+  | { state: "ok"; role: string; name?: string; slug?: string; downloads?: boolean }
   | { state: "refused" }
   /** The server could not be asked. Nothing is claimed either way, and each action still answers for itself. */
   | { state: "unchecked" };
@@ -82,6 +82,11 @@ export function useRole(): string | null {
 /** True when the role is known to read only. */
 export function isViewer(account: Account): boolean {
   return account.state === "ok" && account.role === "viewer";
+}
+
+/** False only when the server has said this key takes no files. */
+export function mayDownload(account: Account): boolean {
+  return !(account.state === "ok" && account.downloads === false);
 }
 
 /** True when the write buttons may be offered: a role that writes, or a role the server could not be asked about. */

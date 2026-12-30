@@ -43,7 +43,7 @@ async function account(raw: unknown): Promise<Account> {
     const db = await getDb();
     const principal = await resolvePrincipal(db, parsed.data.apiKey);
     const tenant = await withTenant(db, principal.tenantId, (trx) => trx.selectFrom("tenant").select(["name", "slug"]).executeTakeFirst());
-    return { state: "ok", role: principal.role, name: tenant?.name, slug: tenant?.slug };
+    return { state: "ok", role: principal.role, name: tenant?.name, slug: tenant?.slug, downloads: principal.downloads };
   } catch (err) {
     return err instanceof AuthError ? { state: "refused" } : { state: "unchecked" };
   }

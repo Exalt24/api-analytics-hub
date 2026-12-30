@@ -108,6 +108,8 @@ async def queue(body: NewPost, request: Request, background: BackgroundTasks, pr
             principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when)
     if when <= now:
         background.add_task(service.publish_due, request.app.state.worker_db)
+    else:
+        background.add_task(service.tell_clock, when)
     return {"id": str(post_id), "state": "queued"}
 
 

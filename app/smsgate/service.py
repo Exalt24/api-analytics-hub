@@ -36,6 +36,10 @@ class Refused(Exception):
         self.reason = reason
 
 
+class KeyTaken(Exception):
+    """The send key already stands for a different text."""
+
+
 REASONS = {
     "number_not_owned": "That sending number is not linked to a campaign of this account.",
     "campaign_not_approved": "The campaign of that number is not approved yet.",
@@ -77,9 +81,13 @@ async def load_registry(conn, tenant_id: str, now: datetime) -> tendlc.Registry:
 
 
 async def queue(conn, tenant_id: str, key: str, from_number: str, to_number: str, text: str, now: datetime) -> dict:
-    """Put one text in the outbox, once. A key already there is answered with what became of it, and the gate is not asked again."""
-    earlier = await conn.fetchrow("select state, segments from sms_message where tenant_id = $1::uuid and key = $2", tenant_id, key)
+    """Put one text in the outbox, once. A key already there is answered with what became of it, and the gate is not asked again. The key stands for
+    one text: the same key with other words or numbers is refused, or that text would be dropped with nobody told."""
+    earlier = await conn.fetchrow("select state, segments, from_number, to_number, body from sms_message where tenant_id = $1::uuid and key = $2",
+                                  tenant_id, key)
     if earlier is not None:
+        if (earlier["from_number"], earlier["to_number"], earlier["body"]) != (from_number, to_number, text):
+            raise KeyTaken
         return {"key": key, "state": earlier["state"], "segments": earlier["segments"], "already": True}
     registry = await load_registry(conn, tenant_id, now)
     owner = registry.numbers.get(from_number)

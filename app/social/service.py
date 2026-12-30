@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 import httpx
@@ -95,6 +95,27 @@ def _send(network: str, values: dict[str, str], post: Mapping[str, Any]) -> tupl
     return pin, kept
 
 
+async def next_due(db) -> datetime | None:
+    """When the clock next has a post to send: the earliest one still ahead, or in a minute when more are due than one pass takes."""
+    async with db.unscoped() as conn:
+        row = await conn.fetchrow("select count(*) filter (where publish_at <= now()) > $1 as more, min(publish_at) filter (where publish_at > now()) as later "
+                                  "from social_post where state = 'queued'", BATCH)
+    return datetime.now(timezone.utc) + timedelta(minutes=1) if row["more"] else row["later"]
+
+
+async def tell_clock(when: datetime) -> None:
+    """Tell the outside timer (deploy/clock-worker, at CLOCK_URL) that a post waits for this time, so that a sleeping host is woken for it. A timer
+    that cannot be told loses nothing: every tick's answer names the next time too."""
+    url, secret = os.environ.get("CLOCK_URL", ""), os.environ.get("TICK_SECRET", "")
+    if not url or not secret:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            (await client.post(url, headers={"Authorization": "Bearer " + secret}, json={"at": when.isoformat()})).raise_for_status()
+    except httpx.HTTPError:
+        log.warning("the clock was not told of a waiting post", extra={"event": "clock_not_told"})
+
+
 async def publish_due(db) -> int:
     """One pass over the posts whose time has come. Returns how many were published."""
     async with db.unscoped() as conn:
@@ -117,9 +138,9 @@ async def publish_due(db) -> int:
             state, published = "published", published + 1
             kept = None if kept == values else kept
         except PublishError as exc:
-            # no status means no answer came back: it may be up, so it is not called failed
-            state = "unknown" if exc.status is None and "no answer" in str(exc) else "failed"
-            detail = str(exc)
+            # no answer, or a server error from the call that makes the post: it may be up, so it is not called failed
+            state = "unknown" if exc.may_exist or (exc.status is None and "no answer" in str(exc)) else "failed"
+            detail = str(exc) + (", so the post may be up: check the network before posting it again" if exc.may_exist else "")
         except ValueError as exc:
             detail = str(exc)
         except Exception as exc:  # noqa: BLE001  one post's fault must not leave the others claimed

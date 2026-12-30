@@ -7,7 +7,8 @@ import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { Waiting } from "@/components/Waiting";
-import { mayWrite, useAccount, type Account } from "@/lib/account";
+import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
+import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { FILTERS, LABEL_TEXT, NO_PLAN, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
 import { focusOn } from "@/lib/focus";
 import { draftSeen } from "@/lib/inventory/seen";
@@ -211,6 +212,7 @@ export function InventoryPanel() {
   const account = useAccount(key, checkKey, plan);
   shown.current = plan !== undefined;
   const writer = mayWrite(account);
+  const files = mayDownload(account);
 
   // COPY-OK: code, not screen text
   const setError = useCallback<SetError>((message, retry = false) => setErrorState(message === undefined ? undefined : { message, retry }), []);
@@ -721,39 +723,45 @@ export function InventoryPanel() {
                             {creating === o.supplier ? `Creating order for ${o.supplier}` : `Create order for ${o.supplier}`}
                           </button>
                         ) : undefined}
-                        <button type="button" disabled={!ready} onClick={() => void download("csv", o.supplier)}>
-                          CSV for {o.supplier}
-                        </button>
-                        <button type="button" disabled={!ready} onClick={() => void download("xlsx", o.supplier)}>
-                          Excel for {o.supplier}
-                        </button>
-                        <button type="button" disabled={!ready} onClick={() => void download("sheets", o.supplier)}>
-                          Sheets paste for {o.supplier}
-                        </button>
+                        {files ? (
+                          <>
+                            <button type="button" disabled={!ready} onClick={() => void download("csv", o.supplier)}>
+                              CSV for {o.supplier}
+                            </button>
+                            <button type="button" disabled={!ready} onClick={() => void download("xlsx", o.supplier)}>
+                              Excel for {o.supplier}
+                            </button>
+                            <button type="button" disabled={!ready} onClick={() => void download("sheets", o.supplier)}>
+                              Sheets paste for {o.supplier}
+                            </button>
+                          </>
+                        ) : undefined}
                       </div>
                     </div>
                     );
                   })}
                 </div>
-                <div className="inv-actions">
-                  <button type="button" disabled={!ready} onClick={() => void download("csv")}>
-                    All suppliers, CSV
-                  </button>
-                  <button type="button" disabled={!ready} onClick={() => void download("xlsx")}>
-                    All suppliers, Excel
-                  </button>
-                  <button type="button" disabled={!ready} onClick={() => void download("sheets")}>
-                    All suppliers, Sheets paste
-                  </button>
-                </div>
+                {files ? (
+                  <div className="inv-actions">
+                    <button type="button" disabled={!ready} onClick={() => void download("csv")}>
+                      All suppliers, CSV
+                    </button>
+                    <button type="button" disabled={!ready} onClick={() => void download("xlsx")}>
+                      All suppliers, Excel
+                    </button>
+                    <button type="button" disabled={!ready} onClick={() => void download("sheets")}>
+                      All suppliers, Sheets paste
+                    </button>
+                  </div>
+                ) : undefined}
                 <p className="inv-note">A draft is for you to approve and send.</p>
               </>
             )}
           </section>
 
-          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} onChanged={() => void load(key)} onExport={(orderId, format) => void exportOrder(orderId, format)} onUnsaved={takeUnsaved} />
+          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} onChanged={() => void load(key)} onExport={(orderId, format) => void exportOrder(orderId, format)} onUnsaved={takeUnsaved} mayExport={files} />
 
-          <WorkbookForm ready={ready} onDownload={downloadWorkbook} />
+          {files ? <WorkbookForm ready={ready} onDownload={downloadWorkbook} /> : <p className="inv-note">{DOWNLOADS_OFF}</p>}
 
           <section className="inv-section" aria-labelledby="planning">
             <h2 id="planning">Planning table</h2>

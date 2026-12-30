@@ -15,11 +15,22 @@
 | `SHOPIFY_WEBHOOK_SECRET` | the Shopify app's client secret |
 | `SYNC_CLOCK` | `1` runs the schedule inside the server |
 | `TICK_SECRET` | shared with the outside timer that calls `POST /api/webhooks/tick` |
+| `CLOCK_URL` | the outside timer's address, so that a queued social post is told to it |
 | `META_CAPI_TOKEN`, `META_DATASET_ID` | switch the Meta report on |
 | `META_TEST_EVENT_CODE` | send to Events Manager's test view; without it, `META_CAPI_LIVE=1` is required |
 | `EVENTS_ALLOWED_ORIGINS` | the store's address, for the tracking script |
 
 Subscribe the topics with `python scripts/subscribe_shopify_webhooks.py`. A free host sleeps when idle, so `deploy/clock-worker` is a Cloudflare worker that calls the tick route every six hours from a Durable Object alarm, which costs none of the account's cron triggers. Deploy it with `npx wrangler deploy`, set `TICK_SECRET`, then open the worker's address once to arm the alarm.
+
+## Scheduled posts go out on time
+
+The six hours are only the longest the clock waits. When a social post is due sooner, the alarm is set for that time:
+
+- queueing a post for later sends `{"at": "<time>"}` to the worker at `CLOCK_URL`, with `TICK_SECRET` as the bearer token;
+- every tick's answer carries `next_due`, the time of the next waiting post, so a message the worker missed is picked up at the next tick;
+- a tick that fails while a post is waiting is asked again after five minutes.
+
+Without `CLOCK_URL` a post queued between two ticks waits for the next one. A host that was asleep takes about a minute to wake, so such a post goes out that much after its time.
 
 The dashboard lists the last fifty messages under Store messages, with what became of each sale report (`GET /api/webhooks/deliveries`).
 

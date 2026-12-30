@@ -5,8 +5,9 @@ import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Social } from "@/lib/api";
-import { utcStamp } from "@/lib/messages";
+import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
@@ -26,9 +27,12 @@ export function PublishPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Social | null);
   const [error, setError] = useState(null as string | null);
+  // a read that failed is kept apart from a refused action: the next read that works clears it
+  const [unread, setUnread] = useState(null as string | null);
   const [done, setDone] = useState("");
   const [doing, setDoing] = useState("");
   const [network, setNetwork] = useState("bluesky");
+  const [unfinished, setUnfinished] = useState(false);
   const account = useAccount(apiKey, checkKey, data);
   const latest = useRef(0);
   const admin = account.state === "ok" && account.role === "admin";
@@ -39,11 +43,13 @@ export function PublishPanel() {
     if (!window.localStorage.getItem("apiKey")) return setData(null);
     try {
       const answer = await api.social();
-      if (mine === latest.current) setData(answer);
+      if (mine !== latest.current) return;
+      setData(answer);
+      setUnread(null);
     } catch (err) {
       if (mine !== latest.current) return;
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
-      setError(errorText(err, UNREACHED));
+      setUnread(errorText(err, UNREACHED));
     }
   }, []);
 
@@ -52,6 +58,7 @@ export function PublishPanel() {
       setApiKey(key);
       setData(null);
       setError(null);
+      setUnread(null);
       setDone("");
       void load();
     },
@@ -93,9 +100,26 @@ export function PublishPanel() {
           {error}
         </div>
       ) : null}
+      {unread ? (
+        <div className="error">
+          <span role="alert">{unread}</span>
+          {data ? null : (
+            <button
+              type="button"
+              className="linkish"
+              onClick={() => {
+                setUnread(null);
+                void load();
+              }}
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      ) : null}
       {done ? <p className="ok-note">{done}</p> : null}
       {doing ? <Waiting what={doing} /> : null}
-      {apiKey && !data && !error ? <Waiting what="Loading" /> : null}
+      {apiKey && !data && !error && !unread ? <Waiting what="Loading" /> : null}
 
       {data ? (
         <>
@@ -106,8 +130,16 @@ export function PublishPanel() {
               <form
                 className="signing-form"
                 aria-label="Write a post"
-                onSubmit={(e) =>
-                  change(e, "Queueing the post", async (form) => {
+                onSubmit={(e) => {
+                  // left in part, the box reads as empty and the post would go out at once
+                  const when = e.currentTarget.elements.namedItem("at") as HTMLInputElement;
+                  setUnfinished(when.validity.badInput);
+                  if (when.validity.badInput) {
+                    e.preventDefault();
+                    focusOn(when);
+                    return;
+                  }
+                  void change(e, "Queueing the post", async (form) => {
                     const at = read(form, "at");
                     await api.queuePost({
                       account_id: read(form, "account"),
@@ -119,8 +151,8 @@ export function PublishPanel() {
                       ...(at ? { publish_at: new Date(at).toISOString() } : {}),
                     });
                     return at ? "The post is scheduled." : "The post is on its way.";
-                  })
-                }
+                  });
+                }}
                 noValidate
               >
                 <label className="field">
@@ -151,8 +183,13 @@ export function PublishPanel() {
                 </label>
                 <label className="field">
                   When (leave empty for now)
-                  <input type="datetime-local" name="at" />
+                  <input type="datetime-local" name="at" {...(unfinished ? { "aria-invalid": true, "aria-describedby": "publish-when-problem" } : {})} />
                 </label>
+                {unfinished ? (
+                  <p id="publish-when-problem" className="bad small" role="alert">
+                    {UNFINISHED_TIME}
+                  </p>
+                ) : null}
                 <button type="submit" className="primary">
                   Post
                 </button>

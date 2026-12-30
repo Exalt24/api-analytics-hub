@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import uuid
 from pathlib import Path
 
 import httpx
@@ -20,7 +21,7 @@ import asyncpg  # noqa: E402
 
 from app.billing import webhooks  # noqa: E402
 from app.billing.provider import OutcomeUnknown, RequestRejected  # noqa: E402
-from app.billing.stripe_connect import StripeConnectProvider  # noqa: E402
+from app.billing.stripe_connect import StripeConnectProvider, Transfer  # noqa: E402
 from test_access_api_db import LINES, _provider_id, auth, idem, make_app  # noqa: E402
 
 
@@ -41,8 +42,32 @@ class Refusing:
     def __init__(self, error):
         self.error = error
 
+    async def find_transfer(self, **_):
+        return None
+
     async def create_transfer(self, **_):
         raise self.error
+
+
+class Forgetful:
+    """A Stripe past the day it remembers an idempotency key: every create moves money again, so only looking first stops a second payment."""
+
+    def __init__(self):
+        self.made: list[tuple[str, str, Transfer]] = []  # destination, payout id, transfer
+        self.lose_answer = False
+        self.lookup_error = None
+
+    async def find_transfer(self, *, destination, payout_id, since):
+        if self.lookup_error:
+            raise self.lookup_error
+        return next((t for d, p, t in self.made if d == destination and p == payout_id), None)
+
+    async def create_transfer(self, *, amount_minor, currency, destination, idempotency_key, metadata, **_):
+        sent = Transfer("tr_%d" % (len(self.made) + 1), amount_minor, currency, destination, False)
+        self.made.append((destination, metadata["payout_id"], sent))
+        if self.lose_answer:
+            raise OutcomeUnknown("no answer")
+        return sent
 
 
 def with_reps(fn):
@@ -145,3 +170,80 @@ def test_the_database_itself_refuses_a_payout_written_by_a_rep(world):
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await go(rig, http, app)
     with_reps(attempt)
+
+
+async def ready_to_pay(world, rig, http, app):
+    """rep1 is owed 450 and has an account; Stripe is the forgetful stand-in."""
+    await earn(world, rig, http)
+    await http.post("/api/portal/commissions/payout-accounts", json=account_body(world), headers=auth(world, "admin"))
+    app.state.portal.connect = stripe = Forgetful()
+    return world.a.users["rep1"], stripe
+
+
+async def settle(world, http, payout_id, who="admin"):
+    return await http.post("/api/portal/commissions/payouts/%s/settle" % payout_id, headers=auth(world, who))
+
+
+async def listing(world, http, who="admin"):
+    return (await http.get("/api/portal/commissions/payouts", headers=auth(world, who))).json()
+
+
+def test_a_payout_with_no_answer_is_listed_as_unsettled_and_settled_by_its_id(world):
+    async def go(rig, http, app):
+        rep, stripe = await ready_to_pay(world, rig, http, app)
+        stripe.lose_answer = True
+        lost = (await open_and_pay(world, http)).json()
+        assert lost["status"] == "unknown" and lost["needs_settling"] is True
+        owed_row = (await listing(world, http))["owed"][0]
+        assert (owed_row["owed_minor"], owed_row["unsettled_minor"]) == (0, 450)
+
+        assert (await settle(world, http, lost["id"], "rep1")).status_code == 403
+        assert (await settle(world, http, uuid.uuid4())).status_code == 404
+        stripe.lookup_error = OutcomeUnknown("no answer")
+        still = (await settle(world, http, lost["id"])).json()
+        assert still["status"] == "unknown" and len(stripe.made) == 1, "nothing is sent while Stripe cannot say what it already did"
+        stripe.lookup_error = RequestRejected(403, "invalid_request_error", "forbidden", "this key may not list transfers")
+        assert (await settle(world, http, lost["id"])).json()["status"] == "unknown"
+
+        stripe.lookup_error, stripe.lose_answer = None, False
+        done = (await settle(world, http, lost["id"])).json()
+        assert (done["status"], done["transfer_id"], done["needs_settling"]) == ("paid", "tr_1", False) and len(stripe.made) == 1
+        assert (await settle(world, http, lost["id"])).json()["replayed"] is True
+        assert (await listing(world, http))["owed"][0]["unsettled_minor"] == 0 and await owed(world, http) == {rep: 0}
+    with_reps(go)
+
+
+def test_the_same_request_again_looks_for_the_transfer_before_it_sends(world):
+    async def go(rig, http, app):
+        _, stripe = await ready_to_pay(world, rig, http, app)
+        stripe.lose_answer = True
+        await open_and_pay(world, http)
+        stripe.lose_answer = False
+        again = (await open_and_pay(world, http)).json()
+        assert again["status"] == "paid" and len(stripe.made) == 1
+    with_reps(go)
+
+
+def test_settling_sends_what_never_left_and_owes_again_what_came_back(world):
+    async def go(rig, http, app):
+        rep, stripe = await ready_to_pay(world, rig, http, app)
+        app.state.portal.connect = Refusing(OutcomeUnknown("no answer"))
+        lost = (await open_and_pay(world, http)).json()
+        with psycopg.connect(DSN, autocommit=True) as conn:  # the server stopped between writing it down and hearing back
+            conn.execute("update commission_payout set status = 'sending' where id = %s", (lost["id"],))
+        assert (await listing(world, http))["payouts"][0]["needs_settling"] is True
+        # a key Stripe is still working on says nothing about the money, so the payout is not called failed
+        app.state.portal.connect = Refusing(RequestRejected(409, "idempotency_error", "idempotency_key_in_use", "a request with this key is in progress"))
+        busy = (await settle(world, http, lost["id"])).json()
+        assert busy["status"] == "unknown" and await owed(world, http) == {rep: 0}
+        app.state.portal.connect = stripe
+        done = (await settle(world, http, lost["id"])).json()
+        assert done["status"] == "paid" and len(stripe.made) == 1
+
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("update commission_payout set status = 'unknown' where id = %s", (lost["id"],))
+        destination, payout_id, sent = stripe.made[0]
+        stripe.made[0] = (destination, payout_id, Transfer(sent.id, sent.amount, sent.currency, sent.destination, True))
+        back = (await settle(world, http, lost["id"])).json()
+        assert back["status"] == "failed" and "reversed" in back["problem"] and await owed(world, http) == {rep: 450}
+    with_reps(go)

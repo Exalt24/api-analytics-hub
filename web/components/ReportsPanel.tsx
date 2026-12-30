@@ -7,7 +7,8 @@ import { MonthlyEmail } from "@/components/MonthlyEmail";
 import { PresetsPanel } from "@/components/PresetsPanel";
 import { ReportForm } from "@/components/ReportForm";
 import { ReportsProvider, useReports, type ExportActions } from "@/components/ReportsProvider";
-import { mayWrite, useAccount, type Account } from "@/lib/account";
+import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
+import { DOWNLOADS_OFF } from "@/lib/key-limits";
 
 const ACTIONS: ExportActions = { csv: exportCsvAction, xlsx: exportXlsxAction, pdf: exportPdfAction };
 
@@ -19,8 +20,8 @@ function ReportsBody() {
   const account = useAccount(state.tenantKey, checkKey, state.lastExport);
   return (
     <>
-      <KeyGate onSet={setTenantKey} next="Pick a month and a format, then press Export report." account={account} />
-      <ReportForm />
+      <KeyGate onSet={setTenantKey} next={mayDownload(account) ? "Pick a month and a format, then press Export report." : "Your saved presets are below."} account={account} />
+      {mayDownload(account) ? <ReportForm /> : <p className="empty">{DOWNLOADS_OFF}</p>}
       <PresetsPanel account={account} />
       <MonthlyEmail apiKey={state.tenantKey} writer={mayWrite(account)} />
     </>

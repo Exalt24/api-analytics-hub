@@ -11,7 +11,8 @@ import { SearchPanel } from "@/components/SearchPanel";
 import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
-import { isViewer, useAccount, type Account } from "@/lib/account";
+import { PausedSyncs } from "@/components/PausedSyncs";
+import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { WindowPicker } from "@/components/WindowPicker";
 import {
   api,
@@ -58,7 +59,7 @@ function lastMonths(now: Date): string[] {
 async function checkKey(): Promise<Account> {
   try {
     const me = await api.me();
-    return { state: "ok", role: me.role, name: me.account, slug: me.slug };
+    return { state: "ok", role: me.role, name: me.account, slug: me.slug, downloads: me.downloads };
   } catch (err) {
     return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
   }
@@ -327,6 +328,8 @@ export default function Page() {
         readOnly="A viewer key cannot start a sync; an admin or operator key can."
       />
 
+      <PausedSyncs connections={connections} nameOf={nameOf} mayResume={mayWrite(account)} onResumed={() => void load()} />
+
       {error ? (
         <div className="error">
           <span role="alert">{error}</span>
@@ -408,7 +411,7 @@ export default function Page() {
         </section>
       ) : null}
 
-      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
+      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
 
       {apiKey ? <SearchPanel key={keyNumber} /> : null}
 
@@ -451,9 +454,11 @@ export default function Page() {
           <>
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
-              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
-                Download CSV
-              </button>
+              {mayDownload(account) ? (
+                <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
+                  Download CSV
+                </button>
+              ) : null}
             </p>
             <div ref={days_table} className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
               <table>

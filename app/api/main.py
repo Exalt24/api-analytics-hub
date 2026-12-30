@@ -55,6 +55,7 @@ from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, 
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
 from app.automations.clock import run_all
+from app.sync.clock import recovered, restart
 from app.sync.runner import SyncRunner
 
 log = logging.getLogger("hub")
@@ -303,7 +304,7 @@ async def me(principal: Principal = Depends(requires("read:kpis"))):
     """The role of the key, so the dashboard can offer only what it may do, and the account it opens, so the page can say whose figures it shows."""
     async with app.state.db.tenant(principal.tenant_id) as conn:
         tenant = await conn.fetchrow("select name, slug from tenant")
-    return {"role": principal.role.value, "account": tenant["name"] if tenant else None, "slug": tenant["slug"] if tenant else None}
+    return {"role": principal.role.value, "account": tenant["name"] if tenant else None, "slug": tenant["slug"] if tenant else None, "downloads": principal.downloads}
 
 
 @app.get("/api/kpis", response_model=KpiResponse)
@@ -369,10 +370,13 @@ async def connections(principal: Principal = Depends(requires("read:kpis"))):
     async with app.state.db.tenant(principal.tenant_id) as conn:
         rows = await conn.fetch(
             """
-            select id, platform, external_account, display_name, status,
-                   token_expires_at
-              from platform_connection
-             order by platform, external_account
+            select c.id, c.platform, c.external_account, c.display_name, c.status,
+                   c.token_expires_at,
+                   -- a disconnected account is not read at all, so it has no pause to lift
+                   case when c.status = 'active' and not s.enabled then s.paused_reason end as paused_reason
+              from platform_connection c
+              left join sync_schedule s on s.connection_id = c.id
+             order by c.platform, c.external_account
             """
         )
     # credentials_enc is not in the SELECT, and that is deliberate rather than
@@ -387,9 +391,28 @@ async def connections(principal: Principal = Depends(requires("read:kpis"))):
             "status": r["status"],
             "token_expires_at": (r["token_expires_at"].isoformat()
                                  if r["token_expires_at"] else None),
+            "paused_reason": r["paused_reason"],
         }
         for r in rows
     ]}
+
+
+@app.post("/api/connections/{connection_id}/resume")
+async def resume_sync(connection_id: str, principal: Principal = Depends(requires("write:sync"))):
+    """Switch a paused schedule back on and make the connection due now. The same permission as a sync by hand."""
+    missing = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="connection not found")
+    try:
+        cid = str(uuid.UUID(connection_id))
+    except ValueError:
+        raise missing from None
+    async with app.state.db.tenant(principal.tenant_id) as conn:
+        found = await conn.fetchrow("select status from platform_connection where id = $1::uuid", cid)
+        if found is None:
+            raise missing
+        if found["status"] != "active":
+            raise _cannot_sync("This connection is not active, so there is nothing to resume.")
+        await restart(conn, cid, principal.tenant_id)
+    return {"id": cid, "resumed": True}
 
 
 @app.post("/api/sync", status_code=status.HTTP_202_ACCEPTED)
@@ -471,6 +494,8 @@ async def _run_manual_sync(tenant_id: str, connection_id: str, connector: Connec
             window_start=start, window_end=end, trigger="manual",
         )
         log.info("manual sync finished", extra={"event": "manual_sync", "status": outcome.status, "claimed": outcome.claimed})
+        if outcome.claimed and outcome.status in ("succeeded", "partial"):
+            await recovered(app.state.worker_db, connection_id)
     except Exception:  # noqa: BLE001  there is no caller left to answer, and the run is already recorded as failed
         log.exception("manual sync failed", extra={"event": "manual_sync_failed"})
     finally:

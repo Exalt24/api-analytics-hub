@@ -78,6 +78,7 @@ const BACKEND: Record<string, string> = {
   resolveComment: "the backend refuses a comment that was already dealt with",
   readDisputes: "works from what is stored, not from what was shown",
   saveDisputeFacts: "adds the facts typed and leaves the others",
+  resumeSync: "switches the schedule on, and the backend refuses a connection that is no longer active",
 };
 
 describe("a press made on a page that may be out of date", () => {

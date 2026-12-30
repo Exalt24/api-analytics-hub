@@ -20,18 +20,29 @@ async function checkKey(): Promise<Account> {
 }
 
 const read = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? "").trim();
-/** One key for one press: a retry of the same press queues nothing twice. */
+/** A key stands for one text: pressed again it queues nothing twice, and other words or numbers get a key of their own. */
 const newKey = () => `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** What became of a text the server had taken before, where its answer was lost. `retry`: it did not arrive, and the next press is a new send. */
+function taken(state: string): { said: string; retry: boolean } {
+  if (state === "queued" || state === "sending") return { said: "That text is already queued, so it was not queued twice.", retry: false };
+  if (state === "sent" || state === "delivered") return { said: "That text already went out, so it was not sent again.", retry: false };
+  return { said: `That text was taken before and is marked ${state}. Press Send to try it anew.`, retry: true };
+}
 
 export function TextingPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Texting | null);
   const [error, setError] = useState(null as string | null);
+  // a read that failed is kept apart from a refused action: the next read that works clears it
+  const [unread, setUnread] = useState(null as string | null);
   const [done, setDone] = useState("");
   const [doing, setDoing] = useState("");
   const [count, setCount] = useState("");
   const account = useAccount(apiKey, checkKey, data);
-  const pending = useRef(newKey());
+  // the key of the text still waiting for an answer, and the text it was made for
+  const pending = useRef({ text: "", key: "" });
+  const keepForm = useRef(false);
   const latest = useRef(0);
   const admin = account.state === "ok" && account.role === "admin";
   const maySend = !(account.state === "ok" && account.role === "viewer");
@@ -41,11 +52,13 @@ export function TextingPanel() {
     if (!window.localStorage.getItem("apiKey")) return setData(null);
     try {
       const answer = await api.texting();
-      if (mine === latest.current) setData(answer);
+      if (mine !== latest.current) return;
+      setData(answer);
+      setUnread(null);
     } catch (err) {
       if (mine !== latest.current) return;
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
-      setError(errorText(err, UNREACHED));
+      setUnread(errorText(err, UNREACHED));
     }
   }, []);
 
@@ -54,6 +67,7 @@ export function TextingPanel() {
       setApiKey(key);
       setData(null);
       setError(null);
+      setUnread(null);
       setDone("");
       void load();
     },
@@ -75,9 +89,10 @@ export function TextingPanel() {
     setDoing(what);
     setError(null);
     setDone("");
+    keepForm.current = keep;
     try {
       const said = await run(form);
-      if (!keep) form.reset();
+      if (!keepForm.current) form.reset();
       setDone(said);
       announce(said);
     } catch (err) {
@@ -90,10 +105,15 @@ export function TextingPanel() {
 
   const send = (event: FormEvent<HTMLFormElement>) =>
     change(event, "Queueing the text", async (form) => {
-      const answer = await api.sendText({ from_number: read(form, "from"), to_number: read(form, "to"), text: read(form, "text"), key: pending.current });
-      pending.current = newKey();
-      setCount("");
-      return `Queued as ${answer.segments} ${answer.segments === 1 ? "segment" : "segments"}.`;
+      const asked = { from_number: read(form, "from"), to_number: read(form, "to"), text: read(form, "text") };
+      const text = JSON.stringify(asked);
+      if (pending.current.text !== text) pending.current = { text, key: newKey() };
+      const answer = await api.sendText({ ...asked, key: pending.current.key });
+      pending.current = { text: "", key: "" };
+      const before = answer.already ? taken(answer.state) : null;
+      if (before?.retry) keepForm.current = true;
+      else setCount("");
+      return before ? before.said : `Queued as ${answer.segments} ${answer.segments === 1 ? "segment" : "segments"}.`;
     });
 
   async function measure(text: string) {
@@ -133,9 +153,26 @@ export function TextingPanel() {
           {error}
         </div>
       ) : null}
+      {unread ? (
+        <div className="error">
+          <span role="alert">{unread}</span>
+          {data ? null : (
+            <button
+              type="button"
+              className="linkish"
+              onClick={() => {
+                setUnread(null);
+                void load();
+              }}
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      ) : null}
       {done ? <p className="ok-note">{done}</p> : null}
       {doing ? <Waiting what={doing} /> : null}
-      {apiKey && !data && !error ? <Waiting what="Loading" /> : null}
+      {apiKey && !data && !error && !unread ? <Waiting what="Loading" /> : null}
 
       {data ? (
         <>

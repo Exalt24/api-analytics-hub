@@ -30,10 +30,12 @@ type Props = {
   onExport: (orderId: string, format: PoFormat) => void;
   /** A draft's quantities were typed and not saved, or no longer are: no file may be made for that supplier meanwhile. */
   onUnsaved?: (supplier: string, unsaved: boolean) => void;
+  /** False for a key whose downloads are off, which is handed no order to send. */
+  mayExport?: boolean;
 };
 
 /** The purchase orders of the tenant: what was ordered, where each one stands, when it is expected, and what has arrived. The rules are the database's; this draws the next legal buttons. */
-export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged, onExport, onUnsaved }: Props) {
+export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged, onExport, onUnsaved, mayExport = true }: Props) {
   // COPY-OK: code, not screen text
   const [orders, setOrders] = useState<OrderView[] | undefined>(undefined);
   // True when the last read of the list failed, so what is shown, if anything, may be behind.
@@ -134,7 +136,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
   const live = orders.filter((o) => o.status !== "received" && o.status !== "cancelled");
   const closed = orders.filter((o) => o.status === "received" || o.status === "cancelled");
   const card = (o: OrderView) => (
-    <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} onExport={onExport} onUnsaved={onUnsaved} />
+    <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} onExport={onExport} onUnsaved={onUnsaved} mayExport={mayExport} />
   );
 
   return (
@@ -168,6 +170,7 @@ type CardProps = {
   setFocus: (orderId: string) => void;
   onExport: Props["onExport"];
   onUnsaved: Props["onUnsaved"];
+  mayExport: boolean;
 };
 
 /** The presses that cannot be taken back. Each asks first. */
@@ -204,7 +207,7 @@ const EXPORTS: [PoFormat, string][] = [
   ["sheets", "Copy for Sheets"],
 ];
 
-function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onExport, onUnsaved }: CardProps) {
+function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onExport, onUnsaved, mayExport }: CardProps) {
   const [expected, setExpected] = useState(order.expectedOn ?? "");
   // COPY-OK: code, not screen text
   const [quantities, setQuantities] = useState<Record<number, string>>({});
@@ -632,13 +635,15 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
           </div>
         </div>
       ) : undefined}
-      <div className="inv-actions">
-        {EXPORTS.map(([format, name]) => (
-          <button key={format} type="button" disabled={!ready} aria-label={`Order from ${label}: ${name}`} onClick={() => exportIt(format)}>
-            {name}
-          </button>
-        ))}
-      </div>
+      {mayExport ? (
+        <div className="inv-actions">
+          {EXPORTS.map(([format, name]) => (
+            <button key={format} type="button" disabled={!ready} aria-label={`Order from ${label}: ${name}`} onClick={() => exportIt(format)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : undefined}
       {writer && order.canReceive ? (
         <div className="inv-actions">
           <label className="inv-check">

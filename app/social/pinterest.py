@@ -27,7 +27,8 @@ class PinterestClient:
         except httpx.HTTPError as e:
             raise PublishError(f"no answer from Pinterest ({type(e).__name__})") from e
         if response.status_code >= 300:
-            raise PublishError(f"Pinterest answered {response.status_code} to {path}", response.status_code)
+            made = path == "/pins" and response.status_code >= 500
+            raise PublishError(f"Pinterest answered {response.status_code} to {path}", response.status_code, made)
         return response.json()
 
     def _token(self, form: dict) -> dict:

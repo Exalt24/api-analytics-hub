@@ -344,6 +344,20 @@ async def pay_commission(body: PayoutBody, request: Request, key: str = Depends(
         raise refuse(exc) from None
 
 
+@router.post("/commissions/payouts/{payout_id}/settle")
+async def settle_commission_payout(payout_id: uuid.UUID, request: Request, principal: PortalPrincipal = Depends(requires_access("commissions", "create"))):
+    """Settle a payout left `sending` or `unknown`: the transfer already made is looked for first, and one is sent only if there is none."""
+    runtime = rt(request)
+    needs(runtime.connect, "paying reps")
+    try:
+        settled = await payouts.settle(principal.acting(runtime.db), runtime.connect, principal.tenant_id, str(payout_id))
+    except Exception as exc:
+        raise refuse(exc) from None
+    if settled is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such payout")
+    return settled
+
+
 @router.get("/commissions")
 async def list_commissions(request: Request, principal: PortalPrincipal = Depends(requires_access("commissions", "read"))):
     async with principal.acting(rt(request).db).tenant(principal.tenant_id) as conn:

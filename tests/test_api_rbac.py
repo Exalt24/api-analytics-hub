@@ -228,7 +228,7 @@ def test_a_valid_viewer_can_read(client, seeded):
 def test_me_names_the_role_of_the_key(client, seeded, key, role):
     r = call(client, "get", "/api/me", key=seeded["keys"][key])
     slug = "tenant-b" if key.startswith("b_") else "tenant-a"
-    assert r.status_code == 200 and r.json() == {"role": role, "account": slug.upper(), "slug": slug}
+    assert r.status_code == 200 and r.json() == {"role": role, "account": slug.upper(), "slug": slug, "downloads": True}
 
 
 def test_me_refuses_a_key_that_is_not_accepted(client, seeded):

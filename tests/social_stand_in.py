@@ -20,6 +20,9 @@ class SocialStandIn:
         self.pins: list[dict] = []
         self.refresh_tokens_seen: list[str] = []
         self.refuse_pins = False
+        #: A status to answer with AFTER the post has been made, as a gateway that fails on the way back does; `token_status` fails before anything is made.
+        self.answer_after_post: int | None = None
+        self.token_status: int | None = None
         self._tokens = 1
         stand = self
 
@@ -47,10 +50,14 @@ class SocialStandIn:
                     if auth != "Bearer access":
                         return self._say(401, {"error": "InvalidToken"})
                     stand.bluesky_records.append(json.loads(raw)["record"])
+                    if stand.answer_after_post:
+                        return self._say(stand.answer_after_post, {"error": "UpstreamFailure"})
                     return self._say(200, {"uri": "at://did:plc:stand-in/app.bsky.feed.post/%d" % len(stand.bluesky_records)})
                 if self.path == "/v5/oauth/token":
                     if auth != stand.basic:
                         return self._say(401, {"code": 2, "message": "Authentication failed"})
+                    if stand.token_status:
+                        return self._say(stand.token_status, {"code": 1, "message": "Something went wrong"})
                     stand.refresh_tokens_seen.append(parse_qs(raw.decode()).get("refresh_token", [""])[0])
                     stand._tokens += 1
                     return self._say(200, {"access_token": "pina", "refresh_token": "r-%d" % stand._tokens})
@@ -58,6 +65,8 @@ class SocialStandIn:
                     if auth != "Bearer pina" or stand.refuse_pins:
                         return self._say(403, {"code": 3, "message": "Not authorized to access the board"})
                     stand.pins.append(json.loads(raw))
+                    if stand.answer_after_post:
+                        return self._say(stand.answer_after_post, {"code": 1, "message": "Something went wrong"})
                     return self._say(201, {"id": str(900 + len(stand.pins))})
                 return self._say(404, {"error": "not found"})
 

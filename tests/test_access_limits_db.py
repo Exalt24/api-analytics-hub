@@ -97,7 +97,8 @@ def make(call, label, **limits):
 
 def test_a_key_without_downloads_reads_but_takes_no_file(call):
     screen = make(call, "wall screen", downloads=False)
-    assert call("get", "/api/me", screen).status_code == 200
+    assert call("get", "/api/me", screen).json()["downloads"] is False  # the pages leave the download buttons out for it
+    assert call("get", "/api/me").json()["downloads"] is True
     refused = call("get", "/api/reports/monthly/2026-03/deck", screen)
     assert refused.status_code == 403 and refused.json()["detail"] == "Downloads are off for this key."
     assert call("get", "/api/inventory/workbook", screen).status_code == 403
@@ -120,6 +121,7 @@ def test_a_key_past_its_last_day_no_longer_signs_in(call):
     assert call("get", "/api/me", contractor).status_code == 401
     listed = {k["label"]: k for k in call("get", "/api/access").json()["keys"]}
     assert listed["contractor"]["stops_on"] and listed["wall screen"]["downloads"] is False and listed["accountant"]["reports_from"] == "2026-03"
+    assert listed["contractor"]["expired"] is True and listed["accountant"]["expired"] is False
 
 
 def test_a_last_day_in_the_past_and_a_bad_month_are_refused(call):

@@ -173,6 +173,22 @@ class StripeConnectProvider:
             raise _translate(exc) from exc
         return Transfer(tr.id, int(tr.amount), (tr.currency or currency).upper(), tr.destination if isinstance(tr.destination, str) else destination, bool(tr.reversed), _replayed(tr))
 
+    async def find_transfer(self, *, destination: str, payout_id: str, since: int) -> Transfer | None:
+        """The transfer already made for a payout, or None. Stripe forgets an idempotency key after a day, so this is what says whether money has moved:
+        the transfers to the account since `since` (unix seconds) are read a page at a time and matched on `metadata.payout_id`."""
+        params: dict[str, Any] = {"destination": destination, "created": {"gte": since}, "limit": 100}
+        while True:
+            try:
+                page = await self._client.v1.transfers.list_async(params=params)
+            except stripe.StripeError as exc:
+                raise _translate(exc) from exc
+            for tr in page.data:
+                if tr.metadata and "payout_id" in tr.metadata and tr.metadata["payout_id"] == payout_id:
+                    return Transfer(tr.id, int(tr.amount), tr.currency.upper(), destination, bool(tr.reversed))
+            if not page.has_more or not page.data:
+                return None
+            params["starting_after"] = page.data[-1].id
+
     async def reverse_transfer(self, *, transfer_id: str, amount_minor: int, idempotency_key: str) -> int:
         """Take money back from the provider (a refunded booking). Returns the reversed amount."""
         _key(idempotency_key)

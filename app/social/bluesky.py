@@ -45,7 +45,8 @@ class BlueskyClient:
     @staticmethod
     def _check(response: httpx.Response, method: str) -> dict:
         if response.status_code >= 300:
-            raise PublishError(f"Bluesky answered {response.status_code} to {method}", response.status_code)
+            made = method == "com.atproto.repo.createRecord" and response.status_code >= 500
+            raise PublishError(f"Bluesky answered {response.status_code} to {method}", response.status_code, made)
         return response.json()
 
     def login(self) -> None:

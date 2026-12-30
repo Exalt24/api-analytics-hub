@@ -10,7 +10,7 @@ import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
 import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store } from "@/lib/api";
-import { utcStamp } from "@/lib/messages";
+import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const ROLES = { viewer: "Viewer: reads and signs", operator: "Operator: also runs syncs and reports", admin: "Admin: also manages access" };
@@ -39,7 +39,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
 type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string> };
-type Field = "label" | "from" | "shop" | "token" | "client" | "slug" | "agency" | `replace-${string}`;
+type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "client" | "slug" | "agency" | `replace-${string}`;
 type Problem = { field: Field; text: string };
 type Part = "keys" | "store" | "client";
 /** Where the answer to a change is said (beside its form), and which box a refusal is about, when it is about one. */
@@ -224,9 +224,11 @@ export function AccessPanel() {
     const filled = new FormData(form);
     const role = String(filled.get("role") ?? "viewer");
     if (!label) return refuse(form, "label", "Say who the key is for.");
+    // left in part, the box reads as empty and the key would be made with no end
+    if ((form.elements.namedItem("stops_on") as HTMLInputElement).validity.badInput) return refuse(form, "stops_on", UNFINISHED_TIME);
     const stopsOn = String(filled.get("stops_on") ?? "");
     const reportsFrom = String(filled.get("reports_from") ?? "").trim();
-    if (reportsFrom && !/^\d{4}-(0[1-9]|1[0-2])$/.test(reportsFrom)) return refuse(form, "from", "Write the month as year and month, like 2026-03.");
+    if (reportsFrom && !/^\d{4}-(0[1-9]|1[0-2])$/.test(reportsFrom)) return refuse(form, "reports_from", "Write the month as year and month, like 2026-03.");
     const limits: KeyLimits = {
       ...(stopsOn ? { stops_on: stopsOn } : {}),
       ...(reportsFrom ? { reports_from: reportsFrom } : {}),
@@ -242,7 +244,11 @@ export function AccessPanel() {
     }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.", {
       at: "keys",
       form,
-      box: (refusal) => (refusal.status === 422 ? "label" : null),
+      box: (refusal) => {
+        if (refusal.status !== 422) return null;
+        if (/last day/i.test(refusal.message)) return "stops_on";
+        return /reports from/i.test(refusal.message) ? "reports_from" : "label";
+      },
     });
   }
 
@@ -354,6 +360,7 @@ export function AccessPanel() {
               {data.keys.map((k) => (
                 <li key={k.id}>
                   <strong>{k.label}</strong> ({ROLE_NAME[k.role]}){k.current ? ", the key you are using" : ""}
+                  {k.expired && !k.revoked_at ? <span className="bad"> Expired</span> : null}
                   <div className="muted small">
                     Made {utcStamp(k.created_at)}.{k.revoked_at ? ` Revoked ${utcStamp(k.revoked_at)}.` : ""}
                     {limitsOf(k)}
@@ -394,11 +401,10 @@ export function AccessPanel() {
                   ))}
                 </select>
               </label>
-              <label className="field">
-                Last day it works (optional)
-                <input type="date" name="stops_on" />
-              </label>
-              <Box name="from" text="Reports from month (optional)" problem={problem}>
+              <Box name="stops_on" text="Last day it works (optional)" problem={problem}>
+                {(marks) => <input type="date" name="stops_on" {...marks} />}
+              </Box>
+              <Box name="reports_from" text="Reports from month (optional)" problem={problem}>
                 {(marks) => <input type="text" name="reports_from" placeholder="2026-03" inputMode="numeric" autoComplete="off" maxLength={7} {...marks} />}
               </Box>
               <label className="check">

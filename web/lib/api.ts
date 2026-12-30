@@ -76,6 +76,8 @@ export type Connection = {
   display_name: string | null;
   status: string;
   token_expires_at: string | null;
+  /** Why the clock stopped reading it, when it has. */
+  paused_reason?: string | null;
 };
 
 export type SyncRun = {
@@ -108,7 +110,7 @@ export type SigningRow = {
   client_link: string | null;
 };
 
-export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null };
+export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null; expired?: boolean };
 /** What a new key may be limited to (app/access_rules.py). Left out, it has no limit. */
 export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?: string };
 
@@ -235,6 +237,43 @@ export function errorText(err: unknown, otherwise: string): string {
   return err.status ? `The request was refused (${err.message}).` : err.message;
 }
 
+/** One entry of the list FastAPI answers a 422 with, when a body or query does not fit its model (the server's own refusals are a sentence). */
+type Invalid = { type?: string; loc?: unknown[]; msg?: string; ctx?: Record<string, unknown> };
+
+/** What the boxes on screen call the fields of the server's models (app/api/sms.py and the rest). */
+const FIELD_NAMES: Record<string, string> = {
+  from_number: "From", to_number: "To", recipient: "Their number", number: "Sending number", time_zone: "Their time zone", text: "Text", key: "Send key",
+  brand_id: "Brand short name", campaign_id: "Campaign short name", tax_id: "Tax id", use_case: "What it is for", opt_out_reply: "Answer to STOP", help_reply: "Answer to HELP",
+  agency_key: "Agency key", publish_at: "Time", image_url: "Image address", reports_from: "Reports from month", stops_on: "Last day it works", access_token: "Access token",
+};
+
+const PHONE = "write the number with its country code, like +15551234567";
+const SHORT_NAME = "use up to 64 letters, digits, dots or hyphens, with no spaces";
+/** The form a box takes, for the ones the server checks with a pattern. */
+const FORMS: Record<string, string> = {
+  from_number: PHONE, to_number: PHONE, recipient: PHONE, number: PHONE, brand_id: SHORT_NAME, campaign_id: SHORT_NAME,
+  reports_from: "write the month as year and month, like 2026-03", email: "write an email address, like name@example.com",
+};
+
+function problemOf({ type, loc, msg, ctx }: Invalid): string {
+  const field = String([...(loc ?? [])].reverse().find((part) => typeof part === "string" && part !== "body" && part !== "query") ?? "");
+  const words = field.replace(/_/g, " ");
+  const name = FIELD_NAMES[field] ?? (words ? words.charAt(0).toUpperCase() + words.slice(1) : "The request");
+  const characters = (n: unknown) => `${n} ${n === 1 ? "character" : "characters"}`;
+  let problem = (msg ?? "it was not accepted").replace(/^Value error, /, "");
+  if (type === "string_pattern_mismatch") problem = FORMS[field] ?? "it is not in the expected form";
+  else if (type === "string_too_short") problem = `write at least ${characters(ctx?.min_length)}`;
+  else if (type === "string_too_long") problem = `keep it to ${ctx?.max_length} characters or fewer`;
+  else if (type === "missing") problem = "this is needed";
+  else if (type === "enum" || type === "literal_error") problem = `choose ${ctx?.expected}`;
+  return `${name}: ${problem.charAt(0).toLowerCase()}${problem.slice(1).replace(/\.$/, "")}.`;
+}
+
+/** The server's reason as words: a sentence as it is, a list of fields as one sentence for each. */
+function reasonOf(detail: unknown): string {
+  return Array.isArray(detail) ? detail.map((one) => problemOf(one as Invalid)).join(" ") : String(detail);
+}
+
 /** True when a change may have been made although the page did not hear so: no answer came, or the server failed after the request reached it. */
 export function unanswered(err: unknown): boolean {
   return !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
@@ -273,7 +312,7 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
     let detail = res.statusText;
     try {
       const body = await res.json();
-      if (body?.detail) detail = String(body.detail);
+      if (body?.detail) detail = reasonOf(body.detail);
     } catch {
       /* a non-JSON error body is still an error, just a less useful one */
     }
@@ -285,7 +324,7 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
 }
 
 export const api = {
-  me: () => request<{ role: string; account?: string; slug?: string }>("/api/me"),
+  me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>
     request<KpiResponse>(
       `/api/kpis?${month ? `month=${month}` : `days=${days}`}${connectionId ? `&connection_id=${connectionId}` : ""}`,
@@ -314,7 +353,7 @@ export const api = {
   texting: () => request<Texting>("/api/sms"),
   countSegments: (text: string) => request<{ segments: number; encoding: string }>("/api/sms/segments", { method: "POST", body: JSON.stringify({ text }) }),
   sendText: (body: { from_number: string; to_number: string; text: string; key: string }) =>
-    request<{ state: string; segments: number }>("/api/sms/messages", { method: "POST", body: JSON.stringify(body) }),
+    request<{ state: string; segments: number; already?: boolean }>("/api/sms/messages", { method: "POST", body: JSON.stringify(body) }),
   recordOptIn: (body: { campaign_id: string; recipient: string; time_zone?: string }) => request<{ recipient: string }>("/api/sms/opt-ins", { method: "POST", body: JSON.stringify(body) }),
   addBrand: (body: { brand_id: string; type: string; tax_id?: string }) => request<{ brand_id: string }>("/api/sms/brands", { method: "POST", body: JSON.stringify(body) }),
   addCampaign: (body: { campaign_id: string; brand_id: string; use_case: string; marketing: boolean; opt_out_reply: string; help_reply: string }) =>
@@ -333,6 +372,7 @@ export const api = {
   disconnectStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
+  resumeSync: (connectionId: string) => request<{ id: string; resumed: boolean }>(`/api/connections/${encodeURIComponent(connectionId)}/resume`, { method: "POST" }),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean; queued_at: string }>("/api/sync", {
       method: "POST",

@@ -8,6 +8,7 @@ The answers are Shopify's contract: 200 once the delivery is recorded (a repeat 
 server has no secret. Anything that fails before the delivery is recorded answers 500, so Shopify sends it again.
 
 POST /api/webhooks/tick runs whatever is due. A free host sleeps when idle and its loop with it, so an outside timer calls this (deploy/clock-worker).
+Its answer names when the next social post is due, so that the timer can come back for it.
 
 CONFIGURATION: SHOPIFY_WEBHOOK_SECRET, the app's client secret. TICK_SECRET, shared with the timer.
 """
@@ -24,6 +25,7 @@ from app.api.auth import Principal, requires
 from app.automations import shipping, tools
 from app.connectors.shopify_webhooks import SHOP_HEADER, TOPIC_HEADER, WEBHOOK_ID_HEADER, WebhookRejected, verify_signature
 from app.conversions import meta, sale
+from app.social import service as social_service
 from app.sync.clock import ensure_schedules, mark_due
 
 log = logging.getLogger("hub")
@@ -154,4 +156,9 @@ async def tick(request: Request, background: BackgroundTasks):
     if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
         raise HTTPException(status_code=401, detail="not authentic")
     background.add_task(request.app.state.run_due)
-    return {"accepted": True}
+    try:
+        due = await social_service.next_due(request.app.state.worker_db)
+    except Exception:  # noqa: BLE001  the run has been asked for whatever this says, and the timer still has its own
+        log.exception("next post time not read", extra={"event": "next_due_failed"})
+        due = None
+    return {"accepted": True, "next_due": due.isoformat() if due else None}

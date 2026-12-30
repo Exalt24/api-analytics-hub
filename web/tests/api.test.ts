@@ -59,3 +59,32 @@ describe("a saved key with a character no key has", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 });
+
+describe("a refusal the server wrote as a list of fields (422)", () => {
+  const refused = async (detail: unknown) => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail }), { status: 422 }));
+    const failure = await api.sendText({ from_number: "+15550000001", to_number: "12345", text: "hi", key: "k" }).catch((err: unknown) => err);
+    return errorText(failure, "Request failed");
+  };
+
+  it("says which field is wrong and the form it takes", async () => {
+    expect(await refused([{ type: "string_pattern_mismatch", loc: ["body", "to_number"], msg: "String should match pattern", ctx: { pattern: "^\\+[1-9]\\d{7,14}$" } }])).toBe(
+      "To: write the number with its country code, like +15551234567.",
+    );
+    expect(await refused([{ type: "string_pattern_mismatch", loc: ["body", "brand_id"], msg: "String should match pattern", ctx: { pattern: "^[A-Za-z0-9_.-]{1,64}$" } }])).toBe(
+      "Brand short name: use up to 64 letters, digits, dots or hyphens, with no spaces.",
+    );
+  });
+
+  it("names every field that is wrong, with the length or the choice it takes", async () => {
+    expect(
+      await refused([
+        { type: "string_too_short", loc: ["body", "opt_out_reply"], msg: "String should have at least 1 character", ctx: { min_length: 1 } },
+        { type: "string_too_long", loc: ["body", "tax_id"], msg: "String should have at most 32 characters", ctx: { max_length: 32 } },
+        { type: "enum", loc: ["body", "type"], msg: "Input should be 'standard' or 'sole_proprietor'", ctx: { expected: "'standard' or 'sole_proprietor'" } },
+        { type: "missing", loc: ["body", "help_reply"], msg: "Field required" },
+      ]),
+    ).toBe("Answer to STOP: write at least 1 character. Tax id: keep it to 32 characters or fewer. Type: choose 'standard' or 'sole_proprietor'. Answer to HELP: this is needed.");
+    expect(await refused([{ type: "datetime_parsing", loc: ["body", "publish_at"], msg: "Input should be a valid datetime" }])).toBe("Time: input should be a valid datetime.");
+  });
+});

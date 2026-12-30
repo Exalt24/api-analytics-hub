@@ -108,6 +108,8 @@ class FakePlatform:
         return "an Odoo server"
 
     async def fetch(self, *, window_start, window_end, cursor=None):
+        if self.values["api_key"] == "stops-working":
+            raise AuthRevoked("the key was withdrawn")
         self.window = (window_start, window_end)
         yield FetchResult(points=[CanonicalPoint("orders", date.today(), 7)], api_calls=1)
 
@@ -120,10 +122,10 @@ class FakePlatform:
 
 @pytest.fixture(scope="module")
 def world():
-    tenant, keys = str(uuid.uuid4()), {"admin": generate_key(), "operator": generate_key()}
+    tenant, keys = str(uuid.uuid4()), {"admin": generate_key(), "operator": generate_key(), "viewer": generate_key()}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "053_key_limits.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'many', 'many')", (tenant,))
@@ -254,3 +256,53 @@ def test_an_account_with_saved_figures_comes_back_on_its_own_row(client, world):
     assert again.status_code == 201 and again.json()["id"] == cid
     assert rows(world, "select status from platform_connection where id = %s", cid) == [("active",)]
     assert rows(world, "select enabled from sync_schedule where connection_id = %s", cid) == [(True,)]
+
+
+PAUSE = "update sync_schedule set enabled = false, consecutive_failures = 8, paused_reason = 'it failed 8 times in a row' where connection_id = %s"
+STATE = "select enabled, consecutive_failures, paused_reason from sync_schedule where connection_id = %s"
+RUNNING = (True, 0, None)
+
+
+def connect(client, world, address, api_key="one"):
+    body = {"credentials": {"base_url": address, "api_key": api_key}}
+    made = call(client, world, "post", "/api/platforms/odoo/connections", json=body)
+    assert made.status_code == 201, made.text
+    return made.json()["id"]
+
+
+def paused_reason(client, world, cid):
+    listed = call(client, world, "get", "/api/connections", role="viewer").json()["connections"]
+    return next(c["paused_reason"] for c in listed if c["id"] == cid)
+
+
+def test_a_paused_schedule_is_said_on_the_connection_and_resumed_by_a_key_that_may_sync(client, world):
+    cid = connect(client, world, "https://paused.odoo.com")
+    assert paused_reason(client, world, cid) is None
+    rows(world, PAUSE, cid)
+    assert paused_reason(client, world, cid) == "it failed 8 times in a row"
+
+    resume = "/api/connections/%s/resume" % cid
+    assert call(client, world, "post", resume, role="viewer").status_code == 403
+    assert rows(world, STATE, cid)[0][0] is False
+    assert call(client, world, "post", resume, role="operator").status_code == 200
+    assert rows(world, STATE, cid) == [RUNNING]
+    assert rows(world, "select next_run_at <= now() from sync_schedule where connection_id = %s", cid) == [(True,)]
+    assert paused_reason(client, world, cid) is None
+
+    for unknown in ("not-an-id", str(uuid.uuid4())):
+        assert call(client, world, "post", "/api/connections/%s/resume" % unknown).status_code == 404
+    rows(world, "update platform_connection set status = 'revoked' where id = %s", cid)
+    rows(world, PAUSE, cid)
+    refused = call(client, world, "post", resume)
+    assert refused.status_code == 409 and rows(world, STATE, cid)[0][0] is False
+    assert paused_reason(client, world, cid) is None  # nothing to resume on a disconnected one
+
+
+def test_a_sync_by_hand_that_works_switches_the_schedule_back_on(client, world):
+    good, bad = connect(client, world, "https://back.odoo.com"), connect(client, world, "https://still.odoo.com", "stops-working")
+    for cid in (good, bad):
+        rows(world, PAUSE, cid)
+        assert call(client, world, "post", "/api/sync", role="operator", json={"connection_id": cid, "days": 7}).status_code == 202
+    assert rows(world, STATE, good) == [RUNNING]
+    assert rows(world, STATE, bad) == [(False, 8, "it failed 8 times in a row")]
+    assert rows(world, "select last_succeeded_at from sync_schedule where connection_id = %s", good) == [(None,)], "the clock's first read still takes the month"
