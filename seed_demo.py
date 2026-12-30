@@ -25,6 +25,7 @@ import asyncpg
 
 from app.api.auth import generate_key, hash_key
 from app.crypto import CredentialCipher, generate_key as gen_crypto_key
+from seed_demo_features import seed_features
 from seed_demo_inventory import seed_inventory
 
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
@@ -88,10 +89,12 @@ async def main() -> int:
 
         await conn.execute("select set_config('app.tenant_id', $1, false)", str(tenant_id))
         inventory = await seed_inventory(conn, str(tenant_id), end)
+        features = await seed_features(conn, str(tenant_id), str(connection_id), end)
         await conn.execute("select set_config('app.tenant_id', '', false)")
 
         print("tenant     :", tenant_id)
         print("inventory  :", inventory)
+        print("operations :", features)
         print("connection :", connection_id, "(invented store, no Shopify involved)")
         print("points     :", len(points), "written:", written)
         print("run        :", run_id)
