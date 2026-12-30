@@ -51,7 +51,7 @@ def world():
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("texts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -232,3 +232,179 @@ def test_a_tenant_with_a_price_per_segment_pays_for_what_it_queues_and_gets_back
         smsc.fail_status = None
     assert state(client, world, "bad-number")["state"] == "dead"
     assert balance() == 94, "what never left is paid back"
+
+
+def sql(statement, *args):
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        cur = conn.execute(statement, args or None)
+        return cur.fetchall() if cur.description else []
+
+
+def acked(smsc):
+    return sum(1 for command, _, status in smsc.acks if command == 0x80000005 and status == 0)
+
+
+def agree(client, world, to, campaign="visits", zone=None):
+    return call(client, world, "post", "/api/sms/opt-ins", json={"campaign_id": campaign, "recipient": to, **({"time_zone": zone} if zone else {})})
+
+
+def queue_row(world, key, to, age_hours=0):
+    sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments, created_at) values (%s, %s, %s, %s, 'hello', 1, now() - make_interval(hours => %s))",
+        world["tenants"]["texts"], key, OURS, to, age_hours)
+
+
+def test_a_stop_the_database_cannot_take_is_not_acknowledged_and_holds_the_sending_until_it_is_stored(client, world, smsc):
+    person = "+15550100011"
+    assert agree(client, world, person).status_code == 201
+    turn(client)
+    before_acks, before_sent = acked(smsc), len(smsc.received)
+    queue_row(world, "waiting-on-stop", person)
+    sql("revoke insert on sms_inbound from sync_worker")
+    try:
+        smsc.send_inbound(person, OURS, "STOP")
+        turn(client)
+        turn(client)
+        assert acked(smsc) == before_acks, "a STOP that is not stored must not be acknowledged"
+        assert sql("select count(*) from sms_opt_out where recipient = %s", person) == [(0,)]
+    finally:
+        sql("grant insert on sms_inbound to sync_worker")
+    turn(client)
+    turn(client)
+    assert sql("select count(*) from sms_opt_out where recipient = %s", person) == [(1,)]
+    assert sql("select count(*) from sms_inbound where from_number = %s", person) == [(1,)]
+    assert acked(smsc) > before_acks
+    assert person not in [m.destination for m in smsc.received[before_sent + 1:]]
+    # the text was claimed on the turn that read the STOP: whatever its fate then, nothing goes to them after it is stored
+    later = send(client, world, "after-the-outage", to=person)
+    assert later.status_code == 422 and "STOP" in later.json()["detail"]
+
+
+def test_an_unreachable_provider_holds_the_text_without_using_attempts(client, world, smsc):
+    _, _, app = client
+    link = next(iter(app.state.sms.dispatcher._slots.values()))
+    smpp_client = link.provider.client
+    person = "+15550100012"
+    assert agree(client, world, person).status_code == 201
+    turn(client)
+    port, before = smpp_client.port, len(smsc.received)
+    with __import__("socket").socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        smpp_client.close()
+        smpp_client.port = closed.getsockname()[1]
+        try:
+            assert send(client, world, "outage", to=person).status_code == 202
+            for _ in range(7):
+                link.down_until = 0
+                sql("update sms_message set not_before = now() where key = 'outage'")
+                turn(client)
+            held = state(client, world, "outage")
+            assert (held["state"], held["detail"]) == ("queued", "provider_unreachable")
+            assert sql("select attempts from sms_message where key = 'outage'") == [(0,)]
+        finally:
+            smpp_client.port = port
+    link.down_until = 0
+    turn(client)
+    turn(client)
+    assert len(smsc.received) == before + 1
+    sent = state(client, world, "outage")
+    assert sent["state"] in ("sent", "delivered") and sent["detail"] == ""
+
+
+def test_a_text_held_too_long_or_without_its_agreement_or_in_the_night_is_not_sent(client, world, smsc):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    post = lambda url, **body: call(client, world, "post", url, json=body)
+    night = next(z for z in ("Etc/GMT+%d" % h if h >= 0 else "Etc/GMT%d" % h for h in range(-14, 13)) if not 8 <= datetime.now(ZoneInfo(z)).hour < 21)
+    old, gone, sleeper = "+15550100013", "+15550100014", "+15550100015"
+    for person in (old, gone):
+        assert agree(client, world, person).status_code == 201
+    assert post("/api/sms/campaigns", campaign_id="offers", brand_id="acme", use_case="offers", marketing=True,
+                opt_out_reply="No more texts.", help_reply="Call 555-0100.").status_code == 201
+    assert post("/api/sms/campaigns/offers/status", status="approved", agency_key=AGENCY).status_code == 200
+    assert agree(client, world, sleeper, campaign="offers", zone=night).status_code == 201
+    assert post("/api/sms/numbers", campaign_id="offers", number="+15550100198").status_code == 201
+    turn(client)
+    before = len(smsc.received)
+    queue_row(world, "too-old", old, age_hours=13)
+    queue_row(world, "no-agreement", gone)
+    sql("delete from sms_opt_in where recipient = %s", gone)
+    sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments) values (%s, 'asleep', '+15550100198', %s, 'sale', 1)",
+        world["tenants"]["texts"], sleeper)
+    turn(client)
+    assert len(smsc.received) == before
+    assert (state(client, world, "too-old")["state"], state(client, world, "too-old")["detail"]) == ("dead", "held_too_long")
+    assert (state(client, world, "no-agreement")["state"], state(client, world, "no-agreement")["detail"]) == ("dead", "agreement_removed")
+    assert (state(client, world, "asleep")["state"], state(client, world, "asleep")["detail"]) == ("queued", "quiet_hours")
+    assert sql("select not_before > now() from sms_message where key = 'asleep'") == [(True,)]
+
+
+def test_who_agreed_is_listed_and_staff_can_record_and_take_back_a_stop(client, world, smsc):
+    post = lambda url, role="admin", **body: call(client, world, "post", url, role=role, json=body)
+    consents = lambda find: call(client, world, "get", "/api/sms", params={"find": find}).json()["consents"]
+    person = "+15550100021"
+    assert agree(client, world, person, zone="America/New_York").json()["stopped"] is False
+    first = consents("0100021")[0]
+    assert (first["campaign_id"], first["time_zone"], first["stopped_at"]) == ("visits", "America/New_York", None)
+    # recording again keeps the day first recorded and the time zone
+    assert agree(client, world, person).status_code == 201
+    again = consents("0100021")[0]
+    assert (again["agreed_at"], again["time_zone"]) == (first["agreed_at"], "America/New_York")
+
+    assert post("/api/sms/opt-outs", role="viewer", recipient=person).status_code == 403
+    assert post("/api/sms/opt-outs", role="operator", recipient=person).status_code == 201
+    assert consents("0100021")[0]["stopped_by"] == "staff"
+    refused = send(client, world, "asked", to=person)
+    assert refused.status_code == 422 and "asked to stop" in refused.json()["detail"]
+    # a number added later is covered too
+    assert sql("select from_number from sms_opt_out where recipient = %s", person) == [("*",)]
+    assert post("/api/sms/opt-outs/remove", role="operator", recipient=person).status_code == 200
+    assert send(client, world, "asked-undone", to=person).status_code == 202
+    turn(client)
+
+    # their own STOP is theirs to lift; START also lifts what staff recorded
+    assert post("/api/sms/opt-outs", role="operator", recipient=person).status_code == 201
+    smsc.send_inbound(person, OURS, "STOP")
+    turn(client)
+    assert post("/api/sms/opt-outs/remove", recipient=person).status_code == 200
+    assert consents("0100021")[0]["stopped_by"] == "reply"
+    only_theirs = post("/api/sms/opt-outs/remove", recipient=person)
+    assert only_theirs.status_code == 409 and "START" in only_theirs.json()["detail"]
+    assert post("/api/sms/opt-outs", recipient=person).status_code == 201
+    smsc.send_inbound(person, OURS, "START")
+    turn(client)
+    assert consents("0100021")[0]["stopped_at"] is None
+
+    assert post("/api/sms/opt-ins/remove", role="operator", campaign_id="visits", recipient=person).status_code == 200
+    assert consents("0100021") == []
+    assert post("/api/sms/opt-ins/remove", campaign_id="visits", recipient=person).status_code == 404
+    assert call(client, world, "get", "/api/sms", role="other", params={"find": ""}).json()["consents"] == []
+
+
+def test_a_brand_campaign_and_number_can_be_changed_and_taken_off(client, world, smsc):
+    post = lambda url, role="admin", **body: call(client, world, "post", url, role=role, json=body)
+    over = lambda: call(client, world, "get", "/api/sms").json()
+    words = {"use_case": "reminders", "marketing": False, "opt_out_reply": "No more texts.", "help_reply": "Call 555-0100."}
+    assert post("/api/sms/brands", brand_id="typo", type="low_volume_standard", tax_id="99-1").status_code == 201
+    assert post("/api/sms/campaigns", campaign_id="wrong", brand_id="typo", **words).status_code == 201
+    assert post("/api/sms/numbers", campaign_id="wrong", number="+15550100197").status_code == 201
+    assert post("/api/sms/brands/typo/status", status="verified", agency_key=AGENCY).status_code == 200
+
+    assert post("/api/sms/brands/typo", role="operator", type="standard", tax_id="99-2").status_code == 403
+    assert post("/api/sms/brands/typo", type="low_volume_standard", tax_id="99-1").json()["status"] == "verified"
+    changed = post("/api/sms/brands/typo", type="standard", tax_id="99-2")
+    assert changed.status_code == 200 and changed.json()["status"] == "pending", "what was ruled on changed"
+    assert post("/api/sms/brands/typo", type="standard").status_code == 422
+    same_use = post("/api/sms/campaigns/wrong", **{**words, "help_reply": "Call 555-0111."})
+    assert same_use.status_code == 200
+    assert next(c for c in over()["campaigns"] if c["campaign_id"] == "wrong")["help_reply"] == "Call 555-0111."
+    assert post("/api/sms/brands/nobody", type="standard", tax_id="1").status_code == 404
+
+    assert post("/api/sms/brands/typo/remove").status_code == 409
+    assert post("/api/sms/campaigns/wrong/remove").status_code == 409
+    assert post("/api/sms/numbers/remove", role="operator", number="+15550100197").status_code == 403
+    assert post("/api/sms/numbers/remove", number="+15550100197").status_code == 200
+    assert post("/api/sms/campaigns/wrong/remove").status_code == 200
+    assert post("/api/sms/brands/typo/remove").status_code == 200
+    assert [b["brand_id"] for b in over()["brands"]] == ["acme"]
+    assert post("/api/sms/brands/typo/remove").status_code == 404

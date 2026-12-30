@@ -264,6 +264,15 @@ describe("a refused field", () => {
     expect(server.downloadWorkbookAction).not.toHaveBeenCalled();
   });
 
+  it("does not make the workbook without a promotion date that was only half typed", async () => {
+    await mount();
+    for (const name of ["promoFrom", "promoTo"]) Object.defineProperty(host.querySelector(`input[name="${name}"]`), "validity", { configurable: true, get: () => ({ badInput: name === "promoTo" }) });
+    await press("Download workbook");
+    expect(server.downloadWorkbookAction).not.toHaveBeenCalled();
+    expect(alerts()).toContain("Finish the date, or clear it.");
+    expect(document.activeElement).toBe(host.querySelector('input[name="promoTo"]'));
+  });
+
   it("keeps the notice region on the page before anything is said", async () => {
     await mount();
     const region = host.querySelector(".answers [role=status]");

@@ -82,3 +82,15 @@ async def similar(conn: asyncpg.Connection, text: str, limit: int = 10, *, itera
         "from query_embedding order by embedding <=> $1::text::vector limit $2",
         literal(embed(text)), limit)
     return [{"query": r["query_text"], "similarity": float(r["similarity"])} for r in rows]
+
+
+async def close(conn: asyncpg.Connection, text: str, limit: int, least: float) -> list[dict[str, Any]]:
+    """The stored queries that are really like `text`: those holding its words, and those at least `least` alike, nearest first. May be none."""
+    words, vector = _normalise(text), embed(text)
+    found = {n["query"]: n["similarity"] for n in await similar(conn, text, 200) if n["similarity"] >= least}
+    held = await conn.fetch("select query_text from query_embedding where position($1 in query_text) > 0 order by length(query_text), query_text limit $2",
+                            words, limit)
+    for row in held:
+        found[row["query_text"]] = sum(a * b for a, b in zip(vector, embed(row["query_text"])))
+    ordered = sorted(found.items(), key=lambda item: (words not in item[0], -item[1], item[0]))
+    return [{"query": query, "similarity": similarity} for query, similarity in ordered[:limit]]

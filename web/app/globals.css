@@ -129,6 +129,13 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 /* the day stays in view while the figures beside it are scrolled */
 .table-wrap.days th:first-child, .table-wrap.days td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 td { font-variant-numeric: tabular-nums; }
+/* a search query is long: it and the column names wrap, so that the figures stay on a phone's screen */
+.table-wrap.queries th { white-space: normal; }
+.table-wrap.queries tbody th { overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .table-wrap.queries th, .table-wrap.queries td { padding: 8px 6px; }
+  .table-wrap.queries tbody th { min-width: 7rem; }
+}
 
 .muted { color: var(--muted); }
 .bad { color: var(--bad); }
@@ -178,6 +185,10 @@ a { color: var(--accent); }
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--card);
   padding: 10px 14px; margin: 0 0 12px; font-size: 14px;
 }
+/* an answer on a long page: held at the bottom of the window while its own section is in view */
+.said { position: sticky; bottom: 0; z-index: 2; background: var(--bg); padding: 8px 0; }
+.said > * { margin: 0; }
+.said > * + * { margin-top: 8px; }
 /* a name with no spaces wraps here as it does in a list: a flex item is otherwise as wide as its longest word */
 .ok-note > * { min-width: 0; overflow-wrap: anywhere; }
 .table-tools { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin: 0 0 8px; font-size: 13px; }
@@ -207,7 +218,7 @@ h1, h3, li, p { overflow-wrap: anywhere; }
 .signing-form textarea { font-family: inherit; }
 .sub-heading { font-size: 14px; margin: 20px 0 8px; }
 /* the second selector outranks the plain look of a box inside a sign-in card, which left a refused one grey */
-.signing-form input[aria-invalid="true"], .keygate form input[aria-invalid="true"]:not([type="checkbox"]), .keygate input[aria-invalid="true"] { border-color: var(--bad); }
+.signing-form input[aria-invalid="true"], .signing-form select[aria-invalid="true"], .signing-form textarea[aria-invalid="true"], .keygate form input[aria-invalid="true"]:not([type="checkbox"]), .keygate input[aria-invalid="true"] { border-color: var(--bad); }
 .keygate input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--bad); outline-offset: 1px; }
 .field-box { display: flex; flex-direction: column; gap: 4px; align-self: flex-start; max-width: 100%; }
 .field-box p { margin: 0; }

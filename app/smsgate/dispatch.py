@@ -14,6 +14,8 @@ Rules, each tested:
   * A temporary failure retries with exponential backoff and jitter on any provider; after `max_attempts` it is a dead letter. Several failures
     in a row open a breaker that stops sending to that provider for a cooldown.
   * A permanent refusal is a dead letter at once and is never retried.
+  * A provider that cannot be reached (no connection, no bind) has taken nothing, so the message keeps its attempts and waits while that provider
+    rests. How long it may wait is for the owner of the queue (service.py).
   * "No answer" is UNKNOWN: the message may be queued at the provider, so it is never retried automatically, and it waits for a receipt or a person.
   * A delivery receipt is matched to its message by provider and message id, ignoring zero padding. A failed receipt is recorded, never auto-resent,
     because the first copy might still arrive.
@@ -27,6 +29,10 @@ from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
 from . import segments, smpp
+
+
+#: The detail of a message that waits because no connection to a provider could be made.
+UNREACHABLE = "provider_unreachable"
 
 
 @dataclass
@@ -48,7 +54,7 @@ class Message:
 
 @dataclass(frozen=True)
 class Result:
-    kind: str                  # accepted, throttled, temporary, permanent, unknown
+    kind: str                  # accepted, throttled, temporary, permanent, unknown, unreachable
     provider_message_ids: tuple[str, ...] = ()
     retry_after: float = 0.0
     detail: str = ""
@@ -180,6 +186,7 @@ class Dispatcher:
             now = self._clock()
             if result.kind == "accepted":
                 slot.failures = 0
+                msg.detail = ""
                 msg.state, msg.provider, msg.part_ids = "sent", slot.provider.name, result.provider_message_ids
                 msg.cost_minor = n * slot.provider.cost_per_segment_minor
                 for pid in result.provider_message_ids:
@@ -187,6 +194,10 @@ class Dispatcher:
                 return "sent"
             if result.kind == "throttled":
                 slot.paused_until = now + (result.retry_after or self.default_pause)
+                continue
+            if result.kind == "unreachable":
+                slot.down_until = now + self.breaker_cooldown
+                msg.detail = UNREACHABLE
                 continue
             if result.kind == "permanent":
                 self._dead(msg, "rejected by %s: %s" % (slot.provider.name, result.detail))
@@ -259,6 +270,11 @@ class SmppProvider:
         try:
             if not self.client.bound:
                 self.client.bind()
+        except (smpp.SmppError, OSError, TimeoutError) as exc:
+            # nothing was submitted, so waiting and trying again cannot text anyone twice
+            self.client.close()
+            return Result("unreachable", detail=type(exc).__name__)
+        try:
             accepted = self.client.submit(message.from_number, message.to_number, message.text, sar_reference=sar,
                                           skip_parts=frozenset(s.part for s in done))
         except smpp.Throttled as exc:
@@ -272,9 +288,10 @@ class SmppProvider:
         except smpp.SubmitUnknown as exc:
             self._remember(message.key, done, exc.accepted)
             return Result("unknown", detail=str(exc))
-        except (smpp.BindFailed, smpp.Disconnected, smpp.ProtocolError, OSError, TimeoutError) as exc:
+        except (smpp.Disconnected, smpp.ProtocolError, OSError, TimeoutError) as exc:
+            # the link dropped after a submit_sm was written: the SMSC may hold the text, so it is never sent again by itself
             self.client.close()
-            return Result("temporary", detail=type(exc).__name__)
+            return Result("unknown", detail="the link dropped (%s)" % type(exc).__name__)
         everything = sorted(done + accepted, key=lambda s: s.part)
         self._progress.pop(message.key, None)
         return Result("accepted", tuple(s.message_id for s in everything))

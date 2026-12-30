@@ -72,7 +72,7 @@ describe("a text whose answer was lost", () => {
     expect(host.textContent).toContain("That text is already queued, so it was not queued twice.");
     await send("+15551234567", "Two");
     await send("+15551234567", "Two");
-    expect(host.textContent).toContain("That text was taken before and is marked undelivered. Press Send to try it anew.");
+    expect(host.textContent).toContain("That text was taken before and is marked not delivered. Press Send to try it anew.");
     expect(box("text").value).toBe("Two");
     await send("+15551234567", "Two");
     expect(keys()[4]).not.toBe(keys()[3]);

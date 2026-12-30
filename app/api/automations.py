@@ -86,11 +86,22 @@ async def list_tools(request: Request, principal: Principal = Depends(requires("
 async def connect_tool(name: str, body: ToolFields, request: Request, principal: Principal = Depends(requires("write:connections"))):
     if name not in tools.TOOLS:
         raise HTTPException(404, "no such tool")
+    label = tools.TOOLS[name].label
     with answered():
         try:
             return await tools.connect(request.app.state.db, request.app.state.worker_db, principal.tenant_id, name, body.fields)
         except ValueError as exc:  # a client refused its own arguments
             raise HTTPException(422, str(exc)) from None
+        except AuthError:
+            raise HTTPException(422, "%s did not accept that. Check what you typed and try again." % label) from None
+        except (OrchestrationError, ConnectorError) as exc:
+            code = getattr(exc, "status", None)
+            # busy or broken says nothing about what was typed, so it must not read as a wrong key
+            if getattr(exc, "retryable", False) or code is None or code == 429 or code >= 500:
+                raise HTTPException(424, "%s is busy or down, so nothing was saved. Try again in a moment." % label) from None
+            raise HTTPException(424, "%s refused the request (error %d), so nothing was saved. Check what you typed." % (label, code)) from None
+        except httpx.HTTPError:
+            raise HTTPException(424, "%s could not be reached, so nothing was saved. Try again in a moment." % label) from None
 
 
 @router.post("/api/tools/{name}/disconnect")

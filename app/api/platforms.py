@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.auth import Principal, requires
 from app.connectors import stored
-from app.connectors.base import ConnectorError
+from app.connectors.base import AuthExpired, ConnectorError
 from app.connectors.registry import UnknownPlatform, registry
 from app.crypto import CredentialCipher, CryptoError
 from app.sync.clock import restart
@@ -71,6 +71,8 @@ async def _checked(platform: str, typed: dict[str, str]) -> tuple[str, dict[str,
         except NotImplementedError:
             pass  # no cheap call on this platform: the first sync is the check
         except ConnectorError as exc:
+            if exc.retryable and not isinstance(exc, AuthExpired):
+                raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None
             raise HTTPException(422, "The platform did not accept that: %s" % exc) from None
         except Exception:  # noqa: BLE001  a network or parse failure here is the platform not answering, and nothing is kept
             log.exception("could not check a new connection", extra={"event": "connect_check_failed", "platform": platform})

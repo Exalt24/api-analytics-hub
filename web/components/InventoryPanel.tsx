@@ -15,7 +15,7 @@ import { draftSeen } from "@/lib/inventory/seen";
 import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
-import { plural, withFix } from "@/lib/messages";
+import { plural, UNFINISHED_DATE, withFix } from "@/lib/messages";
 import { announce } from "@/lib/announce";
 import { padPinned } from "@/lib/pinned";
 import { keep, recall } from "@/lib/remember";
@@ -1041,6 +1041,9 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
     event.preventDefault();
     if (busy) return;
     setProblem(undefined);
+    // a date filled in only in part reads as empty, and the file would be made without the promotion
+    const half = (["promoFrom", "promoTo"] as const).find((name) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.validity.badInput);
+    if (half) return setProblem({ field: half, text: UNFINISHED_DATE });
     const checked = workbookSettingsSchema.safeParse({
       promoFactor: factor === "" ? undefined : Number(factor),
       promoFrom: from === "" ? undefined : from,

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { announce } from "@/lib/announce";
 import { api, errorText, relativeAge, type StoreDelivery } from "@/lib/api";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -12,15 +13,29 @@ export function DeliveriesPanel() {
   const [error, setError] = useState(null as string | null);
   const [busy, setBusy] = useState(false);
 
+  // said beside the button after it was pressed
+  const [checked, setChecked] = useState("");
+  const running = useRef(false);
+
   const load = useCallback(async (asked: boolean) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
+    setChecked("");
     try {
-      setRows((await api.storeDeliveries()).deliveries);
+      const { deliveries } = await api.storeDeliveries();
+      setRows(deliveries);
       setError(null);
+      if (asked) {
+        const words = `Checked. Store messages listed: ${deliveries.length}.`;
+        setChecked(words);
+        announce(words);
+      }
     } catch (err) {
       // a first read that fails is left to the page's own message, which covers the same server
       if (asked) setError(errorText(err, UNREACHED));
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }, []);
@@ -35,9 +50,10 @@ export function DeliveriesPanel() {
     <section aria-labelledby="deliveries-heading">
       <h2 id="deliveries-heading">Store messages</h2>
       <p className="muted small">What your stores sent lately, and whether each sale was reported to Meta.</p>
-      <button type="button" className="linkish" disabled={busy} onClick={() => void load(true)}>
+      <button type="button" className="linkish" aria-disabled={busy || undefined} onClick={() => void load(true)}>
         Check again
       </button>
+      {checked ? <span className="muted small"> {checked}</span> : null}
       {error ? (
         <div className="error" role="alert">
           {error}

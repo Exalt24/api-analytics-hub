@@ -79,20 +79,46 @@ def _image(url: str) -> tuple[bytes, str]:
     return data, response.headers["content-type"].split(";")[0]
 
 
-def _send(network: str, values: dict[str, str], post: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
-    """Publish one post. Returns the address or id the network gave it, and the credentials to keep."""
-    if network == "bluesky":
-        images = []
-        if post["image_url"]:
-            data, mime = _image(post["image_url"])
-            images = [(data, mime, post["title"])]
-        text = post["text"] + ((" " + post["link"]) if post["link"] and post["link"] not in post["text"] else "")
-        return bluesky_client(values).publish(text, images), values
-    client = pinterest_client(values)
-    token = client.refresh(values["refresh_token"])
-    kept = {**values, "refresh_token": token.get("refresh_token") or values["refresh_token"]}
-    pin = client.create_pin(token["access_token"], values["board_id"], post["image_url"], post["title"], post["text"], post["link"])
-    return pin, kept
+def _send_bluesky(values: dict[str, str], post: Mapping[str, Any]) -> str:
+    """Publish one post. Returns the address the network gave it."""
+    images = []
+    if post["image_url"]:
+        data, mime = _image(post["image_url"])
+        images = [(data, mime, post["title"])]
+    text = post["text"] + ((" " + post["link"]) if post["link"] and post["link"] not in post["text"] else "")
+    return bluesky_client(values).publish(text, images)
+
+
+async def _send_pin(db, post: Mapping[str, Any]) -> str:
+    """Publish one Pin. Returns its id. The refresh token the network hands back is saved before the Pin is tried, so a Pin that fails loses none."""
+    tenant, account = str(post["tenant_id"]), str(post["account_id"])
+    # the account's row is held while its token is exchanged, so two passes never spend the same one
+    async with db.unscoped() as conn:
+        sealed = await conn.fetchval("select credentials_enc from social_account where id = $1 for update", post["account_id"])
+        if sealed is None:
+            raise PublishError("the account was disconnected")
+        values = _open(tenant, account, "pinterest", bytes(sealed))
+        client = pinterest_client(values)
+        token = await asyncio.to_thread(client.refresh, values["refresh_token"])
+        newest = token.get("refresh_token") or values["refresh_token"]
+        if newest != values["refresh_token"]:
+            await conn.execute("update social_account set credentials_enc = $2 where id = $1", post["account_id"],
+                               seal(tenant, account, "pinterest", {**values, "refresh_token": newest}))
+    return await asyncio.to_thread(client.create_pin, token["access_token"], values["board_id"], post["image_url"], post["title"], post["text"], post["link"])
+
+
+def _in_words(network: str, exc: PublishError) -> str:
+    """Why a post did not go, for the person reading the list. A message of our own is already in words."""
+    name = {"bluesky": "Bluesky", "pinterest": "Pinterest"}.get(network, network)
+    if exc.status is None:
+        return "%s did not answer" % name if "no answer" in str(exc) else str(exc)
+    if exc.status in (401, 403):
+        return "%s refused it (error %d): check the account's access, or connect it again" % (name, exc.status)
+    if exc.status == 429:
+        return "%s asked to slow down (error 429)" % name
+    if exc.status >= 500:
+        return "%s had a problem (error %d)" % (name, exc.status)
+    return "%s did not accept the post (error %d)" % (name, exc.status)
 
 
 async def next_due(db) -> datetime | None:
@@ -128,27 +154,24 @@ async def publish_due(db) -> int:
     published = 0
     for row in rows:
         state, result, detail = "failed", "", ""
-        tenant, account = str(row["tenant_id"]), str(row["account_id"])
-        kept = None
         try:
             if row["removed_at"] is not None or row["credentials_enc"] is None:
                 raise PublishError("the account was disconnected")
-            values = _open(tenant, account, row["network"], bytes(row["credentials_enc"]))
-            result, kept = await asyncio.to_thread(_send, row["network"], values, dict(row))
+            if row["network"] == "pinterest":
+                result = await _send_pin(db, row)
+            else:
+                values = _open(str(row["tenant_id"]), str(row["account_id"]), row["network"], bytes(row["credentials_enc"]))
+                result = await asyncio.to_thread(_send_bluesky, values, dict(row))
             state, published = "published", published + 1
-            kept = None if kept == values else kept
         except PublishError as exc:
             # no answer, or a server error from the call that makes the post: it may be up, so it is not called failed
             state = "unknown" if exc.may_exist or (exc.status is None and "no answer" in str(exc)) else "failed"
-            detail = str(exc) + (", so the post may be up: check the network before posting it again" if exc.may_exist else "")
+            detail = _in_words(row["network"], exc) + (", so the post may be up: check the network before posting it again" if exc.may_exist else "")
         except ValueError as exc:
             detail = str(exc)
         except Exception as exc:  # noqa: BLE001  one post's fault must not leave the others claimed
-            detail = "could not be published (%s)" % type(exc).__name__
+            detail = "could not be published: try posting it again"
             log.warning("a post failed", extra={"event": "social_post_failed", "error": type(exc).__name__})
         async with db.unscoped() as conn:
             await conn.execute("update social_post set state = $2, result = $3, detail = $4 where id = $1", row["id"], state, result, detail[:300])
-            if kept:
-                await conn.execute("update social_account set credentials_enc = $2 where id = $1", row["account_id"],
-                                   seal(tenant, account, row["network"], kept))
     return published

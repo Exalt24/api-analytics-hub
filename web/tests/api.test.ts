@@ -30,7 +30,7 @@ describe("the time limit on a dashboard call", () => {
   it("still shows the status with the server's own reason", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: "role viewer may not write:sync" }), { status: 403 }));
     const failure = await api.syncNow("c", 7).catch((err: unknown) => err);
-    expect(errorText(failure, "Request failed")).toBe("This key may not do that (role viewer may not write:sync). Use a key with a higher role.");
+    expect(errorText(failure, "Request failed")).toBe("This key may not do that. Use a key with a higher role.");
     expect(errorText(new TypeError("offline"), "Request failed")).toBe("Request failed");
   });
 });

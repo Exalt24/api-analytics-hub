@@ -11,6 +11,8 @@ router = APIRouter()
 #: How many days of synced search rows the figures cover.
 DAYS = 28
 TOP = 15
+#: The least likeness a query needs to be listed, unless it holds the words asked for. Unrelated texts score under this 99 times in 100.
+CLOSE = 0.4
 
 _FIGURES = (
     "select lower(key) as query, sum(clicks)::bigint as clicks, sum(impressions)::bigint as impressions, "
@@ -37,7 +39,7 @@ async def search_queries(request: Request, like: str | None = Query(default=None
                 "and not exists (select 1 from query_embedding e where e.query_text = lower(btrim(regexp_replace(t.key, '\\s+', ' ', 'g')))) limit 2000",
                 similar_queries.MAX_QUERY_LENGTH)
             await similar_queries.store(conn, principal.tenant_id, [r["key"] for r in missing])
-            near = await similar_queries.similar(conn, like, TOP)
+            near = await similar_queries.close(conn, like, TOP, CLOSE)
             known = {r["query"]: _figures(r) for r in await conn.fetch(_FIGURES % "and lower(key) = any($2::text[])", DAYS, [n["query"] for n in near])}
             matches = [{**known.get(n["query"], {"query": n["query"], "clicks": 0, "impressions": 0, "position": None}),
                         "similarity": round(n["similarity"], 3)} for n in near]

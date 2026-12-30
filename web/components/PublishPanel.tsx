@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Answer, answerId, type Answered } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Social } from "@/lib/api";
+import { clearMarks, markBox } from "@/lib/boxes";
 import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -23,18 +25,32 @@ async function checkKey(): Promise<Account> {
 
 const read = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? "").trim();
 
+/** The box a refusal is about, from the server's field names, or from its words where it answers with a sentence. */
+const BOXES: Record<string, string> = { text: "text", title: "title", image_url: "image", link: "link", publish_at: "at", account_id: "account" };
+const NAMED: [RegExp, string][] = [[/already passed/i, "at"], [/image/i, "image"], [/title/i, "title"], [/characters|write (the|a|some) /i, "text"]];
+
+function markRefused(form: HTMLFormElement, err: unknown, at: string) {
+  if (!(err instanceof ApiError)) return;
+  const named = err.fields.map((field) => BOXES[field] ?? `field-${field}`);
+  const inWords = NAMED.filter(([words]) => words.test(err.message)).map(([, box]) => box);
+  for (const name of [...named, ...inWords]) if (markBox(form, name, answerId(at))) return;
+  // a network that refused the details: the password box is the one to type again
+  const secret = form.querySelector<HTMLInputElement>('input[type="password"]');
+  if (at === "connect" && err.status === 422 && secret) markBox(form, secret.name, answerId(at));
+}
+
 export function PublishPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Social | null);
-  const [error, setError] = useState(null as string | null);
+  // what became of the last press, shown beside what was pressed
+  const [answer, setAnswer] = useState(null as Answered);
   // a read that failed is kept apart from a refused action: the next read that works clears it
   const [unread, setUnread] = useState(null as string | null);
-  const [done, setDone] = useState("");
-  const [doing, setDoing] = useState("");
   const [network, setNetwork] = useState("bluesky");
   const [unfinished, setUnfinished] = useState(false);
   const account = useAccount(apiKey, checkKey, data);
   const latest = useRef(0);
+  const busy = useRef(false);
   const admin = account.state === "ok" && account.role === "admin";
   const maySend = !(account.state === "ok" && account.role === "viewer");
 
@@ -57,9 +73,8 @@ export function PublishPanel() {
     (key: string | null) => {
       setApiKey(key);
       setData(null);
-      setError(null);
+      setAnswer(null);
       setUnread(null);
-      setDone("");
       void load();
     },
     [load],
@@ -72,34 +87,31 @@ export function PublishPanel() {
     return () => clearInterval(timer);
   }, [waitingOnOne, load]);
 
-  async function change(event: FormEvent<HTMLFormElement>, what: string, run: (form: HTMLFormElement) => Promise<string>) {
+  /** One change at a time. `at` is where its answer is said. */
+  async function change(event: FormEvent<HTMLFormElement>, at: string, what: string, run: (form: HTMLFormElement) => Promise<string>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (doing) return;
-    setDoing(what);
-    setError(null);
-    setDone("");
+    if (busy.current) return;
+    busy.current = true;
+    clearMarks(form);
+    setAnswer({ at, doing: what });
     try {
       const said = await run(form);
       form.reset();
-      setDone(said);
+      setAnswer({ at, done: said });
       announce(said);
     } catch (err) {
-      setError(unanswered(err) ? "No answer came back. Look at the lists below before trying again." : errorText(err, UNREACHED));
+      setAnswer({ at, error: unanswered(err) ? "No answer came back. Look at the lists on this page before trying again." : errorText(err, UNREACHED) });
+      markRefused(form, err, at);
     } finally {
       await load();
-      setDoing("");
+      busy.current = false;
     }
   }
 
   return (
     <>
-      <KeyGate onSet={keyChanged} next="Connect an account, then write a post." account={account} />
-      {error ? (
-        <div className="error" role="alert">
-          {error}
-        </div>
-      ) : null}
+      <KeyGate onSet={keyChanged} next="Connect an account, then write a post." account={account} readOnly="A viewer key can read this page. Posting needs an operator or admin key." />
       {unread ? (
         <div className="error">
           <span role="alert">{unread}</span>
@@ -117,16 +129,15 @@ export function PublishPanel() {
           )}
         </div>
       ) : null}
-      {done ? <p className="ok-note">{done}</p> : null}
-      {doing ? <Waiting what={doing} /> : null}
-      {apiKey && !data && !error && !unread ? <Waiting what="Loading" /> : null}
+      {apiKey && !data && !unread ? <Waiting what="Loading" /> : null}
 
       {data ? (
         <>
+          {maySend ? (
           <section aria-labelledby="write-heading">
             <h2 id="write-heading">Write a post</h2>
             {data.accounts.length === 0 ? <p className="muted">Connect an account below to write a post.</p> : null}
-            {data.accounts.length > 0 && maySend ? (
+            {data.accounts.length > 0 ? (
               <form
                 className="signing-form"
                 aria-label="Write a post"
@@ -139,7 +150,7 @@ export function PublishPanel() {
                     focusOn(when);
                     return;
                   }
-                  void change(e, "Queueing the post", async (form) => {
+                  void change(e, "write", "Queueing the post", async (form) => {
                     const at = read(form, "at");
                     await api.queuePost({
                       account_id: read(form, "account"),
@@ -195,7 +206,9 @@ export function PublishPanel() {
                 </button>
               </form>
             ) : null}
+            <Answer answer={answer} at="write" />
           </section>
+          ) : null}
 
           <section aria-labelledby="posts-heading">
             <h2 id="posts-heading">Posts</h2>
@@ -208,10 +221,14 @@ export function PublishPanel() {
                   <div>{p.text || p.title}</div>
                   <div className="muted small">
                     {p.account}, {utcStamp(p.publish_at)}
-                    {p.result ? `, ${p.result}` : ""}
                   </div>
+                  {p.url ? (
+                    <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${p.text || p.title}`}>
+                      View post
+                    </a>
+                  ) : null}
                   {p.state === "queued" && maySend ? (
-                    <form onSubmit={(e) => change(e, "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."))}>
+                    <form onSubmit={(e) => change(e, "posts", "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."))}>
                       <button type="submit" className="linkish">
                         Cancel
                       </button>
@@ -220,6 +237,7 @@ export function PublishPanel() {
                 </li>
               ))}
             </ul>
+            <Answer answer={answer} at="posts" />
           </section>
 
           <section aria-labelledby="accounts-heading">
@@ -231,7 +249,7 @@ export function PublishPanel() {
                   {admin ? (
                     <details className="ask">
                       <summary aria-label={`Disconnect ${a.account}`}>Disconnect</summary>
-                      <form onSubmit={(e) => change(e, "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
+                      <form onSubmit={(e) => change(e, "accounts", "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
                         <p className="muted small">Its waiting posts are cancelled.</p>
                         <button type="submit" className="primary">
                           Disconnect it
@@ -242,13 +260,14 @@ export function PublishPanel() {
                 </li>
               ))}
             </ul>
+            <Answer answer={answer} at="accounts" />
             {!data.can_connect ? <p className="muted">This server cannot keep account passwords yet.</p> : null}
             {admin && data.can_connect ? (
               <form
                 className="signing-form"
                 aria-label="Connect an account"
                 onSubmit={(e) =>
-                  change(e, "Checking the account", async (form) => {
+                  change(e, "connect", "Checking the account", async (form) => {
                     const fields = Object.fromEntries((data.networks[network] ?? []).map((f) => [f.key, read(form, `field-${f.key}`)]));
                     const answer = await api.connectSocial({ network, fields });
                     return `${answer.account} is connected.`;
@@ -277,6 +296,7 @@ export function PublishPanel() {
                 </button>
               </form>
             ) : null}
+            <Answer answer={answer} at="connect" />
           </section>
         </>
       ) : null}

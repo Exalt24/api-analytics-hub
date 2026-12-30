@@ -11,6 +11,9 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Mapping
+from zoneinfo import ZoneInfo
+
+import asyncpg
 
 from app.billing import wallet
 
@@ -22,6 +25,8 @@ log = logging.getLogger("hub")
 BATCH = 100
 #: A row claimed longer ago than this was claimed by a process that stopped. Whether it left is not known, so it is never sent again by itself.
 STALE_CLAIM = timedelta(minutes=10)
+#: A text no provider has taken is kept this long, over a provider outage, and then given up as not sent: an old reminder does more harm than none.
+HOLD = timedelta(hours=12)
 #: An automatic answer to STOP or HELP. It goes even to a number that just opted out, which the carriers expect of the confirmation.
 AUTO = "auto:"
 #: The wallet price a tenant is charged by, per segment. A tenant with no price for it is not charged.
@@ -44,7 +49,7 @@ REASONS = {
     "number_not_owned": "That sending number is not linked to a campaign of this account.",
     "campaign_not_approved": "The campaign of that number is not approved yet.",
     "brand_not_verified": "The brand of that number is not verified yet.",
-    "opted_out": "That person replied STOP to this number.",
+    "opted_out": "That person asked to stop: a STOP reply, or a request your team recorded.",
     "no_opt_in": "No opt-in is recorded for that person on this campaign.",
     "no_recipient_time_zone": "A marketing text needs the recipient's time zone on their opt-in.",
     "quiet_hours": "A marketing text is not sent before 8 a.m. or after 9 p.m. where the recipient is.",
@@ -134,6 +139,19 @@ def providers_from_env(env: Mapping[str, str] | None = None) -> list[dispatch.Sm
     return found
 
 
+def quiet_for(zone: str | None, now: datetime) -> float:
+    """Seconds until a marketing text may go to someone in this time zone; 0 when it may go now, or when no zone applies."""
+    if not zone:
+        return 0.0
+    local = now.astimezone(ZoneInfo(zone))
+    if tendlc.QUIET_START_HOUR <= local.hour < tendlc.QUIET_END_HOUR:
+        return 0.0
+    opens = local.replace(hour=tendlc.QUIET_START_HOUR, minute=0, second=0, microsecond=0)
+    if local.hour >= tendlc.QUIET_END_HOUR:
+        opens += timedelta(days=1)
+    return opens.timestamp() - local.timestamp()
+
+
 class Gateway:
     """The links to the SMSCs and one pass over the outbox. One lives per process: an SMPP session is not shared between two senders."""
 
@@ -143,6 +161,13 @@ class Gateway:
         self.accounts = accounts
         self.dispatcher = dispatch.Dispatcher(providers, clock=clock)
         self._lock = asyncio.Lock()
+        #: what an SMSC delivered that is not stored yet, by provider, in the order it came
+        self._held: dict[str, dict] = {}
+        for provider in providers:
+            client = getattr(provider, "client", None)
+            if client is not None:
+                # a STOP is acknowledged only once it is stored, so that a database that is down loses none
+                client.ack_on_receive = False
 
     async def run(self) -> int:
         """Read what the SMSCs have said, send what is due, then read the answers. Returns how many texts reached a provider.
@@ -150,7 +175,9 @@ class Gateway:
         async with self._lock:
             for provider in self.providers:
                 await self._listen(provider)
-            sent = await self._send_due()
+            # a reply that is not stored yet may be a STOP, so nothing is sent until it is
+            unread = any(isinstance(e, smpp.Inbound) for held in self._held.values() for e in held.values())
+            sent = 0 if unread else await self._send_due()
             for provider in self.providers:
                 await self._listen(provider)
             return sent
@@ -159,30 +186,51 @@ class Gateway:
         for provider in self.providers:
             await asyncio.to_thread(provider.client.unbind)
 
-    async def _claim(self) -> list:
+    async def _claim(self) -> tuple[list, list]:
+        """The texts given up as too old, and those claimed to be sent now, each with what may have changed since it was queued."""
         async with self.db.unscoped() as conn:
             await conn.execute(
                 "update sms_message set state = 'unknown', detail = 'the sender stopped while sending it' where state = 'sending' and sent_at < now() - $1::interval",
                 STALE_CLAIM)
-            return await conn.fetch(
+            old = await conn.fetch("update sms_message set state = 'dead', detail = 'held_too_long' where state = 'queued' and created_at < now() - $1::interval returning *", HOLD)
+            rows = await conn.fetch(
                 "update sms_message set state = 'sending', sent_at = now() where (tenant_id, key) in "
                 "(select tenant_id, key from sms_message where state = 'queued' and not_before <= now() order by not_before, created_at limit $1 for update skip locked) "
-                "returning *, exists (select 1 from sms_opt_out o where o.tenant_id = sms_message.tenant_id and o.from_number = sms_message.from_number "
-                "and o.recipient = sms_message.to_number) as stopped",
+                "returning *, "
+                "exists (select 1 from sms_opt_out o where o.tenant_id = sms_message.tenant_id and o.from_number = sms_message.from_number "
+                "and o.recipient = sms_message.to_number) as stopped, "
+                "exists (select 1 from sms_opt_out o where o.tenant_id = sms_message.tenant_id and o.from_number = '*' and o.recipient = sms_message.to_number) as asked, "
+                "exists (select 1 from sms_number n join sms_opt_in i on i.tenant_id = n.tenant_id and i.campaign_id = n.campaign_id "
+                "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and i.recipient = sms_message.to_number) as agreed, "
+                "(select i.time_zone from sms_number n join sms_campaign c on c.tenant_id = n.tenant_id and c.campaign_id = n.campaign_id "
+                "join sms_opt_in i on i.tenant_id = n.tenant_id and i.campaign_id = n.campaign_id "
+                "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and i.recipient = sms_message.to_number and c.marketing) as marketing_zone",
                 BATCH)
+        return old, rows
 
     async def _send_due(self) -> int:
-        rows = await self._claim()
+        old, rows = await self._claim()
+        for r in old:
+            await self._refund(r, "it could not be sent in time")
         self.dispatcher.clear()
         claimed = []
         for r in rows:
             tenant = str(r["tenant_id"])
-            # STOP may have arrived after the text was queued
-            if r["stopped"] and not r["key"].startswith(AUTO):
-                await self._write(tenant, r["key"], state="dead", detail="opted_out")
-                await self._refund(r, "the person replied STOP before it left")
+            # a STOP, a recorded request or a removed agreement may have arrived after the text was queued
+            why = None
+            if not r["key"].startswith(AUTO):
+                why = "opted_out" if r["stopped"] else "asked_to_stop" if r["asked"] else None if r["agreed"] else "agreement_removed"
+            if why:
+                await self._write(tenant, r["key"], state="dead", detail=why)
+                await self._refund(r, "it was not allowed to be sent any more")
                 continue
-            message = dispatch.Message("%s:%s" % (tenant, r["key"]), tenant, r["from_number"], r["to_number"], r["body"], attempts=r["attempts"])
+            # a text that waited may have waited into the recipient's night
+            wait = quiet_for(r["marketing_zone"], datetime.now(timezone.utc))
+            if wait and not r["key"].startswith(AUTO):
+                await self._write(tenant, r["key"], state="queued", detail="quiet_hours", attempts=r["attempts"], wait=wait)
+                continue
+            message = dispatch.Message("%s:%s" % (tenant, r["key"]), tenant, r["from_number"], r["to_number"], r["body"], attempts=r["attempts"],
+                                       detail="" if r["detail"] == "quiet_hours" else r["detail"])
             self.dispatcher.enqueue(message)
             claimed.append((tenant, r["key"], message, r))
         if not claimed:
@@ -226,12 +274,26 @@ class Gateway:
         except (smpp.SmppError, OSError, TimeoutError) as exc:
             client.close()
             log.warning("the SMSC link could not be read", extra={"event": "smsc_unreachable", "provider": provider.name, "error": type(exc).__name__})
-            return
+            events = []
+        held = self._held.setdefault(provider.name, {})
         for event in events:
-            if isinstance(event, smpp.Receipt):
-                await self._receipt(provider.name, event)
-            else:
-                await self._inbound(event)
+            # delivered again on a new connection, since it was never acknowledged: the newer copy is the one to answer
+            for key in [k for k, earlier in held.items() if earlier == event and earlier.session != event.session]:
+                del held[key]
+            held[(event.session, event.sequence)] = event
+        for key, event in list(held.items()):
+            try:
+                if isinstance(event, smpp.Receipt):
+                    await self._receipt(provider.name, event)
+                else:
+                    await self._inbound(event)
+            except asyncpg.DataError as exc:
+                log.error("a delivery from the SMSC cannot be stored", extra={"event": "sms_unstorable", "error": type(exc).__name__})
+            except Exception as exc:  # noqa: BLE001  whatever keeps it from being stored, it is kept and not acknowledged, in its order
+                log.warning("a delivery from the SMSC is not stored yet", extra={"event": "sms_held", "error": type(exc).__name__})
+                return
+            del held[key]
+            await asyncio.to_thread(client.acknowledge, event)
 
     async def _receipt(self, provider: str, receipt: smpp.Receipt) -> None:
         async with self.db.unscoped() as conn:
@@ -259,13 +321,15 @@ class Gateway:
             registry = await load_registry(conn, tenant, now)
             reply = registry.handle_inbound(tenant, inbound.destination, inbound.source, inbound.text)
             row = await conn.fetchval("insert into sms_inbound (tenant_id, from_number, to_number, body) values ($1::uuid, $2, $3, $4) returning id",
-                                      tenant, inbound.source, inbound.destination, inbound.text)
-            if (tenant, inbound.destination, inbound.source) in registry.opt_outs:
+                                      tenant, inbound.source, inbound.destination, inbound.text.replace("\x00", ""))
+            word = inbound.text.strip().upper()
+            if word in tendlc.STOP_WORDS:
                 await conn.execute("insert into sms_opt_out (tenant_id, from_number, recipient) values ($1::uuid, $2, $3) on conflict do nothing",
                                    tenant, inbound.destination, inbound.source)
-            else:
-                await conn.execute("delete from sms_opt_out where tenant_id = $1::uuid and from_number = $2 and recipient = $3",
-                                   tenant, inbound.destination, inbound.source)
+            elif word in tendlc.START_WORDS:
+                # their own word also lifts what staff recorded for them
+                await conn.execute("delete from sms_opt_out where tenant_id = $1::uuid and from_number in ($2, $3) and recipient = $4",
+                                   tenant, inbound.destination, tendlc.EVERY_NUMBER, inbound.source)
             if reply:
                 await conn.execute(
                     "insert into sms_message (tenant_id, key, from_number, to_number, body, segments) values ($1::uuid, $2, $3, $4, $5, $6) on conflict do nothing",

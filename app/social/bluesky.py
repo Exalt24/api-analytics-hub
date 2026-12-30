@@ -47,7 +47,10 @@ class BlueskyClient:
         if response.status_code >= 300:
             made = method == "com.atproto.repo.createRecord" and response.status_code >= 500
             raise PublishError(f"Bluesky answered {response.status_code} to {method}", response.status_code, made)
-        return response.json()
+        try:
+            return response.json()
+        except ValueError:
+            raise PublishError(f"Bluesky answered {method} with something that could not be read", None, method == "com.atproto.repo.createRecord") from None
 
     def login(self) -> None:
         response = self._post("com.atproto.server.createSession",

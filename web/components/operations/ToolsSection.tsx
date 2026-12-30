@@ -21,15 +21,23 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
     const filled = new FormData(form);
     const values: Record<string, string> = {};
     const missing: string[] = [];
+    const unfilled: string[] = [];
     for (const f of tool.fields) {
       const raw = String(filled.get(f.key) ?? "");
       const value = f.secret ? cleanKey(raw) : raw.trim();
       if (value) values[f.key] = value;
-      else if (!f.optional) missing.push(f.label);
+      else if (!f.optional) {
+        missing.push(f.label);
+        unfilled.push(f.key);
+      }
     }
     void change.run(`Checking with ${tool.label}`, async () => {
-      if (missing.length) throw new ApiError(422, `Give ${missing.join(", ")}.`);
-      const answer = await api.connectTool(tool.tool, values);
+      if (missing.length) throw new ApiError(422, `Give ${missing.join(", ")}.`, unfilled);
+      const answer = await api.connectTool(tool.tool, values).catch((err: unknown) => {
+        // a credential the vendor refused is marked, so it is clear what to type again
+        if (err instanceof ApiError && err.status === 422 && !err.fields.length) throw new ApiError(422, err.message, tool.fields.filter((f) => f.secret).map((f) => f.key));
+        throw err;
+      });
       form.reset();
       return `${tool.label} is connected (${answer.account}).`;
     });

@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { announce } from "@/lib/announce";
 import { api, errorText, type SearchQueries, type SearchRow } from "@/lib/api";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
 function Rows({ label, rows }: { label: string; rows: SearchRow[] }) {
   return (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label={`${label}, scrollable`}>
+    <div className="table-wrap queries" tabIndex={0} role="region" aria-label={`${label}, scrollable`}>
       <table aria-label={label}>
         <thead>
           <tr>
@@ -37,16 +38,25 @@ export function SearchPanel() {
   const [data, setData] = useState(null as SearchQueries | null);
   const [error, setError] = useState(null as string | null);
   const [busy, setBusy] = useState(false);
+  // the words the second table is the answer to
+  const [asked, setAsked] = useState("");
+  const running = useRef(false);
 
   const load = useCallback(async (like?: string) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     try {
-      setData(await api.searchQueries(like));
+      const answer = await api.searchQueries(like);
+      setData(answer);
+      setAsked(like ?? "");
       setError(null);
+      if (like) announce(answer.like?.length ? `Queries like ${like}: ${answer.like.length}.` : `Nothing like ${like}.`);
     } catch (err) {
       // a first read that fails is left to the page's own message, which covers the same server
       if (like) setError(errorText(err, UNREACHED));
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }, []);
@@ -60,7 +70,10 @@ export function SearchPanel() {
   function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const like = String(new FormData(event.currentTarget).get("like") ?? "").trim();
-    void load(like || undefined);
+    if (like) return void load(like);
+    setAsked("");
+    setData((now) => (now ? { ...now, like: null } : now));
+    announce("Showing the most clicked queries.");
   }
 
   return (
@@ -72,7 +85,7 @@ export function SearchPanel() {
           Queries like
           <input type="search" name="like" maxLength={300} />
         </label>
-        <button type="submit" className="primary" disabled={busy}>
+        <button type="submit" className="primary" aria-disabled={busy || undefined}>
           Find
         </button>
       </form>
@@ -81,7 +94,13 @@ export function SearchPanel() {
           {error}
         </div>
       ) : null}
-      {data.like ? <Rows label="Queries like yours" rows={data.like} /> : null}
+      {data.like && asked ? (
+        <>
+          <h3 className="sub-heading">Queries like {asked}</h3>
+          {data.like.length > 0 ? <Rows label="Queries like yours" rows={data.like} /> : <p className="empty">Nothing like that in your searches.</p>}
+        </>
+      ) : null}
+      <h3 className="sub-heading">Most clicked</h3>
       <Rows label="Most clicked queries" rows={data.top} />
     </section>
   );
