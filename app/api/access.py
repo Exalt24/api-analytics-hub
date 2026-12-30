@@ -19,6 +19,7 @@ import json
 import os
 import re
 import uuid
+from datetime import date
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -51,6 +52,10 @@ class Strict(BaseModel):
 class NewKey(Strict):
     label: str = Field(min_length=1, max_length=80)
     role: str = Field(default="viewer", pattern="^(viewer|operator|admin)$")
+    #: Limits on this key (app/access_rules.py). Left out, the key has none.
+    stops_on: date | None = None
+    downloads: bool = True
+    reports_from: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
 
 
 class NewConnection(Strict):
@@ -96,7 +101,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         slug = await conn.fetchval("select slug from tenant")
         rows = await conn.fetch(
-            "select id, label, role, created_at, revoked_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
+            "select id, label, role, created_at, revoked_at, stops_on, downloads, reports_from from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
         stores = await conn.fetch(
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
         others = await conn.fetch(
@@ -108,7 +113,8 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
         "can_connect_store": _cipher() is not None,
         "can_add_client": agency_key() is not None,
         "keys": [{"id": str(r["id"]), "label": r["label"], "role": r["role"], "created_at": r["created_at"].isoformat(),
-                  "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None, "current": str(r["id"]) == principal.key_id} for r in rows],
+                  "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None, "current": str(r["id"]) == principal.key_id,
+                  "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"]} for r in rows],
     }
 
 
@@ -117,10 +123,12 @@ async def create_key(body: NewKey, request: Request, principal: Principal = Depe
     label = body.label.strip()
     if not label:
         raise _refuse(422, "Say who the key is for.")
+    if body.stops_on and body.stops_on < date.today():
+        raise _refuse(422, "That last day has already passed.")
     raw = generate_key()
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        key_id = await conn.fetchval("insert into api_key (tenant_id, key_hash, label, role) values ($1::uuid, $2, $3, $4) returning id",
-                                     principal.tenant_id, hash_key(raw), label, body.role)
+        key_id = await conn.fetchval("insert into api_key (tenant_id, key_hash, label, role, stops_on, downloads, reports_from) values ($1::uuid, $2, $3, $4, $5, $6, $7) returning id",
+                                     principal.tenant_id, hash_key(raw), label, body.role, body.stops_on, body.downloads, body.reports_from)
     return {"id": str(key_id), "label": label, "role": body.role, "key": raw}
 
 

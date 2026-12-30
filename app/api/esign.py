@@ -24,6 +24,7 @@ from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
+from app import access_rules
 from app.api.auth import Principal, requires
 from app.esign import service
 from app.esign.certificate import render_text
@@ -149,6 +150,7 @@ async def open_request(request_id: str, request: Request, principal: Principal =
 
 @router.get("/api/esign/requests/{request_id}/document")
 async def document(request_id: str, request: Request, principal: Principal = Depends(requires("read:esign"))):
+    access_rules.require(principal, access_rules.DOWNLOAD_FILE)
     try:
         name, data, digest = await service.get_document(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id, role=principal.role.value)
     except EsignError as exc:

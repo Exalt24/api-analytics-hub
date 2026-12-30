@@ -9,7 +9,7 @@ import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
 import { focusOn } from "@/lib/focus";
-import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type Store } from "@/lib/api";
+import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store } from "@/lib/api";
 import { utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -39,11 +39,21 @@ function Copyable({ text, label }: { text: string; label: string }) {
 
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
 type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string> };
-type Field = "label" | "shop" | "token" | "client" | "slug" | "agency" | `replace-${string}`;
+type Field = "label" | "from" | "shop" | "token" | "client" | "slug" | "agency" | `replace-${string}`;
 type Problem = { field: Field; text: string };
 type Part = "keys" | "store" | "client";
 /** Where the answer to a change is said (beside its form), and which box a refusal is about, when it is about one. */
 type Where = { at: Part; form?: HTMLFormElement; box?: (refusal: ApiError) => Field | null };
+
+/** A key's own limits in one line, or nothing when it has none. */
+function limitsOf(k: AccessKey): string {
+  const limits = [
+    k.stops_on ? `works through ${k.stops_on}` : "",
+    k.reports_from ? `reports from ${k.reports_from}` : "",
+    k.downloads === false ? "no file downloads" : "",
+  ].filter(Boolean);
+  return limits.length ? ` Limits: ${limits.join(", ")}.` : "";
+}
 
 /** A box with the sentence that refuses it written under it and tied to it. */
 function Box({ name, text, problem, children }: { name: Field; text: string; problem: Problem | null; children: (marks: object) => ReactNode }) {
@@ -211,11 +221,20 @@ export function AccessPanel() {
   function makeKey(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
     const [label] = fields(event, "label");
-    const role = String(new FormData(form).get("role") ?? "viewer");
+    const filled = new FormData(form);
+    const role = String(filled.get("role") ?? "viewer");
     if (!label) return refuse(form, "label", "Say who the key is for.");
+    const stopsOn = String(filled.get("stops_on") ?? "");
+    const reportsFrom = String(filled.get("reports_from") ?? "").trim();
+    if (reportsFrom && !/^\d{4}-(0[1-9]|1[0-2])$/.test(reportsFrom)) return refuse(form, "from", "Write the month as year and month, like 2026-03.");
+    const limits: KeyLimits = {
+      ...(stopsOn ? { stops_on: stopsOn } : {}),
+      ...(reportsFrom ? { reports_from: reportsFrom } : {}),
+      ...(filled.get("no_downloads") ? { downloads: false } : {}),
+    };
     void change("Making the key", async (here) => {
       const before = new Set(data?.keys.map((k) => k.id));
-      const answer = await api.createKey(label, role);
+      const answer = Object.keys(limits).length ? await api.createKey(label, role, limits) : await api.createKey(label, role);
       if (!here()) return;
       setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before });
       form.reset();
@@ -337,6 +356,7 @@ export function AccessPanel() {
                   <strong>{k.label}</strong> ({ROLE_NAME[k.role]}){k.current ? ", the key you are using" : ""}
                   <div className="muted small">
                     Made {utcStamp(k.created_at)}.{k.revoked_at ? ` Revoked ${utcStamp(k.revoked_at)}.` : ""}
+                    {limitsOf(k)}
                   </div>
                   {!k.current && !k.revoked_at ? (
                     <details className="ask">
@@ -373,6 +393,16 @@ export function AccessPanel() {
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="field">
+                Last day it works (optional)
+                <input type="date" name="stops_on" />
+              </label>
+              <Box name="from" text="Reports from month (optional)" problem={problem}>
+                {(marks) => <input type="text" name="reports_from" placeholder="2026-03" inputMode="numeric" autoComplete="off" maxLength={7} {...marks} />}
+              </Box>
+              <label className="check">
+                <input type="checkbox" name="no_downloads" /> No file downloads
               </label>
               <button type="submit" className="primary" aria-disabled={busy || undefined}>
                 Make key

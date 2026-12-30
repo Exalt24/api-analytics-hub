@@ -15,6 +15,7 @@ from datetime import date, datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import access_rules
 from app.api.auth import Principal, requires
 from app.inventory import alerts, order_store, orders, store, workbook
 
@@ -163,6 +164,7 @@ async def plan_workbook(request: Request, as_of: date | None = None, service_lev
                         principal: Principal = Depends(requires("read:inventory"))):
     """The stored plan as an Excel workbook with live formulas. The promotion cells default to the largest promotion entered for all variants; pass `promo_factor`, `promo_from` and
     `promo_to` to start from another."""
+    access_rules.require(principal, access_rules.DOWNLOAD_FILE)
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             data = await store.workbook_inputs(conn, as_of, service_level=service_level, review_days=review_days, promo_factor=promo_factor, promo_from=promo_from, promo_to=promo_to)

@@ -27,6 +27,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
+from app import access_rules
 from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
@@ -80,6 +81,7 @@ async def monthly_report(
         parse_month(body.month)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+    access_rules.require(principal, access_rules.READ_REPORT, month=body.month)
     db = request.app.state.db
     try:
         state, run = await claim(db, principal.tenant_id, idempotency_key, body.month)
@@ -107,6 +109,7 @@ async def monthly_deck(month: str, request: Request, principal: Principal = Depe
         parse_month(month)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+    access_rules.require(principal, access_rules.DOWNLOAD_REPORT, month=month)
     run = await latest_deck(request.app.state.db, principal.tenant_id, month)
     if run is None or run.deck is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no report has been built for that month")

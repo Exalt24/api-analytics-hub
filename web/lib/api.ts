@@ -105,7 +105,9 @@ export type SigningRow = {
   client_link: string | null;
 };
 
-export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean };
+export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null };
+/** What a new key may be limited to (app/access_rules.py). Left out, it has no limit. */
+export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?: string };
 
 /** What an admin sees of the account's access (app/api/access.py). */
 export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[] };
@@ -226,7 +228,7 @@ export const api = {
   // `seen` is the setting the page showed: saving over a newer one is refused
   saveMailSchedule: (body: MailSchedule & { seen: MailSchedule | null }) => request<MailSchedule>("/api/reports/schedule", { method: "POST", body: JSON.stringify(body) }),
   access: () => request<Access>("/api/access"),
-  createKey: (label: string, role: string) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role }) }),
+  createKey: (label: string, role: string, limits?: KeyLimits) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role, ...limits }) }),
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
   searchQueries: (like?: string) => request<SearchQueries>(like ? `/api/search?like=${encodeURIComponent(like)}` : "/api/search"),
   social: () => request<Social>("/api/social"),

@@ -199,6 +199,12 @@ The dashboard's Publish page (`app/api/social.py`, `app/social/service.py`, `mig
 
 ---
 
+## Limits on one access key
+
+The Access page can make a key that stops working after a chosen day, takes no file downloads, or sees monthly reports only from a chosen month (`migrations/053_key_limits.sql`). The role still says what kind of person holds it; `app/access_rules.py` puts these limits through the attribute rules in `app/abac.py`, on sign in and on the report deck, the planning workbook and signed documents.
+
+---
+
 ## KYC vendor connector: signed requests, applicants and a webhook receiver (Sumsub)
 
 `kyc/` is a standard library connector for an identity verification vendor, written from Sumsub's public documentation saved on 2026-12-18 in [docs/vendor-contract/sumsub](vendor-contract/sumsub/README.md). The client signs each request with an HMAC-SHA256 over timestamp, method, path with query and the exact body, and signs again on every retry; it creates an applicant for a verification level, finds one by its own `externalUserId` (a repeated create returns the existing applicant) and reads the review status. The receiver checks the webhook digest over the raw bytes in constant time before it parses anything, ignores test and sandbox events, keeps an unreadable body as a dead letter holding only a hash and a size, and applies each delivery once, in order, inside the same transaction that claims it. 109 tests, including a run through the real client against a stand-in server and a parallel delivery test; 25 deliberate breakages of its own guards, each turned a test red (25 of 25 caught on 2026-12-18). Never run against a Sumsub account: the only server it has met is a stand-in written from the same pages, and the 409 answer for a repeated `externalUserId` is an assumption the pages do not settle. Business verification (KYB), documents and AML screening calls are not built: [kyc/README.md](../kyc/README.md).

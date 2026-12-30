@@ -28,6 +28,8 @@ from enum import Enum
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app import access_rules
+
 
 class Role(str, Enum):
     """Ordered least to most capable. Comparison is explicit, never by value."""
@@ -85,6 +87,10 @@ class Principal:
     tenant_id: str
     role: Role
     key_id: str
+    #: This key's own limits (app/access_rules.py). None and True are no limit.
+    stops_on: str | None = None
+    downloads: bool = True
+    reports_from: str | None = None
 
     def may(self, permission: str) -> bool:
         return permission in PERMISSIONS[self.role]
@@ -117,7 +123,10 @@ class Authenticator:
         async with self._db.unscoped() as conn:
             row = await conn.fetchrow(
                 """
-                select id, tenant_id, role, revoked_at
+                select id, tenant_id, role, revoked_at,
+                       to_jsonb(api_key) ->> 'stops_on' as stops_on,
+                       coalesce((to_jsonb(api_key) ->> 'downloads')::boolean, true) as downloads,
+                       to_jsonb(api_key) ->> 'reports_from' as reports_from
                   from api_key
                  where key_hash = $1
                 """,
@@ -143,7 +152,12 @@ class Authenticator:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail="unknown role"
             )
-        return Principal(str(row["tenant_id"]), role, str(row["id"]))
+        principal = Principal(str(row["tenant_id"]), role, str(row["id"]), row["stops_on"], row["downloads"], row["reports_from"])
+        if not access_rules.check(principal, access_rules.USE).allowed:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials"
+            )
+        return principal
 
 
 async def current_principal(

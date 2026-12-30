@@ -1,0 +1,43 @@
+"""What one access key may do beyond its role, decided by app/abac.py: an end date, no file downloads, and reports only from a month on.
+
+The role answers "what kind of person is this". These answer the cases a role cannot: an accountant who needs figures from this year only, a
+contractor whose key ends with the month, a screen on a wall that shows numbers and hands out no files.
+"""
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import HTTPException, status
+
+from app.abac import Condition, Decision, Policy, decide
+
+#: Stand-ins for "no limit". Every attribute a rule reads always has a value, because a missing one counts against a deny.
+NEVER = "9999-12-31"
+ALL_MONTHS = "0000-00"
+
+USE = "key.use"
+READ_REPORT = "report.read"
+DOWNLOAD_REPORT = "report.download"
+DOWNLOAD_FILE = "file.download"
+
+POLICIES = (
+    Policy("any key of the account", "allow", frozenset({USE, READ_REPORT, DOWNLOAD_REPORT, DOWNLOAD_FILE})),
+    Policy("the key's last day has passed", "deny", frozenset({USE}),
+           (Condition("environment.today", "gte", "subject.stops_on", ref=True), Condition("environment.today", "ne", "subject.stops_on", ref=True))),
+    Policy("downloads are off for this key", "deny", frozenset({DOWNLOAD_REPORT, DOWNLOAD_FILE}), (Condition("subject.downloads", "eq", False),)),
+    Policy("this key sees reports from a later month", "deny", frozenset({READ_REPORT, DOWNLOAD_REPORT}),
+           (Condition("resource.month", "lte", "subject.reports_from", ref=True), Condition("resource.month", "ne", "subject.reports_from", ref=True))),
+)
+
+
+def check(principal, action: str, today: date | None = None, **resource) -> Decision:
+    subject = {"tenant_id": principal.tenant_id, "stops_on": principal.stops_on or NEVER, "downloads": principal.downloads,
+               "reports_from": principal.reports_from or ALL_MONTHS}
+    return decide(POLICIES, action, subject, {"tenant_id": principal.tenant_id, **resource}, {"today": (today or date.today()).isoformat()})
+
+
+def require(principal, action: str, **resource) -> None:
+    """403 with the rule's own name when a key's limit refuses the action."""
+    decision = check(principal, action, **resource)
+    if not decision.allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=decision.reason.removeprefix("denied by ").capitalize() + ".")
