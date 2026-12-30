@@ -36,17 +36,19 @@ export type Social = {
   can_connect: boolean;
   networks: Record<string, { key: string; label: string; secret: boolean }[]>;
   accounts: { id: string; network: string; account: string }[];
-  posts: { id: string; text: string; title: string; publish_at: string; state: string; result: string; detail: string; network: string; account: string }[];
+  posts: { id: string; text: string; title: string; publish_at: string; state: string; result: string; url?: string | null; detail: string; network: string; account: string }[];
 };
 
 /** Texting as the server holds it (app/api/sms.py). */
 export type Texting = {
   can_send: boolean;
-  brands: { brand_id: string; type: string; status: string }[];
-  campaigns: { campaign_id: string; brand_id: string; use_case: string; marketing: boolean; status: string }[];
+  brands: { brand_id: string; type: string; status: string; tax_id?: string | null }[];
+  campaigns: { campaign_id: string; brand_id: string; use_case: string; marketing: boolean; status: string; opt_out_reply?: string; help_reply?: string }[];
   numbers: { number: string; campaign_id: string }[];
   opt_ins: number;
   opt_outs: number;
+  /** Who agreed and who stopped, newest first; a stop with no agreement has no campaign. */
+  consents: { recipient: string; campaign_id: string | null; time_zone: string | null; agreed_at: string | null; stopped_at: string | null; stopped_by: "reply" | "staff" | null }[];
   messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string }[];
   inbound: { from_number: string; to_number: string; body: string; received_at: string }[];
 };
@@ -204,6 +206,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The server's names of the fields it refused, so a form can mark the box. */
+    readonly fields: readonly string[] = [],
   ) {
     super(message);
   }
@@ -233,6 +237,8 @@ export function errorText(err: unknown, otherwise: string): string {
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
   // already a whole sentence: wrapping it would double the brackets and full stops, and tell an admin to find a higher role
   if (err.status === 409 || /^[A-Z].*[.?!]$/s.test(err.message)) return err.message;
+  // the server's words for a role are its own code names, which say nothing to the person
+  if (err.status === 403 && /^role \S+ may not /.test(err.message)) return "This key may not do that. Use a key with a higher role.";
   if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;
   return err.status ? `The request was refused (${err.message}).` : err.message;
 }
@@ -255,8 +261,14 @@ const FORMS: Record<string, string> = {
   reports_from: "write the month as year and month, like 2026-03", email: "write an email address, like name@example.com",
 };
 
-function problemOf({ type, loc, msg, ctx }: Invalid): string {
-  const field = String([...(loc ?? [])].reverse().find((part) => typeof part === "string" && part !== "body" && part !== "query") ?? "");
+/** The field a refusal is about. */
+function fieldOf({ loc }: Invalid): string {
+  return String([...(loc ?? [])].reverse().find((part) => typeof part === "string" && part !== "body" && part !== "query") ?? "");
+}
+
+function problemOf(one: Invalid): string {
+  const { type, msg, ctx } = one;
+  const field = fieldOf(one);
   const words = field.replace(/_/g, " ");
   const name = FIELD_NAMES[field] ?? (words ? words.charAt(0).toUpperCase() + words.slice(1) : "The request");
   const characters = (n: unknown) => `${n} ${n === 1 ? "character" : "characters"}`;
@@ -310,15 +322,17 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
     // failed" turns a 403 that says exactly which permission is missing into a
     // support ticket.
     let detail = res.statusText;
+    let fields: string[] = [];
     try {
       const body = await res.json();
+      if (Array.isArray(body?.detail)) fields = (body.detail as Invalid[]).map(fieldOf);
       if (body?.detail) detail = reasonOf(body.detail);
     } catch {
       /* a non-JSON error body is still an error, just a less useful one */
     }
     // not for the key check itself, which would then ask about its own answer for ever
     if (res.status === 401 && path !== "/api/me") keyRefused();
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, fields);
   }
   return await read(res);
 }
@@ -350,11 +364,19 @@ export const api = {
   queuePost: (body: { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string }) =>
     request<{ id: string }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
   cancelPost: (id: string) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
-  texting: () => request<Texting>("/api/sms"),
+  texting: (find?: string) => request<Texting>(find ? `/api/sms?find=${encodeURIComponent(find)}` : "/api/sms"),
+  recordStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }),
+  removeStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs/remove", { method: "POST", body: JSON.stringify({ recipient }) }),
+  removeOptIn: (body: { campaign_id: string; recipient: string }) => request<{ recipient: string }>("/api/sms/opt-ins/remove", { method: "POST", body: JSON.stringify(body) }),
+  changeBrand: (id: string, body: { type: string; tax_id?: string }) => request<{ status: string }>(`/api/sms/brands/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
+  changeCampaign: (id: string, body: { use_case: string; marketing: boolean; opt_out_reply: string; help_reply: string }) =>
+    request<{ status: string }>(`/api/sms/campaigns/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
+  removeRegistration: (what: "brands" | "campaigns", id: string) => request<{ removed: string }>(`/api/sms/${what}/${encodeURIComponent(id)}/remove`, { method: "POST" }),
+  unlinkNumber: (number: string) => request<{ removed: string }>("/api/sms/numbers/remove", { method: "POST", body: JSON.stringify({ number }) }),
   countSegments: (text: string) => request<{ segments: number; encoding: string }>("/api/sms/segments", { method: "POST", body: JSON.stringify({ text }) }),
   sendText: (body: { from_number: string; to_number: string; text: string; key: string }) =>
     request<{ state: string; segments: number; already?: boolean }>("/api/sms/messages", { method: "POST", body: JSON.stringify(body) }),
-  recordOptIn: (body: { campaign_id: string; recipient: string; time_zone?: string }) => request<{ recipient: string }>("/api/sms/opt-ins", { method: "POST", body: JSON.stringify(body) }),
+  recordOptIn: (body: { campaign_id: string; recipient: string; time_zone?: string }) => request<{ recipient: string; stopped?: boolean }>("/api/sms/opt-ins", { method: "POST", body: JSON.stringify(body) }),
   addBrand: (body: { brand_id: string; type: string; tax_id?: string }) => request<{ brand_id: string }>("/api/sms/brands", { method: "POST", body: JSON.stringify(body) }),
   addCampaign: (body: { campaign_id: string; brand_id: string; use_case: string; marketing: boolean; opt_out_reply: string; help_reply: string }) =>
     request<{ campaign_id: string }>("/api/sms/campaigns", { method: "POST", body: JSON.stringify(body) }),

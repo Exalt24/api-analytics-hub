@@ -413,7 +413,7 @@ export default function Page() {
 
       {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
 
-      {apiKey ? <SearchPanel key={keyNumber} /> : null}
+      {apiKey ? <SearchPanel key={`search-${keyNumber}`} /> : null}
 
       <section hidden={onlyOthers}>
         <h2>By day</h2>
@@ -512,7 +512,7 @@ export default function Page() {
         )}
       </section>
 
-      {apiKey ? <DeliveriesPanel key={keyNumber} /> : null}
+      {apiKey ? <DeliveriesPanel key={`deliveries-${keyNumber}`} /> : null}
 
       <section>
         <h2>Recent syncs</h2>
