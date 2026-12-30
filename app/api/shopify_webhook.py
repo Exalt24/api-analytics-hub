@@ -18,8 +18,9 @@ import json
 import logging
 import os
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
+from app.api.auth import Principal, requires
 from app.connectors.shopify_webhooks import SHOP_HEADER, TOPIC_HEADER, WEBHOOK_ID_HEADER, WebhookRejected, verify_signature
 from app.conversions import meta
 from app.sync.clock import ensure_schedules, mark_due
@@ -106,6 +107,15 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     if topic == "orders/paid":
         background.add_task(_report_sale, db, fresh, webhook_id, body)
     return {"result": "received"}
+
+
+@router.get("/deliveries")
+async def deliveries(request: Request, principal: Principal = Depends(requires("read:runs"))):
+    """What the stores sent lately and what became of each sale report: without it a lost or refused report cannot be seen."""
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        found = await conn.fetch("select d.received_at, d.topic, d.order_id, d.conversion, d.conversion_note, c.external_account as store "
+                                 "from shopify_delivery d join platform_connection c on c.id = d.connection_id order by d.received_at desc limit 50")
+    return {"deliveries": [{**dict(r), "received_at": r["received_at"].isoformat()} for r in found]}
 
 
 @router.post("/tick", status_code=202)

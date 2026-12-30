@@ -334,3 +334,25 @@ def test_the_tracking_script_is_served_to_a_listed_site(client, monkeypatch):
     assert got.headers["access-control-allow-origin"] == "https://shop.example" and "export" in got.text
     other = loop.run_until_complete(c.get("/api/events/sdk.js", headers={"Origin": "https://elsewhere.example"}))
     assert "access-control-allow-origin" not in other.headers
+
+
+def test_what_the_store_sent_is_listed_for_its_own_account_only(client, world, woken):
+    from app.api.auth import generate_key, hash_key
+
+    loop, c, _app = client
+    deliver(client, ORDER, topic="orders/paid", delivery="d-listed")
+    keys = {}
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        for name, tenant in (("own", world["tenant"]), ("other", str(uuid.uuid4()))):
+            cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
+            cur.execute("insert into tenant (id, slug, name) values (%s, %s, %s) on conflict (id) do nothing", (tenant, "listed-" + name, name))
+            keys[name] = generate_key()
+            cur.execute("insert into api_key (tenant_id, key_hash, label, role) values (%s, %s, %s, 'viewer')", (tenant, hash_key(keys[name]), name))
+
+    def listed(key):
+        got = loop.run_until_complete(c.get("/api/webhooks/deliveries", headers={"Authorization": "Bearer " + key} if key else {}))
+        return got.status_code, got.json().get("deliveries", [])
+
+    status, mine = listed(keys["own"])
+    assert status == 200 and any(d["topic"] == "orders/paid" and d["order_id"] == "5551234" and d["store"] == SHOP and d["conversion"] for d in mine)
+    assert listed(keys["other"]) == (200, []) and listed(None)[0] == 401
