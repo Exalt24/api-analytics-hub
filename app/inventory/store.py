@@ -238,10 +238,12 @@ async def workbook_inputs(conn: asyncpg.Connection, as_of: date | None = None, *
         promo_factor, promo_from, promo_to = (entered["factor"], entered["starts_on"], entered["ends_on"]) if entered else (1.0, plan_day, plan_day)
     if await conn.fetchval("select count(*) from inventory_promo where variant_id is not null and ends_on >= $1", plan_day):
         notes.append("A promotion entered in the hub for a single variant is not in this file: the promotion on this sheet applies to every variant.")
+    # this server can be running before migration 033 is applied to its database: the workbook is then made as before it, with nothing counted as ordered since
+    counted = await conn.fetchval("select to_regprocedure('inventory_plan_still_to_order(uuid)') is not null")
+    ordered = ("s.ordered_since", "join inventory_plan_still_to_order($1) s on s.line_id = l.id") if counted else ("0 as ordered_since", "")
     lines = await conn.fetch(
-        """select l.*, v.moq, v.pack_size, s.ordered_since from inventory_plan_line l join inventory_variant v on v.id = l.variant_id
-             join inventory_plan_still_to_order($1) s on s.line_id = l.id where l.run_id = $1
-            order by l.product_title, l.variant_title, l.id""", run["id"])
+        """select l.*, v.moq, v.pack_size, %s from inventory_plan_line l join inventory_variant v on v.id = l.variant_id
+             %s where l.run_id = $1 order by l.product_title, l.variant_title, l.id""" % ordered, run["id"])
     # goods on an order placed since the plan was run are on the way too, so the workbook's formulas do not order them again
     lines = [{**dict(line), "incoming": line["incoming"] + line["ordered_since"]} for line in lines]
     left_out = sum(1 for l in lines if l["status"] not in ("ok", "no_supplier"))

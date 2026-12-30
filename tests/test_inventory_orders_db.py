@@ -970,3 +970,19 @@ def test_the_plan_workbook_counts_what_was_ordered_since_as_on_the_way(world):
     before = with_db(tee)
     place(world)
     assert with_db(tee) == before + 60
+
+
+def test_the_plan_workbook_is_still_made_on_a_database_without_the_new_function(world):
+    async def tee(db):
+        async with db.tenant(world.a) as conn:
+            inputs = await store.workbook_inputs(conn)
+            return next(v.inbound for v in inputs.variants if v.sku == "TEE-1")
+    before = with_db(tee)
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("alter function inventory_plan_still_to_order(uuid) rename to inventory_plan_still_to_order_later")
+    try:
+        assert with_db(tee) == before
+    finally:
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("alter function inventory_plan_still_to_order_later(uuid) rename to inventory_plan_still_to_order")
+
