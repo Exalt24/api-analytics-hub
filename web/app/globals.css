@@ -89,6 +89,11 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+/* on a phone a figure in the millions is wider than half the screen: its card takes a row of its own, and short ones still sit in pairs */
+@media (max-width: 520px) {
+  .cards { display: flex; flex-wrap: wrap; }
+  .card { flex: 1 1 150px; }
+}
 .card-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .card-value { font-size: 24px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .card-value.muted { font-size: 15px; font-weight: 400; color: var(--muted); }

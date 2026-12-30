@@ -88,6 +88,15 @@ test.describe("within reach", () => {
     });
   }
 
+  test("a figure in the millions stays on a phone's screen, in a wide font too", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await open(page, "/");
+    await expect(page.getByText("$6,913,578.00")).toBeVisible();
+    // the widest faces a phone is likely to draw figures in
+    await page.addStyleTag({ content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+
   test("a preset with a long name keeps Delete on a phone's screen", async ({ page }) => {
     const name = "kb monthly client summary for finance";
     await page.setViewportSize(PHONE);
