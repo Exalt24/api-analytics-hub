@@ -1,0 +1,56 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { KeyGate } from "@/components/KeyGate";
+import { useAccount, type Account } from "@/lib/account";
+import { ApiError, api } from "@/lib/api";
+import { AdsSection } from "./AdsSection";
+import { CommentsSection } from "./CommentsSection";
+import { DisputesSection } from "./DisputesSection";
+import { ReceiptsSection } from "./ReceiptsSection";
+import { ShipmentsSection } from "./ShipmentsSection";
+import { ToolsSection } from "./ToolsSection";
+
+async function checkKey(): Promise<Account> {
+  try {
+    const me = await api.me();
+    return { state: "ok", role: me.role, name: me.account, slug: me.slug };
+  } catch (err) {
+    return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
+  }
+}
+
+/** The flows that act: what each one has done, and the presses that run it. Buttons the key's role would be refused are not offered. */
+export function OperationsPanel() {
+  const [apiKey, setApiKey] = useState(null as string | null);
+  const account = useAccount(apiKey, checkKey);
+  // a connected or removed tool changes what the other sections can do
+  const [toolsChanged, setToolsChanged] = useState(0);
+  const keyChanged = useCallback((key: string | null) => setApiKey(key), []);
+
+  useEffect(() => setApiKey(window.localStorage.getItem("apiKey")), []);
+
+  const role = account.state === "ok" ? account.role : null;
+  const unchecked = account.state === "unchecked";
+  const canRun = unchecked || role === "operator" || role === "admin";
+  const admin = unchecked || role === "admin";
+  const seen = apiKey && account.state !== "refused" && account.state !== "checking";
+
+  return (
+    <>
+      <KeyGate onSet={keyChanged} next="Connect a tool, then use its section." account={account} readOnly="A viewer key can read these pages. Running anything needs an operator or admin key." />
+      {seen ? (
+        <div key={apiKey}>
+          {admin ? <ToolsSection onChanged={() => setToolsChanged((n) => n + 1)} /> : null}
+          <div key={toolsChanged}>
+            <ShipmentsSection canRun={canRun} />
+            <DisputesSection canRun={canRun} />
+            <ReceiptsSection canRun={canRun} />
+            <AdsSection canRun={canRun} canWrite={admin} />
+            <CommentsSection canRun={canRun} canSetUp={admin} />
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

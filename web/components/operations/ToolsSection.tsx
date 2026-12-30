@@ -1,0 +1,89 @@
+"use client";
+
+import { type FormEvent } from "react";
+import { api, ApiError, type Tool } from "@/lib/api";
+import { cleanKey } from "@/lib/clean-key";
+import { Said, useChange, useLoaded } from "./shared";
+
+const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
+
+/** The tools the hub acts through, drawn from what the server says each one asks for. */
+export function ToolsSection({ onChanged }: { onChanged: () => void }) {
+  const { data, error, reload } = useLoaded(api.tools);
+  const change = useChange(async () => {
+    await reload();
+    onChanged();
+  });
+
+  function connect(event: FormEvent<HTMLFormElement>, tool: Tool) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const filled = new FormData(form);
+    const values: Record<string, string> = {};
+    const missing: string[] = [];
+    for (const f of tool.fields) {
+      const raw = String(filled.get(f.key) ?? "");
+      const value = f.secret ? cleanKey(raw) : raw.trim();
+      if (value) values[f.key] = value;
+      else if (!f.optional) missing.push(f.label);
+    }
+    void change.run(`Checking with ${tool.label}`, async () => {
+      if (missing.length) throw new ApiError(422, `Give ${missing.join(", ")}.`);
+      const answer = await api.connectTool(tool.tool, values);
+      form.reset();
+      return `${tool.label} is connected (${answer.account}).`;
+    });
+  }
+
+  return (
+    <section data-focus-home aria-labelledby="tools-heading">
+      <h2 id="tools-heading">Connected tools</h2>
+      <ul className="signing-list">
+        {data?.tools.map((tool) => (
+          <li key={tool.tool}>
+            <strong>{tool.label}</strong> ({tool.connected ? tool.connected.account : "not connected"})
+            <div className="muted small">It {tool.does}.</div>
+            {tool.connected?.problem ? <div className="bad small">{tool.connected.problem}</div> : null}
+            {tool.connected?.hook_path ? (
+              <div className="muted small">
+                Webhook address: <code>{BASE + tool.connected.hook_path}</code>
+              </div>
+            ) : null}
+            <details className="ask">
+              <summary aria-label={`${tool.connected ? "Replace the credentials of" : "Connect"} ${tool.label}`}>{tool.connected ? "Replace credentials" : "Connect"}</summary>
+              <form className="signing-form" aria-label={tool.label} onSubmit={(e) => connect(e, tool)} noValidate>
+                {tool.fields.map((f) => (
+                  <div className="field-box" key={f.key}>
+                    <label className="field">
+                      {f.label}
+                      {f.optional ? " (optional)" : ""}
+                      <input type={f.secret ? "password" : "text"} name={f.key} autoComplete="off" maxLength={4000} />
+                    </label>
+                    {f.hint ? <p className="muted small">{f.hint}</p> : null}
+                  </div>
+                ))}
+                <button type="submit" className="primary" aria-disabled={change.doing !== "" || undefined}>
+                  Save
+                </button>
+              </form>
+            </details>
+            {tool.connected ? (
+              <details className="ask">
+                <summary aria-label={`Disconnect ${tool.label}`}>Disconnect</summary>
+                <p>Its credentials are removed. What it already did is kept.</p>
+                <button
+                  type="button"
+                  className="linkish"
+                  onClick={() => void change.run("Disconnecting", async () => (await api.disconnectTool(tool.tool), `${tool.label} is disconnected.`))}
+                >
+                  Yes, disconnect it
+                </button>
+              </details>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <Said change={change} loadError={error} />
+    </section>
+  );
+}

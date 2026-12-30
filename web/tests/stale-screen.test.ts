@@ -51,6 +51,22 @@ const BACKEND: Record<string, string> = {
   replaceCredentials: "the screen shows no credential to be out of date, and the backend refuses a connection that is gone or another account",
   addClient: NEW,
   syncNow: "works from what is stored, not from what was shown",
+  connectTool: "checks the credential with the vendor before keeping it, whatever the screen showed",
+  disconnectTool: ONE,
+  addShipment: "an order sent again unchanged is left alone, and each finished step of one is kept and never repeated",
+  addReceipt: "the same file is one row however often it is sent",
+  readInbox: "works from what is stored, not from what was shown",
+  confirmReceipt: "a receipt's figures never change after it is read",
+  newAdPlan: NEW,
+  applyAdPlan: "the backend refuses a plan that is old or has a newer one, and reads each object again before writing it",
+  createCampaign: "one campaign per name: a second press finds the first",
+  setAdStatus: "sets a named state on one object, which is the same however often it is sent",
+  setSpendCap: "sets a stated amount on one campaign, which is the same however often it is sent",
+  saveCommentRules: "replaces the rules with the ones shown in the box",
+  sweepComments: "works from what is stored, not from what was shown",
+  resolveComment: "the backend refuses a comment that was already dealt with",
+  readDisputes: "works from what is stored, not from what was shown",
+  saveDisputeFacts: "adds the facts typed and leaves the others",
 };
 
 describe("a press made on a page that may be out of date", () => {
