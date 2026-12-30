@@ -2,17 +2,21 @@
 
 Until a person turns automatic answering on, nothing is written to the Page: every comment the rules would reply to, hide or cannot settle waits in a queue with
 the suggested action, and each write there is confirmed. With it on, the rules reply and hide by themselves and only the rest waits. Comments arrive by Meta's
-webhook and by a sweep (a person's, or the clock's). What was done to a comment is claimed in `page_comment_action` first, so it is never answered twice.
+webhook and by a sweep (a person's, or the clock's). What was done to a comment is claimed in `page_comment_action` first, so it is never answered twice. A write Meta refuses leaves the comment in the queue with why,
+and what was replied or hidden stays listed, so a person can show a hidden comment again.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import re
 from typing import Any, Iterable
 
 from app.automations import tools
-from app.orchestration.meta_page_comments import LEAVE, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
+from app.automations.words import why
+from app.orchestration.errors import OrchestrationError
+from app.orchestration.meta_page_comments import HIDE, LEAVE, REPLY, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
 
 log = logging.getLogger("hub")
 
@@ -53,6 +57,8 @@ class _Ledger(CommentLedger):
     def __init__(self, rows: dict[str, dict[str, Any]], write: _Writes):
         super().__init__()
         self._rows, self._write = rows, write
+        #: comment id -> what was written about it, kept beside what was done so that it can be listed
+        self.notes: dict[str, dict[str, Any]] = {}
 
     def begin(self, comment_id: str, action: str) -> bool:
         if not super().begin(comment_id, action):
@@ -61,6 +67,10 @@ class _Ledger(CommentLedger):
                                 self._write.tenant_id, "%s:%s" % (action, comment_id), json.dumps({"state": "pending"})))
 
     def finish(self, comment_id: str, action: str, state: str = "done", **fields: Any) -> None:
+        note = dict(self.notes.get(comment_id, {}))
+        if action != REPLY or fields.get("adopted"):
+            note.pop("reply", None)
+        fields = {**note, **fields}
         super().finish(comment_id, action, state, **fields)
         self._write("execute", "insert into page_comment_action (tenant_id, key, detail) values ($1::uuid, $2, $3::jsonb) on conflict (tenant_id, key) do update set detail = excluded.detail, at = now()",
                     self._write.tenant_id, "%s:%s" % (action, comment_id), json.dumps({"state": state, **fields}))
@@ -99,11 +109,41 @@ async def _bot(app_db, worker_db, tenant_id: str) -> tuple[CommentBot, bool]:
     return bot, auto
 
 
+#: What a person reads when a write was refused, by what was being written.
+_REFUSED = {"reply": "The reply was not posted", "hide": "The comment was not hidden", "delete": "The comment was not deleted", "unhide": "The comment was not shown again"}
+
+
+def _meta(said: str) -> str:
+    """Meta's words as kept in the ledger, without the status code this server puts in front of them."""
+    return re.sub(r"^HTTP \d+: ", "", said)
+
+
+def _queue_refused(bot: CommentBot, comment: PageComment, d, said: str) -> None:
+    """A write the rules made was refused: the comment waits for a person, with why and with what the rules would have done."""
+    lead = "The automatic reply was not posted" if d.action == REPLY else "The comment was not hidden automatically"
+    bot.queue._write("execute", "insert into page_comment (tenant_id, comment_id, post_id, message, reason, suggested, suggested_reply) values ($1::uuid, $2, $3, $4, $5, $6, $7) "
+                     "on conflict (tenant_id, comment_id) do update set reason = excluded.reason, suggested = excluded.suggested, suggested_reply = excluded.suggested_reply "
+                     "where page_comment.status = 'open'",
+                     bot.queue._write.tenant_id, comment.id, comment.post_id, comment.message[:4000], ("%s: %s" % (lead, said))[:300], d.action.lower(), d.reply)
+
+
 def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     """One comment: acted on when the tenant allows it, else queued with what the rules would do."""
-    if auto:
-        return bot.process(comment).status
+    if (bot.ledger.get(comment.id, HIDE) or {}).get("state") == "unhidden":
+        return "LEFT"  # a person showed it again
     d = decide(comment, bot.rules, bot.client.page_id)
+    if auto:
+        bot.ledger.notes[comment.id] = {"message": comment.message[:4000], "reply": d.reply}
+        out = bot.process(comment)
+        held = bot.ledger.get(comment.id, d.action) if d.action in (REPLY, HIDE) else None
+        done = out.status in ("REPLIED", "ADOPTED", "HIDDEN") or (out.status == "ALREADY_DONE" and (held or {}).get("state") == "done")
+        if done and bot.queue.items.get(comment.id, {}).get("status") == "open":
+            bot.queue.close(comment.id, "auto " + d.action.lower())
+        elif out.status == "FAILED":
+            _queue_refused(bot, comment, d, why("Meta", out.cause) if out.cause else _meta(out.detail))
+        elif out.status == "ALREADY_DONE" and (held or {}).get("state") == "failed" and comment.id not in bot.queue.items:
+            _queue_refused(bot, comment, d, _meta(str(held.get("error") or "")))
+        return out.status
     if d.action == LEAVE:
         return "LEFT"
     if not bot.queue.add(comment, d.reason):
@@ -153,11 +193,16 @@ async def overview(app_db, tenant_id: str) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         settings = await conn.fetchval("select settings from tool_connection where tool = 'meta_page'")
         rows = await conn.fetch("select comment_id, message, reason, suggested, suggested_reply, created_at from page_comment where status = 'open' order by created_at limit 100")
-        done = await conn.fetch("select key, detail, at from page_comment_action order by at desc limit 30")
+        done = await conn.fetch("select a.key, a.detail, a.at, c.message from page_comment_action a left join page_comment c "
+                                "on c.comment_id = split_part(a.key, ':', 2) order by a.at desc limit 30")
     settings = json.loads(settings) if settings else {}
-    return {"rules": settings.get("rules") or {}, "auto": bool(settings.get("auto")),
-            "queue": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in rows],
-            "done": [{"action": r["key"].split(":", 1)[0], "comment_id": r["key"].split(":", 1)[1], "state": json.loads(r["detail"]).get("state"), "at": r["at"].isoformat()} for r in done]}
+    listed = []
+    for r in done:
+        action, comment_id = r["key"].split(":", 1)
+        detail = json.loads(r["detail"])
+        listed.append({"action": action, "comment_id": comment_id, "state": detail.get("state"), "at": r["at"].isoformat(), "message": detail.get("message") or r["message"],
+                       "reply": detail.get("reply"), "error": _meta(detail["error"]) if detail.get("error") else None})
+    return {"rules": settings.get("rules") or {}, "auto": bool(settings.get("auto")), "queue": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in rows], "done": listed}
 
 
 async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, confirm: bool) -> dict[str, Any]:
@@ -182,8 +227,58 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
     if action != "leave" and not confirm:
         return {"dry_run": True, "would_write": {"comment_id": comment_id, "action": action, "text": text}}
     bot, _ = await _bot(app_db, worker_db, tenant_id)
+    message = bot.queue.items.get(comment_id, {}).get("message") or ""
+    bot.ledger.notes[comment_id] = {"message": message, "reply": text if action == "reply" else None}
+
+    def work():
+        out = bot.apply_review(comment_id, action, text)
+        if out.status == "DELETED":
+            bot.ledger.finish(comment_id, "DELETE")
+        return out
+
     try:
-        outcome = await asyncio.to_thread(bot.apply_review, comment_id, action, text)
+        outcome = await asyncio.to_thread(work)
+    except OrchestrationError as exc:  # a delete Meta refused: the comment is as it was and stays in the queue
+        return {"dry_run": False, "done": False, "status": "FAILED", "detail": str(exc), "message": "%s: %s" % (_REFUSED[action], why("Meta", exc))}
     finally:
         bot.client.close()
-    return {"dry_run": False, "status": outcome.status, "detail": outcome.detail}
+    held = bot.ledger.get(comment_id, action.upper()) or {}
+    done = outcome.status in ("REPLIED", "HIDDEN", "DELETED", "LEFT") or (action == "hide" and outcome.status == "ALREADY_DONE" and held.get("state") == "done")
+    return {"dry_run": False, "done": done, "status": outcome.status, "detail": outcome.detail, "message": _said(action, outcome, done)}
+
+
+def _said(action: str, outcome, done: bool) -> str:
+    """What became of a person's answer, in words."""
+    if outcome.status == "FAILED":
+        return "%s: %s" % (_REFUSED[action], why("Meta", outcome.cause) if outcome.cause else _meta(outcome.detail))
+    if done:
+        return {"reply": "Reply posted.", "hide": "Comment hidden.", "delete": "Comment deleted.", "leave": "Comment left as it is."}[action]
+    if outcome.status == "DEFERRED":
+        return "Meta asked us to wait, so nothing was done. Try again in a few minutes."
+    if outcome.status == "UNKNOWN":
+        return "The reply may or may not have been posted. Look at the comment on the Page before sending it again."
+    if outcome.status == "ADOPTED":
+        return "Not posted: a reply from this Page was already there. Your reply was not sent."
+    if action == "reply":
+        return "Not posted: this comment was already answered. Your reply was not sent."
+    return "Not done: this comment is being worked on."
+
+
+async def unhide(app_db, worker_db, tenant_id: str, comment_id: str, confirm: bool) -> dict[str, Any]:
+    """Show again a comment the hub hid. The rules do not hide it a second time."""
+    async with app_db.tenant(tenant_id) as conn:
+        held = await conn.fetchval("select detail from page_comment_action where key = $1", "%s:%s" % (HIDE, comment_id))
+    if held is None or json.loads(held).get("state") != "done":
+        raise LookupError("that comment is not one the hub has hidden")
+    if not confirm:
+        return {"dry_run": True, "would_write": {"comment_id": comment_id, "action": "unhide"}}
+    bot, _ = await _bot(app_db, worker_db, tenant_id)
+    try:
+        await asyncio.to_thread(bot.client.hide, comment_id, False)
+    except OrchestrationError as exc:
+        return {"dry_run": False, "done": False, "message": "%s: %s" % (_REFUSED["unhide"], why("Meta", exc))}
+    finally:
+        bot.client.close()
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update page_comment_action set detail = detail || '{\"state\": \"unhidden\"}'::jsonb, at = now() where key = $1", "%s:%s" % (HIDE, comment_id))
+    return {"dry_run": False, "done": True, "message": "The comment is shown again."}

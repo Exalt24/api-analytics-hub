@@ -150,7 +150,7 @@ class MetaAdsWriter:
         """One row per ad per day (`level=ad`, `time_increment=1`) for the window `since` to `until` (YYYY-MM-DD), purchases in the one attribution window the read connector uses."""
         yield from self._paged_get("/act_%s/insights" % account_id, {
             "level": "ad", "time_increment": 1, "time_range": json.dumps({"since": since, "until": until}), "limit": 500,
-            "fields": "ad_id,ad_name,adset_id,campaign_id,account_currency,spend,impressions,actions,action_values", "action_attribution_windows": json.dumps(["7d_click"])})
+            "fields": "ad_id,ad_name,adset_id,adset_name,campaign_id,account_currency,spend,impressions,actions,action_values", "action_attribution_windows": json.dumps(["7d_click"])})
 
     def read_object(self, object_id: str, fields: str) -> dict[str, Any]:
         """GET /{id}?fields=: the current value of an ad, ad set or campaign (a budget or an effective status), read just before a write acts on it."""

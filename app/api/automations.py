@@ -46,7 +46,7 @@ def answered():
         yield
     except tools.NotConnected as exc:
         raise HTTPException(409, str(exc)) from None
-    except (ads.Refused, comments.Refused, disputes.Refused, tools.BadFields, GuardRefused) as exc:
+    except (ads.Refused, comments.Refused, disputes.Refused, receipts.Refused, shipping.Refused, tools.BadFields, GuardRefused) as exc:
         raise HTTPException(422, str(exc)) from None
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from None
@@ -109,6 +109,7 @@ class NewShipment(Body):
     value: float | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     items: list[str] = Field(default_factory=list, max_length=50)
+    was: str | None = Field(default=None, max_length=64)  # the number the screen showed, when a followed order is edited
 
 
 @router.get("/api/shipments")
@@ -121,12 +122,28 @@ async def add_shipment(body: NewShipment, request: Request, principal: Principal
     """Follow an order. Sent again unchanged, an order that finished is left alone and one that did not is run again."""
     app_db, worker_db = _dbs(request)
     order = {**body.model_dump(), "tracking_number": body.tracking_number.replace(" ", ""), "shipped_at": None}
-    if not await shipping.save(app_db, principal.tenant_id, order):
-        return {"order_id": body.order_id, "status": "unchanged"}
+    with answered():
+        try:
+            order_id, changed = await shipping.save(app_db, principal.tenant_id, order)
+        except shipping.Stale as exc:
+            raise HTTPException(409, str(exc)) from None
+    if not changed:
+        return {"order_id": order_id, "status": "unchanged"}
     try:
-        return await shipping.run(app_db, worker_db, principal.tenant_id, body.order_id)
+        return await shipping.run(app_db, worker_db, principal.tenant_id, order_id)
     except shipping.Busy as exc:
         raise HTTPException(409, str(exc)) from None
+
+
+class FollowedOrder(Body):
+    order_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/api/shipments/remove")
+async def remove_shipment(body: FollowedOrder, request: Request, principal: Principal = Depends(requires("write:work"))):
+    with answered():
+        await shipping.remove(request.app.state.db, principal.tenant_id, body.order_id)
+    return {"removed": body.order_id}
 
 
 async def _hook_body(request: Request) -> bytes:
@@ -180,7 +197,35 @@ class NewReceipt(Body):
 
 @router.get("/api/receipts")
 async def list_receipts(request: Request, principal: Principal = Depends(requires("read:work"))):
-    return {"receipts": await receipts.listed(request.app.state.db, principal.tenant_id)}
+    db = request.app.state.db
+    return {"receipts": await receipts.listed(db, principal.tenant_id), "skipped": await receipts.skipped(db, principal.tenant_id)}
+
+
+class ReceiptEdit(Body):
+    figures: dict[str, str] = Field(default_factory=dict, max_length=4)
+    vendor: str | None = Field(default=None, max_length=200)
+    receipt_date: str | None = Field(default=None, max_length=40)
+    currency: str | None = Field(default=None, max_length=10)
+
+
+@router.post("/api/receipts/{receipt_id}/edit")
+async def edit_receipt(receipt_id: str, body: ReceiptEdit, request: Request, principal: Principal = Depends(requires("write:work"))):
+    with answered():
+        return await receipts.edit(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt"), body.figures, body.vendor, body.receipt_date, body.currency)
+
+
+@router.post("/api/receipts/{receipt_id}/remove")
+async def remove_receipt(receipt_id: str, request: Request, principal: Principal = Depends(requires("write:work"))):
+    with answered():
+        await receipts.remove(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt"))
+    return {"removed": receipt_id}
+
+
+@router.post("/api/receipts/skipped/{skipped_id}/dismiss")
+async def dismiss_skipped(skipped_id: str, request: Request, principal: Principal = Depends(requires("write:work"))):
+    with answered():
+        await receipts.dismiss(request.app.state.db, principal.tenant_id, _uuid(skipped_id, "file"))
+    return {"dismissed": skipped_id}
 
 
 @router.post("/api/receipts")
@@ -193,7 +238,10 @@ async def add_receipt(body: NewReceipt, request: Request, principal: Principal =
         raise HTTPException(422, "Give a PNG, JPEG, TIFF or PDF of at most 5 MB.")
     app_db, worker_db = _dbs(request)
     with answered():
-        return await receipts.read(app_db, worker_db, principal.tenant_id, body.name, data, "upload")
+        try:
+            return await receipts.read(app_db, worker_db, principal.tenant_id, body.name, data, "upload")
+        except receipts.Busy as exc:
+            raise HTTPException(409, str(exc)) from None
 
 
 @router.post("/api/receipts/inbox")
@@ -206,10 +254,19 @@ async def read_inbox(request: Request, principal: Principal = Depends(requires("
         return await receipts.process_inbox(app_db, worker_db, principal.tenant_id)
 
 
+class SeenFigures(Body):
+    seen: dict[str, str] | None = Field(default=None, max_length=4)  # the figures the screen showed
+
+
 @router.post("/api/receipts/{receipt_id}/confirm")
-async def confirm_receipt(receipt_id: str, request: Request, principal: Principal = Depends(requires("write:work"))):
-    if not await receipts.confirm(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt")):
-        raise HTTPException(404, "no such receipt")
+async def confirm_receipt(receipt_id: str, request: Request, body: SeenFigures | None = None, principal: Principal = Depends(requires("write:work"))):
+    with answered():
+        try:
+            found = await receipts.confirm(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt"), body.seen if body else None)
+        except receipts.Stale as exc:
+            raise HTTPException(409, str(exc)) from None
+        if not found:
+            raise HTTPException(404, "no such receipt")
     return {"confirmed": receipt_id}
 
 
@@ -273,7 +330,7 @@ def _object(object_id: str) -> str:
 
 @router.get("/api/ads")
 async def ads_overview(request: Request, principal: Principal = Depends(requires("read:work"))):
-    return await ads.overview(request.app.state.db, principal.tenant_id)
+    return await ads.overview(request.app.state.db, principal.tenant_id, request.app.state.worker_db)
 
 
 @router.post("/api/ads/plans", status_code=201)
@@ -354,6 +411,13 @@ async def comment_resolve(comment_id: str, body: Answer, request: Request, princ
         return await comments.resolve(app_db, worker_db, principal.tenant_id, comment_id, body.action, body.text, body.confirm)
 
 
+@router.post("/api/comments/{comment_id}/unhide")
+async def comment_unhide(comment_id: str, body: Confirmed, request: Request, principal: Principal = Depends(requires("write:work"))):
+    app_db, worker_db = _dbs(request)
+    with answered():
+        return await comments.unhide(app_db, worker_db, principal.tenant_id, comment_id, body.confirm)
+
+
 @router.get("/api/webhooks/meta-page/{token}")
 async def meta_page_verify(token: str, request: Request):
     found = await _hooked(request, "meta_page", token)
@@ -384,7 +448,7 @@ class Store(Body):
 
 class Facts(Store):
     dispute_id: str = Field(max_length=200)
-    facts: dict[str, str | int] = Field(max_length=12)
+    facts: dict[str, Any] = Field(max_length=12)
 
 
 @router.get("/api/disputes")

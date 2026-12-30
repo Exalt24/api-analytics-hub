@@ -5,7 +5,8 @@ One order is one run of three steps, each with its own safeguard against a repea
   1. 17TRACK register, with the order id as the `tag` (the page: "A tag you can note anything down with"; it comes back in every push). A number registered before answers `-18019901`, which the client
      counts as success. A number the vendor refuses for a reason only a person can fix (a bad format, a carrier it cannot detect, a missing field) is NOT sent to the customer: the run skips the Klaviyo
      event and opens a ClickUp task that says what to fix. A throttle, a lost answer or an out of quota account raises, and the finished steps are kept.
-  2. Klaviyo `Order Shipped` event with `unique_id = shipped:<order id>`, so a repeat after a lost answer records nothing new.
+  2. Klaviyo `Order Shipped` event with `unique_id = shipped:<order id>`, so a repeat after a lost answer records nothing new. A customer who was told one number,
+     or at one address, is told again when either is corrected (`shipped:<order id>:1`, `:2` and so on).
   3. ClickUp task found or created by the tag `order-<order id>` (the create call has no idempotency key, so the flow looks first).
 
 A status push for a tracked number then does only what changes something: Delivered records a Klaviyo `Order Delivered` event and moves the task to the list's closed status; an exception or failed delivery comments once per
@@ -80,18 +81,23 @@ class ShipFlow:
     def order_shipped(self, shipment: Shipment) -> RunResult:
         st = self.state.get(shipment.order_id)
         result = RunResult(shipment.order_id)
+        if st.get("klaviyo_sent") and not st.get("told_number"):  # a state kept before what was told was written beside it
+            st["told_number"], st["told_email"], st["sends"] = st.get("tracking_number"), st.get("email"), 1
         corrected = st.get("tracking_number") not in (None, shipment.tracking_number)
+        recarried = bool(st.get("problem")) and shipment.carrier != st.get("carrier")
         if corrected:  # a person fixed the number the vendor refused: register the new one from scratch
             for key in ("registered", "problem", "statuses_seen"):
                 st.pop(key, None)
-        st["tracking_number"], st["email"] = shipment.tracking_number, shipment.email
+        elif recarried:  # the carrier was what was missing
+            st.pop("problem", None)
+        st["tracking_number"], st["email"], st["carrier"] = shipment.tracking_number, shipment.email, shipment.carrier
         self._register(shipment, st, result)
         self._notify_customer(shipment, st, result)
         had_task = bool(st.get("task_id"))
         self._ensure_task(shipment, st, result)
-        if corrected and had_task:
-            self.clickup.update_task(st["task_id"], name="Order %s shipped, tracking %s" % (shipment.order_id, shipment.tracking_number))
-            self.clickup.add_comment(st["task_id"], "Tracking number corrected to %s." % shipment.tracking_number)
+        if (corrected or recarried) and had_task:
+            self.clickup.update_task(st["task_id"], name=self._task_name(shipment, result.problem))
+            self.clickup.add_comment(st["task_id"], "Tracking number corrected to %s." % shipment.tracking_number if corrected else "Carrier code set to %s." % shipment.carrier)
         self.state.save()
         return result
 
@@ -118,7 +124,7 @@ class ShipFlow:
         raise RuntimeError("17TRACK did not register %s (%s: %s)" % (s.tracking_number, reason["class"], reason["message"]))
 
     def _notify_customer(self, s: Shipment, st: dict[str, Any], result: RunResult) -> None:
-        if st.get("klaviyo_sent"):
+        if st.get("klaviyo_sent") and st.get("told_number") == s.tracking_number and (not s.email or st.get("told_email") == s.email):
             result.klaviyo_sent = True
             return
         if st.get("problem"):
@@ -130,9 +136,11 @@ class ShipFlow:
         if not s.email:
             result.skipped.append("klaviyo: no email on the order")
             return
+        sends = st.get("sends", 0)
         self.klaviyo.track_event("Order Shipped", {"email": s.email}, properties={"order_id": s.order_id, "tracking_number": s.tracking_number, "carrier": s.carrier, "items": s.items},
-                                 value=s.value, value_currency=s.currency, time_iso=s.shipped_at_iso, unique_id="shipped:%s" % s.order_id)
-        st["klaviyo_sent"] = True
+                                 value=s.value, value_currency=s.currency, time_iso=s.shipped_at_iso,
+                                 unique_id="shipped:%s:%d" % (s.order_id, sends) if sends else "shipped:%s" % s.order_id)
+        st["klaviyo_sent"], st["told_number"], st["told_email"], st["sends"] = True, s.tracking_number, s.email, sends + 1
         result.klaviyo_sent = True
 
     def _ensure_task(self, s: Shipment, st: dict[str, Any], result: RunResult) -> None:
@@ -140,12 +148,16 @@ class ShipFlow:
             result.task_id = st["task_id"]
             return
         if st.get("problem"):
-            name, extra = "Fix tracking for order %s" % s.order_id, {"priority": HIGH, "description": "17TRACK refused %s. %s" % (s.tracking_number, st["problem"])}
+            extra = {"priority": HIGH, "description": "17TRACK refused %s. %s" % (s.tracking_number, st["problem"])}
         else:
-            name, extra = "Order %s shipped, tracking %s" % (s.order_id, s.tracking_number), {"description": "Registered with 17TRACK. Customer event sent: %s." % ("yes" if st.get("klaviyo_sent") else "no")}
-        task, created = self.clickup.ensure_task(self.list_id, self.task_tag(s.order_id), name, **extra)
+            extra = {"description": "Registered with 17TRACK. Customer event sent: %s." % ("yes" if st.get("klaviyo_sent") else "no")}
+        task, created = self.clickup.ensure_task(self.list_id, self.task_tag(s.order_id), self._task_name(s, st.get("problem")), **extra)
         st["task_id"] = str(task["id"])
         result.task_id, result.task_created = st["task_id"], created
+
+    @staticmethod
+    def _task_name(s: Shipment, problem: str | None) -> str:
+        return "Fix tracking for order %s" % s.order_id if problem else "Order %s shipped, tracking %s" % (s.order_id, s.tracking_number)
 
     # -- a status push
     def order_for(self, tag: str | None, number: str) -> str | None:

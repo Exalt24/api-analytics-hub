@@ -48,6 +48,8 @@ class AdDay:
     purchases: int | None  #: None when the row carries no `actions` list
     value: int | None  #: minor units, None when the row carries no `action_values` list
     currency: str
+    ad_name: str | None = None
+    adset_name: str | None = None
 
 
 def parse_insight_row(row: Mapping[str, Any]) -> AdDay:
@@ -63,7 +65,7 @@ def parse_insight_row(row: Mapping[str, Any]) -> AdDay:
         ad_id=str(row["ad_id"]), adset_id=str(row["adset_id"]), campaign_id=str(row.get("campaign_id") or ""), day=date.fromisoformat(str(row["date_start"])),
         spend=_minor_units(row["spend"], currency, "spend on " + what), impressions=_whole_number(row.get("impressions", "0"), "impressions on " + what),
         purchases=None if count is None else _whole_number(count, "purchases on " + what), value=None if amount is None else _minor_units(amount, currency, "purchase value on " + what),
-        currency=currency)
+        currency=currency, ad_name=str(row["ad_name"])[:200] if row.get("ad_name") else None, adset_name=str(row["adset_name"])[:200] if row.get("adset_name") else None)
 
 
 @dataclass(frozen=True)

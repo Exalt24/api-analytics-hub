@@ -9,6 +9,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -46,7 +47,7 @@ async def _writer(worker_db, tenant_id: str) -> tuple[MetaAdsWriter, str, dict[s
 def _plan_row(row) -> dict[str, Any]:
     return {"id": str(row["id"]), "since": row["since"].isoformat(), "until": row["day"].isoformat(), "currency": row["currency"], "policy": json.loads(row["policy"]),
             "stats": json.loads(row["stats"]), "actions": json.loads(row["actions"]), "notes": json.loads(row["notes"]), "campaigns": json.loads(row["campaigns"]),
-            "trigger": row["trigger"], "created_at": row["created_at"].isoformat(), "applied_at": row["applied_at"] and row["applied_at"].isoformat()}
+            "names": json.loads(row["names"]), "trigger": row["trigger"], "created_at": row["created_at"].isoformat(), "applied_at": row["applied_at"] and row["applied_at"].isoformat()}
 
 
 async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int, trigger: str) -> dict[str, Any]:
@@ -59,28 +60,83 @@ async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int
         rows = collect_days(writer, account, since, until)
         budgets, status = read_state(writer, rows)
         campaigns = [{k: c.get(k) for k in ("id", "name", "status", "effective_status", "spend_cap")} for c in writer.iter_campaigns(account)]
-        return build_plan(rows, policy, until, adset_budgets=budgets, ad_status=status), campaigns
+        names = {"ads": {r.ad_id: r.ad_name for r in rows if r.ad_name}, "adsets": {r.adset_id: r.adset_name for r in rows if r.adset_name}}
+        return build_plan(rows, policy, until, adset_budgets=budgets, ad_status=status), campaigns, names
 
     try:
-        plan, campaigns = await asyncio.to_thread(work)
+        plan, campaigns, names = await asyncio.to_thread(work)
     finally:
         writer.close()
     stats = [{**dataclasses.asdict(s), "first_day": s.first_day.isoformat(), "roas_bp": s.roas_bp} for s in plan.stats]
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow(
-            "insert into ad_plan (tenant_id, since, day, currency, policy, stats, actions, notes, campaigns, trigger) "
-            "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10) returning *",
+            "insert into ad_plan (tenant_id, since, day, currency, policy, stats, actions, notes, campaigns, trigger, names) "
+            "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb) returning *",
             tenant_id, since, until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
-            json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger)
+            json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger, json.dumps(names))
     return _plan_row(row)
 
 
-async def overview(app_db, tenant_id: str) -> dict[str, Any]:
+def _meta(detail: str) -> str:
+    """Meta's words as recorded, without the status code this server puts in front of them."""
+    words = re.sub(r"^HTTP \d+: ", "", detail)
+    return words + " Replace the access token under Connected tools." if re.search(r"access token", words, re.I) else words
+
+
+def _campaigns(plan: dict[str, Any] | None, changes) -> list[dict[str, Any]]:
+    """The campaigns as they are now: what the plan read, with what this hub has changed since."""
+    held = {c["id"]: dict(c) for c in (plan or {}).get("campaigns", [])}
+    for w in changes:
+        kind, object_id, after = w["kind"], w["object_id"], w["after"]
+        if kind == "CREATE_CAMPAIGN":
+            cap = after.rsplit(" ", 1)[-1]
+            held.setdefault(object_id, {"id": object_id, "name": w["detail"], "status": "PAUSED", "effective_status": "PAUSED", "spend_cap": cap})
+        elif object_id in held:
+            if kind == "SET_STATUS":
+                held[object_id]["status"] = held[object_id]["effective_status"] = after
+            else:
+                held[object_id]["spend_cap"] = None if kind == "REMOVE_SPEND_CAP" else after
+    return list(held.values())
+
+
+async def _currency(app_db, worker_db, tenant_id: str) -> str | None:
+    """The money the ad account is kept in, asked once, so a form can take amounts in it before there is a plan."""
+    found = await tools.load(worker_db, tenant_id, "meta_ads")
+    if found is None:
+        return None
+    if found.settings.get("currency"):
+        return found.settings["currency"]
+    writer = found.client()
+    try:
+        read = await asyncio.to_thread(writer.read_object, "act_%s" % found.values["ad_account_id"], "currency")
+    except Exception:  # noqa: BLE001  the page is still shown; the next look asks again
+        log.warning("ad account currency not read", extra={"event": "ad_currency_not_read"})
+        return None
+    finally:
+        writer.close()
+    currency = str(read.get("currency") or "")[:3] or None
+    if currency:
+        await tools.set_setting(app_db, tenant_id, "meta_ads", "currency", currency)
+    return currency
+
+
+async def overview(app_db, tenant_id: str, worker_db=None) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
-        plan = await conn.fetchrow("select * from ad_plan order by created_at desc limit 1")
+        row = await conn.fetchrow("select * from ad_plan order by created_at desc limit 1")
         writes = await conn.fetch("select kind, object_id, before, after, outcome, detail, at from ad_write order by id desc limit 50")
+        changes = await conn.fetch("select kind, object_id, after, detail from ad_write where outcome in ('APPLIED', 'ALREADY') "
+                                   "and kind in ('CREATE_CAMPAIGN', 'SET_STATUS', 'SPEND_CAP', 'REMOVE_SPEND_CAP') and ($1::timestamptz is null or at > $1) order by id",
+                                   None if row is None else row["created_at"])
         daily = await conn.fetchval("select coalesce((settings ->> 'daily')::boolean, false) from tool_connection where tool = 'meta_ads'")
-    return {"plan": None if plan is None else _plan_row(plan), "writes": [{**dict(w), "at": w["at"].isoformat()} for w in writes], "daily": bool(daily)}
+    plan = None if row is None else _plan_row(row)
+    out: dict[str, Any] = {"plan": plan, "writes": [{**dict(w), "detail": _meta(w["detail"]), "at": w["at"].isoformat()} for w in writes], "daily": bool(daily)}
+    campaigns = _campaigns(plan, changes)
+    currency = (plan or {}).get("currency") or (await _currency(app_db, worker_db, tenant_id) if worker_db is not None else None)
+    if campaigns:
+        out["campaigns"] = campaigns
+    if currency:
+        out["currency"] = currency
+    return out
 
 
 async def set_daily(app_db, tenant_id: str, policy: Policy, days: int, daily: bool) -> None:
@@ -121,6 +177,22 @@ class _StoredAudit(AuditLog):
         self._write(row)
 
 
+def _problems(rows: list[AuditRow], names: dict[str, dict[str, str]]) -> list[str]:
+    """A sentence for each change of a plan that did not happen, with why."""
+    out = []
+    for r in rows:
+        pause = r.kind == "PAUSE_AD"
+        name = names.get("ads" if pause else "adsets", {}).get(r.object_id, r.object_id)
+        what = "Pausing ad %s" % name if pause else "Changing the daily budget of ad set %s" % name
+        if r.outcome == "FAILED":
+            out.append("%s did not happen. Meta said: %s" % (what, _meta(r.detail)))
+        elif r.outcome == "UNKNOWN":
+            out.append("%s may or may not have happened. Make a new plan to see." % what)
+        elif r.outcome == "DRIFTED":
+            out.append("%s was not done: it has changed since the plan was made. Make a new plan." % what)
+    return out
+
+
 async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, confirm: bool) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("select *, created_at < now() - make_interval(hours => $2) as stale, "
@@ -146,11 +218,13 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
             result = await asyncio.to_thread(apply_plan, writer, Plan(row["day"], row["currency"], [], actions), audit)
         finally:
             writer.close()
-        done = result.stopped_by is None
+        # a plan with a change that did not happen is not applied: it can be applied again once the reason is gone
+        done = result.stopped_by is None and not any(r.outcome in ("FAILED", "UNKNOWN") for r in result.rows) and (not result.rows or any(r.outcome in ("APPLIED", "ALREADY") for r in result.rows))
     finally:
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update ad_plan set lease_until = null, applied_at = case when $2 then now() else applied_at end where id = $1::uuid", plan_id, done)
-    return {"dry_run": False, "writes": [dataclasses.asdict(r) for r in result.rows], "skipped": result.skipped, "stopped_by": result.stopped_by}
+    return {"dry_run": False, "writes": [dataclasses.asdict(r) for r in result.rows], "skipped": result.skipped, "stopped_by": result.stopped_by,
+            "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]))}
 
 
 async def _one_write(app_db, worker_db, tenant_id: str, actor: str, kind: str, object_id: str, before: str, after: str, work) -> Any:

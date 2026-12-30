@@ -110,6 +110,23 @@ class TextractClient:
         return out
 
 
+def header(document: dict[str, Any]) -> dict[str, str]:
+    """Who the first expense document is from, its date as printed, and the currency of its total. What the reader did not find is left out."""
+    out: dict[str, str] = {}
+    for doc in document.get("ExpenseDocuments", [])[:1]:
+        for found in doc.get("SummaryFields", []):
+            kind = found.get("Type", {}).get("Text")
+            text = " ".join(str(found.get("ValueDetection", {}).get("Text") or "").split())
+            if kind == "VENDOR_NAME" and text:
+                out.setdefault("vendor", text[:120])
+            elif kind == "INVOICE_RECEIPT_DATE" and text:
+                out.setdefault("receipt_date", text[:40])
+            code = (found.get("Currency") or {}).get("Code")
+            if code and (kind == "TOTAL" or "currency" not in out):
+                out["currency"] = str(code)[:3]
+    return out
+
+
 def reconcile(fields: dict[str, tuple[Decimal, float]], *, min_confidence: float = 90.0) -> list[str]:
     """Problems with a read receipt, empty when the figures hold together. SUBTOTAL less DISCOUNT plus TAX must equal TOTAL to the cent.
 

@@ -22,6 +22,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 
+from app import access_rules
 from app.api.auth import Principal, requires
 from app.events import analysis
 from app.events.model import MAX_BODY_BYTES, BatchRefused, parse_body
@@ -95,7 +96,8 @@ async def _rows(request: Request, principal: Principal, days: int) -> list[analy
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         records = await conn.fetch(
             "select event_id, name, anonymous_id, user_id, occurred_at, channel, source, medium, campaign, click_id, value_minor, currency from tracked_event "
-            "where occurred_at > now() - make_interval(days => $1::int) order by occurred_at, event_id limit $2", days, MAX_ROWS)
+            "where occurred_at > now() - make_interval(days => $1::int) and ($3::date is null or occurred_at >= $3::date::timestamp at time zone 'UTC') "
+            "order by occurred_at, event_id limit $2", days, MAX_ROWS, access_rules.first_day(principal))
     return analysis.rows_from_records(records)
 
 

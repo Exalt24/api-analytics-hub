@@ -18,8 +18,11 @@ from .fake_http import Answer, FakeHTTP, Seen
 ACCESS_KEY, SECRET_KEY, REGION = "AKIA" + "TEST" * 4, "test-secret-key-0123456789", "us-east-1"
 
 
-def field(kind: str, text: str, confidence: float = 99.0) -> dict[str, Any]:
-    return {"Type": {"Text": kind, "Confidence": 99.0}, "ValueDetection": {"Text": text, "Confidence": confidence}}
+def field(kind: str, text: str, confidence: float = 99.0, currency: str | None = None) -> dict[str, Any]:
+    found: dict[str, Any] = {"Type": {"Text": kind, "Confidence": 99.0}, "ValueDetection": {"Text": text, "Confidence": confidence}}
+    if currency:
+        found["Currency"] = {"Code": currency, "Confidence": confidence}
+    return found
 
 
 class FakeTextract(FakeHTTP):

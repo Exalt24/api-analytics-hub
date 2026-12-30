@@ -70,7 +70,7 @@ class FakeShopifyAdmin(FakeHTTP):
 
     def add_order(self, customer: dict[str, Any], total: str = "50.00", refunded: str = "0.00", recommendation: str = "NONE", created: str | None = None) -> dict[str, Any]:
         o = {"id": self._id("Order"), "createdAt": created or "2026-11-%02dT00:00:00Z" % (1 + len(customer["orders"]) % 28), "status": "PAID" if refunded == "0.00" else "PARTIALLY_REFUNDED",
-             "total": total, "refunded": refunded, "recommendation": recommendation}
+             "total": total, "refunded": refunded, "recommendation": recommendation, "name": "#%d" % (1000 + sum(len(c["orders"]) for c in self.customers) + 1)}
         customer["orders"].insert(0, o)  # newest first, as `sortKey: CREATED_AT, reverse: true` returns them
         return o
 
@@ -148,6 +148,9 @@ class FakeShopifyAdmin(FakeHTTP):
                     {"id": o["id"], "createdAt": o["createdAt"], "displayFinancialStatus": o["status"], "totalPriceSet": {"shopMoney": self._money(o["total"])},
                      "totalRefundedSet": {"shopMoney": self._money(o["refunded"])}, "risk": {"recommendation": o["recommendation"]}} for o in orders[:50]]}}
 
+    def _order_name(self, order_id: str) -> str | None:
+        return next((o["name"] for c in self.customers for o in c["orders"] if o["id"] == order_id), None)
+
     def _dispute(self, d: dict[str, Any]) -> dict[str, Any]:
         return {"id": d["id"], "status": d["status"], "type": d["type"], "initiatedAt": "2026-11-20T00:00:00Z", "evidenceDueBy": d.get("evidenceDueBy"), "finalizedOn": d["finalizedOn"],
-                "amount": self._money(d["amount"]), "reasonDetails": {"reason": d.get("reason", "FRAUDULENT"), "networkReasonCode": "10.4"}, "order": {"id": d["order_id"]} if d["order_id"] else None}
+                "amount": self._money(d["amount"]), "reasonDetails": {"reason": d.get("reason", "FRAUDULENT"), "networkReasonCode": "10.4"}, "order": {"id": d["order_id"], "name": self._order_name(d["order_id"])} if d["order_id"] else None}

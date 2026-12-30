@@ -25,6 +25,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import access_rules
 from app.api.auth import Principal, generate_key, hash_key, requires
 from app.api.esign import portal_link_base
 from app.crypto import CredentialCipher, CryptoError
@@ -127,6 +128,9 @@ async def create_key(body: NewKey, request: Request, principal: Principal = Depe
         raise _refuse(422, "Say who the key is for.")
     if body.stops_on and body.stops_on < date.today():
         raise _refuse(422, "That last day has already passed.")
+    too_wide = access_rules.wider(principal, body.stops_on, body.downloads, body.reports_from)
+    if too_wide:
+        raise _refuse(422, too_wide)
     raw = generate_key()
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         key_id = await conn.fetchval("insert into api_key (tenant_id, key_hash, label, role, stops_on, downloads, reports_from) values ($1::uuid, $2, $3, $4, $5, $6, $7) returning id",

@@ -10,7 +10,7 @@ Also served, for ad ranking: `GET /act_{id}/insights` at `level=ad`, `time_incre
 strings in major units, `actions` and `action_values` lists whose `omni_purchase` entry carries the `7d_click` value), and `GET /{id}?fields=` for an ad, ad set or campaign (`daily_budget` and
 `spend_cap` as strings of minor units, `effective_status`).
 
-INVENTED by this stand-in, because the saved pages do not say: the HTTP status of an error (400), the cursor format, the message texts, the id numbers, the smallest spend cap it accepts (it takes any
+INVENTED by this stand-in, because the saved pages do not say: the HTTP status of an error (400), the cursor format, the message texts, the id numbers, ad and ad set names, the message of a refused write (`deny_writes`, code 200), the smallest spend cap it accepts (it takes any
 positive integer), and that a replayed create makes a second campaign (the pages name no idempotency key).
 """
 from __future__ import annotations
@@ -41,25 +41,28 @@ class FakeMetaWrites(FakeHTTP):
         self.insights: list[dict[str, Any]] = []
         #: The next n creates and updates are APPLIED and then their answer is dropped.
         self.lose_answers = 0
+        #: True refuses every create and update the way a token without ads_management is refused (code 200); reads still work.
+        self.deny_writes = False
+        self.currency = "USD"
 
     # -- world
     def throttle(self, times: int = 1, minutes: float = 1.0, code: int = 17) -> None:
         self._throttle.extend([(code, minutes)] * times)
 
-    def add_adset(self, campaign_id: str, daily_budget: int = 1000) -> str:
+    def add_adset(self, campaign_id: str, daily_budget: int = 1000, name: str | None = None) -> str:
         sid = str(next(self._ids))
-        self.adsets[sid] = {"id": sid, "campaign_id": campaign_id, "daily_budget": daily_budget, "status": "ACTIVE"}
+        self.adsets[sid] = {"id": sid, "campaign_id": campaign_id, "daily_budget": daily_budget, "status": "ACTIVE", "name": name or "Ad set " + sid}
         return sid
 
-    def add_ad(self, adset_id: str, status: str = "ACTIVE") -> str:
+    def add_ad(self, adset_id: str, status: str = "ACTIVE", name: str | None = None) -> str:
         aid = str(next(self._ids))
-        self.ads[aid] = {"id": aid, "adset_id": adset_id, "campaign_id": self.adsets[adset_id]["campaign_id"], "status": status}
+        self.ads[aid] = {"id": aid, "adset_id": adset_id, "campaign_id": self.adsets[adset_id]["campaign_id"], "status": status, "name": name}
         return aid
 
     def add_insight(self, ad_id: str, day: str, spend: str, impressions: str = "1000", purchases: str | None = None, value: str | None = None, currency: str = "USD") -> None:
         """One day of one ad. `purchases` and `value` None leave `actions` and `action_values` out of the row, as an ad with no reported purchase does."""
         ad = self.ads[ad_id]
-        row: dict[str, Any] = {"ad_id": ad_id, "ad_name": "Ad " + ad_id, "adset_id": ad["adset_id"], "campaign_id": ad["campaign_id"], "account_currency": currency, "spend": spend,
+        row: dict[str, Any] = {"ad_id": ad_id, "ad_name": ad.get("name") or "Ad " + ad_id, "adset_id": ad["adset_id"], "adset_name": self.adsets[ad["adset_id"]]["name"], "campaign_id": ad["campaign_id"], "account_currency": currency, "spend": spend,
                                "impressions": impressions, "date_start": day, "date_stop": day}
         if purchases is not None:
             row["actions"] = [{"action_type": "omni_purchase", "7d_click": purchases}]
@@ -102,6 +105,10 @@ class FakeMetaWrites(FakeHTTP):
         if not seen.path.startswith(prefix + "/"):
             return self._error(100, "Unknown path components: %s" % seen.path)
         path = seen.path[len(prefix):]
+        if self.deny_writes and seen.method == "POST":
+            return self._error(200, "(#200) The ad account owner has not granted ads_management permission")
+        if seen.method == "GET" and re.fullmatch(r"/act_\w+", path):
+            return 200, {}, {"id": path[1:], "currency": self.currency}
         m = re.fullmatch(r"/act_(\w+)/campaigns", path)
         if m and seen.method == "POST":
             return self._create_campaign(m.group(1), form)

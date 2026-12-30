@@ -1,7 +1,8 @@
 """Receipts read by Amazon Textract, checked to the cent, kept, and filed into Dropbox when it is connected.
 
 A receipt arrives as an upload (POST /api/receipts) or as a file dropped in the watched Dropbox folder, which Dropbox's webhook and the clock both read. The same
-file is one row however it arrives (its SHA-256). A receipt whose figures do not add up is marked for a person, who confirms it.
+file is one row however it arrives (its SHA-256), also when it arrives twice at once. A receipt whose figures do not add up is marked for a person, who confirms
+it, corrects it or removes it. A file the folder holds that cannot be taken is listed with why.
 """
 from __future__ import annotations
 
@@ -10,19 +11,39 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 from app.automations import tools
+from app.automations.words import Named, why
 from app.orchestration.dropbox import ConflictError, FolderWatcher
 from app.orchestration.errors import ApiError, AuthError, RateLimitedError
-from app.orchestration.textract import TextractClient, reconcile
+from app.orchestration.textract import TextractClient, header, reconcile
 
 log = logging.getLogger("hub")
 
 MAX_BYTES = 5 * 1024 * 1024
 READABLE = (".png", ".jpg", ".jpeg", ".pdf", ".tif", ".tiff")
 _UNSAFE = re.compile(r"[^A-Za-z0-9._ -]+")
+_AMOUNT = re.compile(r"-?\d{1,12}(\.\d{1,3})?")
+#: The figures a person can correct, by the name the form gives each.
+FIGURES = {"SUBTOTAL": "Subtotal", "DISCOUNT": "Discount", "TAX": "Tax", "TOTAL": "Total"}
+#: How long one request holds a file it is reading, and how often another with the same file looks again.
+READING = "3 minutes"
+LOOK_AGAIN = 0.2
+
+
+class Refused(RuntimeError):
+    """This cannot be done as asked. The message is for the person."""
+
+
+class Busy(RuntimeError):
+    """Another request is still reading this file."""
+
+
+class Stale(RuntimeError):
+    """The figures were changed after the screen that asks to confirm them was drawn."""
 
 
 def _safe_name(name: str) -> str:
@@ -30,8 +51,10 @@ def _safe_name(name: str) -> str:
 
 
 def _row(row) -> dict[str, Any]:
-    return {"id": str(row["id"]), "name": row["name"], "source": row["source"], "fields": json.loads(row["fields"]), "problems": json.loads(row["problems"]),
+    fields, details = json.loads(row["fields"]), json.loads(row["details"])
+    return {"id": str(row["id"]), "name": row["name"], "source": row["source"], "fields": fields, "problems": json.loads(row["problems"]),
             "status": row["status"], "filed_path": row["filed_path"], "filed_link": row["filed_link"], "filing_problem": row["filing_problem"],
+            "vendor": details.get("vendor"), "receipt_date": details.get("receipt_date"), "currency": details.get("currency"), "readable": bool(fields),
             "created_at": row["created_at"].isoformat()}
 
 
@@ -49,41 +72,64 @@ async def _file(app_db, worker_db, tenant_id: str, receipt_id: str, sha: str, na
             link = await asyncio.to_thread(client.create_shared_link, filed)
     except Exception as exc:  # noqa: BLE001  the figures are kept whatever Dropbox does
         log.warning("receipt not filed", extra={"event": "receipt_not_filed"})
-        problem = ("%s: %s" % (type(exc).__name__, exc))[:300]
+        problem = why("Dropbox", exc)[:300]
     finally:
         client.close()
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute("update receipt set filed_path = $2, filed_link = $3, filing_problem = $4 where id = $1::uuid", receipt_id, filed, link, problem)
 
 
+async def _claim(app_db, tenant_id: str, sha: str, name: str, source: str):
+    """The row of this file, held for this request. A file not seen before gets a row that stays hidden until it is read. Waits while another request holds it."""
+    for _ in range(int(90 / LOOK_AGAIN)):
+        async with app_db.tenant(tenant_id) as conn:
+            row = await conn.fetchrow(
+                "insert into receipt (tenant_id, sha256, name, source, status, removed_at, reading_until) values ($1::uuid, $2, $3, $4, 'needs_review', now(), "
+                "now() + $5::text::interval) on conflict (tenant_id, sha256) do nothing returning *", tenant_id, sha, name[:200], source, READING)
+            row = row or await conn.fetchrow(
+                "update receipt set reading_until = now() + $2::text::interval where sha256 = $1 and (reading_until is null or reading_until < now()) returning *", sha, READING)
+        if row is not None:
+            return row
+        await asyncio.sleep(LOOK_AGAIN)
+    raise Busy("That file is still being read. Look at the list in a minute.")
+
+
 async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source: str) -> dict[str, Any]:
     """One file in, one receipt row out. Raises NotConnected without Textract, and lets a refusal that waiting or a person fixes rise: nothing is kept for it."""
     sha = hashlib.sha256(data).hexdigest()
-    async with app_db.tenant(tenant_id) as conn:
-        known = await conn.fetchrow("select * from receipt where sha256 = $1", sha)
-    if known is not None:
-        if known["filed_path"] is None:
-            await _file(app_db, worker_db, tenant_id, str(known["id"]), sha, known["name"], data)
-        return {**await _get(app_db, tenant_id, str(known["id"])), "already_read": True}
-    reader = (await tools.need(worker_db, tenant_id, "textract")).client()
+    held = await _claim(app_db, tenant_id, sha, name, source)
+    receipt_id = str(held["id"])
     try:
-        document = await asyncio.to_thread(reader.analyze_expense, data)
-        fields = TextractClient.summary(document)
-        problems = reconcile(fields)
-    except ApiError as exc:
-        if isinstance(exc, (AuthError, RateLimitedError)) or exc.retryable or exc.status >= 500:
-            raise
-        fields, problems = {}, ["the reader could not read this file"]
+        if held["removed_at"] is None:
+            if held["filed_path"] is None:
+                await _file(app_db, worker_db, tenant_id, receipt_id, sha, held["name"], data)
+            return {**await _get(app_db, tenant_id, receipt_id), "already_read": True}
+        # new, or removed by a person and given again: read from the start
+        reader = Named("Amazon Textract", (await tools.need(worker_db, tenant_id, "textract")).client())
+        details: dict[str, str] = {}
+        try:
+            document = await asyncio.to_thread(reader.analyze_expense, data)
+            fields = TextractClient.summary(document)
+            details = header(document)
+            problems = reconcile(fields)
+        except ApiError as exc:
+            if isinstance(exc, (AuthError, RateLimitedError)) or exc.retryable or exc.status >= 500:
+                raise
+            fields, problems = {}, ["the reader could not read this file"]
+        finally:
+            reader.close()
+        kept = {kind: {"amount": str(amount), "confidence": round(confidence, 1)} for kind, (amount, confidence) in fields.items()}
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute(
+                "update receipt set name = $2, source = $3, fields = $4::jsonb, problems = $5::jsonb, status = $6, details = $7::jsonb, removed_at = null, confirmed_at = null, "
+                "created_at = now() where id = $1::uuid",
+                receipt_id, name[:200], source, json.dumps(kept), json.dumps(problems), "needs_review" if problems else "ok", json.dumps(details))
+        if held["filed_path"] is None:
+            await _file(app_db, worker_db, tenant_id, receipt_id, sha, name, data)
+        return await _get(app_db, tenant_id, receipt_id)
     finally:
-        reader.close()
-    kept = {kind: {"amount": str(amount), "confidence": round(confidence, 1)} for kind, (amount, confidence) in fields.items()}
-    async with app_db.tenant(tenant_id) as conn:
-        receipt_id = await conn.fetchval(
-            "insert into receipt (tenant_id, sha256, name, source, fields, problems, status) values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7) "
-            "on conflict (tenant_id, sha256) do update set name = receipt.name returning id",
-            tenant_id, sha, name[:200], source, json.dumps(kept), json.dumps(problems), "needs_review" if problems else "ok")
-    await _file(app_db, worker_db, tenant_id, str(receipt_id), sha, name, data)
-    return await _get(app_db, tenant_id, str(receipt_id))
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute("update receipt set reading_until = null where id = $1::uuid", receipt_id)
 
 
 async def _get(app_db, tenant_id: str, receipt_id: str) -> dict[str, Any]:
@@ -93,21 +139,115 @@ async def _get(app_db, tenant_id: str, receipt_id: str) -> dict[str, Any]:
 
 async def listed(app_db, tenant_id: str) -> list[dict[str, Any]]:
     async with app_db.tenant(tenant_id) as conn:
-        return [_row(r) for r in await conn.fetch("select * from receipt order by created_at desc limit 100")]
+        return [_row(r) for r in await conn.fetch("select * from receipt where removed_at is null order by created_at desc limit 100")]
 
 
-async def confirm(app_db, tenant_id: str, receipt_id: str) -> bool:
+async def confirm(app_db, tenant_id: str, receipt_id: str, seen: dict[str, str] | None = None) -> bool:
     async with app_db.tenant(tenant_id) as conn:
-        return bool(await conn.fetchval("update receipt set status = 'confirmed', confirmed_at = now() where id = $1::uuid returning 1", receipt_id))
+        row = await conn.fetchrow("select fields from receipt where id = $1::uuid and removed_at is null for update", receipt_id)
+        if row is None:
+            return False
+        if not json.loads(row["fields"]):
+            raise Refused("No figures were read from this file, so there is nothing to confirm. Correct it or remove it.")
+        if seen is not None and seen != {kind: figure["amount"] for kind, figure in json.loads(row["fields"]).items()}:
+            raise Stale("These figures were changed since you saw them. Check them again.")
+        await conn.execute("update receipt set status = 'confirmed', confirmed_at = now() where id = $1::uuid", receipt_id)
+    return True
 
 
-async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, int]:
+def _corrected(figures: dict[str, str], vendor: str | None, receipt_date: str | None, currency: str | None) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    """What a person typed, checked: the figures and the details to set, None for one to take away. Raises Refused with the field's own name."""
+    amounts: dict[str, str | None] = {}
+    for kind, typed in figures.items():
+        if kind not in FIGURES:
+            raise Refused("Unknown figure: %s." % kind[:40])
+        text = typed.strip().replace(",", "")
+        if text and not _AMOUNT.fullmatch(text):
+            raise Refused("%s: write an amount like 86.00." % FIGURES[kind])
+        amounts[kind] = text or None
+    details: dict[str, str | None] = {}
+    if vendor is not None:
+        details["vendor"] = " ".join(vendor.split())[:120] or None
+    if receipt_date is not None:
+        text = receipt_date.strip()
+        if text:
+            try:
+                day = date.fromisoformat(text) if len(text) == 10 else None
+            except ValueError:
+                day = None
+            if day is None:
+                raise Refused("Date: write a date, like 2026-12-24.")
+            if day > datetime.now(timezone.utc).date() + timedelta(days=1):
+                raise Refused("Date: that day has not come yet.")
+        details["receipt_date"] = text or None
+    if currency is not None:
+        text = currency.strip().upper()
+        if text and not re.fullmatch(r"[A-Z]{3}", text):
+            raise Refused("Currency: write the three letter code, like USD.")
+        details["currency"] = text or None
+    return amounts, details
+
+
+async def edit(app_db, tenant_id: str, receipt_id: str, figures: dict[str, str], vendor: str | None, receipt_date: str | None, currency: str | None) -> dict[str, Any]:
+    """Keep a person's correction and check the sums again. A figure a person typed counts as certain."""
+    amounts, details = _corrected(figures, vendor, receipt_date, currency)
+    async with app_db.tenant(tenant_id) as conn:
+        row = await conn.fetchrow("select fields, problems, details, status from receipt where id = $1::uuid and removed_at is null for update", receipt_id)
+        if row is None:
+            raise LookupError("no such receipt")
+        fields, held = json.loads(row["fields"]), json.loads(row["details"])
+        changed = False
+        for kind, amount in amounts.items():
+            if amount == fields.get(kind, {}).get("amount"):
+                continue
+            changed = True
+            if amount is None:
+                fields.pop(kind, None)
+            else:
+                fields[kind] = {"amount": amount, "confidence": 100.0}
+        held.update(details)
+        problems, status = json.loads(row["problems"]), row["status"]
+        if changed:
+            problems = reconcile({kind: (Decimal(v["amount"]), v["confidence"]) for kind, v in fields.items()})
+            status = "needs_review" if problems else "ok"
+        await conn.execute("update receipt set fields = $2::jsonb, details = $3::jsonb, problems = $4::jsonb, status = $5, "
+                           "confirmed_at = case when $5 = 'confirmed' then confirmed_at end where id = $1::uuid",
+                           receipt_id, json.dumps(fields), json.dumps({k: v for k, v in held.items() if v}), json.dumps(problems), status)
+    return await _get(app_db, tenant_id, receipt_id)
+
+
+async def remove(app_db, tenant_id: str, receipt_id: str) -> None:
+    """Take a receipt off the list. A copy already filed in Dropbox stays there, and giving the same file again reads it afresh."""
+    async with app_db.tenant(tenant_id) as conn:
+        if not await conn.fetchval("update receipt set removed_at = now() where id = $1::uuid and removed_at is null returning 1", receipt_id):
+            raise LookupError("no such receipt")
+
+
+async def skipped(app_db, tenant_id: str) -> list[dict[str, Any]]:
+    async with app_db.tenant(tenant_id) as conn:
+        rows = await conn.fetch("select id, name, reason, at from receipt_skipped where removed_at is null order by at desc limit 100")
+    return [{"id": str(r["id"]), "name": r["name"], "reason": r["reason"], "at": r["at"].isoformat()} for r in rows]
+
+
+async def dismiss(app_db, tenant_id: str, skipped_id: str) -> None:
+    async with app_db.tenant(tenant_id) as conn:
+        if not await conn.fetchval("update receipt_skipped set removed_at = now() where id = $1::uuid and removed_at is null returning 1", skipped_id):
+            raise LookupError("no such file")
+
+
+def _cannot_take(path: str, size: int) -> str | None:
+    if not path.endswith(READABLE):
+        return "This kind of file cannot be read. Send a PNG, JPEG, TIFF or PDF."
+    return "It is over 5 MB." if size > MAX_BYTES else None
+
+
+async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
     """Read what is new in the watched folder. The folder cursor moves only when every new file was dealt with, so a failed read is offered again."""
     dropbox = await tools.load(worker_db, tenant_id, "dropbox")
     if dropbox is None or await tools.load(worker_db, tenant_id, "textract") is None:
-        return {"read": 0, "skipped": 0}
-    client = dropbox.client()
-    count = {"read": 0, "skipped": 0}
+        return {"read": 0, "skipped": 0, "skipped_files": []}
+    client = Named("Dropbox", dropbox.client())
+    count: dict[str, Any] = {"read": 0, "skipped": 0, "skipped_files": []}
     try:
         watcher = FolderWatcher(client, dropbox.values["inbox_folder"].rstrip("/"), dropbox.settings.get("cursor"))
         try:
@@ -119,8 +259,16 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, int]:
             return count
         for entry in listing.entries:
             path = str(entry.get("path_lower") or "")
-            if entry.get(".tag") != "file" or not path.endswith(READABLE) or int(entry.get("size") or 0) > MAX_BYTES:
-                count["skipped"] += entry.get(".tag") == "file"
+            if entry.get(".tag") != "file":
+                continue
+            reason = _cannot_take(path, int(entry.get("size") or 0))
+            if reason:
+                shown = str(entry.get("name") or path)[:200]
+                count["skipped"] += 1
+                count["skipped_files"].append({"name": shown, "reason": reason})
+                async with app_db.tenant(tenant_id) as conn:
+                    await conn.execute("insert into receipt_skipped (tenant_id, path, name, reason) values ($1::uuid, $2, $3, $4) on conflict (tenant_id, path) "
+                                       "do update set name = excluded.name, reason = excluded.reason, at = now(), removed_at = null", tenant_id, path, shown, reason)
                 continue
             data = await asyncio.to_thread(client.download, path, max_bytes=MAX_BYTES)
             result = await read(app_db, worker_db, tenant_id, str(entry.get("name") or path), data, "dropbox")
@@ -129,7 +277,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, int]:
         await tools.set_setting(app_db, tenant_id, "dropbox", "cursor", watcher.cursor)
         await tools.set_problem(app_db, tenant_id, "dropbox", None)
     except Exception as exc:
-        await tools.set_problem(app_db, tenant_id, "dropbox", "The folder could not be read: %s" % exc)
+        await tools.set_problem(app_db, tenant_id, "dropbox", ("The folder could not be read. %s" % why(getattr(exc, "vendor", "Dropbox"), exc))[:300])
         raise
     finally:
         client.close()

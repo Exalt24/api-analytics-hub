@@ -36,6 +36,22 @@ def check(principal, action: str, today: date | None = None, **resource) -> Deci
     return decide(POLICIES, action, subject, {"tenant_id": principal.tenant_id, **resource}, {"today": (today or date.today()).isoformat()})
 
 
+def first_day(principal) -> date | None:
+    """The first day a key may see figures of, or None for a key with no such limit. A route that answers figures by date leaves out everything before it."""
+    return date.fromisoformat(principal.reports_from + "-01") if principal.reports_from else None
+
+
+def wider(principal, stops_on: date | None, downloads: bool, reports_from: str | None) -> str | None:
+    """Why a key with these limits would do more than the key making it, or None. A new key is never wider than its maker."""
+    if principal.stops_on and (stops_on is None or stops_on.isoformat() > principal.stops_on):
+        return "Your key stops working after %s, so a key it makes needs a last day no later than that." % principal.stops_on
+    if not principal.downloads and downloads:
+        return "Downloads are off for your key, so tick No file downloads for a key it makes."
+    if principal.reports_from and (reports_from is None or reports_from < principal.reports_from):
+        return "Your key sees reports from %s, so a key it makes needs that month or a later one." % principal.reports_from
+    return None
+
+
 def require(principal, action: str, **resource) -> None:
     """403 with the rule's own name when a key's limit refuses the action."""
     decision = check(principal, action, **resource)

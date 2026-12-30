@@ -355,6 +355,7 @@ class Outcome:
     action: str
     status: str  #: REPLIED, ADOPTED (a reply of ours was already there), HIDDEN, QUEUED, LEFT, ALREADY_DONE, UNKNOWN, FAILED, PLANNED, DEFERRED
     detail: str = ""
+    cause: Exception | None = field(default=None, compare=False)  #: what refused a FAILED write
 
 
 @dataclass
@@ -401,7 +402,7 @@ class CommentBot:
             return Outcome(comment.id, HIDE, "DEFERRED", str(err))
         except ApiError as err:
             self.ledger.finish(comment.id, HIDE, "failed", error=str(err))
-            return Outcome(comment.id, HIDE, "FAILED", str(err))
+            return Outcome(comment.id, HIDE, "FAILED", str(err), err)
         self.ledger.finish(comment.id, HIDE)
         return Outcome(comment.id, HIDE, "HIDDEN", d.reason)
 
@@ -423,7 +424,7 @@ class CommentBot:
         except ApiError as err:
             if taken is None:
                 self.ledger.release(comment.id, REPLY)
-            return Outcome(comment.id, REPLY, "FAILED", str(err))
+            return Outcome(comment.id, REPLY, "FAILED", str(err), err)
         if existing is not None:
             self.ledger.finish(comment.id, REPLY, reply_id=existing.id, adopted=True)
             return Outcome(comment.id, REPLY, "ADOPTED", "a reply from this Page was already there: %s" % existing.id)
@@ -449,16 +450,21 @@ class CommentBot:
             return Outcome(comment.id, REPLY, "UNKNOWN", str(err))
         except ApiError as err:
             self.ledger.finish(comment.id, REPLY, "failed", error=str(err))
-            return Outcome(comment.id, REPLY, "FAILED", str(err))
+            return Outcome(comment.id, REPLY, "FAILED", str(err), err)
         self.ledger.finish(comment.id, REPLY, reply_id=reply_id, rule=d.rule)
         return Outcome(comment.id, REPLY, "REPLIED", d.reason)
 
     def apply_review(self, comment_id: str, action: str, text: str | None = None) -> Outcome:
-        """A person's answer for a queued comment: reply (with their text), hide, delete or leave. The same guards apply."""
+        """A person's answer for a queued comment: reply (with their text), hide, delete or leave. The same guards apply, except that a person may try again what
+        was refused or never confirmed. A reply that was not sent leaves the comment in the queue, so what was typed is not thrown away."""
         item = self.queue.items.get(comment_id)
         if item is None:
             raise KeyError(comment_id)
         comment = PageComment(comment_id, item.get("post_id"), None, item.get("message", ""), None)
+        kind = {"hide": HIDE, "reply": REPLY}.get(action)
+        held = self.ledger.get(comment_id, kind) if kind else None
+        if held is not None and held.get("state") in (("failed", "unknown", "pending", "unhidden") if kind == HIDE else ("failed", "unknown")):
+            self.ledger.release(comment_id, kind)  # hiding twice ends the same; a reply is looked for on the Page before it is sent
         if action == "hide":
             out = self._hide(comment, Decision(HIDE, "decided by a person"))
         elif action == "reply":
@@ -472,7 +478,8 @@ class CommentBot:
             out = Outcome(comment_id, LEAVE, "LEFT", "decided by a person")
         else:
             raise ValueError("action must be reply, hide, delete or leave")
-        if out.status not in ("DEFERRED", "FAILED"):
+        unsent = action == "reply" and out.status in ("ADOPTED", "ALREADY_DONE", "UNKNOWN")
+        if out.status not in ("DEFERRED", "FAILED") and not unsent:
             self.queue.close(comment_id, action)
         return out
 

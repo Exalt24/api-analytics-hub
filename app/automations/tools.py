@@ -15,6 +15,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable
 
+import asyncpg
+
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
 from app.orchestration.clickup import ClickUpClient
@@ -231,8 +233,20 @@ def hook_path(tool: Tool, token: str) -> str | None:
     return "/api/webhooks/%s/%s" % (tool.hook, token) if tool.hook else None
 
 
+#: One connect of one tool of one account at a time, so two people pressing Connect get one row and one webhook.
+_connecting: dict[tuple[str, str], asyncio.Lock] = {}
+
+
 async def connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str, str]) -> dict[str, Any]:
     """Check the fields, try them once, and keep them. Raises BadFields, CryptoError or an OrchestrationError; nothing is kept then."""
+    async with _connecting.setdefault((tenant_id, name), asyncio.Lock()):
+        try:
+            return await _connect(app_db, worker_db, tenant_id, name, typed)
+        except asyncpg.UniqueViolationError:  # another server process connected it in between: there is a row to write over now
+            return await _connect(app_db, worker_db, tenant_id, name, typed)
+
+
+async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str, str]) -> dict[str, Any]:
     tool = TOOLS[name]
     values = clean(tool, typed)
     cipher = CredentialCipher()

@@ -8,9 +8,12 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
+from app.automations.words import why
 from app.connectors.stored import keep_rotated
 from app.orchestration.dispute_desk import OrderFacts, build_desk, evidence_packet, EVIDENCE
 from app.orchestration.shopify_risk import Dispute, read_disputes
@@ -21,10 +24,37 @@ log = logging.getLogger("hub")
 EVERY_HOURS = 6
 #: What a person may add about an order. The other facts come from the shipments the hub follows.
 TYPED_FACTS = ("ordered_at", "delivered_at", "avs_result", "cvv_result", "customer_ip", "refunded_total", "customer_messages", "policy_url")
+#: The name a person reads each typed fact under, the same as on the form.
+LABELS = {"ordered_at": "Order date", "delivered_at": "Delivery date", "avs_result": "Address check result", "cvv_result": "Security code result",
+          "customer_ip": "Customer IP address", "refunded_total": "Refunded", "customer_messages": "Messages with the customer", "policy_url": "Policy link"}
 
 
 class Refused(RuntimeError):
     """This cannot be done as asked. The message is for the person."""
+
+
+def _wrong(key: str, value: Any) -> str | None:
+    """Why this cannot be that fact, or None. A date that is not a date must not count as proof that there is one."""
+    label = LABELS[key]
+    whole = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    if key == "refunded_total":
+        return None if whole else "%s: write an amount of money, not a fraction of a cent." % label
+    if key == "customer_messages":
+        return None if whole else "%s: write a whole number." % label
+    if not isinstance(value, str) or len(value) > 500:
+        return "%s: write a short piece of text." % label
+    if key in ("ordered_at", "delivered_at"):
+        try:
+            day = date.fromisoformat(value) if len(value) == 10 else datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+        except ValueError:
+            return "%s: write a date, like 2026-12-24." % label
+        # a day ahead of UTC is today somewhere
+        return "%s: that day has not come yet." % label if day > datetime.now(timezone.utc).date() + timedelta(days=1) else None
+    if key == "policy_url":
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or "." not in parts.netloc or re.search(r"\s", value):
+            return "%s: write a web address that starts with https://." % label
+    return None
 
 
 async def refresh(app_db, worker_db, connector_for, tenant_id: str, connection_id: str) -> dict[str, Any]:
@@ -39,7 +69,7 @@ async def refresh(app_db, worker_db, connector_for, tenant_id: str, connection_i
         found = await read_disputes(connector)
     except Exception as exc:  # noqa: BLE001  whatever it was, the store is listed with it
         log.warning("disputes not read", extra={"event": "disputes_not_read"})
-        problem = ("%s: %s" % (type(exc).__name__, exc))[:300]
+        problem = why("Shopify", exc)[:300]
     finally:
         if connector is not None:
             await keep_rotated(worker_db, tenant_id, connection_id, connector)
@@ -47,11 +77,11 @@ async def refresh(app_db, worker_db, connector_for, tenant_id: str, connection_i
     async with app_db.tenant(tenant_id) as conn:
         for d in found:
             await conn.execute(
-                "insert into shopify_dispute (connection_id, dispute_id, tenant_id, order_id, type, status, amount, currency, initiated_at, evidence_due_by, finalized_on, reason) "
-                "values ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (connection_id, dispute_id) do update set "
+                "insert into shopify_dispute (connection_id, dispute_id, tenant_id, order_id, type, status, amount, currency, initiated_at, evidence_due_by, finalized_on, reason, order_name) "
+                "values ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (connection_id, dispute_id) do update set order_name = excluded.order_name, "
                 "type = excluded.type, status = excluded.status, amount = excluded.amount, currency = excluded.currency, evidence_due_by = excluded.evidence_due_by, "
                 "finalized_on = excluded.finalized_on, reason = excluded.reason, order_id = excluded.order_id, refreshed_at = now()",
-                connection_id, d.id, tenant_id, d.order_id, d.type, d.status, d.amount, d.currency, d.initiated_at, d.evidence_due_by, d.finalized_on, d.reason)
+                connection_id, d.id, tenant_id, d.order_id, d.type, d.status, d.amount, d.currency, d.initiated_at, d.evidence_due_by, d.finalized_on, d.reason, d.order_name)
         await conn.execute(
             "insert into shopify_dispute_read (connection_id, tenant_id, read_at, problem) values ($1::uuid, $2::uuid, case when $3::text is null then now() end, $3) "
             "on conflict (connection_id) do update set tried_at = now(), problem = excluded.problem, read_at = coalesce(excluded.read_at, shopify_dispute_read.read_at)",
@@ -59,27 +89,40 @@ async def refresh(app_db, worker_db, connector_for, tenant_id: str, connection_i
     return {"connection_id": connection_id, "store": store["external_account"], "read": len(found), "problem": problem}
 
 
-def _facts(typed: dict[str, Any], shipment) -> OrderFacts:
-    values = {k: typed[k] for k in TYPED_FACTS if typed.get(k) not in (None, "")}
-    if shipment is not None:
-        values["tracking_numbers"] = (shipment["tracking_number"],)
-        if shipment["delivered_at"] is not None:
-            values.setdefault("delivered_at", shipment["delivered_at"].isoformat())
+def _facts(typed: dict[str, Any], shipments) -> OrderFacts:
+    values = {k: typed[k] for k in TYPED_FACTS if typed.get(k) not in (None, "") and not _wrong(k, typed[k])}
+    if shipments:
+        values["tracking_numbers"] = tuple(dict.fromkeys(s["tracking_number"] for s in shipments))
+        # one parcel of two delivered is not proof that the order arrived
+        if all(s["delivered_at"] is not None for s in shipments):
+            values.setdefault("delivered_at", max(s["delivered_at"] for s in shipments).isoformat())
     return OrderFacts(**values)
 
 
+def _bare(order: str | None) -> str:
+    """An order number as it is compared: no "#", no parcel suffix, one case."""
+    return re.sub(r"\.\d+$", "", str(order or "").strip().lstrip("#")).lower()
+
+
+def _parcels(shipments, order_id: str, name: str | None) -> list:
+    """The shipments followed for this order, however they were written down: by the shop's number, by its id, or as Shopify sent them."""
+    wanted = {_bare(order_id), _bare(name)} - {""}
+    return [s for s in shipments if _bare(s["order_id"]) in wanted or (order_id and s["shop_order_id"] == order_id)]
+
+
 async def desk(app_db, tenant_id: str) -> dict[str, Any]:
-    """The queue, the figures and each open dispute's packet, from what was last read."""
+    """The queue, the figures and each open dispute's packet, from what was last read. `others` are the disputes counted in the figures and not waiting for
+    evidence: under review or decided."""
     async with app_db.tenant(tenant_id) as conn:
         rows = await conn.fetch("select d.*, c.external_account as store from shopify_dispute d join platform_connection c on c.id = d.connection_id")
         stores = await conn.fetch(
             "select c.id, c.external_account as store, r.read_at, r.problem from platform_connection c "
             "left join shopify_dispute_read r on r.connection_id = c.id where c.platform = 'shopify' and c.status = 'active' order by c.external_account")
-        shipments = {r["order_id"]: r for r in await conn.fetch("select order_id, tracking_number, delivered_at from shipment")}
+        shipments = await conn.fetch("select order_id, shop_order_id, tracking_number, delivered_at from shipment where removed_at is null order by order_id")
     disputes, by_id = [], {}
     for r in rows:
         d = Dispute(id=r["dispute_id"], order_id=r["order_id"], type=r["type"], status=r["status"], amount=r["amount"], currency=r["currency"],
-                    initiated_at=r["initiated_at"], evidence_due_by=r["evidence_due_by"], finalized_on=r["finalized_on"], reason=r["reason"])
+                    initiated_at=r["initiated_at"], evidence_due_by=r["evidence_due_by"], finalized_on=r["finalized_on"], reason=r["reason"], order_name=r["order_name"])
         disputes.append(d)
         by_id[d.id] = r
     built = build_desk(disputes, now=datetime.now(timezone.utc))
@@ -87,28 +130,37 @@ async def desk(app_db, tenant_id: str) -> dict[str, Any]:
     for item in built.queue:
         d, row = item.dispute, by_id[item.dispute.id]
         order = str(d.order_id or "").rsplit("/", 1)[-1]
-        facts = _facts(json.loads(row["facts"]), shipments.get(order))
+        typed = {k: v for k, v in json.loads(row["facts"]).items() if k in TYPED_FACTS}
+        facts = _facts(typed, _parcels(shipments, order, d.order_name))
         packet = evidence_packet(d, facts)
-        queue.append({"connection_id": str(row["connection_id"]), "store": row["store"], "dispute_id": d.id, "order_id": order, "reason": packet.reason, "amount": d.amount,
-                      "currency": d.currency, "evidence_due_by": d.evidence_due_by, "bucket": item.bucket, "hours_left": item.hours_left, "ready": packet.ready,
-                      "contact_customer_first": packet.contact_customer_first, "have": list(packet.have), "missing": list(packet.missing),
-                      "facts": {k: v for k, v in dataclasses.asdict(facts).items() if v not in (None, "", 0, ())}})
-    return {"queue": queue, "stats": dataclasses.asdict(built.stats), "unrecognised": [d.status for d in built.unrecognised], "evidence": EVIDENCE,
+        queue.append({"connection_id": str(row["connection_id"]), "store": row["store"], "dispute_id": d.id, "order_id": order, "order_name": d.order_name,
+                      "reason": packet.reason, "amount": d.amount, "currency": d.currency, "evidence_due_by": d.evidence_due_by, "bucket": item.bucket,
+                      "hours_left": item.hours_left, "ready": packet.ready, "contact_customer_first": packet.contact_customer_first, "have": list(packet.have),
+                      "missing": list(packet.missing), "typed": typed, "facts": {k: v for k, v in dataclasses.asdict(facts).items() if v not in (None, "", 0, ())}})
+    waiting = {item.dispute.id for item in built.queue}
+    rest = sorted((d for d in disputes if d.id not in waiting), key=lambda d: d.finalized_on or "", reverse=True)
+    others = [{"connection_id": str(by_id[d.id]["connection_id"]), "store": by_id[d.id]["store"], "dispute_id": d.id, "order_id": str(d.order_id or "").rsplit("/", 1)[-1],
+               "order_name": d.order_name, "status": d.status, "reason": d.reason, "amount": d.amount, "currency": d.currency, "finalized_on": d.finalized_on}
+              for d in sorted(rest, key=lambda d: d.status != "UNDER_REVIEW")]
+    return {"queue": queue, "others": others, "stats": dataclasses.asdict(built.stats), "unrecognised": [d.status for d in built.unrecognised], "evidence": EVIDENCE,
             "stores": [{"connection_id": str(s["id"]), "store": s["store"], "read_at": s["read_at"] and s["read_at"].isoformat(), "problem": s["problem"]} for s in stores]}
 
 
 async def add_facts(app_db, tenant_id: str, connection_id: str, dispute_id: str, facts: dict[str, Any]) -> None:
+    """Keep what a person typed about an order. An empty value takes that fact away."""
     unknown = sorted(set(facts) - set(TYPED_FACTS))
     if unknown:
         raise Refused("Unknown fact: %s." % ", ".join(unknown))
-    for key in ("refunded_total", "customer_messages"):
-        if key in facts and (isinstance(facts[key], bool) or not isinstance(facts[key], int) or facts[key] < 0):
-            raise Refused("%s is a whole number." % key)
-    if any(not isinstance(v, (str, int)) or len(str(v)) > 500 for v in facts.values()):
-        raise Refused("A fact is a short piece of text or a number.")
+    held = {k: v.strip() if isinstance(v, str) else v for k, v in facts.items()}
+    gone = [k for k, v in held.items() if v in (None, "")]
+    kept = {k: v for k, v in held.items() if k not in gone}
+    for key, value in kept.items():
+        wrong = _wrong(key, value)
+        if wrong:
+            raise Refused(wrong)
     async with app_db.tenant(tenant_id) as conn:
-        if not await conn.fetchval("update shopify_dispute set facts = facts || $3::jsonb where connection_id = $1::uuid and dispute_id = $2 returning 1",
-                                   connection_id, dispute_id, json.dumps(facts)):
+        if not await conn.fetchval("update shopify_dispute set facts = (facts - $3::text[]) || $4::jsonb where connection_id = $1::uuid and dispute_id = $2 returning 1",
+                                   connection_id, dispute_id, gone, json.dumps(kept)):
             raise LookupError("no such dispute")
 
 

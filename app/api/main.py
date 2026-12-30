@@ -31,6 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app import access_rules
 from app.api.access import router as access_router
 from app.api.automations import router as automations_router
 from app.api.auth import Authenticator, Principal, requires
@@ -304,7 +305,8 @@ async def me(principal: Principal = Depends(requires("read:kpis"))):
     """The role of the key, so the dashboard can offer only what it may do, and the account it opens, so the page can say whose figures it shows."""
     async with app.state.db.tenant(principal.tenant_id) as conn:
         tenant = await conn.fetchrow("select name, slug from tenant")
-    return {"role": principal.role.value, "account": tenant["name"] if tenant else None, "slug": tenant["slug"] if tenant else None, "downloads": principal.downloads}
+    return {"role": principal.role.value, "account": tenant["name"] if tenant else None, "slug": tenant["slug"] if tenant else None, "downloads": principal.downloads,
+            "reports_from": principal.reports_from}
 
 
 @app.get("/api/kpis", response_model=KpiResponse)
@@ -327,10 +329,17 @@ async def kpis(
         else:
             # a calendar month, so the dashboard can show the same days a monthly report holds
             start, end, before = month_range(month, today)
+            access_rules.require(principal, access_rules.READ_REPORT, month=month)
             days = (end - start).days
             rows = await fetch_kpis_between(conn, start=start, end=end, connection_id=connection_id)
             earlier = await fetch_kpis_between(conn, start=before, end=start, connection_id=connection_id)
         history_from = await conn.fetchval("select min(observed_on) from metric_snapshot where $1::uuid is null or connection_id = $1::uuid", connection_id)
+        # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
+        floor = access_rules.first_day(principal)
+        if floor is not None:
+            rows = [r for r in rows if r["observed_on"] >= floor]
+            earlier = [r for r in earlier if r["observed_on"] >= floor]
+            history_from = None if history_from is None else max(history_from, floor)
         if connection_id:
             last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
         else:

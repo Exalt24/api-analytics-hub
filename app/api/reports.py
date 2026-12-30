@@ -196,6 +196,7 @@ async def ad_spend(start: date, end: date, request: Request, principal: Principa
     """
     if end <= start or (end - start).days > MAX_DAYS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="end must be after start and at most %d days later" % MAX_DAYS)
+    access_rules.require(principal, access_rules.READ_REPORT, month=start.strftime("%Y-%m"))
     try:
         view = await load_view(request.app.state.db, principal.tenant_id, start, end)
     except ReportError as exc:

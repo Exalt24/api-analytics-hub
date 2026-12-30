@@ -69,8 +69,11 @@ async def _shipped(worker_db, app_db, tenant_ids: list[str], fulfillment: dict) 
         return
     for tenant_id in tenant_ids:
         try:
-            if await tools.load(worker_db, tenant_id, "track17") and await shipping.save(app_db, tenant_id, order):
-                await shipping.run(app_db, worker_db, tenant_id, order["order_id"])
+            if not await tools.load(worker_db, tenant_id, "track17"):
+                continue
+            order_id, changed = await shipping.save(app_db, tenant_id, order)
+            if changed:
+                await shipping.run(app_db, worker_db, tenant_id, order_id)
         except Exception:  # noqa: BLE001  the row is kept once saved and the clock runs it again
             log.warning("shipment not followed", extra={"event": "shipment_failed"})
 

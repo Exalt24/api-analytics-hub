@@ -52,7 +52,7 @@ query CustomerProfiles($first: Int!, $after: String, $q: String) {
 }
 """
 
-_DISPUTE_FIELDS = "id status type initiatedAt evidenceDueBy finalizedOn amount { amount currencyCode } reasonDetails { reason networkReasonCode } order { id }"
+_DISPUTE_FIELDS = "id status type initiatedAt evidenceDueBy finalizedOn amount { amount currencyCode } reasonDetails { reason networkReasonCode } order { id name }"
 
 DISPUTES_QUERY = """
 query Disputes($first: Int!, $after: String) {
@@ -90,6 +90,7 @@ class Dispute:
     evidence_due_by: str | None
     finalized_on: str | None
     reason: str | None
+    order_name: str | None = None  #: the order number as the shop writes it, "#1001"
 
     @property
     def is_chargeback(self) -> bool:
@@ -205,7 +206,7 @@ def parse_dispute(node: Mapping[str, Any]) -> Dispute:
     reason = node.get("reasonDetails") if isinstance(node.get("reasonDetails"), Mapping) else {}
     return Dispute(id=str(node["id"]), order_id=str(order["id"]) if order and order.get("id") else None, type=str(node.get("type") or ""), status=str(node.get("status") or ""),
                    amount=amount, currency=currency, initiated_at=node.get("initiatedAt"), evidence_due_by=node.get("evidenceDueBy"), finalized_on=node.get("finalizedOn"),
-                   reason=reason.get("reason") if isinstance(reason, Mapping) else None)
+                   reason=reason.get("reason") if isinstance(reason, Mapping) else None, order_name=str(order["name"]) if order and order.get("name") else None)
 
 
 async def read_disputes(connector: ShopifyConnector, *, via: str = "top_level", page_size: int = 50, retries: int = 3, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> list[Dispute]:
