@@ -505,3 +505,18 @@ describe("a signature pressed with a key that no longer works", () => {
     expect(html).toContain('aria-invalid="true"');
   });
 });
+
+describe("the state of a request, as the client reads it", () => {
+  const request = { id: ID, document_name: "Service terms", signer_name: "Dana Whitfield", status: "pending", created_at: "2026-11-20T09:30:00+00:00", expires_at: "2026-12-01T09:30:00+00:00", document_sha256: "a".repeat(64), document_bytes: 1200, consent_version: "v1", consent_text: "I consent.", signature: null };
+
+  it("is said in words on the list and on the document, never as the stored code", async () => {
+    seen.signing.mockResolvedValue({ ok: true, value: [request] });
+    seen.open.mockResolvedValue({ ok: true, value: request });
+    const list = await home();
+    expect(list).toContain("(Waiting for your signature)");
+    expect(list).not.toContain("(pending)");
+    const page = await sign();
+    expect(page).toContain("Status: Waiting for your signature.");
+    expect(page).not.toContain("Status: pending");
+  });
+});

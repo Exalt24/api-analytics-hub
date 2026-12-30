@@ -40,6 +40,9 @@ function Copyable({ text, label }: { text: string; label: string }) {
 type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string> };
 type Field = "label" | "shop" | "token" | "client" | "slug" | "agency";
 type Problem = { field: Field; text: string };
+type Part = "keys" | "store" | "client";
+/** Where the answer to a change is said (beside its form), and which box a refusal is about, when it is about one. */
+type Where = { at: Part; form?: HTMLFormElement; box?: (refusal: ApiError) => Field | null };
 
 /** A box with the sentence that refuses it written under it and tied to it. */
 function Box({ name, text, problem, children }: { name: Field; text: string; problem: Problem | null; children: (marks: object) => ReactNode }) {
@@ -86,6 +89,16 @@ export function AccessPanel() {
   }, [client]);
   const [connected, setConnected] = useState("");
   const [problem, setProblem] = useState(null as Problem | null);
+  // at: beside which form the error is said, or at the top of the page; retry: whether reading the list again could help
+  const [place, setPlace] = useState({ at: null as Part | null, retry: true });
+  const saidBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // on a phone the form, and the button just pressed, can be a screen or more below the top
+    if (error && place.at) saidBox.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error, place]);
+  useEffect(() => {
+    if (problem) document.getElementById(`access-problem-${problem.field}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [problem]);
   const account = useAccount(apiKey, checkKey, data);
   // an answer for an earlier key is dropped
   const latest = useRef(0);
@@ -98,6 +111,7 @@ export function AccessPanel() {
       return;
     }
     setError(null);
+    setPlace({ at: null, retry: true });
     setLoading(true);
     try {
       const answer = await api.access();
@@ -145,7 +159,7 @@ export function AccessPanel() {
   }
 
   /** One change at a time: run it, then read the page's facts again. `lost` is what to say when nobody knows whether it happened. */
-  async function change(what: string, run: (here: () => boolean) => Promise<void>, lost: string) {
+  async function change(what: string, run: (here: () => boolean) => Promise<void>, lost: string, where?: Where) {
     if (busy) return;
     const mine = session.current;
     const here = () => mine === session.current;
@@ -154,13 +168,25 @@ export function AccessPanel() {
     setProblem(null);
     try {
       await run(here);
-      if (here() && !(await readAgain()) && here()) setError("Done, but the list could not be read again. Press Try again.");
+      if (here() && !(await readAgain()) && here()) {
+        setPlace({ at: where?.at ?? null, retry: true });
+        setError("Done, but the list could not be read again. Press Try again.");
+      }
     } catch (err) {
       if (!here()) return;
       if (unanswered(err)) {
         await readAgain();
+        setPlace({ at: where?.at ?? null, retry: true });
         setError(lost);
-      } else setError(errorText(err, UNREACHED));
+      } else {
+        const box = err instanceof ApiError ? where?.box?.(err) : null;
+        if (box && where?.form) refuse(where.form, box, errorText(err, UNREACHED));
+        else {
+          // the server said no: reading the list again changes nothing, so no Try again
+          setPlace({ at: where?.at ?? null, retry: false });
+          setError(errorText(err, UNREACHED));
+        }
+      }
     } finally {
       if (here()) setDoing("");
     }
@@ -191,7 +217,11 @@ export function AccessPanel() {
       setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before });
       form.reset();
       announce(`Key made for ${answer.label}. Copy it now.`);
-    }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.");
+    }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.", {
+      at: "keys",
+      form,
+      box: (refusal) => (refusal.status === 422 ? "label" : null),
+    });
   }
 
   function connect(event: FormEvent<HTMLFormElement>) {
@@ -205,7 +235,11 @@ export function AccessPanel() {
       form.reset();
       setConnected(answer.shop);
       announce(`${answer.shop} is connected.`);
-    }, "No answer came back, so the store may be connected. Check the connections on the dashboard before trying again.");
+    }, "No answer came back, so the store may be connected. Check the connections on the dashboard before trying again.", {
+      at: "store",
+      form,
+      box: (refusal) => (refusal.status === 422 || /already connected/i.test(refusal.message) ? "shop" : null),
+    });
   }
 
   function addClient(event: FormEvent<HTMLFormElement>) {
@@ -220,23 +254,34 @@ export function AccessPanel() {
       setClient({ who: answer.name, key: answer.key, portal: answer.portal_url });
       form.reset();
       announce(`${answer.name} is added. Copy its admin key now.`);
-    }, "No answer came back, so the client may have been added. The same short name is then refused.");
+    }, "No answer came back, so the client may have been added. The same short name is then refused.", {
+      at: "client",
+      form,
+      box: (refusal) => {
+        if (/agency key/i.test(refusal.message)) return "agency";
+        if (refusal.status === 409 || /short name/i.test(refusal.message)) return "slug";
+        return /client's name/i.test(refusal.message) ? "client" : null;
+      },
+    });
   }
+
+  const said = (at: Part | null) =>
+    error && place.at === at ? (
+      <div className="error" ref={at ? saidBox : undefined}>
+        <span role="alert">{error}</span>
+        {error === ADMIN_ONLY || !place.retry ? null : (
+          <button type="button" className="linkish" onClick={() => void load()}>
+            Try again
+          </button>
+        )}
+      </div>
+    ) : null;
 
   return (
     <>
       <KeyGate onSet={keyChanged} next="Make a key, connect a store or add a client." account={account} />
 
-      {error ? (
-        <div className="error">
-          <span role="alert">{error}</span>
-          {error === ADMIN_ONLY ? null : (
-            <button type="button" className="linkish" onClick={() => void load()}>
-              Try again
-            </button>
-          )}
-        </div>
-      ) : null}
+      {said(null)}
       {apiKey && loading && !data ? <Waiting what="Loading" /> : null}
 
       {apiKey && data ? (
@@ -269,7 +314,7 @@ export function AccessPanel() {
                           void change("Revoking the key", async () => {
                             await api.revokeKey(k.id);
                             announce(`The key of ${k.label} is revoked.`);
-                          }, "No answer came back. Check in the list whether the key is revoked.")
+                          }, "No answer came back. Check in the list whether the key is revoked.", { at: "keys" })
                         }
                       >
                         Yes, revoke it
@@ -298,6 +343,7 @@ export function AccessPanel() {
               </button>
             </form>
             {doing === "Making the key" || doing === "Revoking the key" ? <Waiting what={doing} /> : null}
+            {said("keys")}
             {made && !data.keys.some((k) => k.revoked_at && k.label === made.who && !made.before?.has(k.id)) ? (
               <div ref={madeBox} className="ok-note">
                 <span>Key for {made.who}. Copy it now, it is shown once.</span>
@@ -326,6 +372,7 @@ export function AccessPanel() {
                   </button>
                 </form>
                 {doing === "Connecting the store" ? <Waiting what={doing} /> : null}
+                {said("store")}
                 <p className="muted small">After connecting, press Sync now on the dashboard.</p>
                 {connected ? <p className="ok-note">{connected} is connected.</p> : null}
               </>
@@ -354,6 +401,7 @@ export function AccessPanel() {
                   </button>
                 </form>
                 {doing === "Adding the client" ? <Waiting what={doing} /> : null}
+                {said("client")}
                 {client ? (
                   <div ref={clientBox} className="ok-note">
                     <span>{client.who} is added. Copy its admin key now, it is shown once.</span>

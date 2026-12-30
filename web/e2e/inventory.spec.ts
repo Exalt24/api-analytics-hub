@@ -171,9 +171,10 @@ test.describe("Inventory page on the built dashboard", () => {
 
     await order.getByLabel("Received for TEE-1").fill("36");
     await order.getByRole("button", { name: "Record receipt" }).click();
-    await order.getByRole("button", { name: "Yes, record receipt" }).click();
-    await expect(page.locator(".error")).toContainText("more than was ordered");
-    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expect(order.getByRole("alert")).toContainText('35 still to come, so 36 is too many. To record it anyway, tick "Accept more than ordered"');
+    await expect(order.getByLabel("Received for TEE-1")).toBeFocused();
+    await expect(order.getByLabel("Received for TEE-1")).toHaveAttribute("aria-invalid", "true");
+    await expect(order.getByRole("alertdialog")).toHaveCount(0);
     await expect(order.getByRole("row", { name: /Studio Tee/ })).toContainText("35"); // the refusal recorded nothing
 
     await order.getByLabel("Accept more than ordered").check();

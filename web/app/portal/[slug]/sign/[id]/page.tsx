@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
 import {
   SIGN_DRAFT_COOKIE,
+  SIGN_STATUS_TEXT,
   TYPED_NAME_MAX,
   fetchDocument,
   isRequestId,
@@ -144,7 +145,7 @@ export default async function Page({
         <div>
           <h1>{req.document_name}</h1>
           <p className="sub">
-            {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {req.status}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
+            {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {SIGN_STATUS_TEXT[req.status]}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
           </p>
         </div>
       </header>

@@ -56,6 +56,8 @@ export type PlanLine = {
   inboundLate: boolean;
   /** The date the plan was worked out with, when an order's expected date has moved since. */
   inboundWas?: string | null;
+  /** Units the plan counted as inbound that were on an order cancelled since: the suggested quantity does not allow for their loss until the plan is recalculated. */
+  inboundCancelled?: number;
 };
 
 export type PlanAlert = { kind: Shortage; eventRef: string; asOf: string; sku: string | null; product: string; raisedAt: string };
@@ -132,10 +134,11 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
   const came = new Map(arrived.rows.map((a) => [a.variant_id, a]));
   // what the orders the plan counted as inbound still have open, and when they are expected now: goods that have arrived, an order cancelled and a supplier's new
   // date are all true before the plan is worked out again. Counted means placed before the plan ran and, at that time, not yet finished.
-  const expected = await sql<{ variant_id: string; due: string | null; open: number }>`
+  const expected = await sql<{ variant_id: string; due: string | null; open: number; cancelled: number }>`
     select l.variant_id::text as variant_id,
            to_char(min(o.expected_on) filter (where o.status not in ('received', 'cancelled') and l.quantity_ordered > l.quantity_received), 'YYYY-MM-DD') as due,
-           coalesce(sum(greatest(l.quantity_ordered - l.quantity_received, 0)) filter (where o.status not in ('received', 'cancelled')), 0)::integer as open
+           coalesce(sum(greatest(l.quantity_ordered - l.quantity_received, 0)) filter (where o.status not in ('received', 'cancelled')), 0)::integer as open,
+           coalesce(sum(greatest(l.quantity_ordered - l.quantity_received, 0)) filter (where o.status = 'cancelled'), 0)::integer as cancelled
       from inventory_plan_run r
       join inventory_purchase_order o on o.tenant_id = r.tenant_id and o.status <> 'draft' and o.ordered_on is not null
       join inventory_purchase_order_line l on l.order_id = o.id and l.variant_id is not null
@@ -149,6 +152,7 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
     const counted = r.inbound_source === "orders" ? due.get(variant) : undefined;
     const incoming = counted ? Math.min(Number(r.incoming), counted.open) : Number(r.incoming);
     const nothing = counted?.open === 0;
+    const lost = counted ? Math.min(counted.cancelled, Number(r.incoming) - incoming) : 0;
     return {
       variantId: r.variant_id,
       product: r.product_title,
@@ -186,6 +190,7 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
       label: r.label,
       shortage: r.shortage,
       inboundSource: r.inbound_source,
+      ...(lost > 0 ? { inboundCancelled: lost } : {}),
       ...(nothing ? { inboundExpectedOn: null, inboundLate: false } : datedNow(counted?.due, r.inboundExpectedOn, r.inbound_late, run.asOf)),
     };
   });

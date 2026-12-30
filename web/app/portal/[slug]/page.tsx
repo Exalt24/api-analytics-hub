@@ -4,7 +4,7 @@ import { KpiCard } from "@/components/KpiCard";
 import { TrendChart } from "@/components/TrendChart";
 import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
-import { listSigningRequests, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
+import { SIGN_STATUS_TEXT, listSigningRequests, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
 import { monthDays } from "@/lib/kpis";
 import { displayAmount, monthName } from "@/lib/report/format";
 import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wide";
@@ -33,7 +33,7 @@ function Documents({ requests }: { requests: readonly SigningSummary[] }) {
     <ul>
       {requests.map((r) => (
         <li key={r.id}>
-          <a href={`/sign/${r.id}`}>{r.document_name}</a> ({r.status}) <span className="muted small">{signingDates(r)}</span>
+          <a href={`/sign/${r.id}`}>{r.document_name}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small">{signingDates(r)}</span>
         </li>
       ))}
     </ul>

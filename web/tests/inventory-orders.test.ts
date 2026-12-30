@@ -388,6 +388,33 @@ run("purchase orders against Postgres, as the request role", () => {
     }
   });
 
+  it("says how much of what the plan counted as on the way was on an order cancelled since", async () => {
+    // only the order made here is on the way
+    for (const { id } of (await admin.query("select id from inventory_purchase_order where supplier_name = 'Borealis Textiles' and status in ('ordered', 'confirmed', 'shipped')")).rows) {
+      await move({ apiKey: KEY_A_OPERATOR, orderId: id as string, to: "cancelled" });
+    }
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+    const draft = (made.ok ? made.orders.find((o) => o.supplier === "Borealis Textiles" && o.status === "draft") : undefined) as OrderView;
+    await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+    const first = (await admin.query("select variant_id::text as id, quantity_ordered as units from inventory_purchase_order_line where order_id = $1 and variant_id is not null limit 1", [draft.id])).rows[0] as { id: string; units: number };
+    const planned = (await admin.query("select incoming, inbound_source from inventory_plan_line where variant_id = $1::uuid", [first.id])).rows[0] as { incoming: number; inbound_source: string };
+    // the plan run after that order was placed, counting it as inbound
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+    await admin.query("update inventory_plan_line set inbound_source = 'orders', incoming = $2 where variant_id = $1::uuid", [first.id, first.units]);
+    try {
+      const read = async () => (await withTenant(db, TENANT_A, (trx) => readPlan(trx))).lines.find((l) => l.variantId === first.id);
+      expect((await read())?.inboundCancelled).toBeUndefined();
+      await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+      expect(await read()).toMatchObject({ incoming: 0, inboundCancelled: first.units });
+      // once the plan has run again the cancelled order is nothing to it
+      await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+      expect((await read())?.inboundCancelled).toBeUndefined();
+    } finally {
+      await admin.query("update inventory_plan_line set inbound_source = $2, incoming = $3 where variant_id = $1::uuid", [first.id, planned.inbound_source, planned.incoming]);
+    }
+  });
+
   it("takes what has arrived, or was cancelled, off what the plan counted as on the way", async () => {
     // only the orders made here are on the way
     for (const { id } of (await admin.query("select id from inventory_purchase_order where supplier_name = 'Borealis Textiles' and status in ('ordered', 'confirmed', 'shipped')")).rows) {
