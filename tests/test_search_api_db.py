@@ -90,6 +90,12 @@ def test_the_most_clicked_queries_of_this_tenant_only(client):
 def test_queries_like_a_text_come_nearest_first_and_stay_inside_the_tenant(client):
     near = client("mine", "/api/search?like=roof%20repairs").json()["like"]
     assert [r["query"] for r in near][:2] == ["roof repair cost", "roof repair near me"] or [r["query"] for r in near][:2] == ["roof repair near me", "roof repair cost"]
-    assert near[-1]["query"] == "wedding cake" and near[0]["similarity"] > near[-1]["similarity"]
+    assert "wedding cake" not in [r["query"] for r in near], "a query that is nothing like the words is not listed"
     assert all("secret" not in r["query"] for r in near)
     assert near[0]["clicks"] > 0
+
+
+def test_words_nothing_is_like_list_nothing_and_words_a_query_holds_list_it(client):
+    assert client("mine", "/api/search?like=zzzzqq").json()["like"] == []
+    assert [r["query"] for r in client("mine", "/api/search?like=cake").json()["like"]] == ["wedding cake"]
+    assert [r["query"] for r in client("mine", "/api/search?like=WED").json()["like"]][:1] == ["wedding cake"]
