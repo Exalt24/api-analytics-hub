@@ -158,8 +158,14 @@ async def document(request_id: str, request: Request, principal: Principal = Dep
     return Response(content=data, media_type="application/octet-stream", headers={"X-Document-SHA256": digest, "Content-Disposition": attachment_header(name)})
 
 
+NO_FILE_NO_SIGNATURE = "Downloads are off for this key, so it cannot open the document it would sign. Ask your agency for a key that can."
+
+
 @router.post("/api/esign/requests/{request_id}/sign")
 async def sign(request_id: str, body: SignBody, request: Request, principal: Principal = Depends(requires("sign:esign"))):
+    # the consent says the signer can see and download the document first, which a key with downloads off cannot
+    if not access_rules.check(principal, access_rules.DOWNLOAD_FILE).allowed:
+        raise HTTPException(403, NO_FILE_NO_SIGNATURE)
     try:
         result = await service.sign(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id, typed_name=body.typed_name, consent=body.consent,
                                     consent_version=body.consent_version, document_sha256=body.document_sha256, user_agent=request.headers.get("user-agent", ""),

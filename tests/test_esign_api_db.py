@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 httpx = pytest.importorskip("httpx")
 pytest.importorskip("fastapi")
 
-from esign_fixtures import DOCUMENT, DSN, add_key, admin_rows, needs_db, new_tenants, reset_esign_schema, tamper  # noqa: E402
+from esign_fixtures import DOCUMENT, DSN, add_key, admin_rows, hash_key, needs_db, new_tenants, psycopg, reset_esign_schema, tamper  # noqa: E402
 
 pytestmark = needs_db
 
@@ -306,3 +306,18 @@ def test_a_new_request_comes_with_the_link_for_the_client_when_the_portals_are_c
     listed = call(client, "get", "/api/esign/requests", seeded["keys"]["a_viewer"]).json()["requests"]
     mine = next(r for r in listed if r["id"] == view["id"])
     assert mine["client_link"] == "http://api-firm-a.localhost:3000/sign/%s" % view["id"]
+
+
+def test_a_key_with_downloads_off_cannot_sign_what_it_cannot_open(client, seeded):
+    view = create(client, seeded).json()
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute((ROOT / "migrations" / "053_key_limits.sql").read_text(encoding="utf-8"))
+        conn.execute("update api_key set downloads = false where key_hash = %s", (hash_key(seeded["keys"]["a_viewer"]),))
+    try:
+        refused = sign(client, seeded, view, who="a_viewer")
+        assert refused.status_code == 403 and "cannot open the document" in refused.json()["detail"]
+        assert call(client, "get", "/api/esign/requests/%s" % view["id"], seeded["keys"]["a_operator"]).json()["status"] == "pending"
+    finally:
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("update api_key set downloads = true where key_hash = %s", (hash_key(seeded["keys"]["a_viewer"]),))
+    assert sign(client, seeded, view, who="a_viewer").status_code == 200
