@@ -19,10 +19,11 @@ class PinterestClient:
     def __init__(self, client_id: str, client_secret: str, http: httpx.Client | None = None):
         self._basic = "Basic " + base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
         self._http = http or httpx.Client(timeout=20.0)
+        self.base = BASE
 
     def _send(self, method: str, path: str, **kwargs) -> dict:
         try:
-            response = self._http.request(method, BASE + path, **kwargs)
+            response = self._http.request(method, self.base + path, **kwargs)
         except httpx.HTTPError as e:
             raise PublishError(f"no answer from Pinterest ({type(e).__name__})") from e
         if response.status_code >= 300:

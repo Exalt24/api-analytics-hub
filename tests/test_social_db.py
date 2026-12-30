@@ -1,0 +1,152 @@
+"""Social publishing through the app, the database and HTTP stand-ins for Bluesky and Pinterest."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import uuid
+from contextlib import AsyncExitStack
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+psycopg = pytest.importorskip("psycopg", reason="psycopg not installed")
+httpx = pytest.importorskip("httpx")
+pytest.importorskip("fastapi")
+pytest.importorskip("asyncpg")
+
+DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
+
+
+def _reachable() -> bool:
+    try:
+        with psycopg.connect(DSN, connect_timeout=3):
+            return True
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
+
+from app.api.auth import generate_key, hash_key  # noqa: E402
+from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # noqa: E402
+from social_stand_in import SocialStandIn  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def networks():
+    with SocialStandIn() as server:
+        yield server
+
+
+@pytest.fixture(scope="module")
+def world(networks):
+    keys, tenants = {}, {}
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("drop schema if exists public cascade; create schema public")
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql"):
+            cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
+        for slug in ("posts", "other"):
+            tenants[slug] = str(uuid.uuid4())
+            cur.execute("select set_config('app.tenant_id', %s, false)", (tenants[slug],))
+            cur.execute("insert into tenant (id, slug, name) values (%s, %s, %s)", (tenants[slug], slug, slug))
+        for label, slug, role in (("admin", "posts", "admin"), ("viewer", "posts", "viewer"), ("other", "other", "admin")):
+            keys[label] = generate_key()
+            cur.execute("insert into api_key (tenant_id, key_hash, label, role) values (%s, %s, %s, %s)", (tenants[slug], hash_key(keys[label]), label, role))
+    return {"keys": keys, "tenants": tenants}
+
+
+@pytest.fixture(scope="module")
+def client(world, networks):
+    saved = dict(os.environ)
+    os.environ.update({"DATABASE_URL": DSN, "BLUESKY_SERVICE": networks.url, "PINTEREST_API_BASE": networks.url + "/v5",
+                       "CREDENTIAL_KEYS": "1:%s" % generate_crypto_key()})
+    os.environ.setdefault("DASHBOARD_ORIGIN", "http://localhost:3000")
+    from app.api.main import app as fastapi_app
+
+    loop = asyncio.new_event_loop()
+    c = httpx.AsyncClient(transport=httpx.ASGITransport(app=fastapi_app), base_url="http://test")
+    stack = AsyncExitStack()
+    loop.run_until_complete(stack.enter_async_context(fastapi_app.router.lifespan_context(fastapi_app)))
+
+    def call(method, url, role="admin", **kw):
+        return loop.run_until_complete(getattr(c, method)(url, headers={"Authorization": "Bearer " + world["keys"][role]}, **kw))
+
+    call.turn = lambda: loop.run_until_complete(fastapi_app.state.run_due())
+    yield call
+    loop.run_until_complete(stack.aclose())
+    loop.run_until_complete(c.aclose())
+    loop.close()
+    os.environ.clear()
+    os.environ.update(saved)
+
+
+def connect(call, network, **fields):
+    return call("post", "/api/social/accounts", json={"network": network, "fields": fields})
+
+
+def posts(call):
+    return call("get", "/api/social").json()["posts"]
+
+
+def account(call, network):
+    return next(a["id"] for a in call("get", "/api/social").json()["accounts"] if a["network"] == network)
+
+
+def test_a_wrong_password_is_refused_at_connect_and_nothing_is_kept(client, networks):
+    refused = connect(client, "bluesky", handle="shop.bsky.social", app_password="wrong")
+    assert refused.status_code == 422
+    assert connect(client, "bluesky", handle="shop.bsky.social").status_code == 422
+    assert client("get", "/api/social").json()["accounts"] == []
+    assert connect(client, "bluesky", handle="shop.bsky.social", app_password="app-pass").status_code == 201
+    stored = client("get", "/api/social").json()
+    assert [a["account"] for a in stored["accounts"]] == ["shop.bsky.social"] and "app-pass" not in json.dumps(stored)
+    assert client("get", "/api/social", role="other").json()["accounts"] == []
+    assert client("post", "/api/social/posts", role="viewer", json={"account_id": account(client, "bluesky"), "text": "no"}).status_code == 403
+
+
+def test_a_post_for_now_goes_once_with_its_link_and_one_for_later_waits(client, networks):
+    bsky = account(client, "bluesky")
+    assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "x" * 301}).status_code == 422
+    later = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "tomorrow", "publish_at": later}).status_code == 202
+    assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "Open late today", "link": "https://example.com/hours"}).status_code == 202
+    client.turn()
+    client.turn()
+    assert [r["text"] for r in networks.bluesky_records] == ["Open late today https://example.com/hours"]
+    states = {p["text"]: p["state"] for p in posts(client)}
+    assert states == {"Open late today": "published", "tomorrow": "queued"}
+    waiting = next(p for p in posts(client) if p["state"] == "queued")
+    assert client("post", "/api/social/posts/%s/cancel" % waiting["id"]).status_code == 200
+    assert client("post", "/api/social/posts/%s/cancel" % waiting["id"]).status_code == 409
+
+
+def test_a_pin_keeps_the_rotated_refresh_token_and_a_refusal_is_said(client, networks):
+    assert connect(client, "pinterest", board_id="b1", client_id="id", client_secret="secret", refresh_token="r-1").status_code == 201
+    pins = account(client, "pinterest")
+    assert client("post", "/api/social/posts", json={"account_id": pins, "text": "no picture"}).status_code == 422
+    body = {"account_id": pins, "text": "Spring range", "title": "Spring", "image_url": "https://cdn.example.com/a.png"}
+    assert client("post", "/api/social/posts", json=body).status_code == 202
+    client.turn()
+    assert networks.pins[0]["board_id"] == "b1" and networks.pins[0]["title"] == "Spring"
+    assert networks.refresh_tokens_seen == ["r-1", "r-2"], "each use sends the token the last one handed back"
+    networks.refuse_pins = True
+    client("post", "/api/social/posts", json={**body, "text": "refused one"})
+    client.turn()
+    refused = next(p for p in posts(client) if p["text"] == "refused one")
+    assert refused["state"] == "failed" and "403" in refused["detail"]
+
+
+def test_disconnecting_cancels_what_was_waiting(client, networks):
+    bsky = account(client, "bluesky")
+    later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    client("post", "/api/social/posts", json={"account_id": bsky, "text": "never", "publish_at": later})
+    assert client("post", "/api/social/accounts/%s/remove" % bsky).status_code == 200
+    assert next(p for p in posts(client) if p["text"] == "never")["state"] == "cancelled"
+    assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "after"}).status_code == 404

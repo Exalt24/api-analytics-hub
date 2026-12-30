@@ -28,6 +28,14 @@ export type SearchRow = { query: string; clicks: number; impressions: number; po
 /** The search queries the synced properties were found by (app/api/search.py). */
 export type SearchQueries = { days: number; top: SearchRow[]; like: SearchRow[] | null };
 
+/** Social publishing as the server holds it (app/api/social.py). */
+export type Social = {
+  can_connect: boolean;
+  networks: Record<string, { key: string; label: string; secret: boolean }[]>;
+  accounts: { id: string; network: string; account: string }[];
+  posts: { id: string; text: string; title: string; publish_at: string; state: string; result: string; detail: string; network: string; account: string }[];
+};
+
 /** Texting as the server holds it (app/api/sms.py). */
 export type Texting = {
   can_send: boolean;
@@ -221,6 +229,12 @@ export const api = {
   createKey: (label: string, role: string) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role }) }),
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
   searchQueries: (like?: string) => request<SearchQueries>(like ? `/api/search?like=${encodeURIComponent(like)}` : "/api/search"),
+  social: () => request<Social>("/api/social"),
+  connectSocial: (body: { network: string; fields: Record<string, string> }) => request<{ account: string }>("/api/social/accounts", { method: "POST", body: JSON.stringify(body) }),
+  removeSocial: (id: string) => request<{ removed: boolean }>(`/api/social/accounts/${encodeURIComponent(id)}/remove`, { method: "POST" }),
+  queuePost: (body: { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string }) =>
+    request<{ id: string }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
+  cancelPost: (id: string) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   texting: () => request<Texting>("/api/sms"),
   countSegments: (text: string) => request<{ segments: number; encoding: string }>("/api/sms/segments", { method: "POST", body: JSON.stringify({ text }) }),
   sendText: (body: { from_number: string; to_number: string; text: string; key: string }) =>

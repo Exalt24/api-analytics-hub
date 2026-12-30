@@ -193,6 +193,12 @@ Not tested on: a migration between two domains or forests (the forest built here
 
 ---
 
+## Publishing to Bluesky and Pinterest
+
+The dashboard's Publish page (`app/api/social.py`, `app/social/service.py`, `migrations/052_social.sql`) connects a Bluesky handle with an app password or a Pinterest app with its refresh token, checking the details with the network before anything is kept, and encrypts them like every other credential. A post goes now or at a picked time: the server's clock claims what is due, so two workers never send one post, a lost answer is recorded as unknown and never resent, and a Pinterest refresh token that rotates is saved each time. Written from docs.bsky.app and developers.pinterest.com; `tests/test_social_publishing.py` checks the two clients and `tests/test_social_db.py` runs the app, the database and HTTP stand-ins together.
+
+---
+
 ## KYC vendor connector: signed requests, applicants and a webhook receiver (Sumsub)
 
 `kyc/` is a standard library connector for an identity verification vendor, written from Sumsub's public documentation saved on 2026-12-18 in [docs/vendor-contract/sumsub](vendor-contract/sumsub/README.md). The client signs each request with an HMAC-SHA256 over timestamp, method, path with query and the exact body, and signs again on every retry; it creates an applicant for a verification level, finds one by its own `externalUserId` (a repeated create returns the existing applicant) and reads the review status. The receiver checks the webhook digest over the raw bytes in constant time before it parses anything, ignores test and sandbox events, keeps an unreadable body as a dead letter holding only a hash and a size, and applies each delivery once, in order, inside the same transaction that claims it. 109 tests, including a run through the real client against a stand-in server and a parallel delivery test; 25 deliberate breakages of its own guards, each turned a test red (25 of 25 caught on 2026-12-18). Never run against a Sumsub account: the only server it has met is a stand-in written from the same pages, and the 409 answer for a repeated `externalUserId` is an assumption the pages do not settle. Business verification (KYB), documents and AML screening calls are not built: [kyc/README.md](../kyc/README.md).

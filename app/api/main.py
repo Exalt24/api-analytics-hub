@@ -43,8 +43,10 @@ from app.api.platforms import router as platforms_router
 from app.api.shopify_webhook import router as shopify_webhook_router
 from app.api.sms import router as sms_router
 from app.api.search import router as search_router
+from app.api.social import router as social_router
 from app.connectors.base import Connector
 from app.smsgate import service as sms_service
+from app.social import service as social_service
 from app.connectors.registry import registry
 from app.connectors.stored import Unreadable, keep_rotated, stored_connector
 from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
@@ -148,6 +150,10 @@ async def lifespan(app: FastAPI):
 
     async def turn():
         outcomes = await run_due(worker_db, _connector)
+        try:
+            await social_service.publish_due(worker_db)
+        except Exception:  # noqa: BLE001  a publishing fault must not stop the syncs
+            log.exception("social pass failed", extra={"event": "social_pass_failed"})
         if app.state.sms is not None:
             try:
                 await app.state.sms.run()
@@ -190,6 +196,7 @@ app.include_router(shopify_webhook_router)
 app.include_router(platforms_router)
 app.include_router(sms_router)
 app.include_router(search_router)
+app.include_router(social_router)
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.

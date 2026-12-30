@@ -1,0 +1,248 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { KeyGate } from "@/components/KeyGate";
+import { Waiting } from "@/components/Waiting";
+import { useAccount, type Account } from "@/lib/account";
+import { announce } from "@/lib/announce";
+import { ApiError, api, errorText, unanswered, type Social } from "@/lib/api";
+import { utcStamp } from "@/lib/messages";
+
+const UNREACHED = "Could not reach the server. Check your connection, then try again.";
+const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
+
+async function checkKey(): Promise<Account> {
+  try {
+    const me = await api.me();
+    return { state: "ok", role: me.role, name: me.account, slug: me.slug };
+  } catch (err) {
+    return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
+  }
+}
+
+const read = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? "").trim();
+
+export function PublishPanel() {
+  const [apiKey, setApiKey] = useState(null as string | null);
+  const [data, setData] = useState(null as Social | null);
+  const [error, setError] = useState(null as string | null);
+  const [done, setDone] = useState("");
+  const [doing, setDoing] = useState("");
+  const [network, setNetwork] = useState("bluesky");
+  const account = useAccount(apiKey, checkKey, data);
+  const latest = useRef(0);
+  const admin = account.state === "ok" && account.role === "admin";
+  const maySend = !(account.state === "ok" && account.role === "viewer");
+
+  const load = useCallback(async () => {
+    const mine = ++latest.current;
+    if (!window.localStorage.getItem("apiKey")) return setData(null);
+    try {
+      const answer = await api.social();
+      if (mine === latest.current) setData(answer);
+    } catch (err) {
+      if (mine !== latest.current) return;
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
+      setError(errorText(err, UNREACHED));
+    }
+  }, []);
+
+  const keyChanged = useCallback(
+    (key: string | null) => {
+      setApiKey(key);
+      setData(null);
+      setError(null);
+      setDone("");
+      void load();
+    },
+    [load],
+  );
+  useEffect(() => keyChanged(window.localStorage.getItem("apiKey")), [keyChanged]);
+  const waitingOnOne = data?.posts.some((p) => p.state === "sending" || (p.state === "queued" && new Date(p.publish_at).getTime() <= Date.now() + 60_000)) ?? false;
+  useEffect(() => {
+    if (!waitingOnOne) return;
+    const timer = setInterval(() => void load(), 3000);
+    return () => clearInterval(timer);
+  }, [waitingOnOne, load]);
+
+  async function change(event: FormEvent<HTMLFormElement>, what: string, run: (form: HTMLFormElement) => Promise<string>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (doing) return;
+    setDoing(what);
+    setError(null);
+    setDone("");
+    try {
+      const said = await run(form);
+      form.reset();
+      setDone(said);
+      announce(said);
+    } catch (err) {
+      setError(unanswered(err) ? "No answer came back. Look at the lists below before trying again." : errorText(err, UNREACHED));
+    } finally {
+      await load();
+      setDoing("");
+    }
+  }
+
+  return (
+    <>
+      <KeyGate onSet={keyChanged} next="Connect an account, then write a post." account={account} />
+      {error ? (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {done ? <p className="ok-note">{done}</p> : null}
+      {doing ? <Waiting what={doing} /> : null}
+      {apiKey && !data && !error ? <Waiting what="Loading" /> : null}
+
+      {data ? (
+        <>
+          <section aria-labelledby="write-heading">
+            <h2 id="write-heading">Write a post</h2>
+            {data.accounts.length === 0 ? <p className="muted">Connect an account below to write a post.</p> : null}
+            {data.accounts.length > 0 && maySend ? (
+              <form
+                className="signing-form"
+                aria-label="Write a post"
+                onSubmit={(e) =>
+                  change(e, "Queueing the post", async (form) => {
+                    const at = read(form, "at");
+                    await api.queuePost({
+                      account_id: read(form, "account"),
+                      text: read(form, "text"),
+                      title: read(form, "title"),
+                      image_url: read(form, "image"),
+                      link: read(form, "link"),
+                      // the box gives the time on this computer's clock
+                      ...(at ? { publish_at: new Date(at).toISOString() } : {}),
+                    });
+                    return at ? "The post is scheduled." : "The post is on its way.";
+                  })
+                }
+                noValidate
+              >
+                <label className="field">
+                  Account
+                  <select name="account">
+                    {data.accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {NAMES[a.network] ?? a.network}: {a.account}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Text
+                  <textarea name="text" rows={3} maxLength={800} />
+                </label>
+                <label className="field">
+                  Title (Pinterest) or image description
+                  <input type="text" name="title" autoComplete="off" maxLength={100} />
+                </label>
+                <label className="field">
+                  Image address
+                  <input type="url" name="image" autoComplete="off" placeholder="https://" maxLength={2000} />
+                </label>
+                <label className="field">
+                  Link
+                  <input type="url" name="link" autoComplete="off" placeholder="https://" maxLength={2000} />
+                </label>
+                <label className="field">
+                  When (leave empty for now)
+                  <input type="datetime-local" name="at" />
+                </label>
+                <button type="submit" className="primary">
+                  Post
+                </button>
+              </form>
+            ) : null}
+          </section>
+
+          <section aria-labelledby="posts-heading">
+            <h2 id="posts-heading">Posts</h2>
+            {data.posts.length === 0 ? <p className="empty">Nothing has been posted yet.</p> : null}
+            <ul className="signing-list" aria-label="Posts">
+              {data.posts.map((p) => (
+                <li key={p.id}>
+                  <strong>{NAMES[p.network] ?? p.network}</strong> {p.state}
+                  {p.detail ? ` (${p.detail})` : ""}
+                  <div>{p.text || p.title}</div>
+                  <div className="muted small">
+                    {p.account}, {utcStamp(p.publish_at)}
+                    {p.result ? `, ${p.result}` : ""}
+                  </div>
+                  {p.state === "queued" && maySend ? (
+                    <form onSubmit={(e) => change(e, "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."))}>
+                      <button type="submit" className="linkish">
+                        Cancel
+                      </button>
+                    </form>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section aria-labelledby="accounts-heading">
+            <h2 id="accounts-heading">Accounts</h2>
+            <ul className="signing-list" aria-label="Accounts">
+              {data.accounts.map((a) => (
+                <li key={a.id}>
+                  <strong>{NAMES[a.network] ?? a.network}</strong> {a.account}
+                  {admin ? (
+                    <details className="ask">
+                      <summary aria-label={`Disconnect ${a.account}`}>Disconnect</summary>
+                      <form onSubmit={(e) => change(e, "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
+                        <p className="muted small">Its waiting posts are cancelled.</p>
+                        <button type="submit" className="primary">
+                          Disconnect it
+                        </button>
+                      </form>
+                    </details>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {!data.can_connect ? <p className="muted">This server cannot keep account passwords yet.</p> : null}
+            {admin && data.can_connect ? (
+              <form
+                className="signing-form"
+                aria-label="Connect an account"
+                onSubmit={(e) =>
+                  change(e, "Checking the account", async (form) => {
+                    const fields = Object.fromEntries((data.networks[network] ?? []).map((f) => [f.key, read(form, `field-${f.key}`)]));
+                    const answer = await api.connectSocial({ network, fields });
+                    return `${answer.account} is connected.`;
+                  })
+                }
+                noValidate
+              >
+                <label className="field">
+                  Network
+                  <select name="network" value={network} onChange={(e) => setNetwork(e.target.value)}>
+                    {Object.keys(data.networks).map((name) => (
+                      <option key={name} value={name}>
+                        {NAMES[name] ?? name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {(data.networks[network] ?? []).map((f) => (
+                  <label className="field" key={`${network}-${f.key}`}>
+                    {f.label}
+                    <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" maxLength={1000} />
+                  </label>
+                ))}
+                <button type="submit" className="primary">
+                  Connect
+                </button>
+              </form>
+            ) : null}
+          </section>
+        </>
+      ) : null}
+    </>
+  );
+}
