@@ -80,7 +80,7 @@ type Status = SigningRequest["status"];
 
 /** The state of a request in words for the client: the stored code word is never shown. */
 export const SIGN_STATUS_TEXT: Record<Status, string> = { pending: "Waiting for your signature", signed: "Signed", declined: "Declined", expired: "Expired", withdrawn: "Withdrawn" };
-type Code = "name_missing" | "name_long" | "consent_missing" | "name_mismatch" | "stale" | "incomplete" | "changed" | "unreachable" | "key" | "signed" | "expired" | "withdrawn";
+type Code = "name_missing" | "name_long" | "consent_missing" | "name_mismatch" | "stale" | "incomplete" | "changed" | "unreachable" | "key" | "signed" | "expired" | "withdrawn" | "no_files";
 
 /**
  * The sign page takes a code in its address and never words: the sentence is chosen here, and only for a request whose status it can be true of. So a link somebody
@@ -99,6 +99,7 @@ const SIGN_ERRORS: Record<Code, { text: string; on: Status[] }> = {
   key: { text: refusalMessage(401, undefined), on: ["pending"] },
   signed: { text: "This request is already signed.", on: ["signed"] },
   expired: { text: refusalMessage(410, undefined), on: ["expired"] },
+  no_files: { text: "Downloads are off for this key, so it cannot sign. Ask your agency for a key that can.", on: ["pending"] },
 };
 
 const SIGN_DONE: Record<string, { text: string; on: Status[] }> = {
@@ -118,7 +119,9 @@ export function signErrorCode(status: number, message: string): Code {
   const byBackend = Object.hasOwn(BACKEND_WORDS, message) ? BACKEND_WORDS[message] : undefined;
   if (byBackend) return byBackend;
   const same = (Object.keys(SIGN_ERRORS) as Code[]).find((code) => SIGN_ERRORS[code].text === message);
-  return same ?? (status === 422 ? "incomplete" : "unreachable");
+  if (same) return same;
+  if (status === 403 && message.startsWith("Downloads are off")) return "no_files";
+  return status === 422 ? "incomplete" : "unreachable";
 }
 
 function pick(table: Record<string, { text: string; on: Status[] }>, code: unknown, status: Status): string | undefined {

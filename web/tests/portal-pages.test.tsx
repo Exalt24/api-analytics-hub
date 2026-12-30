@@ -566,4 +566,16 @@ describe("a portal key with limits of its own", () => {
     expect(answer.status).toBe(403);
     expect(await answer.text()).toContain("Downloads are off for this key.");
   });
+
+  it("is offered no signature on a document it cannot open, and can still decline it", async () => {
+    limited({ downloads: false });
+    seen.open.mockResolvedValue({ ok: true, value: { ...request, status: "pending", signature: null, expires_at: "2099-01-01T00:00:00+00:00" } });
+    const page = await sign();
+    expect(page).toContain("This key cannot open the document, so it cannot sign it.");
+    expect(page).not.toContain('name="typed_name"');
+    expect(page).not.toContain('value="sign"');
+    expect(page).toContain('value="decline"');
+    limited({});
+    expect(await sign()).toContain('value="sign"');
+  });
 });

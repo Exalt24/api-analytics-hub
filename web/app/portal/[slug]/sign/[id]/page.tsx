@@ -166,7 +166,7 @@ export default async function Page({
         </p>
       ) : null}
       <h2>The document</h2>
-      {noFiles ? <p>{DOWNLOADS_OFF} Ask your agency for the document before you sign.</p> : <Document id={id} name={req.document_name} preview={preview} />}
+      {noFiles ? <p>{DOWNLOADS_OFF}</p> : <Document id={id} name={req.document_name} preview={preview} />}
       <p>
         Document fingerprint (SHA-256): <code>{req.document_sha256}</code> ({req.document_bytes} bytes). {noFiles ? null : <a href={`/sign/${id}/document`}>Download the document</a>}
       </p>
@@ -190,19 +190,26 @@ export default async function Page({
           <form method="post" action={`/sign/${id}/submit`}>
             <input type="hidden" name="consent_version" value={req.consent_version} />
             <input type="hidden" name="document_sha256" value={req.document_sha256} />
-            <label className="field">
-              Type your full name
-              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
-            </label>
-            {under("name")}
-            <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
-            <label className="check">
-              <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
-            </label>
-            {under("consent")}
-            <button type="submit" name="intent" value="sign" className="primary">
-              Sign
-            </button>
+            {/* a signature says the signer could read the document first, so a key that cannot open it is offered none; declining needs no file */}
+            {noFiles ? (
+              <p>This key cannot open the document, so it cannot sign it. Ask your agency for a key that can.</p>
+            ) : (
+              <>
+                <label className="field">
+                  Type your full name
+                  <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
+                </label>
+                {under("name")}
+                <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
+                <label className="check">
+                  <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
+                </label>
+                {under("consent")}
+                <button type="submit" name="intent" value="sign" className="primary">
+                  Sign
+                </button>
+              </>
+            )}
             {/* declining cannot be taken back, so it is two presses with the consequence between them; this works with scripts off */}
             <details className="ask">
               <summary>Decline</summary>
