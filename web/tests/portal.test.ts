@@ -175,7 +175,8 @@ run("a key opens only its own tenant's portal", () => {
   it("offers only the signed in tenant's months", async () => {
     const a = await readPortalSummary(db, TENANT_A);
     const b = await readPortalSummary(db, TENANT_B);
-    expect(a).toEqual({ months: ["2026-11", "2026-10", "2026-09"], latestDay: "2026-11-01" }); // the fixture rows of tenant A
+    // the fixture rows of tenant A; export.test.ts, which runs beside this file on the same database, adds a day in August for a moment
+    expect({ ...a, months: a.months.filter((month) => month !== "2026-08") }).toEqual({ months: ["2026-11", "2026-10", "2026-09"], latestDay: "2026-11-01" });
     expect(b).toEqual({ months: ["2026-10"], latestDay: "2026-10-02" }); // the fixture rows of tenant B
   });
 });

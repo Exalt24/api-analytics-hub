@@ -147,7 +147,8 @@ test.describe("The dashboard, to the standard", () => {
     await page.goto("/");
     await page.getByLabel("API key").fill("aah_browser_test_key");
     await page.getByLabel("API key").press("Enter");
-    await expect(page.getByText("The saved API key was not accepted.")).toBeVisible();
+    // on the page itself: the same sentence is also put in the region a screen reader hears
+    await expect(page.getByRole("main").getByText("The saved API key was not accepted.")).toBeVisible();
     await expect(page.getByText("Signed in")).toHaveCount(0);
     await expect(page.getByText("No syncs recorded yet.")).toHaveCount(0);
     await expect(page.locator(".error")).toContainText("That API key was not accepted (invalid credentials). Sign out, then enter it again.");
