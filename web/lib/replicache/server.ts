@@ -112,6 +112,8 @@ export async function handlePull(db: Db, authorization: string | null, raw: unkn
   const body = await withTenant(db, tenant, async (trx) => {
     const space = await trx.selectFrom("replicache_space").select("version").executeTakeFirst();
     const current = space ? Number(space.version) : 0;
+    // Nothing has changed since this cookie. Replicache refuses an unchanged cookie that comes with changes, which a cookie of 0 read as "send everything" did.
+    if (req.cookie === current) return { cookie: current, lastMutationIDChanges: {}, patch: [] };
     // A cookie from the future (the server's data was reset) is answered with the whole state, like a first pull.
     const since = req.cookie === null || req.cookie > current ? 0 : req.cookie;
     const full = since === 0;

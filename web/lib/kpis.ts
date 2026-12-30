@@ -116,6 +116,12 @@ export function combine(points: readonly KpiPoint[]): KpiPoint[] {
   return [...combined.values()];
 }
 
+/** One day's money in each currency it holds: two currencies cannot be added, so the day table says both. */
+export function moneyByCurrency(points: readonly KpiPoint[], day: string, metric: string): { currency: string; value: number }[] {
+  const group = points.filter((p) => p.observed_on === day && p.metric_key === metric);
+  return heldCurrencies(group).map((currency) => ({ currency, value: group.filter((p) => p.currency === currency).reduce((sum, p) => sum + p.value_numeric, 0) }));
+}
+
 export function totals(points: KpiPoint[]): Totals {
   const byMetric = new Map<string, KpiPoint[]>();
   for (const p of combine(points)) {

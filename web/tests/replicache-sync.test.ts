@@ -123,6 +123,13 @@ run("saved report presets sync through Replicache push and pull", () => {
       expect(fresh.patch.map((p) => p.key ?? p.op)).toEqual(["clear", "preset/preset-0002"]);
     });
 
+    it("an account with no presets answers its own cookie with nothing, since Replicache refuses changes under an unchanged cookie", async () => {
+      const first = pullOk(await handlePull(db, bearer(KEY_A), pullBody(null)));
+      expect(first.cookie).toBe(0);
+      const again = pullOk(await handlePull(db, bearer(KEY_A), pullBody(first.cookie)));
+      expect(again).toEqual({ cookie: 0, lastMutationIDChanges: {}, patch: [] });
+    });
+
     it("an incremental pull sends only what changed, and nothing when the cookie is current", async () => {
       await handlePush(db, bearer(KEY_A), pushBody([{ id: 1, ...save("preset-0001", "One") }]));
       const first = pullOk(await handlePull(db, bearer(KEY_A), pullBody(null)));

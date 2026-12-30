@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KpiPoint } from "@/lib/api";
-import { byDay, changeText, compare, daysCsv, totals } from "@/lib/kpis";
+import { byDay, changeText, compare, daysCsv, moneyByCurrency, totals } from "@/lib/kpis";
 
 const pt = (
   observed_on: string,
@@ -8,6 +8,14 @@ const pt = (
   value_numeric: number,
   currency: string | null = null,
 ): KpiPoint => ({ observed_on, metric_key, value_numeric, currency });
+
+describe("a day sold in two currencies", () => {
+  it("says each currency apart and never adds them", () => {
+    const points = [pt("2026-12-01", "gross_sales", 9000, "USD"), pt("2026-12-01", "gross_sales", 1000, "USD"), pt("2026-12-01", "gross_sales", 5000, "EUR")];
+    expect(moneyByCurrency(points, "2026-12-01", "gross_sales")).toEqual([{ currency: "EUR", value: 5000 }, { currency: "USD", value: 10000 }]);
+    expect(moneyByCurrency(points, "2026-12-02", "gross_sales")).toEqual([]);
+  });
+});
 
 describe("totals", () => {
   it("sums orders, gross, refunds and net across days", () => {

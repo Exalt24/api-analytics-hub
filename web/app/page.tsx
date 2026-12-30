@@ -26,7 +26,7 @@ import {
 import { announce } from "@/lib/announce";
 import { dayWords, firstDayStored, daysIn, spanWords, syncReach } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
-import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { keep, recall } from "@/lib/remember";
 import { saveText } from "@/lib/report/download";
@@ -474,7 +474,18 @@ export default function Page() {
                       </th>
                       {METRICS.map((m) => {
                         const p = row.values[m.key];
-                        if (!p) return <td key={m.key} className="muted">-</td>;
+                        if (!p) {
+                          const split = m.kind === "money" ? moneyByCurrency(data?.points ?? [], row.day, m.key) : [];
+                          return split.length > 1 ? (
+                            <td key={m.key}>
+                              {split.map((s) => (
+                                <div key={s.currency}>{formatMoney(s.value, s.currency)}</div>
+                              ))}
+                            </td>
+                          ) : (
+                            <td key={m.key} className="muted">-</td>
+                          );
+                        }
                         return (
                           <td key={m.key}>
                             {m.kind === "money"
