@@ -24,7 +24,13 @@ def test_segment_flow_campaign_and_report():
         client = KlaviyoMarketing(API_KEY, server.url)
         client.create_segment("Lapsed", GROUPS)
         client.create_flow("Win back", [{"type": "list", "id": "L1"}], [{"temporary_id": "email-1", "type": "send-email"}])
-        campaign = client.create_campaign({"name": "Offer"})
+        campaign = client.create_campaign("Offer", ["S1"])
+        sent = server.created["campaign"][0]
+        assert sent["audiences"][0]["included"] == ["S1"]
+        assert sent["messages"][0]["audience_temporary_id"] == sent["audiences"][0]["temporary_id"]
+        client.add_campaign_email(campaign, subject="Hello", preview_text="Soon", from_email="a@example.com", from_label="Store", template_id="T1")
+        assert "template_id" not in server.created["campaign-variation"][0]["definition"]["details"]
+        assert server.patched[0]["definition"]["details"]["template_id"] == "T1"
         assert server.created["flow"][0]["definition"]["entry_action_id"] == "email-1"
         assert client.campaign_values(campaign, "metric") == {}
         server.report = {"open_rate": 0.5, "click_rate": 0.04, "conversion_value": 120.0}
@@ -35,8 +41,15 @@ def test_a_create_with_a_lost_answer_is_not_sent_again():
     with FakeKlaviyoMarketing() as server:
         server.faults.append(Fault(200, drop=True))
         with pytest.raises(OutcomeUnknown):
-            KlaviyoMarketing(API_KEY, server.url, sleep=lambda s: None).create_campaign({"name": "Offer"})
+            KlaviyoMarketing(API_KEY, server.url, sleep=lambda s: None).create_campaign("Offer", ["S1"])
         assert len(server.requests) == 1
+
+
+def test_a_campaign_with_no_audience_is_refused_before_it_is_sent():
+    with FakeKlaviyoMarketing() as server:
+        with pytest.raises(ValueError):
+            KlaviyoMarketing(API_KEY, server.url).create_campaign("Offer", [])
+        assert server.requests == []
 
 
 def test_an_article_is_a_hidden_draft_with_its_seo_fields():

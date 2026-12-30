@@ -12,13 +12,15 @@ from typing import Any
 from .fake_http import Answer, FakeHTTP, Seen
 from .klaviyo_fake import FakeKlaviyo
 
-CREATE_PATHS = {"/api/segments": ("segment", ("name", "definition")), "/api/flows": ("flow", ("name", "definition")), "/api/campaigns": ("campaign", ("definition",))}
+CREATE_PATHS = {"/api/segments": ("segment", ("name", "definition")), "/api/flows": ("flow", ("name", "definition")),
+                "/api/campaigns": ("campaign", ("definition", "audiences", "messages")), "/api/campaign-variations": ("campaign-variation", ("definition",))}
 
 
 class FakeKlaviyoMarketing(FakeKlaviyo):
     def __init__(self, **kw: Any):
         super().__init__(**kw)
-        self.created: dict[str, list[dict[str, Any]]] = {"segment": [], "flow": [], "campaign": []}
+        self.created: dict[str, list[dict[str, Any]]] = {"segment": [], "flow": [], "campaign": [], "campaign-variation": []}
+        self.patched: list[dict[str, Any]] = []
         self.report: dict[str, float] = {}
         self._made = itertools.count(1)
 
@@ -33,6 +35,11 @@ class FakeKlaviyoMarketing(FakeKlaviyo):
             new_id = "%s-%d" % (kind, next(self._made))
             self.created[kind].append(attributes)
             return 201, {}, {"data": {"type": kind, "id": new_id}}
+        if authorised and seen.method == "GET" and seen.path.startswith("/api/campaigns/") and seen.path.endswith("/campaign-messages"):
+            return 200, {}, {"data": [{"type": "campaign-message", "id": "message-1"}]}
+        if authorised and seen.method == "PATCH" and seen.path.startswith("/api/campaign-variations/"):
+            self.patched.append(json.loads(seen.body)["data"]["attributes"])
+            return 200, {}, {"data": {"type": "campaign-variation", "id": seen.path.rsplit("/", 1)[1]}}
         if authorised and seen.method == "POST" and seen.path == "/api/campaign-values-reports":
             attributes = json.loads(seen.body)["data"]["attributes"]
             if not all(attributes.get(n) for n in ("statistics", "timeframe", "conversion_metric_id")):

@@ -1,7 +1,8 @@
 """A timed store promotion: a Klaviyo segment, flow and campaign, the campaign's numbers read back, a Shopify blog article with its SEO fields, and the team's campaign calendar in Notion.
 
 Written from the Klaviyo reference pages for Create Segment, Create Flow, Create Campaign and Query Campaign Values, Shopify's `articleCreate` mutation and Notion's Create a page, and
-tested against app/connectors/promo_fake.py, a stand-in that follows those pages. It is a client to run with a store's own keys; the tests use the stand-in.
+tested against app/connectors/promo_fake.py, a stand-in that follows those pages. The segment, flow and campaign shapes were then run against a free Klaviyo test account
+(docs/klaviyo-test-account.md); the campaign's audience, message and variation fields follow what that account accepted.
 """
 from __future__ import annotations
 
@@ -42,8 +43,35 @@ class KlaviyoMarketing(KlaviyoClient):
         entry = actions[0].get("temporary_id") or actions[0].get("id")
         return self._create("/api/flows", "flow", {"name": name, "definition": {"triggers": triggers, "actions": actions, "entry_action_id": entry}})
 
-    def create_campaign(self, definition: dict[str, Any]) -> str:
-        return self._create("/api/campaigns", "campaign", {"definition": definition})
+    def create_campaign(self, name: str, segment_ids: list[str]) -> str:
+        """A draft. The API refuses a campaign with no audience, and the message has to name the audience it belongs to."""
+        if not name or not segment_ids:
+            raise ValueError("a campaign needs a name and at least one audience")
+        return self._create("/api/campaigns", "campaign", {
+            "definition": {"name": name},
+            "audiences": [{"temporary_id": "audience-1", "name": name, "included": list(segment_ids)}],
+            "messages": [{"audience_temporary_id": "audience-1"}]})
+
+    def add_campaign_email(self, campaign_id: str, *, subject: str, preview_text: str, from_email: str, from_label: str, template_id: str) -> str:
+        """The subject, sender and template sit on a variation of the campaign's message. The template is set by an update after the variation exists."""
+        messages = self._send("GET", "/api/campaigns/%s/campaign-messages" % campaign_id, idempotent=True)
+        try:
+            message_id = messages.json()["data"][0]["id"]
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            raise ApiError(messages.status_code, ["the campaign holds no message"]) from exc
+        definition = {"name": "Variation A", "details": {"channel": "email", "subject": subject, "preview_text": preview_text,
+                                                         "from_email": from_email, "from_label": from_label}}
+        response = self._send("POST", "/api/campaign-variations", body={"data": {
+            "type": "campaign-variation", "attributes": {"definition": definition},
+            "relationships": {"campaign-message": {"data": {"type": "campaign-message", "id": message_id}}}}})
+        try:
+            variation_id = str(response.json()["data"]["id"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ApiError(response.status_code, ["the answer holds no campaign-variation id"]) from exc
+        definition["details"]["template_id"] = template_id
+        self._send("PATCH", "/api/campaign-variations/%s" % variation_id, body={"data": {
+            "type": "campaign-variation", "id": variation_id, "attributes": {"definition": definition}}}, idempotent=True)
+        return variation_id
 
     def campaign_values(self, campaign_id: str, conversion_metric_id: str, *, timeframe: str = "last_30_days",
                         statistics: tuple[str, ...] = ("open_rate", "click_rate", "conversion_value")) -> dict[str, float]:

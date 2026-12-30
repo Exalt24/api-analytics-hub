@@ -17,7 +17,9 @@ def main() -> None:
         marketing = KlaviyoMarketing(API_KEY, klaviyo.url)
         segment = marketing.create_segment("Lapsed clients", [{"conditions": [{"type": "profile-group-membership", "is_member": True, "group_ids": ["L1"]}]}])
         flow = marketing.create_flow("Win back", [{"type": "segment", "id": segment}], [{"temporary_id": "email-1", "type": "send-email"}])
-        campaign = marketing.create_campaign({"name": "72 hour offer", "builder": "canvas"})
+        campaign = marketing.create_campaign("72 hour offer", [segment])
+        marketing.add_campaign_email(campaign, subject="72 hours only", preview_text="The offer closes on Sunday", from_email="team@example.com",
+                                     from_label="Store team", template_id="template-1")
         klaviyo.report = {"open_rate": 0.22, "click_rate": 0.031, "conversion_value": 0}
         article = ShopifyBlog(shop.token, shop.url).create_article(
             shop.blog_id, "Winter skin care", "<p>Three habits for dry weather.</p>", "Store team", handle="winter-skin-care",
