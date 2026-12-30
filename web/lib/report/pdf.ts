@@ -1,12 +1,21 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { ReportData } from "@/lib/report/data";
 import { displayAmount, monthName } from "@/lib/report/format";
+import { AOV_KEY, averageOrder, columnChange, percentChange, wide } from "@/lib/report/wide";
 import type { ReportSummary } from "@/lib/report/summary-types";
 
 const PAGE = { width: 595, height: 842 };
 const MARGIN = 48;
 const BODY = 10;
 const LEADING = 14;
+const INK = rgb(0.08, 0.09, 0.1);
+const BAR = rgb(0.1, 0.39, 0.84);
+const RULE = rgb(0.6, 0.62, 0.66);
+/** The day table: the date, then at most this many figures side by side. More figures than that go in a second table. */
+const DATE_WIDTH = 68;
+const PER_TABLE = 5;
+const TABLE_TEXT = 9;
+const CHART_HEIGHT = 80;
 
 /** The standard PDF fonts encode Latin-1 only. A tenant name with other characters would throw, so they become `?`. */
 export function pdfSafe(text: string): string {
@@ -45,6 +54,12 @@ function wrap(text: string, font: PDFFont, size: number, maxWidth: number): stri
   return out;
 }
 
+/** How a figure moved, written after it: ", up 12%". Nothing when either side is missing or there was nothing before. */
+export function changeText(current: bigint | undefined, previous: bigint | undefined): string {
+  const change = percentChange(current, previous);
+  return change ? `, ${change}` : "";
+}
+
 export async function buildPdf(data: ReportData, summary?: ReportSummary): Promise<Buffer> {
   const doc = await PDFDocument.create();
   doc.setTitle(pdfSafe(`${data.tenantName} report ${data.month}`));
@@ -64,7 +79,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   };
   const draw = (s: string, font: PDFFont, size = BODY): void => {
     ensure(LEADING);
-    page.drawText(pdfSafe(s), { x: MARGIN, y, size, font, color: rgb(0.08, 0.09, 0.1) });
+    page.drawText(pdfSafe(s), { x: MARGIN, y, size, font, color: INK });
     y -= LEADING;
   };
   const paragraph = (s: string, font: PDFFont = text): void => {
@@ -84,29 +99,97 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   }
   draw(`Monthly report for ${monthName(data.month)} (${data.month})`, text, 11);
 
-  heading("Summary");
   if (summary) {
+    heading("Summary");
     draw(summary.source === "ai" ? "Source: AI-written, every figure checked against the data" : "Source: plain template", text, 9);
     if (summary.source === "template" && summary.fallbackReason) {
       paragraph(`AI summary not used: ${summary.fallbackReason}`);
     }
     paragraph(summary.headline, bold);
     for (const h of summary.highlights) paragraph(`- ${h}`);
-  } else {
-    draw("No summary requested.", text);
   }
 
   heading("Totals");
-  const totalLines = data.totals.map((t) => {
+  const against = data.comparison;
+  if (against) draw(`Change is against ${against.against}.`, text, 9);
+  const moved = (metricKey: string, currency: string | null): string => {
+    const change = columnChange({ metricKey, currency }, against);
+    return change ? `, ${change}` : "";
+  };
+  for (const t of data.totals) {
     const value = displayAmount(t.total, t.unit, t.currency);
-    return `${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} days`;
-  });
-  for (const l of totalLines) draw(l, mono);
+    draw(`${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} days${moved(t.metricKey, t.currency)}`, mono);
+  }
+  const average = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
+  if (average) {
+    const value = displayAmount(average.value, "minor_currency", average.currency);
+    draw(`${"Avg order value".padEnd(26)} ${value.padStart(16)}${moved(AOV_KEY, average.currency)}`, mono);
+  }
 
-  heading("Daily rows");
-  for (const r of data.daily) {
-    const value = displayAmount(r.value, r.unit, r.currency);
-    draw(`${r.date}  ${r.label.padEnd(26)} ${value.padStart(16)}`, mono);
+  const table = wide(data.daily, data.totals);
+
+  // one bar for each day of gross sales, or of the first figure when there are none
+  const charted = Math.max(
+    table.columns.findIndex((c) => c.metricKey === "gross_sales"),
+    0,
+  );
+  const series = table.rows.map((r) => Number(r.cells[charted] ?? 0n));
+  const top = Math.max(0, ...series);
+  if (top > 0) {
+    const column = table.columns[charted];
+    ensure(CHART_HEIGHT + 60);
+    heading(`${column.label} by day`);
+    draw(`Tallest bar: ${displayAmount(BigInt(top), column.unit, column.currency)}`, text, 9);
+    const slot = (PAGE.width - 2 * MARGIN) / series.length;
+    const base = y - CHART_HEIGHT;
+    series.forEach((v, i) => {
+      if (v > 0) page.drawRectangle({ x: MARGIN + i * slot + 1, y: base, width: Math.max(slot - 2, 1), height: (v / top) * CHART_HEIGHT, color: BAR });
+    });
+    page.drawLine({ start: { x: MARGIN, y: base }, end: { x: PAGE.width - MARGIN, y: base }, thickness: 0.5, color: RULE });
+    y = base - 12;
+    const last = table.rows[table.rows.length - 1].date;
+    page.drawText(table.rows[0].date, { x: MARGIN, y, size: 8, font: text, color: INK });
+    page.drawText(last, { x: PAGE.width - MARGIN - text.widthOfTextAtSize(last, 8), y, size: 8, font: text, color: INK });
+    y -= LEADING;
+  }
+
+  heading("Day by day");
+  const width = (PAGE.width - 2 * MARGIN - DATE_WIDTH) / PER_TABLE;
+  const several = new Set(data.totals.flatMap((t) => (t.currency ? [t.currency] : []))).size > 1;
+  for (let from = 0; from < table.columns.length; from += PER_TABLE) {
+    const columns = table.columns.slice(from, from + PER_TABLE);
+    const line = (first: string, cells: string[], font: PDFFont): void => {
+      page.drawText(pdfSafe(first), { x: MARGIN, y, size: TABLE_TEXT, font, color: INK });
+      cells.forEach((cell, i) => {
+        const value = pdfSafe(cell);
+        const right = MARGIN + DATE_WIDTH + (i + 1) * width;
+        page.drawText(value, { x: right - font.widthOfTextAtSize(value, TABLE_TEXT), y, size: TABLE_TEXT, font, color: INK });
+      });
+      y -= LEADING;
+    };
+    const head = (): void =>
+      line(
+        "Date",
+        columns.map((c) => (several && c.currency ? `${c.label} ${c.currency}` : c.label)),
+        bold,
+      );
+    ensure(3 * LEADING);
+    head();
+    for (const r of [...table.rows, { date: "Total", cells: table.totals }]) {
+      if (y - LEADING < MARGIN) {
+        ensure(LEADING);
+        head();
+      }
+      line(
+        r.date,
+        columns.map((c, i) => {
+          const value = r.cells[from + i];
+          return value === undefined ? "-" : displayAmount(value, c.unit, c.currency);
+        }),
+        r.date === "Total" ? bold : text,
+      );
+    }
+    y -= LEADING;
   }
 
   if (data.attachment) {

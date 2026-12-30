@@ -12,6 +12,7 @@
 import { sql } from "kysely";
 import { AuthError, resolvePrincipal, type Principal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
+import { readMonthlySnapshot, type ReportData } from "@/lib/report/data";
 
 /** The sign-in cookie. Host only, so one portal's key is never sent to another subdomain. */
 export const PORTAL_COOKIE = "portal_key";
@@ -90,15 +91,42 @@ export async function authorizePortal(db: Db, slug: string, rawKey: string): Pro
   }
 }
 
-export type PortalSummary = { snapshots: number; latestDay: string | null };
+/** The Set-Cookie header of the sign-in cookie; null signs out. */
+export function portalCookie(key: string | null): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${PORTAL_COOKIE}=${key === null ? "" : encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Lax${key === null ? "; Max-Age=0" : ""}${secure}`;
+}
 
-/** What the portal home shows: read with the tenant set, so only this tenant's rows are counted. */
+/**
+ * The answer to a download that could not be given: a page with the reason and the two ways on, where an empty error would leave a
+ * blank tab. `message` and `again` are the caller's own fixed text and checked values, never anything typed by a visitor.
+ */
+export function refusalPage(status: number, message: string, again: string): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Client portal</title></head><body><main><h1>Client portal</h1><p>${message}</p><p><a href="${again}">Try again</a></p><p><a href="/">Back to the portal</a></p></main></body></html>`;
+  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+/** The months that have figures, newest first, and the latest day among them. */
+export type PortalSummary = { months: string[]; latestDay: string | null };
+
+/** What the portal home offers: read with the tenant set, so only this tenant's rows are looked at. */
 export async function readPortalSummary(db: Db, tenantId: string): Promise<PortalSummary> {
   return withTenant(db, tenantId, async (trx) => {
-    const row = await trx
-      .selectFrom("metric_snapshot")
-      .select((eb) => [eb.fn.countAll<string>().as("n"), sql<string | null>`max(observed_on)::text`.as("latest")])
-      .executeTakeFirst();
-    return { snapshots: Number(row?.n ?? 0), latestDay: row?.latest ?? null };
+    const month = sql<string>`to_char(s.observed_on, 'YYYY-MM')`;
+    const rows = await trx
+      .selectFrom("metric_snapshot as s")
+      .innerJoin("metric as m", "m.key", "s.metric_key")
+      .select([month.as("month"), sql<string>`max(s.observed_on)::text`.as("latest")])
+      .where("m.kind", "=", "delta")
+      .where("m.unit", "in", ["count", "minor_currency"])
+      .groupBy(month)
+      .orderBy(month, "desc")
+      .execute();
+    return { months: rows.map((r) => r.month), latestDay: rows[0]?.latest ?? null };
   });
+}
+
+/** One month as the report has it, so the portal and the downloaded files show the same figures. */
+export function readPortalMonth(db: Db, tenantId: string, month: string, today: string): Promise<ReportData> {
+  return withTenant(db, tenantId, (trx) => readMonthlySnapshot(trx, month, today));
 }

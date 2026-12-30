@@ -1,13 +1,21 @@
 "use client";
 
+import { useEffect } from "react";
 import { useReports } from "@/components/ReportsProvider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { announce } from "@/lib/announce";
 import { withFix } from "@/lib/messages";
 
 /** The error, the "Saved" alert and the note after a stop, read from the Reports context, so any component can cause them. */
 export function ExportResult() {
   const { state } = useReports();
   const { error, lastExport, stopped } = state;
+  useEffect(() => {
+    if (stopped) announce("Export stopped. No file was saved.");
+  }, [stopped]);
+  useEffect(() => {
+    if (lastExport) announce(`Saved ${lastExport.filename}`);
+  }, [lastExport]);
   return (
     <>
       {error ? (

@@ -11,6 +11,7 @@ import { proxy } from "@/proxy";
 import {
   declineRequest,
   esignBase,
+  fetchCertificate,
   fetchDocument,
   isRequestId,
   isSameOrigin,
@@ -62,7 +63,8 @@ describe("request ids", () => {
     expect((await openSigningRequest(KEY, "../admin", CALLER, fetchImpl)).ok).toBe(false);
     expect((await signRequest(KEY, `${ID}/../x`, FORM, CALLER, fetchImpl)).ok).toBe(false);
     expect((await declineRequest(KEY, "x", CALLER, fetchImpl)).ok).toBe(false);
-    expect(await fetchDocument(KEY, "x", fetchImpl)).toBeNull();
+    expect(await fetchDocument(KEY, "x", fetchImpl)).toEqual({ ok: false, status: 404 });
+    expect(await fetchCertificate(KEY, "x", "text", fetchImpl)).toEqual({ ok: false, status: 404 });
     expect(seen).toHaveLength(0);
   });
 });
@@ -192,7 +194,7 @@ describe("what a refusal says", () => {
       throw new TypeError("fetch failed");
     }) as unknown as Fetch;
     expect(await signRequest(KEY, ID, FORM, CALLER, down)).toEqual({ ok: false, status: 0, message: refusalMessage(0, undefined) });
-    expect(await fetchDocument(KEY, ID, down)).toBeNull();
+    expect(await fetchDocument(KEY, ID, down)).toEqual({ ok: false, status: 0 });
   });
 
   it("reads a retry after a lost answer as a success that says it is a replay", async () => {
@@ -201,11 +203,19 @@ describe("what a refusal says", () => {
     expect(r.ok && r.value.replayed).toBe(true);
   });
 
-  it("hands the document back only on a 200", async () => {
+  it("hands the document back only on a 200, and otherwise says what the backend answered", async () => {
     const ok = (async () => new Response("bytes", { status: 200 })) as unknown as Fetch;
-    const missing = (async () => new Response("", { status: 404 })) as unknown as Fetch;
-    expect(await (await fetchDocument(KEY, ID, ok))?.text()).toBe("bytes");
-    expect(await fetchDocument(KEY, ID, missing)).toBeNull();
+    const failing = (status: number) => (async () => new Response("", { status })) as unknown as Fetch;
+    const got = await fetchDocument(KEY, ID, ok);
+    expect(got.ok && (await got.res.text())).toBe("bytes");
+    for (const status of [404, 500, 503]) expect(await fetchDocument(KEY, ID, failing(status))).toEqual({ ok: false, status });
+  });
+
+  it("asks for the certificate in the form wanted, with the portal key", async () => {
+    const { fetchImpl, seen } = standIn(200, {});
+    await fetchCertificate(KEY, ID, "json", fetchImpl);
+    expect(seen[0].url).toBe(`${esignBase()}/api/esign/requests/${ID}/certificate?format=json`);
+    expect((seen[0].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${KEY}`);
   });
 });
 
@@ -255,7 +265,7 @@ describe("a signing service that never answers", () => {
       const none = { ok: false, status: 0, message: refusalMessage(0, undefined) };
       expect(await listSigningRequests(KEY, silent)).toEqual(none);
       expect(await signRequest(KEY, ID, FORM, CALLER, silent)).toEqual(none);
-      expect(await fetchDocument(KEY, ID, silent)).toBeNull();
+      expect(await fetchDocument(KEY, ID, silent)).toEqual({ ok: false, status: 0 });
     } finally {
       vi.unstubAllEnvs();
     }

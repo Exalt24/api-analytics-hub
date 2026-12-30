@@ -5,7 +5,7 @@
  */
 import { sql } from "kysely";
 import type { TenantTx } from "@/lib/server/db";
-import { monthBounds, type Unit } from "@/lib/report/format";
+import { monthBounds, monthName, type Unit } from "@/lib/report/format";
 
 export type DailyRow = {
   date: string;
@@ -27,8 +27,14 @@ export type TotalRow = {
 
 export type Attachment = { filename: string; objectKey: string };
 
+/** The month's totals against the month before, over the same days of each. */
+export type Comparison = { against: string; current: TotalRow[]; previous: TotalRow[] };
+
 export type ReportData = {
   tenantName: string;
+  /** The account's short name, which the file is named after. */
+  tenantSlug?: string;
+  comparison?: Comparison;
   month: string;
   daily: DailyRow[];
   totals: TotalRow[];
@@ -83,16 +89,46 @@ export function computeTotals(daily: DailyRow[]): TotalRow[] {
   );
 }
 
+/** The month before, as YYYY-MM. */
+export function monthBefore(month: string): string {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 7);
+}
+
+/**
+ * This month against the one before. While the month is still running, only its full days are compared, against the same days of the
+ * month before, so that a part month is never read as a drop. Undefined when either side has no figures.
+ */
+export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRow[], today?: string): Comparison | undefined {
+  const running = today?.slice(0, 7) === month;
+  const through = running ? Number(today.slice(8)) - 1 : 31;
+  const dayOf = (r: DailyRow): number => Number(r.date.slice(8));
+  const current = daily.filter((r) => dayOf(r) <= through);
+  const previous = earlier.filter((r) => dayOf(r) <= through);
+  if (current.length === 0 || previous.length === 0) return undefined;
+  const before = monthName(monthBefore(month));
+  const first = through === 1 ? "the first day" : `the first ${through} days`;
+  return { against: running ? `${first} of ${before}` : before, current: computeTotals(current), previous: computeTotals(previous) };
+}
+
 /**
  * Read one month for the tenant `trx` is scoped to. There is no tenant filter in the
  * query: `trx` came from `withTenant`, so row level security returns only that
  * tenant's rows, and `tenant` returns only that tenant's own row.
  */
-export async function readMonthlySnapshot(trx: TenantTx, month: string): Promise<ReportData> {
-  const { start, end } = monthBounds(month);
-  const tenant = await trx.selectFrom("tenant").select("name").executeTakeFirst();
+export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: string): Promise<ReportData> {
+  const tenant = await trx.selectFrom("tenant").select(["name", "slug"]).executeTakeFirst();
   if (!tenant) throw new Error("tenant not visible to this transaction");
+  const daily = await readDaily(trx, month);
+  if (daily.length === 0) throw new NoDataError(month);
+  const comparison = compareMonths(month, daily, await readDaily(trx, monthBefore(month)), today);
+  return { tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily), ...(comparison ? { comparison } : {}) };
+}
 
+/** One month's stored figures, one row for each day, metric and currency. */
+async function readDaily(trx: TenantTx, month: string): Promise<DailyRow[]> {
+  const { start, end } = monthBounds(month);
   const rows = await trx
     .selectFrom("metric_snapshot as s")
     .innerJoin("metric as m", "m.key", "s.metric_key")
@@ -104,7 +140,7 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string): Promise
     .where("m.unit", "in", [...EXPORT_UNITS])
     .execute();
 
-  const daily = foldDaily(
+  return foldDaily(
     rows.map((r) => ({
       date: r.date,
       metricKey: r.metricKey,
@@ -114,6 +150,4 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string): Promise
       value: BigInt(r.value),
     })),
   );
-  if (daily.length === 0) throw new NoDataError(month);
-  return { tenantName: tenant.name, month, daily, totals: computeTotals(daily) };
 }

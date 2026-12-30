@@ -68,12 +68,47 @@ export const METRICS: MetricSpec[] = [
 
 export type Totals = Record<
   string,
-  { value: number | null; currency: string | null }
+  /** `mixed`: the money is held in more than one currency, so there is no one figure for it. */
+  { value: number | null; currency: string | null; mixed?: true }
 >;
+
+const sumOf = (points: readonly KpiPoint[]): number => points.reduce((a, p) => a + p.value_numeric, 0);
+const currenciesOf = (points: readonly KpiPoint[]): Set<string> => new Set(points.flatMap((p) => (p.currency ? [p.currency] : [])));
+
+/**
+ * One figure for each day and metric. With all connections shown, two stores report the same metric on the same day: their figures are added,
+ * not one left in place of the other. Money in two currencies cannot be added, so that day has no figure. The day's order value is its own
+ * gross sales over its own orders.
+ */
+export function combine(points: readonly KpiPoint[]): KpiPoint[] {
+  const groups = new Map<string, KpiPoint[]>();
+  for (const p of points) {
+    const id = `${p.observed_on} ${p.metric_key}`;
+    const group = groups.get(id);
+    if (group) group.push(p);
+    else groups.set(id, [p]);
+  }
+  const combined = new Map<string, KpiPoint>();
+  const shared: KpiPoint[] = [];
+  for (const [id, group] of groups) {
+    const first = group[0];
+    if (group.length === 1) combined.set(id, first);
+    else if (first.metric_key === "avg_order_value") shared.push(first);
+    else if (currenciesOf(group).size <= 1) combined.set(id, { ...first, value_numeric: sumOf(group) });
+  }
+  for (const p of shared) {
+    const gross = combined.get(`${p.observed_on} gross_sales`);
+    const orders = combined.get(`${p.observed_on} orders`);
+    if (gross && orders && orders.value_numeric > 0) {
+      combined.set(`${p.observed_on} avg_order_value`, { ...p, value_numeric: Math.floor(gross.value_numeric / orders.value_numeric), currency: gross.currency });
+    }
+  }
+  return [...combined.values()];
+}
 
 export function totals(points: KpiPoint[]): Totals {
   const byMetric = new Map<string, KpiPoint[]>();
-  for (const p of points) {
+  for (const p of combine(points)) {
     const list = byMetric.get(p.metric_key) ?? [];
     list.push(p);
     byMetric.set(p.metric_key, list);
@@ -82,7 +117,13 @@ export function totals(points: KpiPoint[]): Totals {
   const out: Totals = {};
   for (const spec of METRICS) {
     // the window's order value needs gross sales and orders, not stored daily averages, which some connections do not keep
-    const rows = byMetric.get(spec.aggregation === "derived_aov" ? "gross_sales" : spec.key);
+    const source = spec.aggregation === "derived_aov" ? "gross_sales" : spec.key;
+    // two currencies are said as that even when every day holds both, so no day is left to add up
+    if (spec.kind === "money" && currenciesOf(points.filter((p) => p.metric_key === source)).size > 1) {
+      out[spec.key] = { value: null, currency: null, mixed: true };
+      continue;
+    }
+    const rows = byMetric.get(source);
     if (!rows || rows.length === 0) {
       // null, never zero. A metric the connection is not permitted to read must
       // not render as a real figure of zero, which is indistinguishable from a
@@ -132,7 +173,7 @@ export function byDay(points: KpiPoint[]): {
   values: Record<string, KpiPoint>;
 }[] {
   const days = new Map<string, Record<string, KpiPoint>>();
-  for (const p of points) {
+  for (const p of combine(points)) {
     const row = days.get(p.observed_on) ?? {};
     row[p.metric_key] = p;
     days.set(p.observed_on, row);
@@ -171,4 +212,36 @@ export function daysCsv(rows: readonly DayRow[]): string {
     lines.push([csvCell(row.day), ...cells, csvCell(currency)].join(","));
   }
   return lines.join("\r\n") + "\r\n";
+}
+
+/** A date as the API writes it, moved by a number of days. */
+export function shiftDay(day: string, by: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + by);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The last `days` full days against the `days` before them. Today is left out of both, because it is still filling up and would read as a
+ * drop. Null when the stored figures do not reach back far enough for the earlier period to be a whole one.
+ */
+export function compare(points: readonly KpiPoint[], today: string, days: number): { current: Totals; previous: Totals } | null {
+  const start = shiftDay(today, -days);
+  const before = shiftDay(today, -2 * days);
+  // a day or so missing at the far end still compares, half a period does not
+  const reaches = shiftDay(before, Math.floor(days / 10));
+  if (!points.some((p) => p.observed_on <= reaches)) return null;
+  return {
+    current: totals(points.filter((p) => p.observed_on >= start && p.observed_on < today)),
+    previous: totals(points.filter((p) => p.observed_on >= before && p.observed_on < start)),
+  };
+}
+
+/** How one figure moved: "Up 12%", "Down 3%", "No change", or what there was nothing to compare with. */
+export function changeText(current: number | null | undefined, previous: number | null | undefined, days: number): string | undefined {
+  if (current === null || current === undefined || previous === null || previous === undefined) return undefined;
+  if (previous === 0) return current === 0 ? `No change on the ${days} days before` : `None in the ${days} days before`;
+  const percent = Math.round(((current - previous) / Math.abs(previous)) * 100);
+  if (percent === 0) return `No change on the ${days} days before`;
+  return `${percent > 0 ? "Up" : "Down"} ${Math.abs(percent)}% on the ${days} days before`;
 }

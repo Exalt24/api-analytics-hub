@@ -144,6 +144,10 @@ export function PresetsPanel({ account }: { account?: Account }) {
         <CardDescription>Keep a format and summary choice under a name. They work offline and sync when you are back.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {/* on the page before there is a key, so its words arrive in a region a screen reader already knows */}
+        <p className="text-sm empty:absolute" role="status" aria-live="polite" data-testid="sync-status">
+          {key ? status : ""}
+        </p>
         {!key ? (
           <p className="text-muted-foreground text-sm">Add your key above to see your presets.</p>
         ) : (
@@ -167,9 +171,6 @@ export function PresetsPanel({ account }: { account?: Account }) {
               ) : undefined}
               <p className="text-muted-foreground text-sm">Saves {settingsText(state)}.</p>
             </form>
-            <p className="text-sm" role="status" aria-live="polite" data-testid="sync-status">
-              {status}
-            </p>
             {presets.length > FIND_PAST ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="preset-find">Find a preset</Label>

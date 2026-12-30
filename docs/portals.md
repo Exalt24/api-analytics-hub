@@ -10,6 +10,10 @@
 4. The page reads the sign-in cookie. `authorizePortal` resolves the key first (`api_key` is the one table read before a tenant is known), then reads the tenant's own row with that tenant set, where the forced row level security on `tenant` shows it only its own row. The slug on that row must equal the host's slug.
 5. The page then reads its figures through `withTenant`, so nothing in this path writes a `WHERE tenant_id`.
 
+Signing in and out is a plain form post to `/session` on the subdomain, answered with a 303 back to the portal. A Server Action was used before, and its redirect was rendered without the browser's Host header, so the client saw the ordinary dashboard until a reload.
+
+The portal home shows one month's figures, each with its change against the month before, and offers that month as PDF, CSV or Excel (`/report?month=YYYY-MM&format=pdf`, with the same cookie). Below them are the documents to sign, with when each was sent, when it is due or when it was signed.
+
 ## What each failure looks like
 
 | Case | Result |
@@ -34,10 +38,11 @@ Run on 2026-11-14 against a throwaway Postgres 17 with pgvector (the scratch dat
 | A live server driven over HTTP with different Host headers (`web/scripts/portal-e2e.mjs`) | 14 checks |
 | Deliberate breakages of the portal and proxy code, each turning a test red (`node scripts/mutation_check.mjs --only portal,proxy`) | 8 of 8 caught |
 
+`web/e2e/portal.spec.ts` drives the built portal in Chromium on `alpha.localhost`, with a stand-in for the signing backend: signing in and out, the figures and the three downloads, a signing service that is down, and the signer's copies.
+
 ## Limits
 
 - Built and run on `*.portal.example.com` names sent as Host headers to a local server. No wildcard DNS record, no wildcard certificate and no deployed portal were used, so the DNS and TLS side is not shown here.
-- The portal home shows the tenant's name, the key's role and a count of stored figures. It is the isolation path, not a finished client area.
 - A viewer key is typed into a form and kept in a host-only cookie. There is no password, SSO or session expiry.
 
 ## What is built on it

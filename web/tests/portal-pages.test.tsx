@@ -8,8 +8,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import PortalPage from "@/app/portal/[slug]/page";
 import SignPage from "@/app/portal/[slug]/sign/[id]/page";
 import { POST as submit } from "@/app/portal/[slug]/sign/[id]/submit/route";
+import { GET as certificate } from "@/app/portal/[slug]/sign/[id]/certificate/route";
+import { GET as document } from "@/app/portal/[slug]/sign/[id]/document/route";
+import { POST as session } from "@/app/portal/[slug]/session/route";
 
-const seen = vi.hoisted(() => ({ key: "", draft: "", signing: vi.fn(), open: vi.fn(), access: vi.fn(), sign: vi.fn() }));
+const seen = vi.hoisted(() => ({ key: "", draft: "", signing: vi.fn(), open: vi.fn(), access: vi.fn(), sign: vi.fn(), summary: vi.fn(), month: vi.fn(), document: vi.fn(), certificate: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => {
@@ -23,12 +26,29 @@ vi.mock("@/lib/server/db", async (original) => ({ ...(await original<object>()),
 vi.mock("@/lib/portal", async (original) => ({
   ...(await original<object>()),
   authorizePortal: seen.access,
-  readPortalSummary: async () => ({ snapshots: 4, latestDay: "2026-10-03" }),
+  readPortalSummary: seen.summary,
+  readPortalMonth: seen.month,
 }));
-vi.mock("@/lib/esign", async (original) => ({ ...(await original<object>()), listSigningRequests: seen.signing, openSigningRequest: seen.open, signRequest: seen.sign }));
+vi.mock("@/lib/esign", async (original) => ({
+  ...(await original<object>()),
+  listSigningRequests: seen.signing,
+  openSigningRequest: seen.open,
+  signRequest: seen.sign,
+  fetchDocument: seen.document,
+  fetchCertificate: seen.certificate,
+}));
 
 const ID = "00000000-0000-4000-8000-000000000001";
-const home = async (error?: string) => renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve(error ? { error } : {}) }));
+const home = async (error?: string, month?: string) =>
+  renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ ...(error ? { error } : {}), ...(month ? { month } : {}) }) }));
+const row = (metricKey: string, label: string, total: bigint, currency: string | null = null) => ({ metricKey, label, unit: currency ? ("minor_currency" as const) : ("count" as const), currency, total, daysWithData: 3 });
+const REPORT = {
+  tenantName: "Alpha Outfitters",
+  month: "2026-10",
+  daily: [],
+  totals: [row("gross_sales", "Gross sales", 250_000n, "USD"), row("orders", "Orders", 50n)],
+  comparison: { against: "September 2026", current: [row("gross_sales", "Gross sales", 250_000n, "USD"), row("orders", "Orders", 50n)], previous: [row("gross_sales", "Gross sales", 200_000n, "USD"), row("orders", "Orders", 50n)] },
+};
 const sign = async (query: { error?: string; done?: string } = {}) => renderToStaticMarkup(await SignPage({ params: Promise.resolve({ slug: "alpha", id: ID }), searchParams: Promise.resolve(query) }));
 const CHECK_LATER = "The key could not be checked just now.";
 
@@ -39,6 +59,10 @@ beforeEach(() => {
   seen.sign.mockReset();
   seen.signing.mockReset().mockResolvedValue({ ok: true, value: [] });
   seen.open.mockReset();
+  seen.summary.mockReset().mockResolvedValue({ months: ["2026-10", "2026-09"], latestDay: "2026-10-03" });
+  seen.month.mockReset().mockImplementation(async (_db, _tenant, month) => ({ ...REPORT, month }));
+  seen.document.mockReset();
+  seen.certificate.mockReset();
 });
 
 describe("the portal home page", () => {
@@ -132,8 +156,8 @@ describe("what the sign page takes from its address", () => {
     ok: true,
     value: { id: ID, document_name: "Service terms", signer_name: "Dana Whitfield", status, expires_at: "2026-12-01T09:30:00+00:00", document_sha256: "a".repeat(64), document_bytes: 1200, consent_version: "v1", consent_text: "I consent.", signature: null },
   });
-  const alert = (html: string) => /role="alert">([^<]*)</.exec(html)?.[1];
-  const notice = (html: string) => /role="status">([^<]*)</.exec(html)?.[1];
+  const alert = (html: string) => /role="alert"[^>]*>([^<]*)</.exec(html)?.[1];
+  const notice = (html: string) => /class="ok-note"[^>]*>([^<]*)</.exec(html)?.[1];
 
   it("shows no words of the address, only its own sentence for a code", async () => {
     seen.open.mockResolvedValue(request("pending"));
@@ -186,5 +210,164 @@ describe("what the sign page takes from its address", () => {
     const answer = await post(fields);
     expect(answer.headers.get("location")).toBe(`/sign/${ID}?done=signed`);
     expect(answer.headers.get("set-cookie")).toContain("sign_draft=; Path=/sign/" + ID + "; Max-Age=0");
+  });
+});
+
+describe("the figures on the portal", () => {
+  it("shows the month's totals with how each moved, and the three downloads", async () => {
+    const html = (await home()).replaceAll("<!-- -->", "");
+    for (const text of ["Orders", "50", "Gross sales", "$2,500.00", "Avg order value", "$50.00", "Up 25%", "No change", "Each change is against September 2026."]) expect(html, text).toContain(text);
+    for (const format of ["pdf", "csv", "xlsx"]) expect(html).toContain(`href="/report?month=2026-10&amp;format=${format}"`);
+    expect(html).not.toContain("stored figures,");
+  });
+
+  it("shows the month asked for when there are figures for it, and the newest otherwise", async () => {
+    await home(undefined, "2026-09");
+    expect(seen.month.mock.lastCall?.[2]).toBe("2026-09");
+    await home(undefined, "1999-01");
+    expect(seen.month.mock.lastCall?.[2]).toBe("2026-10");
+  });
+
+  it("says so when nothing is stored yet, and reads no month", async () => {
+    seen.summary.mockResolvedValue({ months: [], latestDay: null });
+    expect(await home()).toContain("No figures are stored yet.");
+    expect(seen.month).not.toHaveBeenCalled();
+  });
+
+  it("dates each signing request: sent, then due, signed or expired", async () => {
+    const at = { created_at: "2026-10-01T08:00:00.000000Z", expires_at: "2026-10-04T08:00:00.000000Z" };
+    seen.signing.mockResolvedValue({
+      ok: true,
+      value: [
+        { id: "a", document_name: "Terms", status: "pending", ...at },
+        { id: "b", document_name: "Lease", status: "signed", signed_at: "2026-10-02T09:30:00.000000Z", ...at },
+        { id: "c", document_name: "Quote", status: "expired", ...at },
+      ],
+    });
+    const html = (await home()).replaceAll("<!-- -->", "");
+    expect(html).toContain("Sent 2026-10-01 08:00 UTC. Due 2026-10-04 08:00 UTC.");
+    expect(html).toContain("Signed 2026-10-02 09:30 UTC.");
+    expect(html).toContain("Expired 2026-10-04 08:00 UTC.");
+  });
+});
+
+/**
+ * Signing in and out are plain form posts answered with 303. A server action's redirect drew the agency's dashboard on the client's portal, so the forms post to
+ * a route handler instead.
+ */
+describe("signing in and out of a portal", () => {
+  const post = (fields: Record<string, string>, origin = "http://alpha.portal.test") =>
+    session(
+      new Request("http://alpha.portal.test/session", { method: "POST", headers: { origin, host: "alpha.portal.test", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() }),
+      { params: Promise.resolve({ slug: "alpha" }) },
+    );
+
+  it("posts both forms to the portal's own route, not to a server action", async () => {
+    const form = /<form[^>]*action="\/session"[^>]*>/;
+    seen.key = "";
+    expect(form.exec(await home())?.[0]).toContain('method="post"');
+    seen.key = "aah_portal_test_key";
+    const html = await home();
+    expect(form.exec(html)?.[0]).toContain('method="post"');
+    expect(html).toContain('name="intent" value="signout"');
+  });
+
+  it("sets a host only cookie and sends the browser on with a relative address", async () => {
+    const response = await post({ key: " aah_portal_test_key " });
+    expect([response.status, response.headers.get("location")]).toEqual([303, "/"]);
+    expect(response.headers.get("set-cookie")).toBe("portal_key=aah_portal_test_key; Path=/; HttpOnly; SameSite=Lax");
+  });
+
+  it("answers a wrong key and an unchecked one with their own codes and no cookie", async () => {
+    seen.access.mockResolvedValue({ ok: false, status: 401 });
+    const wrong = await post({ key: "aah_wrong_key_0000" });
+    expect([wrong.headers.get("location"), wrong.headers.get("set-cookie")]).toEqual(["/?error=1", null]);
+    seen.access.mockResolvedValue({ ok: false, status: 503 });
+    expect((await post({ key: "aah_wrong_key_0000" })).headers.get("location")).toBe("/?error=2");
+  });
+
+  it("puts a refused person back in the key box, with the reason tied to it", async () => {
+    seen.key = "";
+    const html = await home("1");
+    const input = /<input[^>]*name="key"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input.toLowerCase()).toContain("autofocus");
+    expect(input).toContain('aria-invalid="true"');
+    expect(input).toContain('aria-describedby="key-problem"');
+  });
+
+  it("forgets the key on sign out, and takes no post from another site", async () => {
+    const out = await post({ intent: "signout" });
+    expect([out.headers.get("location"), out.headers.get("set-cookie")]).toEqual(["/", "portal_key=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"]);
+    expect((await post({ intent: "signout" }, "https://evil.test")).status).toBe(403);
+  });
+});
+
+describe("a signing service that is down", () => {
+  const params = { params: Promise.resolve({ slug: "alpha", id: ID }) };
+  const get = (route: typeof document, path: string) => route(new Request(`http://alpha.portal.test${path}`), params);
+
+  it("is not shown as a request that does not exist, and offers to try again", async () => {
+    for (const status of [0, 500, 503]) {
+      seen.open.mockResolvedValue({ ok: false, status, message: "The signing service could not be reached. Try again in a moment." });
+      const html = await sign();
+      expect(html, String(status)).toContain("The signing service could not be reached.");
+      expect(html).not.toContain("was not found");
+      expect(html).toContain(`href="/sign/${ID}">Try again</a>`);
+    }
+    seen.open.mockResolvedValue({ ok: false, status: 404, message: "That signing request was not found." });
+    const gone = await sign();
+    expect(gone).toContain("That signing request was not found.");
+    expect(gone).not.toContain("Try again");
+  });
+
+  it("answers the document link with a page that says so, and keeps the empty 404 for a request that is not there", async () => {
+    for (const status of [0, 500, 503]) {
+      seen.document.mockResolvedValue({ ok: false, status });
+      const answer = await get(document, `/sign/${ID}/document`);
+      expect(answer.status).toBe(503);
+      const body = await answer.text();
+      expect(body).toContain("The document could not be fetched just now.");
+      expect(body).toContain(`href="/sign/${ID}/document"`);
+    }
+    seen.document.mockResolvedValue({ ok: false, status: 404 });
+    const missing = await get(document, `/sign/${ID}/document`);
+    expect([missing.status, await missing.text()]).toEqual([404, ""]);
+  });
+
+  it("gives the signer the certificate of a signed request as a file", async () => {
+    seen.certificate.mockResolvedValue({ ok: true, res: new Response("SIGNATURE CERTIFICATE", { status: 200 }) });
+    const answer = await get(certificate, `/sign/${ID}/certificate`);
+    expect(answer.headers.get("content-disposition")).toBe(`attachment; filename="certificate-${ID}.txt"`);
+    expect(await answer.text()).toBe("SIGNATURE CERTIFICATE");
+    expect(seen.certificate.mock.lastCall?.slice(0, 3)).toEqual(["aah_portal_test_key", ID, "text"]);
+    seen.certificate.mockResolvedValue({ ok: false, status: 409 });
+    expect((await get(certificate, `/sign/${ID}/certificate`)).status).toBe(409);
+    seen.key = "";
+    expect((await get(certificate, `/sign/${ID}/certificate`)).status).toBe(404);
+  });
+});
+
+describe("after a signature is posted", () => {
+  const pending = { ok: true, value: { id: ID, document_name: "Service terms", signer_name: "Dana Whitfield", status: "pending", expires_at: "2026-12-01T09:30:00+00:00", document_sha256: "a".repeat(64), document_bytes: 1200, consent_version: "v1", consent_text: "I consent.", signature: null } };
+  const input = (html: string, name: string) => new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)?.[0] ?? "";
+
+  it("puts a refused signer in the box at fault, with the reason tied to it", async () => {
+    seen.open.mockResolvedValue(pending);
+    const name = await sign({ error: "name_mismatch" });
+    for (const [html, field, other] of [[name, "typed_name", "consent"], [await sign({ error: "consent_missing" }), "consent", "typed_name"]]) {
+      expect(input(html, field).toLowerCase()).toContain("autofocus");
+      expect(input(html, field)).toContain('aria-invalid="true"');
+      expect(input(html, field)).toContain('aria-describedby="sign-problem"');
+      expect(input(html, other)).not.toContain("aria-invalid");
+    }
+    expect(input(await sign(), "typed_name").toLowerCase()).not.toContain("autofocus");
+  });
+
+  it("puts a signer on the sentence that says it is done, and offers their copies", async () => {
+    seen.open.mockResolvedValue({ ok: true, value: { ...pending.value, status: "signed", signature: { id: "s1", signed_at: "2026-10-02T09:30:00+00:00", signature_hash: "h", signer_name_typed: "Dana Whitfield" } } });
+    const html = await sign({ done: "signed" });
+    expect((/<p class="ok-note"[^>]*>/.exec(html)?.[0] ?? "").toLowerCase()).toContain("autofocus");
+    expect(html).toContain(`href="/sign/${ID}/certificate"`);
+    expect(html).toContain(`href="/sign/${ID}/certificate?format=json"`);
   });
 });

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isViewer, type Account } from "@/lib/account";
+import { announce } from "@/lib/announce";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -71,6 +72,27 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     (hasKey ? signOut : input).current?.focus();
   }, [hasKey]);
 
+  // what the server said of a key it did not take is read out: the line it is written in was made with its words already in it
+  const state = hasKey ? account.state : "none";
+  useEffect(() => {
+    if (state === "refused" || state === "unchecked") announce(KEY_LINE[state]);
+  }, [state]);
+
+  // Signed out, or in as another account, in another tab: this one follows, so nothing here goes on using the old key.
+  const followed = useRef(onSet);
+  followed.current = onSet;
+  useEffect(() => {
+    const follow = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "apiKey") return;
+      const now = window.localStorage.getItem("apiKey");
+      setHasKey(Boolean(now));
+      setProblem("");
+      followed.current(now);
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, []);
+
   useEffect(() => {
     // Read in an effect, never during render: localStorage does not exist on the
     // server and touching it in the render path is a hydration mismatch.
@@ -110,6 +132,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
       <>
         <div className="keybar">
           <span className={account.state === "refused" ? "bad" : "muted"}>{KEY_LINE[account.state]}</span>
+          {account.state === "ok" && account.name ? <span className="muted">Account: {account.name}.</span> : null}
           {account.state === "ok" ? <span className="muted">Your role: {account.role}.</span> : null}
           <button ref={signOut} type="button" className="linkish" onClick={clear}>
             Sign out

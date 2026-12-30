@@ -13,7 +13,8 @@ const alertVariants = cva("relative w-full rounded-lg border px-4 py-3 text-sm",
 });
 
 export function Alert({ className, variant, ...props }: React.ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
-  return <div data-slot="alert" role={variant === "destructive" ? "alert" : "status"} className={cn(alertVariants({ variant }), className)} {...props} />;
+  // only a failure is announced by the element itself: a role="status" created together with its words is often not read, so the rest say theirs through lib/announce.ts
+  return <div data-slot="alert" role={variant === "destructive" ? "alert" : undefined} className={cn(alertVariants({ variant }), className)} {...props} />;
 }
 
 export function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {

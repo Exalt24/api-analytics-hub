@@ -172,10 +172,10 @@ run("a key opens only its own tenant's portal", () => {
     expect(nobody).toEqual(other);
   });
 
-  it("counts only the signed in tenant's figures", async () => {
+  it("offers only the signed in tenant's months", async () => {
     const a = await readPortalSummary(db, TENANT_A);
     const b = await readPortalSummary(db, TENANT_B);
-    expect(a).toEqual({ snapshots: 15, latestDay: "2026-11-01" }); // the fixture rows of tenant A
-    expect(b).toEqual({ snapshots: 3, latestDay: "2026-10-02" }); // the fixture rows of tenant B
+    expect(a).toEqual({ months: ["2026-11", "2026-10", "2026-09"], latestDay: "2026-11-01" }); // the fixture rows of tenant A
+    expect(b).toEqual({ months: ["2026-10"], latestDay: "2026-10-02" }); // the fixture rows of tenant B
   });
 });

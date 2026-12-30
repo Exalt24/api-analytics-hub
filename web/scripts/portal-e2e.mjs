@@ -47,23 +47,23 @@ const anonA = await get(alphaHost, "/");
 check("alpha subdomain, no key: the sign-in form and no tenant name", anonA.status === 200 && has(anonA, "Sign in with your viewer key") && !has(anonA, "Alpha Outfitters"), anonA.status);
 
 const a = await get(alphaHost, "/", `portal_key=${KEY_A}`);
-check("alpha key at alpha: Alpha's name and its 15 figures", a.status === 200 && has(a, "Alpha Outfitters") && has(a, "15 stored figures"), a.status);
+check("alpha key at alpha: Alpha's name and its figures", a.status === 200 && has(a, "Alpha Outfitters") && has(a, "November 2026"), a.status);
 check("alpha key at alpha: nothing of Bravo's", !has(a, "Bravo Bakery") && !has(a, "777"));
 
 const cross = await get(bravoHost, "/", `portal_key=${KEY_A}`);
-check("alpha key at bravo: refused, shows the form", cross.status === 200 && has(cross, "does not open this portal") && !has(cross, "Alpha Outfitters") && !has(cross, "Bravo Bakery") && !has(cross, "stored figures"), cross.status);
+check("alpha key at bravo: refused, shows the form", cross.status === 200 && has(cross, "does not open this portal") && !has(cross, "Alpha Outfitters") && !has(cross, "Bravo Bakery") && !has(cross, "Your figures"), cross.status);
 
 const b = await get(bravoHost, "/", `portal_key=${KEY_B}`);
-check("bravo key at bravo: Bravo's name and its 3 figures", b.status === 200 && has(b, "Bravo Bakery") && has(b, "3 stored figures"), b.status);
+check("bravo key at bravo: Bravo's name and its figures", b.status === 200 && has(b, "Bravo Bakery") && has(b, "EUR 77,700.00"), b.status);
 
 const crossB = await get(alphaHost, "/", `portal_key=${KEY_B}`);
 check("bravo key at alpha: refused", has(crossB, "does not open this portal") && !has(crossB, "Bravo Bakery") && !has(crossB, "Alpha Outfitters"));
 
 const bad = await get(alphaHost, "/", "portal_key=not-a-key");
-check("a wrong key: refused", has(bad, "does not open this portal") && !has(bad, "stored figures"));
+check("a wrong key: refused", has(bad, "does not open this portal") && !has(bad, "Your figures"));
 
 const nobody = await get(`nobody.${BASE}`, "/", `portal_key=${KEY_A}`);
-check("a subdomain no tenant owns, with a valid key: refused the same way", has(nobody, "does not open this portal") && !has(nobody, "stored figures"));
+check("a subdomain no tenant owns, with a valid key: refused the same way", has(nobody, "does not open this portal") && !has(nobody, "Your figures"));
 
 for (const host of [alphaHost, bravoHost, "localhost", BASE]) {
   const direct = await get(host, "/portal/bravo", `portal_key=${KEY_B}`);

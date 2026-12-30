@@ -31,6 +31,7 @@ export type LineView = {
   reorderPoint: number | null;
   needsReorder: boolean;
   suggestedQty: number;
+  orderedSince: number;
   abcClass: "A" | "B" | "C";
   label: Label;
   shortage: Shortage | null;
@@ -84,6 +85,7 @@ export function toView(plan: PlanData): PlanView {
     reorderPoint: l.reorderPoint,
     needsReorder: l.needsReorder,
     suggestedQty: l.suggestedQty,
+    orderedSince: l.orderedSince,
     abcClass: l.abcClass,
     label: l.label,
     shortage: l.shortage,

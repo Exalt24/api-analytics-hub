@@ -97,13 +97,17 @@ try {
     const card = cardsHtml.nth(i);
     const title = (await card.locator("h3").innerText()).trim();
     console.log(`purchase order draft, ${title}:`, (await card.innerText()).replace(/\s+/g, " ").slice(0, 300));
-    for (const kind of ["CSV", "Excel", "Sheets paste"]) {
+    for (const kind of ["CSV", "Excel"]) {
       const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: `${kind} for ${title}` }).click()]);
       const target = path.join(outDir, download.suggestedFilename());
       await download.saveAs(target);
       console.log(`  saved ${download.suggestedFilename()}`);
       if (kind === "CSV") console.log(readFileSync(target, "utf8").trimEnd().split(/\r?\n/).map((l) => "    " + l).join("\n"));
     }
+    // the Sheets paste goes to the clipboard, and the page says so
+    await card.getByRole("button", { name: `Sheets paste for ${title}` }).click();
+    await page.getByRole("status").filter({ hasText: "Copied" }).waitFor({ timeout: 8000 });
+    console.log("  copied the Sheets paste");
   }
   // purchase orders: make one from the first supplier draft, place it, receive part of it, then download the plan workbook through the backend
   if (n > 0 && process.env.INVENTORY_E2E_ORDERS === "1") {

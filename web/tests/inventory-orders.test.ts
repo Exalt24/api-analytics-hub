@@ -5,6 +5,7 @@ import { MANUAL_STATUSES, ORDER_STATUSES, createOrderSchema, moveOrderSchema, re
 import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, failureOf, loadOrders, moveOrder, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
 import { readPlan } from "@/lib/inventory/data";
 import { createDb, pgDialect, withTenant, type Db } from "@/lib/server/db";
+import { buildDatabase, type Built } from "./db-build";
 import { KEY_A, KEY_A_OPERATOR, KEY_A_REVOKED, KEY_B, TENANT_A } from "./fixtures";
 
 const adminDsn = inject("adminDsn");
@@ -19,11 +20,13 @@ describe("the order request schemas", () => {
     expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: "nope", to: "ordered" }).success).toBe(false);
     for (const to of ["received", "partly_received", "draft", "bogus"]) expect(moveOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, orderId: id, to }).success).toBe(false);
     expect([...MANUAL_STATUSES]).toEqual(["ordered", "confirmed", "shipped", "cancelled"]);
-    const base = { apiKey: KEY_A_OPERATOR, orderId: id, lines: [{ lineId: 1, quantity: 5 }] };
+    const base = { apiKey: KEY_A_OPERATOR, orderId: id, lines: [{ lineId: 1, quantity: 5, received: 0 }] };
     expect(receiptSchema.safeParse(base).success).toBe(true);
     expect(receiptSchema.parse(base).allowOver).toBe(false);
-    expect(receiptSchema.safeParse({ ...base, lines: [{ lineId: 1, quantity: 0 }] }).success).toBe(false);
-    expect(receiptSchema.safeParse({ ...base, lines: [{ lineId: 1, quantity: 1.5 }] }).success).toBe(false);
+    expect(receiptSchema.safeParse({ ...base, lines: [{ lineId: 1, quantity: 0, received: 0 }] }).success).toBe(false);
+    expect(receiptSchema.safeParse({ ...base, lines: [{ lineId: 1, quantity: 1.5, received: 0 }] }).success).toBe(false);
+    // a receipt says how many the screen showed, so it cannot be sent without that
+    expect(receiptSchema.safeParse({ ...base, lines: [{ lineId: 1, quantity: 5 }] }).success).toBe(false);
     expect(receiptSchema.safeParse({ ...base, lines: [] }).success).toBe(false);
     expect(createOrderSchema.safeParse({ apiKey: KEY_A_OPERATOR, supplier: "  " }).success).toBe(false);
     expect("tenantId" in createOrderSchema.parse({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods", tenantId: TENANT_A })).toBe(false);
@@ -144,9 +147,13 @@ run("purchase orders against Postgres, as the request role", () => {
   let admin: pg.Client;
   const deps = (today = "2026-11-24") => ({ db, today: () => today });
 
+  let built: Built;
+
+  // a database of its own: orders placed here change what the plan has left to order, which the other files read
   beforeAll(async () => {
-    db = createDb(pgDialect(adminDsn, 4));
-    admin = new pg.Client({ connectionString: adminDsn });
+    built = await buildDatabase("analytics_web_orders_test", { loginRole: false });
+    db = createDb(pgDialect(built.adminDsn, 4));
+    admin = new pg.Client({ connectionString: built.adminDsn });
     await admin.connect();
   });
 
@@ -195,20 +202,20 @@ run("purchase orders against Postgres, as the request role", () => {
     expect(moved.ok && moved.orders.find((o) => o.id === draft.id)?.expectedOn).toBe("2026-12-10");
 
     const lineId = order.lines[0]?.id as number;
-    const part = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 25 }] });
+    const part = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 25, received: 0 }] });
     expect(part.ok && part.orders.find((o) => o.id === draft.id)).toMatchObject({ status: "partly_received", openUnits: 35, nextStatuses: ["cancelled"] });
 
-    const over = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 36 }] });
+    const over = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 36, received: 25 }] });
     expect(over).toMatchObject({ ok: false, code: "conflict" });
     expect(over.ok === false && over.message).toContain("more than was ordered");
     const unchanged = await loadOrders(deps(), { apiKey: KEY_A, status: "partly_received" });
     expect(unchanged.ok && unchanged.orders.find((o) => o.id === draft.id)?.lines[0]?.received).toBe(25);
 
-    const done = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 38 }], allowOver: true });
+    const done = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 38, received: 25 }], allowOver: true });
     const finished = (done.ok ? done.orders.find((o) => o.id === draft.id) : undefined) as OrderView;
     expect(finished).toMatchObject({ status: "received", openUnits: 0, canReceive: false, nextStatuses: [], closedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect(finished.lines[0]).toMatchObject({ received: 63, open: 0, overReceived: true });
-    expect(await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 1 }], allowOver: true })).toMatchObject({ ok: false, code: "conflict" });
+    expect(await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 1, received: 63 }], allowOver: true })).toMatchObject({ ok: false, code: "conflict" });
   });
 
   it("refuses an illegal move and a move a person cannot make, and cancelling frees the supplier for a new draft", async () => {
@@ -237,7 +244,7 @@ run("purchase orders against Postgres, as the request role", () => {
       await createOrder(deps(), { apiKey: KEY_A, supplier: "Acme Goods" }),
       await moveOrder(deps(), { apiKey: KEY_A, orderId: id, to: "ordered" }),
       await setExpectedDate(deps(), { apiKey: KEY_A, orderId: id, expectedOn: "2026-12-01" }),
-      await receiveOrder(deps(), { apiKey: KEY_A, orderId: id, lines: [{ lineId: 1, quantity: 1 }] }),
+      await receiveOrder(deps(), { apiKey: KEY_A, orderId: id, lines: [{ lineId: 1, quantity: 1, received: 0 }] }),
     ]) {
       expect(r).toMatchObject({ ok: false, code: "forbidden", message: "A viewer key cannot change a purchase order." });
     }
@@ -247,6 +254,8 @@ run("purchase orders against Postgres, as the request role", () => {
   });
 
   it("another tenant's order cannot be read, moved or received, and answers as an order that is not there", async () => {
+    // the plan has run again since the first test ordered what it suggested
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
     const ordered = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
     expect(ordered.ok).toBe(true);
     if (!ordered.ok) return;
@@ -258,9 +267,34 @@ run("purchase orders against Postgres, as the request role", () => {
     const b = await moveOrder(deps(), { apiKey: KEY_B, orderId: missing, to: "cancelled" });
     expect(a).toMatchObject({ ok: false, code: "not_found" });
     expect(a).toEqual(b);
-    expect(await receiveOrder(deps(), { apiKey: KEY_B, orderId: draft.id, lines: [{ lineId: draft.lines[0]?.id ?? 1, quantity: 1 }] })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await receiveOrder(deps(), { apiKey: KEY_B, orderId: draft.id, lines: [{ lineId: draft.lines[0]?.id ?? 1, quantity: 1, received: 0 }] })).toMatchObject({ ok: false, code: "not_found" });
     expect(await withTenant(db, TENANT_A, async (trx) => (await trx.selectFrom("inventory_purchase_order").select("status").where("id", "=", draft.id).executeTakeFirst())?.status)).toBe("draft");
     await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+  });
+
+  it("what was ordered since the plan ran is taken off what the plan suggests, and a receipt from an old screen is refused", async () => {
+    const tee = async () => (await withTenant(db, TENANT_A, (trx) => readPlan(trx))).lines.find((l) => l.sku === "TEE-1");
+    // the plan is taken to be newer than every order made above, then one order is placed after it
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+    expect(await tee()).toMatchObject({ suggestedQty: 60, orderedSince: 0 });
+    const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    const draft = (made.ok ? made.orders.find((o) => o.supplier === "Acme Goods" && o.status === "draft") : undefined) as OrderView;
+    expect(await tee()).toMatchObject({ suggestedQty: 60, orderedSince: 0 }); // a draft is not on its way
+    const placed = await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+    expect(placed.ok).toBe(true);
+    expect(await tee()).toMatchObject({ suggestedQty: 0, orderedSince: 60 });
+    const again = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    expect(again).toMatchObject({ ok: false, code: "conflict" });
+    expect(again.ok === false && again.message).toContain("already ordered");
+
+    const lineId = draft.lines[0]?.id as number;
+    const first = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 20, received: 0 }] });
+    expect(first.ok).toBe(true);
+    // somebody whose screen still shows nothing received records the same delivery
+    const second = await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId, quantity: 20, received: 0 }] });
+    expect(second).toMatchObject({ ok: false, code: "stale" });
+    const after = await loadOrders(deps(), { apiKey: KEY_A, status: "partly_received" });
+    expect(after.ok && after.orders.find((o) => o.id === draft.id)?.lines[0]?.received).toBe(20);
   });
 
   it("the stored plan carries where the inbound figure came from", async () => {

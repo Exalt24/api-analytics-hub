@@ -16,6 +16,9 @@ export default function Page() {
           <Link href="/inventory" className="linkish">
             Inventory
           </Link>
+          <Link href="/signing" className="linkish">
+            Signing
+          </Link>
           <Link href="/" className="linkish">
             Back to the dashboard
           </Link>

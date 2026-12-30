@@ -13,6 +13,9 @@ export const E2E_DB = "analytics_web_e2e";
 export const WEB_PORT = 3100;
 export const MODEL_PORT = 4010;
 export const WORKBOOK_PORT = 4011;
+export const ESIGN_PORT = 4012;
+/** The client portals answer at `<slug>.localhost` on a server of their own, started for that name as a deployment is. */
+export const PORTAL_PORT = 3101;
 export const S3_ENDPOINT = process.env.S3_TEST_ENDPOINT ?? "http://127.0.0.1:8333";
 
 // The same suite runs in Chromium, Firefox and WebKit (Safari's engine). E2E_BROWSERS narrows it,
@@ -53,6 +56,24 @@ export default defineConfig({
       env: { PORT: String(WORKBOOK_PORT) },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
+    },
+    {
+      command: "node e2e/stand-ins/esign.mts",
+      url: `http://127.0.0.1:${ESIGN_PORT}/__health`,
+      env: { PORT: String(ESIGN_PORT) },
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
+      command: `npx next start -p ${PORTAL_PORT} -H localhost`,
+      url: `http://localhost:${PORTAL_PORT}/reports`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        DATABASE_URL: withDatabase(ADMIN_DSN, E2E_DB),
+        PORTAL_BASE_DOMAIN: "localhost",
+        ESIGN_API_BASE: `http://127.0.0.1:${ESIGN_PORT}`,
+      },
     },
     {
       command: `npx next start -p ${WEB_PORT}`,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
+import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
 import { isViewer, useAccount, type Account } from "@/lib/account";
@@ -19,7 +20,7 @@ import {
   type KpiResponse,
   type SyncRun,
 } from "@/lib/api";
-import { byDay, daysCsv, METRICS, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { byDay, changeText, compare, daysCsv, METRICS, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { keep, recall } from "@/lib/remember";
 import { saveText } from "@/lib/report/download";
 
@@ -41,7 +42,8 @@ function isView(v: unknown): v is View {
 
 async function checkKey(): Promise<Account> {
   try {
-    return { state: "ok", role: (await api.me()).role };
+    const me = await api.me();
+    return { state: "ok", role: me.role, name: me.account, slug: me.slug };
   } catch (err) {
     return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
   }
@@ -131,10 +133,18 @@ export default function Page() {
     void load();
   }
 
-  const account = useAccount(apiKey, checkKey);
   const t = data ? totals(data.points) : {};
   const syncTargets = connections.filter((c) => !selected || c.id === selected).map((c) => ({ id: c.id, name: c.display_name ?? c.external_account }));
   const rows = data ? sortDays(byDay(data.points), sort) : [];
+  const today = data?.today ?? null;
+  const all = data ? [...(data.earlier_points ?? []), ...data.points] : [];
+  const moved = data && today ? compare(all, today, data.window_days) : null;
+  // the chart's days are the window's own, with the same day one window earlier behind each
+  const chartDays = data && today ? Array.from({ length: data.window_days }, (_, i) => shiftDay(today, i - data.window_days + 1)) : [];
+  const figures = new Map(byDay(all).map((r) => [r.day, r.values]));
+  const series = (metric: string, back = 0) => chartDays.map((day) => figures.get(shiftDay(day, -back))?.[metric]?.value_numeric);
+  const account = useAccount(apiKey, checkKey);
+  const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
   const failed = runs.filter((r) => r.status === "failed");
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
   const sortBy = (key: string) => setSort((s) => ({ key, descending: s.key === key ? !s.descending : true }));
@@ -149,7 +159,7 @@ export default function Page() {
               and pretending otherwise is the failure this design prevents. */}
           <p className="sub">
             Orders and sales as stored.
-            {data ? ` Last sync ${relativeAge(data.last_synced_at)}.` : ""}
+            {data ? ` ${!selected && connections.length > 1 ? "Oldest last sync" : "Last sync"} ${relativeAge(data.last_synced_at)}.` : ""}
           </p>
         </div>
         <div className="controls">
@@ -158,6 +168,9 @@ export default function Page() {
           </Link>
           <Link href="/inventory" className="linkish">
             Inventory
+          </Link>
+          <Link href="/signing" className="linkish">
+            Signing
           </Link>
           <label className="field">
             <span>Connection</span>
@@ -215,8 +228,11 @@ export default function Page() {
               label={spec.label}
               value={value}
               loading={loading && !data && signedIn}
+              change={moved ? changeText(moved.current[spec.key]?.value, moved.previous[spec.key]?.value, data?.window_days ?? 0) : undefined}
               hint={
-                spec.key === "avg_order_value"
+                cell?.mixed
+                  ? "held in more than one currency: choose one connection"
+                  : spec.key === "avg_order_value"
                   ? "gross sales divided by orders"
                   : spec.key !== "customers"
                     ? undefined
@@ -228,6 +244,30 @@ export default function Page() {
           );
         })}
       </section>
+      {moved ? <p className="muted small">Each change compares the last {data?.window_days} full days with the {data?.window_days} before them. Today is left out.</p> : null}
+
+      {data && today && rows.length > 0 ? (
+        <section aria-labelledby="trend">
+          <h2 id="trend">Trend</h2>
+          <div className="trends">
+            {METRICS.filter((m) => m.key === "gross_sales" || m.key === "orders").map((m) => {
+              const currency = data.points.find((p) => p.metric_key === m.key && p.currency)?.currency ?? null;
+              return (
+                <TrendChart
+                  key={m.key}
+                  title={m.label}
+                  days={chartDays}
+                  values={series(m.key)}
+                  before={series(m.key, data.window_days)}
+                  format={(v) => (m.kind === "money" ? formatMoney(v, currency) : formatCount(v))}
+                  today={today}
+                />
+              );
+            })}
+          </div>
+          <p className="muted small">The pale bars are the same days one period earlier. Today's bar is an outline, since the day is not over.</p>
+        </section>
+      ) : null}
 
       <section>
         <h2>By day</h2>
@@ -251,7 +291,7 @@ export default function Page() {
           <>
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
-              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows), `analytics-by-day-${days}-days.csv`, "text/csv; charset=utf-8")}>
+              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows), `analytics-${slug}by-day-${days}-days.csv`, "text/csv; charset=utf-8")}>
                 Download CSV
               </button>
             </p>
@@ -272,7 +312,10 @@ export default function Page() {
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.day}>
-                      <td>{row.day}</td>
+                      <td>
+                        {row.day}
+                        {row.day === today ? <span className="muted"> today, so far</span> : null}
+                      </td>
                       {METRICS.map((m) => {
                         const p = row.values[m.key];
                         if (!p) return <td key={m.key} className="muted">-</td>;

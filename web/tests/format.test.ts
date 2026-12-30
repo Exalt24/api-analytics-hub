@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCsv, csvCell } from "@/lib/report/csv";
-import { computeTotals, foldDaily, type DailyRow, type ReportData } from "@/lib/report/data";
+import { compareMonths, computeTotals, foldDaily, type DailyRow, type ReportData } from "@/lib/report/data";
 import { displayAmount, monthBounds, monthName, plainAmount } from "@/lib/report/format";
 import { buildPdf, pdfSafe } from "@/lib/report/pdf";
 import { buildXlsx } from "@/lib/report/xlsx";
@@ -52,32 +52,37 @@ describe("csv cells", () => {
     expect(csvCell("-19.99", true)).toBe("-19.99");
   });
 
-  it("round trips a hostile label through a CSV parser", () => {
-    const data = sampleData();
-    const row = data.daily[0]!;
-    const hostile: ReportData = { ...data, daily: [{ ...row, label: '=HYPERLINK("http://x","y"),"q"' }], totals: data.totals };
-    const parsed = readCsv(buildCsv(hostile));
-    expect(parsed[1]?.[2]).toBe(`'=HYPERLINK("http://x","y"),"q"`);
+  it("round trips a hostile file name through a CSV parser", () => {
+    const filename = '=HYPERLINK("http://x","y"),"q".pdf';
+    const parsed = readCsv(buildCsv(sampleData({ attachment: { filename, objectKey: "tenants/x/a.pdf" } })));
+    expect(parsed.at(-1)?.slice(0, 2)).toEqual(["source_document", `'${filename}`]);
   });
 });
 
 describe("the three formats hold the same data", () => {
   const data = sampleData();
 
-  it("csv: a header, one line per day and metric, one per total", () => {
-    const rows = readCsv(buildCsv(data));
-    expect(rows[0]).toEqual(["period", "metric_key", "metric", "value", "currency"]);
-    expect(rows.slice(1, 4)).toEqual([
-      ["2026-10-01", "gross_sales", "Gross sales", "1234.56", "USD"],
-      ["2026-10-01", "orders", "Orders", "15", ""],
-      ["2026-10-01", "refunds", "Refunds", "10.00", "USD"],
+  it("csv: one row for each day, one column for each figure and the average order value, then the totals", () => {
+    expect(readCsv(buildCsv(data))).toEqual([
+      ["date", "orders", "gross_sales", "refunds", "average_order_value", "currency"],
+      ["2026-10-01", "15", "1234.56", "10.00", "82.30", "USD"],
+      ["2026-10-02", "8", "987.65", "", "123.45", "USD"],
+      ["2026-10-03", "15", "1500.00", "25.50", "100.00", "USD"],
+      ["total", "38", "3722.21", "35.50", "97.95", "USD"],
     ]);
-    expect(rows.filter((r) => r[0] === "total")).toEqual([
-      ["total", "gross_sales", "Gross sales", "3722.21", "USD"],
-      ["total", "orders", "Orders", "38", ""],
-      ["total", "refunds", "Refunds", "35.50", "USD"],
+  });
+
+  it("csv: money held in two currencies gets a column for each, and no average across them", () => {
+    const daily = foldDaily([
+      { date: "2026-10-01", metricKey: "orders", label: "Orders", unit: "count", currency: null, value: 2n },
+      { date: "2026-10-01", metricKey: "gross_sales", label: "Gross sales", unit: "minor_currency", currency: "USD", value: 100n },
+      { date: "2026-10-01", metricKey: "gross_sales", label: "Gross sales", unit: "minor_currency", currency: "PHP", value: 900n },
     ]);
-    expect(rows.length).toBe(1 + data.daily.length + data.totals.length);
+    expect(readCsv(buildCsv({ ...data, daily, totals: computeTotals(daily) }))).toEqual([
+      ["date", "orders", "gross_sales_PHP", "gross_sales_USD", "currency"],
+      ["2026-10-01", "2", "9.00", "1.00", ""],
+      ["total", "2", "9.00", "1.00", ""],
+    ]);
   });
 
   it("xlsx: three sheets, numbers as numbers, money with two decimals shown", async () => {
@@ -94,7 +99,7 @@ describe("the three formats hold the same data", () => {
     expect(formats.Totals).toContain("#,##0.00");
   });
 
-  it("pdf: the title, every total and every daily line come back as text", async () => {
+  it("pdf: the title, every total, the average order value, a chart and one row for each day come back as text", async () => {
     const pdf = await readPdf(await buildPdf(data));
     expect(pdf.text).toContain("Alpha Outfitters");
     expect(pdf.text).toContain("October 2026");
@@ -102,11 +107,30 @@ describe("the three formats hold the same data", () => {
     expect(flat).toMatch(/Gross sales\s+\$3,722\.21\s+3 days/);
     expect(flat).toMatch(/Orders\s+38\s+3 days/);
     expect(flat).toMatch(/Refunds\s+\$35\.50\s+2 days/);
-    for (const r of data.daily) {
-      const value = displayAmount(r.value, r.unit, r.currency);
-      expect(flat).toContain(`${r.date} ${r.label}`);
-      expect(flat.replace(/ +/g, " ")).toContain(value);
-    }
+    expect(flat).toContain("Avg order value $97.95");
+    expect(flat).toContain("Gross sales by day");
+    expect(flat).toContain("2026-10-01 15 $1,234.56 $10.00 $82.30");
+    expect(flat).toContain("2026-10-02 8 $987.65 - $123.45");
+    expect(flat).toContain("Total 38 $3,722.21 $35.50 $97.95");
+  });
+
+  it("pdf: with no summary asked for, it says nothing about one", async () => {
+    const pdf = await readPdf(await buildPdf(data));
+    expect(pdf.text).not.toContain("Summary");
+  });
+
+  it("pdf: the month before is compared, over the full days of a month still running", async () => {
+    const earlier = data.daily.map((r) => ({ ...r, date: r.date.replace("2026-10", "2026-09"), value: r.value / 2n }));
+    const whole = compareMonths("2026-10", data.daily, earlier, "2026-11-05");
+    expect(whole?.against).toBe("September 2026");
+    const running = compareMonths("2026-10", data.daily, earlier, "2026-10-03");
+    expect(running?.against).toBe("the first 2 days of September 2026");
+    expect(running?.current.find((t) => t.metricKey === "orders")?.total).toBe(23n);
+    expect(compareMonths("2026-10", data.daily, [], "2026-11-05")).toBeUndefined();
+    const flat = (await readPdf(await buildPdf({ ...data, comparison: whole }))).lines.join("\n");
+    expect(flat).toContain("Change is against September 2026.");
+    expect(flat).toMatch(/Orders 38 3 days, up 111%/);
+    expect(flat).toMatch(/Avg order value \$97\.95, down \d+%/);
   });
 
   it("pdf: a long summary headline wraps onto several lines instead of running off the page", async () => {
@@ -135,19 +159,19 @@ describe("the three formats hold the same data", () => {
     expect(after.join("")).toBe(filename);
   });
 
-  it("pdf: a long report runs onto more pages and keeps its last row", async () => {
+  it("pdf: more figures than fit side by side go in further tables, onto more pages, to the last row", async () => {
     const rows: DailyRow[] = [];
     for (let d = 1; d <= 28; d += 1) {
-      for (const k of ["orders", "payments", "invoices", "work_orders", "ad_leads"]) {
-        rows.push({ date: `2026-10-${String(d).padStart(2, "0")}`, metricKey: k, label: k.replace("_", " "), unit: "count", currency: null, value: BigInt(d * 7) });
+      for (let k = 1; k <= 12; k += 1) {
+        rows.push({ date: `2026-10-${String(d).padStart(2, "0")}`, metricKey: `m${String(k).padStart(2, "0")}`, label: `Figure ${k}`, unit: "count", currency: null, value: BigInt(d * k) });
       }
     }
     const daily = foldDaily(rows);
     const big: ReportData = { tenantName: "Many Rows", month: "2026-10", daily, totals: computeTotals(daily) };
     const pdf = await readPdf(await buildPdf(big));
-    expect(pdf.pages).toBeGreaterThan(2);
-    expect(pdf.lines.join("\n")).toContain("2026-10-28 work orders");
-    expect(pdf.lines.join("\n")).toContain("196"); // 28 * 7
+    expect(pdf.pages).toBeGreaterThan(1);
+    expect(pdf.lines).toContain("2026-10-28 28 56 84 112 140");
+    expect(pdf.lines).toContain("2026-10-28 308 336");
   });
 
   it("pdf: a tenant name outside Latin-1 does not throw", async () => {
@@ -159,8 +183,8 @@ describe("the three formats hold the same data", () => {
   it("every format carries the summary, its source and the reason for a fallback", async () => {
     const summary = { source: "template" as const, headline: "Stored figures for October 2026", highlights: ["Orders totalled 38 over 3 days with data."], fallbackReason: "no model key is configured" };
     const csv = readCsv(buildCsv(data, summary));
-    expect(csv).toContainEqual(["summary_source", "template", "no model key is configured", "", ""]);
-    expect(csv).toContainEqual(["summary", "highlight", "Orders totalled 38 over 3 days with data.", "", ""]);
+    expect(csv).toContainEqual(["summary_source", "template", "no model key is configured", "", "", ""]);
+    expect(csv).toContainEqual(["summary", "Orders totalled 38 over 3 days with data.", "", "", "", ""]);
     const { sheets } = await readXlsx(await buildXlsx(data, summary));
     expect(sheets.Summary).toContainEqual(["Summary source", "template: no model key is configured"]);
     const pdf = await readPdf(await buildPdf(data, summary));
@@ -169,7 +193,7 @@ describe("the three formats hold the same data", () => {
 
   it("every format names the attached source document", async () => {
     const withDoc: ReportData = { ...data, attachment: { filename: "shopify-export.pdf", objectKey: "tenants/t/reports/2026-10/id-shopify-export.pdf" } };
-    expect(readCsv(buildCsv(withDoc))).toContainEqual(["source_document", "shopify-export.pdf", "", "", ""]);
+    expect(readCsv(buildCsv(withDoc))).toContainEqual(["source_document", "shopify-export.pdf", "", "", "", ""]);
     expect(readCsv(buildCsv(withDoc)).flat().join("\n")).not.toContain("tenants/");
     const summary = (await readXlsx(await buildXlsx(withDoc))).sheets.Summary;
     expect(summary).toContainEqual(["Source document", "shopify-export.pdf"]);

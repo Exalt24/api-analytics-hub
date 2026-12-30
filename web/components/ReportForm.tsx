@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { createUploadUrlAction } from "@/app/reports/actions";
 import { ExportResult } from "@/components/ExportResult";
 import { useReports } from "@/components/ReportsProvider";
+import { announce } from "@/lib/announce";
 import { Waiting } from "@/components/Waiting";
 import { withFix } from "@/lib/messages";
 import { ACCEPTED_TEXT, pickFile, putFile, sentText, type Picked } from "@/lib/report/attach";
@@ -44,6 +45,10 @@ export function ReportForm() {
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const attachment = state.attachment;
+  const attached = attachment?.filename;
+  useEffect(() => {
+    if (attached) announce(`Attached ${attached}.`);
+  }, [attached]);
   const thisMonth = ready ? new Date().toISOString().slice(0, 7) : undefined;
 
   // A change made through the context (not through these controls) reaches the validator too.
@@ -130,7 +135,7 @@ export function ReportForm() {
   take.current = onFiles;
   const free = useRef(true);
   free.current = !busy && !uploading;
-  const receive = useCallback((files: FileList | undefined | null): boolean => {
+  const receive = useCallback((files: FileList | File[] | undefined | null): boolean => {
     if (!files || files.length === 0) return false;
     if (free.current) void take.current([...files]);
     else setUploadProblem("Still busy, so that file was not added. Add it again when this finishes.");
@@ -214,7 +219,8 @@ export function ReportForm() {
                   type="month"
                   max={thisMonth}
                   aria-describedby="month-limit"
-                  disabled={busy}
+                  readOnly={busy}
+                  aria-disabled={busy || undefined}
                   aria-invalid={Boolean(formState.errors.month)}
                   name={field.name}
                   ref={field.ref}
@@ -246,10 +252,11 @@ export function ReportForm() {
                   id="includeSummary"
                   checked={state.includeSummary}
                   onCheckedChange={(v) => {
+                    if (busy) return;
                     field.onChange(v);
                     setIncludeSummary(v);
                   }}
-                  disabled={busy}
+                  aria-disabled={busy || undefined}
                 />
               )}
             />
@@ -260,7 +267,8 @@ export function ReportForm() {
             </div>
           </div>
 
-          <div className={dragging ? "dropzone over flex flex-col gap-2" : "dropzone flex flex-col gap-2"}>
+          {/* when "Stop", "Remove file" or "Try the upload again" goes away, the focus comes back to the file box */}
+          <div className={dragging ? "dropzone over flex flex-col gap-2" : "dropzone flex flex-col gap-2"} data-focus-home>
             <Label htmlFor="source">Source document</Label>
             <p className="text-muted-foreground text-sm" id="source-limits">
               Optional. One {ACCEPTED_TEXT} file, up to 10 MB.
@@ -271,12 +279,17 @@ export function ReportForm() {
               type="file"
               accept={[...UPLOAD_TYPES, ".pdf", ".csv", ".png", ".jpg", ".jpeg", ".jfif", ".xlsx"].join(",")}
               aria-describedby="source-limits"
-              disabled={busy || uploading}
+              data-focus-target
+              aria-disabled={busy || uploading || undefined}
+              onClick={(e) => {
+                // the file chooser is not opened while a file is on its way or a report is being made
+                if (busy || uploading) e.preventDefault();
+              }}
               onChange={(e) => {
                 const files = [...(e.target.files ?? [])];
                 // cleared, so choosing the same file again after a failure is a change the page hears
                 e.target.value = "";
-                void onFiles(files);
+                receive(files);
               }}
             />
             <p className="text-muted-foreground text-sm">Drop a file here, paste a screenshot, or choose one.</p>
@@ -297,7 +310,7 @@ export function ReportForm() {
               </p>
             ) : null}
             {attachment && !uploading ? (
-              <p className="text-sm" role="status">
+              <p className="text-sm">
                 Attached {attachment.filename}.{" "}
                 <button type="button" className="linkish" onClick={() => setAttachment(undefined)} disabled={busy}>
                   Remove file
@@ -308,9 +321,10 @@ export function ReportForm() {
 
           <ExportResult />
 
-          <div>
+          {/* when "Stop" goes away, the focus comes back to the button that started the export */}
+          <div data-focus-home>
             {/* aria-disabled while it works, so a person on the keyboard keeps their place */}
-            <Button type="submit" disabled={!ready} aria-disabled={busy || uploading || undefined}>
+            <Button type="submit" data-focus-target disabled={!ready} aria-disabled={busy || uploading || undefined}>
               {busy ? "Exporting" : "Export report"}
             </Button>
             {busy ? <Waiting what="Making the file" onStop={stopExport} /> : null}

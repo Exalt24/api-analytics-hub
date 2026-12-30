@@ -74,7 +74,8 @@ export const receiptSchema = z.object({
   apiKey: KEY,
   orderId: ORDER_ID,
   lines: z
-    .array(z.object({ lineId: z.number().int().positive(), quantity: z.number().int("Use a whole number").positive("Receive at least 1").max(1_000_000) }))
+    // `received` is how many the screen showed on the line: a receipt typed from a screen that is out of date is refused, or one delivery would be counted twice
+    .array(z.object({ lineId: z.number().int().positive(), quantity: z.number().int("Use a whole number").positive("Receive at least 1").max(1_000_000), received: z.number().int().min(0) }))
     .min(1, "Name a line and a quantity")
     .max(200),
   allowOver: z.boolean().default(false),

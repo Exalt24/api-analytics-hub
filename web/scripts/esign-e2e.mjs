@@ -61,8 +61,7 @@ async function signIn(urlOf, key) {
   await page.goto(urlOf("/"));
   await page.fill('input[name="key"]', key);
   await page.click('button[type="submit"]');
-  await page.waitForTimeout(1000);
-  await page.goto(urlOf("/"));                    // a fresh load: the portal's sign-in action redirects through a render that does not see the host rewrite
+  // the answer to the post is the portal itself, with no second load
   await page.waitForSelector("text=Signed in as");
 }
 

@@ -52,22 +52,14 @@ run("exporting a tenant's month through the real database layer", () => {
 
   it("csv: tenant A's October, read back, equals the fixture rows and the hand-worked totals", async () => {
     const file = ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "csv" }));
-    expect(file.filename).toBe("report-2026-10.csv");
+    expect(file.filename).toBe("report-alpha-2026-10.csv");
     expect(file.mimeType).toBe("text/csv; charset=utf-8");
     expect(readCsv(file.bytes)).toEqual([
-      ["period", "metric_key", "metric", "value", "currency"],
-      ["2026-10-01", "gross_sales", "Gross sales", "1234.56", "USD"],
-      ["2026-10-01", "orders", "Orders", "15", ""],
-      ["2026-10-01", "refunds", "Refunds", "10.00", "USD"],
-      ["2026-10-02", "gross_sales", "Gross sales", "987.65", "USD"],
-      ["2026-10-02", "orders", "Orders", "8", ""],
-      ["2026-10-02", "refunds", "Refunds", "0.00", "USD"],
-      ["2026-10-03", "gross_sales", "Gross sales", "1500.00", "USD"],
-      ["2026-10-03", "orders", "Orders", "15", ""],
-      ["2026-10-03", "refunds", "Refunds", "25.50", "USD"],
-      ["total", "gross_sales", "Gross sales", "3722.21", "USD"],
-      ["total", "orders", "Orders", "38", ""],
-      ["total", "refunds", "Refunds", "35.50", "USD"],
+      ["date", "orders", "gross_sales", "refunds", "average_order_value", "currency"],
+      ["2026-10-01", "15", "1234.56", "10.00", "82.30", "USD"],
+      ["2026-10-02", "8", "987.65", "0.00", "123.45", "USD"],
+      ["2026-10-03", "15", "1500.00", "25.50", "100.00", "USD"],
+      ["total", "38", "3722.21", "35.50", "97.95", "USD"],
     ]);
   });
 
@@ -95,7 +87,7 @@ run("exporting a tenant's month through the real database layer", () => {
     ]);
   });
 
-  it("pdf: the text extracted from the file has the tenant, the totals and every day", async () => {
+  it("pdf: the text extracted from the file has the tenant, the totals, the change on September and every day", async () => {
     const file = ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "pdf" }));
     expect(file.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     const pdf = await readPdf(file.bytes);
@@ -104,8 +96,10 @@ run("exporting a tenant's month through the real database layer", () => {
     expect(flat).toMatch(/Gross sales\s+\$3,722\.21\s+3 days/);
     expect(flat).toMatch(/Orders\s+38\s+3 days/);
     expect(flat).toMatch(/Refunds\s+\$35\.50\s+3 days/);
-    expect(flat).toContain("2026-10-01 Gross sales $1,234.56");
-    expect(flat).toContain("2026-10-03 Refunds $25.50");
+    expect(flat).toContain("Change is against September 2026.");
+    expect(flat).toContain("Orders 38 3 days, down 68%");
+    expect(flat).toContain("2026-10-01 15 $1,234.56 $10.00 $82.30");
+    expect(flat).toContain("2026-10-03 15 $1,500.00 $25.50 $100.00");
   });
 
   it("never puts the other tenant's figures or name in any format", async () => {
@@ -120,7 +114,8 @@ run("exporting a tenant's month through the real database layer", () => {
       for (const leak of ["777", "555", "7770000", "77,700", "EUR", "Bravo"]) expect(text, `${format} ${leak}`).not.toContain(leak);
     }
     const b = ok(await runExport(deps(), { ...base, apiKey: KEY_B, format: "csv" }));
-    expect(readCsv(b.bytes)).toContainEqual(["2026-10-01", "orders", "Orders", "777", ""]);
+    expect(b.filename).toBe("report-bravo-2026-10.csv");
+    expect(readCsv(b.bytes)).toContainEqual(["2026-10-01", "777", "77700.00", "100.00", "EUR"]);
     expect(b.bytes.toString("utf8")).not.toContain("123456");
   });
 
@@ -163,7 +158,7 @@ run("exporting a tenant's month through the real database layer", () => {
   it("accepts a document under the tenant's own prefix and refuses one under another's", async () => {
     const own = `tenants/${TENANT_A}/reports/2026-10/11111111-1111-4111-8111-111111111111-source.pdf`;
     const file = ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "csv", attachment: { objectKey: own, filename: "source.pdf" } }));
-    expect(readCsv(file.bytes)).toContainEqual(["source_document", "source.pdf", "", "", ""]);
+    expect(readCsv(file.bytes)).toContainEqual(["source_document", "source.pdf", "", "", "", ""]);
     // the storage path holds the tenant id, so it is in no cell of the file
     expect(readCsv(file.bytes).flat().filter((cell) => cell.includes("tenants/"))).toEqual([]);
     const theirs = `tenants/${TENANT_B}/reports/2026-10/11111111-1111-4111-8111-111111111111-source.pdf`;
@@ -207,7 +202,7 @@ run("exporting a tenant's month through the real database layer", () => {
 
   it("with no model key the export still works and says why there is no AI summary", async () => {
     const file = ok(await runExport(deps(null), { ...base, includeSummary: true, apiKey: KEY_A, format: "csv" }));
-    expect(readCsv(file.bytes)).toContainEqual(["summary_source", "template", "no model key is configured", "", ""]);
+    expect(readCsv(file.bytes)).toContainEqual(["summary_source", "template", "no model key is configured", "", "", ""]);
   });
 });
 

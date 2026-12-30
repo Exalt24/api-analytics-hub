@@ -39,7 +39,10 @@ export type PlanLine = {
   safetyStock: number | null;
   reorderPoint: number | null;
   needsReorder: boolean;
+  /** What is still to order: the plan's quantity less what was ordered since the plan ran (migrations/033). */
   suggestedQty: number;
+  /** Units on orders placed since the plan ran, which its stock figures therefore do not hold. */
+  orderedSince: number;
   unitCostMinor: bigint | null;
   abcClass: "A" | "B" | "C";
   label: Label;
@@ -102,6 +105,10 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
     .where("l.run_id", "=", run.id)
     .execute();
 
+  const since = await sql<{ line_id: string; ordered_since: number; still_to_order: number }>`
+    select line_id, ordered_since, still_to_order from inventory_plan_still_to_order(${run.id}::uuid)`.execute(trx);
+  const left = new Map(since.rows.map((s) => [String(s.line_id), s]));
+
   const lines: PlanLine[] = rows.map((r) => ({
     variantId: r.variant_id,
     product: r.product_title,
@@ -130,7 +137,8 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
     safetyStock: r.safety_stock,
     reorderPoint: r.reorder_point,
     needsReorder: r.needs_reorder,
-    suggestedQty: r.suggested_qty,
+    suggestedQty: left.get(String(r.id))?.still_to_order ?? r.suggested_qty,
+    orderedSince: left.get(String(r.id))?.ordered_since ?? 0,
     unitCostMinor: r.unit_cost_minor === null ? null : BigInt(r.unit_cost_minor),
     abcClass: r.abc_class,
     label: r.label,

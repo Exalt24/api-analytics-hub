@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
-import { SIGN_DRAFT_COOKIE, TYPED_NAME_MAX, isRequestId, openSigningRequest, readSignDraft, signDoneText, signErrorText } from "@/lib/esign";
+import { SIGN_DRAFT_COOKIE, TYPED_NAME_MAX, isRequestId, openSigningRequest, readSignDraft, refusalMessage, signDoneText, signErrorField, signErrorText } from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
 import { getDb } from "@/lib/server/db";
 
@@ -50,12 +50,19 @@ export default async function Page({
     ? await openSigningRequest(key, id, { userAgent: h.get("user-agent"), forwardedFor: h.get("x-forwarded-for") })
     : null;
   if (!found || !found.ok) {
+    // only a 404 means there is no such request: a service that is down or slow says nothing about it, so the way on is to try again
+    const missing = !found || found.status === 404;
     return (
       <main>
         <h1>{access.tenant.name}</h1>
         <p className="error" role="alert">
-          That signing request was not found.
+          {found ? found.message : refusalMessage(404, undefined)}
         </p>
+        {missing ? null : (
+          <p>
+            <a href={`/sign/${id}`}>Try again</a>
+          </p>
+        )}
         <p>
           <a href="/">Back to the portal</a>
         </p>
@@ -67,6 +74,9 @@ export default async function Page({
   const problem = signErrorText(error, req.status);
   const said = signDoneText(done, req.status);
   const draft = problem ? readSignDraft(jar.get(SIGN_DRAFT_COOKIE)?.value) : undefined;
+  // after a post the person is put where the answer is: the box to correct, or the sentence that says what happened
+  const faulty = problem && req.status === "pending" ? signErrorField(error) : null;
+  const marked = (field: "name" | "consent") => (faulty === field ? { autoFocus: true, "aria-invalid": true, "aria-describedby": "sign-problem" } : {});
   return (
     <main>
       <header className="top">
@@ -81,12 +91,12 @@ export default async function Page({
         <a href="/">Back to the portal</a>
       </p>
       {said ? (
-        <p className="ok-note" role="status">
+        <p className="ok-note" tabIndex={-1} autoFocus>
           {said}
         </p>
       ) : null}
       {problem ? (
-        <p className="error" role="alert">
+        <p id="sign-problem" className="error" role="alert" tabIndex={-1} autoFocus={faulty === null}>
           {problem}
         </p>
       ) : null}
@@ -100,6 +110,12 @@ export default async function Page({
           Signed by {req.signature.signer_name_typed} at {utcStamp(req.signature.signed_at)}. Signature hash: <code>{req.signature.signature_hash}</code>
         </p>
       ) : null}
+      {req.signature ? (
+        <p>
+          Keep your copy: <a href={`/sign/${id}/document`}>the signed document</a>, <a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
+          <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a>
+        </p>
+      ) : null}
       {req.status === "pending" ? (
         <div className="keygate">
           <form method="post" action={`/sign/${id}/submit`}>
@@ -107,11 +123,11 @@ export default async function Page({
             <input type="hidden" name="document_sha256" value={req.document_sha256} />
             <label className="field">
               Type your full name
-              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} />
+              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
             </label>
             <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
             <label className="check">
-              <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} /> I agree to sign electronically and to use electronic records, as written above.
+              <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
             </label>
             <button type="submit" name="intent" value="sign" className="primary">
               Sign

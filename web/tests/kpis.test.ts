@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KpiPoint } from "@/lib/api";
-import { byDay, totals } from "@/lib/kpis";
+import { byDay, changeText, compare, daysCsv, totals } from "@/lib/kpis";
 
 const pt = (
   observed_on: string,
@@ -108,5 +108,54 @@ describe("average order value with none stored", () => {
   it("is still worked out from the gross sales and orders that are shown", () => {
     const t = totals([pt("2026-01-01", "gross_sales", 3000, "USD"), pt("2026-01-01", "orders", 4)]);
     expect(t.avg_order_value).toEqual({ value: 750, currency: "USD" });
+  });
+});
+
+describe("two connections reporting the same day", () => {
+  const twoStores = [
+    pt("2026-01-01", "orders", 3),
+    pt("2026-01-01", "orders", 1),
+    pt("2026-01-01", "gross_sales", 9000, "USD"),
+    pt("2026-01-01", "gross_sales", 1000, "USD"),
+    pt("2026-01-01", "avg_order_value", 3000, "USD"),
+    pt("2026-01-01", "avg_order_value", 1000, "USD"),
+  ];
+
+  it("adds them in the day table and the CSV, so both agree with the cards", () => {
+    const [day] = byDay(twoStores);
+    expect(day.values.orders.value_numeric).toBe(totals(twoStores).orders.value);
+    expect(day.values.gross_sales.value_numeric).toBe(10000);
+    // the day's order value is its gross sales over its orders, not one store's figure
+    expect(day.values.avg_order_value.value_numeric).toBe(2500);
+    expect(daysCsv(byDay(twoStores))).toContain("2026-01-01,4,100.00,,,25.00,,USD");
+  });
+
+  it("gives no figure for money in two currencies", () => {
+    const mixed = [pt("2026-01-01", "gross_sales", 9000, "USD"), pt("2026-01-01", "gross_sales", 1000, "EUR"), pt("2026-01-01", "orders", 2)];
+    expect(byDay(mixed)[0].values.gross_sales).toBeUndefined();
+    expect(totals(mixed).gross_sales).toEqual({ value: null, currency: null, mixed: true });
+  });
+});
+
+describe("compare", () => {
+  const orders = (day: number, value: number) => pt(`2026-03-${String(day).padStart(2, "0")}`, "orders", value);
+
+  it("sets the last full days against the ones before, with today left out of both", () => {
+    const points = [...[1, 2, 3, 4, 5, 6, 7].map((d) => orders(d, 2)), ...[8, 9, 10, 11, 12, 13, 14].map((d) => orders(d, 3)), orders(15, 100)];
+    const c = compare(points, "2026-03-15", 7);
+    expect(c?.current.orders.value).toBe(21);
+    expect(c?.previous.orders.value).toBe(14);
+    expect(changeText(c?.current.orders.value, c?.previous.orders.value, 7)).toBe("Up 50% on the 7 days before");
+  });
+
+  it("says nothing when the earlier period is not stored", () => {
+    expect(compare([orders(10, 1), orders(11, 1)], "2026-03-15", 7)).toBeNull();
+  });
+
+  it("words no change, a fall and a start from nothing", () => {
+    expect(changeText(5, 5, 7)).toBe("No change on the 7 days before");
+    expect(changeText(3, 4, 7)).toBe("Down 25% on the 7 days before");
+    expect(changeText(3, 0, 7)).toBe("None in the 7 days before");
+    expect(changeText(null, 4, 7)).toBeUndefined();
   });
 });

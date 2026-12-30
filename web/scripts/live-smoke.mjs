@@ -88,7 +88,13 @@ try {
       await until(page, 30, () => offer.isEnabled());
       const before = downloads.length;
       await offer.click();
-      await until(page, 70, async () => downloads.length > before || (await alertText(page)));
+      // the Sheets paste goes to the clipboard and the page says so; a browser that refuses that gets the file
+      const copied = () => page.getByRole("status").filter({ hasText: "Copied" }).count();
+      await until(page, 70, async () => downloads.length > before || (await copied()) || (await alertText(page)));
+      if (downloads.length === before && (await copied())) {
+        check(name, true, "copied to the clipboard");
+        continue;
+      }
       const got = downloads.length > before ? readFileSync(await downloads[downloads.length - 1].path()) : null;
       check(name, Boolean(got && got.length > 20), got ? `${downloads[downloads.length - 1].suggestedFilename()}, ${got.length} bytes` : (await alertText(page)) || "no file after 70 s");
     }

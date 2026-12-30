@@ -50,7 +50,7 @@ const e = (file, find, replace) => ({ file, find, replace });
 const MUTANTS = [
   // ---- the bounds on what public endpoints read, and the export form
   { name: "limits.sync_body_unbounded", tests: [T.limits], edits: [e("lib/replicache/route.ts", "    if (text.length > MAX_SYNC_BYTES) return tooLarge();\n", "")] },
-  { name: "limits.long_portal_key_looked_up", tests: [T.limits], edits: [e("app/portal/[slug]/actions.ts", "if (key.length <= PORTAL_KEY_MAX) {", "if (true) {")] },
+  { name: "limits.long_portal_key_looked_up", tests: [T.limits], edits: [e("app/portal/[slug]/session/route.ts", "if (key.length <= PORTAL_KEY_MAX) {", "if (true) {")] },
   { name: "limits.typed_name_unbounded", tests: [T.limits], edits: [e("lib/esign.ts", "if (typedName.length > TYPED_NAME_MAX) return", "if (false) return")] },
   { name: "limits.sign_form_unbounded", tests: [T.limits], edits: [e("app/portal/[slug]/sign/[id]/submit/route.ts", "> SIGN_FORM_MAX_BYTES) return", "> Infinity) return")] },
   { name: "attach.several_files_taken", tests: [T.attach], edits: [e("lib/report/attach.ts", "if (files.length > 1) return", "if (false) return")] },
@@ -82,7 +82,7 @@ const MUTANTS = [
   { name: "esign.redirect_to_another_site", tests: [T.esign], edits: [e("lib/esign.ts", 'path.startsWith("/") && !path.startsWith("//") ? path : "/"', "path")] },
   { name: "esign.post_from_any_origin", tests: [T.esign], edits: [e("lib/esign.ts", "return new URL(origin).host.toLowerCase() === host.toLowerCase();", "return true;")] },
   { name: "esign.redirect_is_not_303", tests: [T.esign], edits: [e("lib/esign.ts", "status: 303,", "status: 302,")] },
-  { name: "esign.document_returned_on_error", tests: [T.esign], edits: [e("lib/esign.ts", "return res.ok ? res : null;", "return res;")] },
+  { name: "esign.document_returned_on_error", tests: [T.esign], edits: [e("lib/esign.ts", "return res.ok ? { ok: true, res } : { ok: false, status: res.status };", "return { ok: true, res };")] },
   // ---- the tenant boundary (lib/server/db.ts, auth.ts, data.ts)
   { name: "db.no_set_config", tests: [T.iso], edits: [e("lib/server/db.ts", "    await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(trx);\n    return fn(trx);", "    return fn(trx);")] },
   { name: "db.session_scoped_setting", tests: [T.iso], edits: [e("lib/server/db.ts", "set_config('app.tenant_id', ${tenantId}, true)", "set_config('app.tenant_id', ${tenantId}, false)")] },
@@ -126,7 +126,7 @@ const MUTANTS = [
   // ---- the time limits, and a highlight that names its metric
   { name: "summary.no_deadline", tests: [T.sum], edits: [e("lib/report/summary.ts", "endsAt - Date.now(),", "600_000,")] },
   { name: "summary.bare_highlights_accepted", tests: [T.sum], edits: [e("lib/report/summary.ts", "if (unclear.length === 0) {", "if (true) {")] },
-  { name: "api.no_time_limit", tests: [T.api], edits: [e("lib/api.ts", "await withTimeLimit((signal) => send<T>(path, signal, init))", "await send<T>(path, new AbortController().signal, init)")] },
+  { name: "api.no_time_limit", tests: [T.api], edits: [e("lib/api.ts", "await withTimeLimit((signal) => send<T>(path, signal, read, init))", "await send<T>(path, new AbortController().signal, read, init)")] },
   { name: "context.export_no_time_limit", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "await withTimeLimit(() => actions[s.format](request))", "await actions[s.format](request)")] },
   { name: "context.upload_no_time_limit", tests: [T.prov], edits: [e("components/ReportForm.tsx", "        return arrived ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      });", "        return arrived ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      }, 3_600_000);")] },
   { name: "summary.no_retry", tests: [T.sum, T.exp], edits: [e("lib/report/summary.ts", "export const MAX_ATTEMPTS = 2;", "export const MAX_ATTEMPTS = 1;")] },

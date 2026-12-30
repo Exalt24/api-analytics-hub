@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { KEY_A, KEY_A_OPERATOR, KEY_B } from "../tests/fixtures";
 import { readCsv, readXlsx } from "../tests/readback";
+import { planRunsAgain } from "./plan";
 
 async function openInventory(page: Page, key: string): Promise<void> {
   await page.goto("/");
@@ -25,7 +26,9 @@ test.describe("Inventory page on the built dashboard", () => {
 
   test("shows the stored plan: summary, exceptions with their kind, and the planning table", async ({ page }) => {
     await openInventory(page, KEY_A);
-    await expect(page.getByTestId("plan-date")).toContainText("Plan for 2026-11-24, Alpha Outfitters. 2 alerts raised so far.");
+    await expect(page.getByTestId("plan-date")).toContainText("Plan for 2026-11-24, Alpha Outfitters.");
+    await page.getByText("2 alerts raised so far").click();
+    await expect(page.locator(".inv-alerts li")).toHaveCount(2);
     const summary = page.getByRole("region", { name: "Summary" });
     await expect(summary).toContainText("Variants");
     await expect(summary.locator(".card").filter({ hasText: "Shortages" })).toContainText("2");
@@ -62,7 +65,8 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(table.getByRole("row")).toHaveCount(6);
   });
 
-  test("downloads one supplier's purchase order draft and reads back the file", async ({ page }) => {
+  test("downloads one supplier's purchase order draft, reads back the file and copies the other to the clipboard", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openInventory(page, KEY_A);
     const card = page.getByTestId("po-Acme Goods");
     await expect(card).toContainText("Lead time 9 days, expected 2026-12-03, $480.00");
@@ -77,9 +81,10 @@ test.describe("Inventory page on the built dashboard", () => {
 
     const borealis = page.getByTestId("po-Borealis Textiles");
     await expect(borealis).toContainText("1 line without a unit cost, left out of the total.");
-    const [paste] = await Promise.all([page.waitForEvent("download"), borealis.getByRole("button", { name: "Sheets paste for Borealis Textiles" }).click()]);
-    expect(paste.suggestedFilename()).toBe("purchase-orders-2026-11-24-borealis-textiles.tsv");
-    expect(readFileSync(await paste.path(), "utf8").trimEnd().split("\r\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD\t0.0\tsteady");
+    await borealis.getByRole("button", { name: "Sheets paste for Borealis Textiles" }).click();
+    await expect(page.getByRole("status")).toContainText("Copied");
+    const pasted = await page.evaluate(() => navigator.clipboard.readText());
+    expect(pasted.replaceAll("\r", "").trimEnd().split("\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD\t0.0\tsteady");
   });
 
   test("a viewer key sees its role and no button that would be refused", async ({ page }) => {
@@ -178,6 +183,7 @@ test.describe("Inventory page on the built dashboard", () => {
   });
 
   test("a placed order's table stays inside its card: whole at 1280 wide, scrolling inside the card at 390", async ({ page }) => {
+    await planRunsAgain();
     await openInventory(page, KEY_A_OPERATOR);
     const orders = page.getByRole("region", { name: "Purchase orders" });
     const live = orders.locator('.inv-order[data-testid^="order-"]').filter({ has: page.getByRole("button", { name: "Record receipt" }) });

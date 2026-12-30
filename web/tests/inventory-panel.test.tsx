@@ -31,7 +31,7 @@ vi.mock("@/app/account-actions", () => ({ accountAction: server.accountAction })
 const line = (over: Partial<LineView>): LineView => ({
   variantId: "v1", name: "Studio Tee", sku: "TEE-1", supplier: "Acme Goods", status: "ok", stockReadOn: "2026-11-24", available: 10, incoming: 0, velocity: 2, velocitySd: 0,
   countedDays: 20, outDays: 8, unknownDays: 0, windowDays: 28, trendRatio: null, revenue: "USD 1,000.00", coverDays: 5, forecastCoverDays: 5, stockoutDate: "2026-11-29", leadTimeDays: 9,
-  safetyStock: 0, reorderPoint: 18, needsReorder: true, suggestedQty: 60, abcClass: "A", label: "best_seller", shortage: "cover_below_lead_time", inboundSource: "none",
+  safetyStock: 0, reorderPoint: 18, needsReorder: true, suggestedQty: 60, orderedSince: 0, abcClass: "A", label: "best_seller", shortage: "cover_below_lead_time", inboundSource: "none",
   inboundExpectedOn: null, inboundLate: false, ...over,
 });
 
@@ -121,7 +121,8 @@ describe("what the planner reads", () => {
     await mount();
     const rows = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody tr")].map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent));
     expect(rows[0]?.[2]).toBe("+408 inbound, due 2026-12-05Runs out before it arrives");
-    expect(rows[1]?.[2]).toBe("+408 inbound");
+    // already at nothing on hand: the goods on the way do not close the gap until they land
+    expect(rows[1]?.[2]).toBe("+408 inboundOut of stock until it arrives");
     expect(rows[1]?.[6]).toBe("none, 408 on the way");
   });
 
@@ -268,5 +269,112 @@ describe("a refused field", () => {
     await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
     expect(host.querySelector(".answers [role=status]")).toBe(region);
     expect(region?.textContent).toBe("Promotion removed.");
+  });
+});
+
+describe("what was ordered since the plan", () => {
+  it("is named in place of a quantity, and the gap until it lands is warned about", async () => {
+    server.loadPlanAction.mockResolvedValue({
+      ok: true,
+      plan: { ...PLAN, lines: [line({ available: 0, suggestedQty: 0, orderedSince: 60, shortage: "out_of_stock" })], orders: [] },
+    });
+    await mount();
+    const cells = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody td")].map((td) => td.textContent);
+    expect(cells[2]).toBe("+60 ordered since the planOut of stock until it arrives");
+    expect(cells[6]).toBe("none, 60 ordered since the plan");
+  });
+
+  it("is read again after an order changes, so what was just placed is not offered", async () => {
+    server.moveOrderAction.mockResolvedValue({ ok: true, orders: [order({})] });
+    await mount();
+    expect(server.loadPlanAction).toHaveBeenCalledTimes(1);
+    await press("Mark shipped");
+    await press("Yes, mark shipped");
+    expect(server.loadPlanAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("is read again after a refused change, with the orders, so no button that is no longer valid stays", async () => {
+    server.moveOrderAction.mockResolvedValue({ ok: false, code: "conflict", message: "an order that is cancelled cannot become shipped" });
+    await mount();
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [order({ status: "cancelled", nextStatuses: [], canReceive: false })] });
+    await press("Mark shipped");
+    await press("Yes, mark shipped");
+    expect(button("Mark shipped")).toBeUndefined();
+    expect(button("Cancel order for Borealis")).toBeUndefined();
+    expect(server.loadPlanAction).toHaveBeenCalledTimes(2);
+    expect(alerts()).toContain("an order that is cancelled cannot become shipped");
+  });
+
+  it("sends the count the screen showed with a receipt, and empties the boxes when that count is out of date", async () => {
+    server.receiveOrderAction.mockResolvedValue({ ok: false, code: "stale", message: "a receipt for SOCK was recorded while this page was open" });
+    await mount();
+    await fill(qty, "40");
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 40, received: 0 }] }));
+    expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("");
+  });
+});
+
+describe("another tab", () => {
+  const signedOutElsewhere = async () =>
+    act(async () => {
+      window.localStorage.removeItem("apiKey");
+      window.dispatchEvent(new StorageEvent("storage", { key: "apiKey" }));
+    });
+
+  it("signing out there takes this page's figures and buttons away", async () => {
+    await mount();
+    expect(button("Create order for Acme Goods")).toBeDefined();
+    await signedOutElsewhere();
+    expect(button("Create order for Acme Goods")).toBeUndefined();
+    expect(button("Mark shipped")).toBeUndefined();
+    expect(host.querySelector('input[aria-label="API key"]')).not.toBeNull();
+  });
+
+  it("an answer that was still on its way for the old key is dropped", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    server.loadPlanAction.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await mount();
+    await signedOutElsewhere();
+    await act(async () => answer({ ok: true, plan: PLAN }));
+    expect(host.querySelector("[data-testid=plan-date]")).toBeNull();
+  });
+});
+
+describe("the alerts, the Sheets paste and a removed promotion", () => {
+  it("opens the alerts it counts", async () => {
+    server.loadPlanAction.mockResolvedValue({
+      ok: true,
+      plan: { ...PLAN, alerts: [{ kind: "out_of_stock", eventRef: "start", asOf: "2026-11-24", sku: "SOCK", product: "Wool Sock", raisedAt: "2026-11-24T06:00:00Z" }] },
+    });
+    await mount();
+    const details = host.querySelector("details.inv-alerts");
+    expect(details?.querySelector("summary")?.textContent).toBe("1 alert raised so far");
+    expect(details?.querySelector("li")?.textContent).toBe("2026-11-24: Wool Sock (SOCK), out of stock");
+  });
+
+  it("puts the Sheets paste on the clipboard, and saves no file", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    server.exportPurchaseOrdersAction.mockResolvedValue({ ok: true, filename: "po.tsv", mimeType: "text/tab-separated-values", base64: Buffer.from("sku\tqty\r\nTEE-1\t60\r\n").toString("base64") });
+    await mount();
+    await press("Sheets paste for Acme Goods");
+    expect(writeText).toHaveBeenCalledWith("sku\tqty\r\nTEE-1\t60\r\n");
+    expect(clicked).not.toHaveBeenCalled();
+    expect(host.querySelector(".answers [role=status]")?.textContent).toContain("Copied.");
+    clicked.mockRestore();
+  });
+
+  it("offers Undo after a promotion is removed, which enters it again", async () => {
+    server.removePromoAction.mockResolvedValue({ ok: true, promoId: "p1" });
+    server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    await mount();
+    await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
+    await press("Undo");
+    expect(server.addPromoAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", sku: "TEE-1", startsOn: "2026-12-01", endsOn: "2026-12-07", factor: 1.5, note: "fixture" });
+    expect(host.querySelector(".answers [role=status]")?.textContent).toBe("Promotion put back.");
+    expect(document.activeElement?.id).toBe("promo");
   });
 });

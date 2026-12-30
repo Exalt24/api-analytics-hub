@@ -93,6 +93,23 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
 .card-value { font-size: 24px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .card-value.muted { font-size: 15px; font-weight: 400; color: var(--muted); }
 .card-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.card-change { font-size: 11px; margin-top: 4px; }
+/* a card's heading is a real heading; the margin of a page section does not belong on it */
+[data-slot="card-title"] { margin: 0; }
+
+.trends { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.trend { margin: 0; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; font-size: 13px; }
+.trend svg { display: block; width: 100%; height: 120px; margin-top: 8px; }
+.trend-bar { fill: var(--accent); }
+.trend-bar.partial { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.trend-before { fill: var(--control); opacity: .35; }
+.trend-ends { display: flex; justify-content: space-between; font-size: 11px; }
+
+/* the placeholder of a box is read as text, and the browser's own grey is too faint on the dark background */
+::placeholder { color: var(--muted); opacity: 1; }
+
+/* the region lib/announce.ts speaks in: off the screen, never hidden from a screen reader */
+.announcer { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Wide tables scroll inside their own box; the page body never scrolls sideways. */
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
@@ -120,12 +137,13 @@ td { font-variant-numeric: tabular-nums; }
 .keygate p { margin: 0 0 10px; font-size: 14px; }
 .keygate .small { font-size: 12px; margin: 10px 0 0; }
 .keygate-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.keygate-row input {
+/* only a direct child of the row: inside a column the same flex-basis would be read as a height */
+.keygate-row > input {
   flex: 1 1 240px; padding: 8px 10px; font-size: 14px;
   border: 1px solid var(--control); border-radius: var(--radius);
   background: var(--bg); color: var(--fg);
 }
-.keybar { display: flex; gap: 10px; align-items: center; font-size: 12px; margin-bottom: 14px; }
+.keybar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 12px; margin-bottom: 14px; }
 .linkish {
   background: none; border: 0; padding: 0; cursor: pointer;
   color: var(--accent); font-size: 13px; text-decoration: underline;
@@ -164,3 +182,12 @@ a { color: var(--accent); }
 /* long hashes and names wrap instead of pushing the page sideways on a phone */
 code { overflow-wrap: anywhere; }
 h1, h3, li, p { overflow-wrap: anywhere; }
+
+.signing-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
+.signing-form input {
+  padding: 7px 10px; font-size: 14px; max-width: 100%; box-sizing: border-box;
+  border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg);
+}
+.signing-form input[aria-invalid="true"], .keygate input[aria-invalid="true"] { border-color: var(--bad); }
+.sub + .cards { margin-top: 10px; }
+.signing-list li { margin-bottom: 14px; }

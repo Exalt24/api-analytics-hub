@@ -38,21 +38,18 @@ async function exportAndRead(page: Page): Promise<{ download: Download; bytes: B
   return { download, bytes: readFileSync(path) };
 }
 
-const DAILY_A = [
-  ["2026-10-01", "gross_sales", "Gross sales", "1234.56", "USD"],
-  ["2026-10-01", "orders", "Orders", "15", ""],
-  ["2026-10-01", "refunds", "Refunds", "10.00", "USD"],
-  ["2026-10-02", "gross_sales", "Gross sales", "987.65", "USD"],
-  ["2026-10-02", "orders", "Orders", "8", ""],
-  ["2026-10-02", "refunds", "Refunds", "0.00", "USD"],
-  ["2026-10-03", "gross_sales", "Gross sales", "1500.00", "USD"],
-  ["2026-10-03", "orders", "Orders", "15", ""],
-  ["2026-10-03", "refunds", "Refunds", "25.50", "USD"],
+/** Tenant A's October as the CSV lays it out: one row a day, the average order value beside the figures, then the totals. */
+const CSV_A = [
+  ["date", "orders", "gross_sales", "refunds", "average_order_value", "currency"],
+  ["2026-10-01", "15", "1234.56", "10.00", "82.30", "USD"],
+  ["2026-10-02", "8", "987.65", "0.00", "123.45", "USD"],
+  ["2026-10-03", "15", "1500.00", "25.50", "100.00", "USD"],
+  ["total", "38", "3722.21", "35.50", "97.95", "USD"],
 ];
-const TOTALS_A = [
-  ["total", "gross_sales", "Gross sales", "3722.21", "USD"],
-  ["total", "orders", "Orders", "38", ""],
-  ["total", "refunds", "Refunds", "35.50", "USD"],
+const DAYS_A = [
+  "2026-10-01 15 $1,234.56 $10.00 $82.30",
+  "2026-10-02 8 $987.65 $0.00 $123.45",
+  "2026-10-03 15 $1,500.00 $25.50 $100.00",
 ];
 
 test.describe("Reports page on the built dashboard", () => {
@@ -74,9 +71,9 @@ test.describe("Reports page on the built dashboard", () => {
     await openReports(page, KEY_A);
     await page.getByLabel("Month").fill("2026-10");
     const { download, bytes } = await exportAndRead(page);
-    expect(download.suggestedFilename()).toBe("report-2026-10.csv");
-    expect(readCsv(bytes)).toEqual([["period", "metric_key", "metric", "value", "currency"], ...DAILY_A, ...TOTALS_A]);
-    await expect(page.getByText("Saved report-2026-10.csv")).toBeVisible();
+    expect(download.suggestedFilename()).toBe("report-alpha-2026-10.csv");
+    expect(readCsv(bytes)).toEqual(CSV_A);
+    await expect(page.getByRole("main").getByText("Saved report-alpha-2026-10.csv")).toBeVisible();
   });
 
   test("Excel: the downloaded workbook holds the same figures as numbers", async ({ page }) => {
@@ -84,7 +81,7 @@ test.describe("Reports page on the built dashboard", () => {
     await page.getByLabel("Month").fill("2026-10");
     await chooseFormat(page, "Excel (.xlsx)");
     const { download, bytes } = await exportAndRead(page);
-    expect(download.suggestedFilename()).toBe("report-2026-10.xlsx");
+    expect(download.suggestedFilename()).toBe("report-alpha-2026-10.xlsx");
     const { sheets } = await readXlsx(bytes);
     expect(sheets.Totals).toEqual([
       ["Metric key", "Metric", "Total", "Currency", "Days with data"],
@@ -92,9 +89,17 @@ test.describe("Reports page on the built dashboard", () => {
       ["orders", "Orders", 38, "", 3],
       ["refunds", "Refunds", 35.5, "USD", 3],
     ]);
-    expect(sheets.Daily?.slice(1).map((r) => [String(r[0]), String(r[1]), String(r[3])])).toEqual(
-      DAILY_A.map((r) => [r[0] ?? "", r[1] ?? "", String(Number(r[3]))]),
-    );
+    expect(sheets.Daily?.slice(1).map((r) => [String(r[0]), String(r[1]), String(r[3])])).toEqual([
+      ["2026-10-01", "gross_sales", "1234.56"],
+      ["2026-10-01", "orders", "15"],
+      ["2026-10-01", "refunds", "10"],
+      ["2026-10-02", "gross_sales", "987.65"],
+      ["2026-10-02", "orders", "8"],
+      ["2026-10-02", "refunds", "0"],
+      ["2026-10-03", "gross_sales", "1500"],
+      ["2026-10-03", "orders", "15"],
+      ["2026-10-03", "refunds", "25.5"],
+    ]);
   });
 
   test("PDF: the text extracted from the downloaded file holds the tenant, totals and every day", async ({ page }) => {
@@ -102,7 +107,7 @@ test.describe("Reports page on the built dashboard", () => {
     await page.getByLabel("Month").fill("2026-10");
     await chooseFormat(page, "PDF");
     const { download, bytes } = await exportAndRead(page);
-    expect(download.suggestedFilename()).toBe("report-2026-10.pdf");
+    expect(download.suggestedFilename()).toBe("report-alpha-2026-10.pdf");
     const pdf = await readPdf(bytes);
     const flat = pdf.lines.join("\n");
     expect(flat).toContain("Alpha Outfitters");
@@ -110,11 +115,8 @@ test.describe("Reports page on the built dashboard", () => {
     expect(flat).toMatch(/Gross sales\s+\$3,722\.21\s+3 days/);
     expect(flat).toMatch(/Orders\s+38\s+3 days/);
     expect(flat).toMatch(/Refunds\s+\$35\.50\s+3 days/);
-    for (const [date, , label, value] of DAILY_A) {
-      expect(flat).toContain(`${date} ${label}`);
-      const shown = label === "Orders" ? String(Number(value)) : `$${Number(value).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-      expect(flat.replace(/ +/g, " ")).toContain(shown);
-    }
+    expect(flat).toContain("Avg order value $97.95");
+    for (const day of DAYS_A) expect(flat).toContain(day);
   });
 
   test("another tenant's key gets its own figures and none of tenant A's", async ({ page }) => {
@@ -122,8 +124,8 @@ test.describe("Reports page on the built dashboard", () => {
     await page.getByLabel("Month").fill("2026-10");
     const { bytes } = await exportAndRead(page);
     const text = bytes.toString("utf8");
-    expect(readCsv(bytes)).toContainEqual(["2026-10-01", "orders", "Orders", "777", ""]);
-    expect(readCsv(bytes)).toContainEqual(["total", "gross_sales", "Gross sales", "77700.00", "EUR"]);
+    expect(readCsv(bytes)).toContainEqual(["2026-10-01", "777", "77700.00", "100.00", "EUR"]);
+    expect(readCsv(bytes)).toContainEqual(["total", "1332", "77700.00", "58.33", "EUR"]);
     for (const leak of ["123456", "1234.56", "Alpha", "USD"]) expect(text).not.toContain(leak);
   });
 
@@ -133,9 +135,9 @@ test.describe("Reports page on the built dashboard", () => {
     await page.getByRole("switch", { name: "Include AI summary" }).click();
     const { bytes } = await exportAndRead(page);
     const rows = readCsv(bytes);
-    expect(rows).toContainEqual(["summary_source", "ai", "", "", ""]);
-    expect(rows).toContainEqual(["summary", "highlight", "Orders totalled 38 over 3 days.", "", ""]);
-    expect(rows).toContainEqual(["summary", "highlight", "Gross sales totalled 3722.21 over 3 days.", "", ""]);
+    expect(rows).toContainEqual(["summary_source", "ai", "", "", "", ""]);
+    expect(rows).toContainEqual(["summary", "Orders totalled 38 over 3 days.", "", "", "", ""]);
+    expect(rows).toContainEqual(["summary", "Gross sales totalled 3722.21 over 3 days.", "", "", "", ""]);
     await expect(page.getByText("Summary written by the model. Every figure matched the data.")).toBeVisible();
     const log = (await (await request.get(`${MODEL}/__log`)).json()) as Array<{ month: string; prompt: string }>;
     expect(log.length).toBe(1);
@@ -202,7 +204,7 @@ test.describe("Reports page on the built dashboard", () => {
     await page.getByLabel("Month").fill("2026-10");
     const content = Buffer.from("date,amount\n2026-10-01,1234.56\n", "utf8");
     await page.getByLabel("Source document").setInputFiles({ name: "bank statement.csv", mimeType: "text/csv", buffer: content });
-    await expect(page.getByText("Attached bank statement.csv.")).toBeVisible();
+    await expect(page.getByRole("main").getByText("Attached bank statement.csv.")).toBeVisible();
     const { bytes } = await exportAndRead(page);
     const rows = readCsv(bytes);
     expect(rows.find((r) => r[0] === "source_document")?.[1]).toBe("bank statement.csv");

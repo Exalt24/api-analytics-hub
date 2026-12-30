@@ -43,6 +43,15 @@ html:has(.answers :is(.ok-note, .error, .waiting)) { scroll-padding-top: 150px; 
 .inv-cue { display: none; }
 @media (max-width: 720px) { .inv-cue { display: block; } }
 .inv-basis { font-size: 11px; color: var(--muted); }
+/* On the narrowest phones a pinned name column leaves no room for a whole cell beside it, so it scrolls with the rest and long cells wrap */
+@media (max-width: 360px) {
+  .inv-wide th:first-child, .inv-wide td:first-child { position: static; min-width: 110px; }
+  .inv-wide th, .inv-wide td { white-space: normal; }
+  .inv-wide td { min-width: 90px; max-width: 200px; }
+}
+.inv-alerts { margin-top: 6px; font-size: 13px; }
+.inv-alerts summary { cursor: pointer; color: var(--accent); }
+.inv-alerts ul { margin: 6px 0 0; padding-left: 18px; }
 .inv-promos { list-style: none; padding: 0; margin: 12px 0 0; font-size: 14px; }
 .inv-promos li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
 .answers .waiting { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }

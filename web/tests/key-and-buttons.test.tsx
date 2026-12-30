@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The key bar and the buttons as a person on the keyboard or with a viewer key meets them: what is claimed of a saved key, where the focus goes when the control
- * that was pressed is gone, a busy button that keeps its place, what Sync now says for one connection or several, the waiting line, and the page for a wrong address.
+ * that was pressed is gone, a busy button that keeps its place, what Sync now says for one connection or several, the waiting line, what is read out, and the page for a wrong address.
  * The server is a stand-in.
  */
 import { act, useState } from "react";
@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NotFound from "@/app/not-found";
+import { FocusKeeper } from "@/components/FocusKeeper";
 import { KeyGate } from "@/components/KeyGate";
 import { SyncButton } from "@/components/SyncButton";
 import { Waiting } from "@/components/Waiting";
@@ -32,14 +33,19 @@ let root: Root;
 beforeEach(() => {
   window.localStorage.clear();
   sync.mockReset();
+  // the standing live region the layout puts on every page
+  const announcer = document.createElement("div");
+  announcer.id = "announcer";
+  announcer.setAttribute("aria-live", "polite");
   host = document.createElement("div");
-  document.body.append(host);
+  document.body.append(announcer, host);
   root = createRoot(host);
 });
 
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  document.getElementById("announcer")?.remove();
   vi.useRealTimers();
 });
 
@@ -103,6 +109,69 @@ describe("the key bar says what the server said of the key", () => {
   });
 });
 
+describe("what is read out, and whose figures these are", () => {
+  it("names the account the key belongs to", async () => {
+    window.localStorage.setItem("apiKey", "aah_stored_key_1");
+    await mount(<Bar check={async () => ({ state: "ok", role: "admin", name: "Alpha Outfitters" })} />);
+    expect(host.textContent).toContain("Account: Alpha Outfitters.");
+  });
+
+  it("says a refused key in the region that was already on the page", async () => {
+    vi.useFakeTimers();
+    const region = document.getElementById("announcer");
+    window.localStorage.setItem("apiKey", "aah_stored_key_1");
+    await mount(<Bar check={async () => ({ state: "refused" })} />);
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(region?.textContent).toBe("The saved API key was not accepted.");
+  });
+});
+
+describe("a control that takes itself off the page", () => {
+  function Removes({ target }: { target?: boolean }) {
+    const [there, setThere] = useState(true);
+    return (
+      <main>
+        <FocusKeeper />
+        <h1>Page</h1>
+        <section>
+          <h2>Files</h2>
+          <div data-focus-home={target || undefined}>
+            {target ? <input data-focus-target aria-label="File" /> : null}
+            {there ? (
+              <button type="button" onClick={() => setThere(false)}>
+                Remove file
+              </button>
+            ) : null}
+          </div>
+        </section>
+      </main>
+    );
+  }
+  const settle = () => act(async () => vi.advanceTimersByTimeAsync(200));
+
+  it.each([
+    ["the control its region names", true, "INPUT"],
+    ["the heading of its section", false, "H2"],
+  ])("leaves the focus on %s", async (_name, target, tag) => {
+    vi.useFakeTimers();
+    await mount(<Removes target={target} />);
+    await press("Remove file");
+    await settle();
+    expect(button("Remove file")).toBeUndefined();
+    expect(document.activeElement?.tagName).toBe(tag);
+  });
+
+  it("leaves a person alone who moved away from a control that is still there", async () => {
+    vi.useFakeTimers();
+    await mount(<Removes />);
+    button("Remove file")?.focus();
+    button("Remove file")?.blur();
+    host.querySelector("h1")?.append(" ");
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 describe("Sync now", () => {
   const two = [
     { id: "c1", name: "north.example" },
@@ -157,9 +226,13 @@ describe("the date range and the waiting line", () => {
 
   it("announces that it is still working once, and keeps the running count out of the announcement", async () => {
     vi.useFakeTimers();
+    const region = document.getElementById("announcer");
     await mount(<Waiting what="Making the file" />);
-    const live = () => host.querySelector("[aria-live]")?.textContent;
+    // the words arrive in a region that was on the page before the waiting line was
+    const live = () => region?.textContent;
     await act(async () => vi.advanceTimersByTime(2100));
+    // the effect that speaks runs when the tick above is drawn, and the region is filled a moment after that
+    await act(async () => vi.advanceTimersByTime(60));
     const first = live();
     await act(async () => vi.advanceTimersByTime(5000));
     expect(first).toBe("Making the file. Still working");

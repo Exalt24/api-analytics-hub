@@ -50,16 +50,32 @@ function found(line: LineView, query: string): boolean {
 
 /** What is on the way to a short variant, and whether the stock is gone before it lands. */
 function OnTheWay({ line }: { line: LineView }) {
-  if (line.incoming <= 0) return "-";
-  // out of stock already has its own tag, so the warning is for stock that is still there and will not last
-  const gap = line.stockoutDate !== null && line.inboundExpectedOn !== null && !line.inboundLate && line.stockoutDate < line.inboundExpectedOn && line.available > 0;
+  if (line.incoming <= 0 && line.orderedSince <= 0) return "-";
+  const expected = line.inboundLate ? null : line.inboundExpectedOn;
+  // stock already gone, with goods coming later, is as much a gap as stock that will not last until they land
+  const out = line.available <= 0;
+  const gap = !out && line.stockoutDate !== null && expected !== null && line.stockoutDate < expected;
   return (
     <>
       {inboundText(line)}
+      {line.orderedSince > 0 ? <div>+{line.orderedSince} ordered since the plan</div> : undefined}
       {line.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
+      {out ? <div className="bad">{expected === null ? "Out of stock until it arrives" : `Out of stock until ${expected}`}</div> : undefined}
       {gap ? <div className="bad">Runs out before it arrives</div> : undefined}
     </>
   );
+}
+
+/** The suggested order cell: the quantity, or why there is none. */
+function suggestedText(line: LineView): string {
+  if (line.suggestedQty > 0) return String(line.suggestedQty);
+  if (line.orderedSince > 0) return `none, ${line.orderedSince} ordered since the plan`;
+  return line.incoming > 0 ? `none, ${line.incoming} on the way` : "-";
+}
+
+/** The bytes of a text file, which arrive as base64, back into the text. */
+function textOf(base64: string): string {
+  return new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
 }
 
 /** The key bar, the exceptions, the planning table, the purchase order drafts and the promotion form, all over the stored plan. */
@@ -82,6 +98,11 @@ export function InventoryPanel() {
   const [drafts, setDrafts] = useState<ReadonlySet<string>>(new Set());
   // Which download is current. A stopped one that answers late saves nothing.
   const job = useRef(0);
+  // The button that started it, which takes the focus back when the person stops it.
+  const startedBy = useRef<HTMLElement | null>(null);
+  // The key now in use, and the number of the newest read. An answer asked for with another key is dropped, so a sign out leaves nothing behind.
+  const current = useRef<string | undefined>(undefined);
+  const reading = useRef(0);
   // The supplier whose button was just replaced by its "has a draft" line, which takes the focus.
   const made = useRef("");
   // COPY-OK: code, not screen text
@@ -107,14 +128,18 @@ export function InventoryPanel() {
 
   const load = useCallback(
     async (apiKey: string | undefined) => {
+      if (apiKey !== current.current) return;
+      const mine = ++reading.current;
       setNoPlan(false);
       if (!apiKey) {
         setPlan(undefined);
+        setLoading(false);
         return;
       }
       setLoading(true);
       try {
         const result = await withTimeLimit(() => loadPlanAction({ apiKey }));
+        if (mine !== reading.current) return;
         if (result.ok) setPlan(result.plan);
         else {
           setPlan(undefined);
@@ -122,9 +147,9 @@ export function InventoryPanel() {
           else setError(result.message, result.code === "failed");
         }
       } catch (err) {
-        setError(err instanceof TookTooLong ? TOO_LONG : NO_ANSWER, true);
+        if (mine === reading.current) setError(err instanceof TookTooLong ? TOO_LONG : NO_ANSWER, true);
       } finally {
-        setLoading(false);
+        if (mine === reading.current) setLoading(false);
       }
     },
     [setError],
@@ -134,12 +159,19 @@ export function InventoryPanel() {
     const k = storedKey();
     const kept = recall(VIEW, isView);
     if (kept) setView(kept);
+    current.current = k;
     setKey(k);
     setReady(true);
     void load(k);
   }, [load]);
 
   function onKey(next: string | undefined) {
+    // nothing read, made or being made with the old key stays on screen
+    current.current = next;
+    job.current++;
+    setWorking("");
+    setCreating("");
+    setPlan(undefined);
     setKey(next);
     setDrafts(new Set());
     setError(undefined);
@@ -154,10 +186,29 @@ export function InventoryPanel() {
     void load(key);
   }
 
-  /** A file made by the server: say what is being made, let it be stopped, save it when it arrives. */
-  async function fetchFile(what: string, make: () => Promise<ExportActionResult>) {
+  type Made = Extract<ExportActionResult, { ok: true }>;
+
+  function saveIt(file: Made) {
+    saveFile(file.base64, file.filename, file.mimeType);
+    say(`Saved ${file.filename}`);
+  }
+
+  /** A paste for Sheets goes to the clipboard. A browser that does not allow that gets the file, and is told. */
+  async function copyIt(file: Made) {
+    try {
+      await navigator.clipboard.writeText(textOf(file.base64));
+      say("Copied. Open a Google Sheet, choose a cell and paste.");
+    } catch {
+      saveFile(file.base64, file.filename, file.mimeType);
+      say(`This browser did not let the page copy, so ${file.filename} was saved. Open it and copy it into the sheet.`);
+    }
+  }
+
+  /** A file made by the server: say what is being made, let it be stopped, hand it over when it arrives. */
+  async function fetchFile(what: string, make: () => Promise<ExportActionResult>, deliver: (file: Made) => void | Promise<void> = saveIt) {
     setError(undefined);
     say(undefined);
+    startedBy.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const mine = ++job.current;
     setWorking(what);
     try {
@@ -167,8 +218,7 @@ export function InventoryPanel() {
         setError(result.message, result.code === "failed");
         return;
       }
-      saveFile(result.base64, result.filename, result.mimeType);
-      say(`Saved ${result.filename}`);
+      await deliver(result);
     } catch (err) {
       if (mine === job.current) setError(err instanceof TookTooLong ? TOO_LONG : NO_ANSWER, true);
     } finally {
@@ -178,13 +228,16 @@ export function InventoryPanel() {
 
   function stopFile() {
     job.current++;
+    startedBy.current?.focus();
     setWorking("");
     say("Stopped. No file was saved.");
   }
 
   async function download(format: PoFormat, supplier?: string) {
     if (!key) return;
-    await fetchFile("Making the file", () => exportPurchaseOrdersAction({ apiKey: key, format, ...(supplier ? { supplier } : {}) }));
+    const make = () => exportPurchaseOrdersAction({ apiKey: key, format, ...(supplier ? { supplier } : {}) });
+    if (format === "sheets") await fetchFile("Making the copy", make, copyIt);
+    else await fetchFile("Making the file", make);
   }
 
   async function createOrder(supplier: string) {
@@ -194,15 +247,19 @@ export function InventoryPanel() {
     setCreating(supplier);
     try {
       const result = await withTimeLimit(() => createOrderAction({ apiKey: key, supplier }));
+      if (key !== current.current) return;
       if (!result.ok) {
+        // refused because what is on screen is out of date: both the orders and the plan are read again
         setError(result.message, result.code === "failed");
         setOrdersToken((n) => n + 1);
+        void load(key);
         return;
       }
       made.current = supplier;
       takeOrders(result.orders);
       setOrdersToken((n) => n + 1);
       say(`Draft order made for ${supplier}. Place it below when it is sent.`);
+      void load(key);
     } catch {
       // the order may have been made: the list is read again, so the person sees which it is before pressing again
       setError("No answer came back. Check Purchase orders before making the order again.");
@@ -220,16 +277,35 @@ export function InventoryPanel() {
   async function removePromo(promoId: string) {
     const apiKey = key;
     if (!apiKey) return;
+    // what was removed, kept for Undo. A promotion on one variant can only be entered again by its SKU.
+    const was = plan?.promos.find((p) => p.id === promoId);
+    const again = was && (was.sku || was.name === null) ? was : undefined;
     setError(undefined);
     say(undefined);
     try {
       const result = await withTimeLimit(() => removePromoAction({ apiKey, promoId }));
       if (!result.ok) setError(result.message, result.code === "failed");
-      else say("Promotion removed.");
+      else say("Promotion removed.", again ? () => putBack(apiKey, again) : undefined);
     } catch {
       setError("No answer came back. Check the list of promotions.");
     }
     // the button that was pressed is gone, or about to be
+    promoHeading.current?.focus();
+    await load(apiKey);
+  }
+
+  /** The Undo of a removal: the same promotion is entered again. */
+  async function putBack(apiKey: string, promo: PlanView["promos"][number]) {
+    setError(undefined);
+    say(undefined);
+    const { sku, startsOn, endsOn, factor, note } = promo;
+    try {
+      const result = await withTimeLimit(() => addPromoAction({ apiKey, sku: sku ?? undefined, startsOn, endsOn, factor, note: note ?? undefined }));
+      if (!result.ok) setError(result.message, result.code === "failed");
+      else say("Promotion put back.");
+    } catch {
+      setError("No answer came back. Check the list of promotions.");
+    }
     promoHeading.current?.focus();
     await load(apiKey);
   }
@@ -294,8 +370,21 @@ export function InventoryPanel() {
       {plan ? (
         <>
           <p className="sub" data-testid="plan-date">
-            Plan for {plan.asOf}, {plan.tenantName}. {plural(plan.alerts.length, "alert")} raised so far.
+            Plan for {plan.asOf}, {plan.tenantName}. {plan.alerts.length === 0 ? "No alerts raised so far." : null}
           </p>
+          {plan.alerts.length > 0 ? (
+            <details className="inv-alerts">
+              <summary>{plural(plan.alerts.length, "alert")} raised so far</summary>
+              <ul>
+                {plan.alerts.map((a) => (
+                  <li key={`${a.kind} ${a.eventRef} ${a.sku ?? a.product} ${a.raisedAt}`}>
+                    {a.asOf}: {a.product}
+                    {a.sku ? ` (${a.sku})` : ""}, {SHORTAGE_TEXT[a.kind].toLowerCase()}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           <section className="cards" aria-label="Summary">
             <KpiCard label="Variants" value={String(plan.summary.variants)} />
             <KpiCard label="Shortages" value={String(plan.summary.shortages)} hint="short on cover or out of stock" />
@@ -339,7 +428,7 @@ export function InventoryPanel() {
                           <td>{coverText(l.coverDays)}</td>
                           <td>{l.leadTimeDays === null ? "-" : `${l.leadTimeDays} days`}</td>
                           <td>{l.stockoutDate ?? "-"}</td>
-                          <td>{l.suggestedQty > 0 ? l.suggestedQty : l.incoming > 0 ? `none, ${l.incoming} on the way` : "-"}</td>
+                          <td>{suggestedText(l)}</td>
                           <td>{l.supplier ?? "-"}</td>
                         </tr>
                       ))}
@@ -422,7 +511,7 @@ export function InventoryPanel() {
             )}
           </section>
 
-          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} />
+          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} onChanged={() => void load(key)} />
 
           <WorkbookForm ready={ready} onDownload={downloadWorkbook} />
 
@@ -490,6 +579,7 @@ export function InventoryPanel() {
                         {l.available}
                         {l.incoming > 0 ? <span className="muted"> {inboundText(l)}</span> : undefined}
                         {l.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
+                        {l.orderedSince > 0 ? <span className="muted"> +{l.orderedSince} ordered since the plan</span> : undefined}
                       </td>
                       <td>
                         {velocityText(l.velocity)}

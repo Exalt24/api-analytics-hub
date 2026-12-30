@@ -9,6 +9,8 @@
  * this server and not the browser. The backend hashes them with a keyed hash before storing and trusts the forwarded address only when ESIGN_TRUST_FORWARDED=1.
  */
 
+import { utcStamp } from "@/lib/messages";
+
 /** A request id as the backend makes them. Anything else is refused before a URL is built, so an id cannot add a path segment or a query. */
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,6 +30,10 @@ export type SigningSummary = {
   status: "pending" | "signed" | "declined" | "expired";
   created_at: string;
   expires_at: string;
+  signer_email?: string;
+  signed_at?: string | null;
+  /** The address of the sign page on the client's portal, or null when the portals are not set up. The hub sends no email. */
+  client_link?: string | null;
 };
 
 export type SigningRequest = SigningSummary & {
@@ -115,6 +121,20 @@ function pick(table: Record<string, { text: string; on: Status[] }>, code: unkno
 
 export const signErrorText = (code: unknown, status: Status) => pick(SIGN_ERRORS, code, status);
 export const signDoneText = (code: unknown, status: Status) => pick(SIGN_DONE, code, status);
+
+/** The box a refusal is about, so the page can put the person back in it. */
+export function signErrorField(code: unknown): "name" | "consent" | null {
+  if (code === "name_missing" || code === "name_long" || code === "name_mismatch") return "name";
+  return code === "consent_missing" ? "consent" : null;
+}
+
+/** When a request was sent and what became of it, for a list. */
+export function signingDates(r: Pick<SigningSummary, "status" | "created_at" | "expires_at" | "signed_at">): string {
+  const sent = `Sent ${utcStamp(r.created_at)}.`;
+  if (r.status === "pending") return `${sent} Due ${utcStamp(r.expires_at)}.`;
+  if (r.status === "expired") return `${sent} Expired ${utcStamp(r.expires_at)}.`;
+  return r.status === "signed" && r.signed_at ? `${sent} Signed ${utcStamp(r.signed_at)}.` : sent;
+}
 
 /** A refused signature keeps what was typed, so the person corrects it instead of starting over. It lasts two minutes and only this request's pages are sent it. */
 export const SIGN_DRAFT_COOKIE = "sign_draft";
@@ -219,20 +239,32 @@ export function declineRequest(key: string, id: string, caller: Caller, fetchImp
   return send(fetchImpl, `${esignBase()}/api/esign/requests/${id}/decline`, { method: "POST", headers: headers(key, caller) }, (b) => (b as { status: string }).status);
 }
 
-/** The document, streamed back to the browser by the portal's route so the key never leaves the server. */
-export async function fetchDocument(key: string, id: string, fetchImpl: Fetch = fetch): Promise<Response | null> {
-  if (!isRequestId(id)) return null;
-  // the limit is on the answer starting; a large document then streams at the browser's own pace
+/** A file from the backend, or why there is none: the status it gave, and 0 when it gave no answer. */
+export type Fetched = { ok: true; res: Response } | { ok: false; status: number };
+
+async function fetchFile(key: string, id: string, path: string, fetchImpl: Fetch): Promise<Fetched> {
+  if (!isRequestId(id)) return { ok: false, status: 404 };
+  // the limit is on the answer starting; a large file then streams at the browser's own pace
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeLimit());
   try {
-    const res = await fetchImpl(`${esignBase()}/api/esign/requests/${id}/document`, { headers: headers(key), cache: "no-store", signal: stop.signal });
-    return res.ok ? res : null;
+    const res = await fetchImpl(`${esignBase()}/api/esign/requests/${id}/${path}`, { headers: headers(key), cache: "no-store", signal: stop.signal });
+    return res.ok ? { ok: true, res } : { ok: false, status: res.status };
   } catch {
-    return null;
+    return { ok: false, status: 0 };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The document, streamed back to the browser by the portal's route so the key never leaves the server. */
+export function fetchDocument(key: string, id: string, fetchImpl: Fetch = fetch): Promise<Fetched> {
+  return fetchFile(key, id, "document", fetchImpl);
+}
+
+/** The completion certificate of a signed request, as text to read or as the data `python -m app.esign.certificate verify` checks. */
+export function fetchCertificate(key: string, id: string, format: "text" | "json", fetchImpl: Fetch = fetch): Promise<Fetched> {
+  return fetchFile(key, id, `certificate?format=${format}`, fetchImpl);
 }
 
 /** A 303 to a path on the same host. The address is relative, so the browser follows it on the portal's own host. */

@@ -8,7 +8,8 @@ import { withTimeLimit } from "@/lib/time-limit";
 export type Account =
   | { state: "none" }
   | { state: "checking" }
-  | { state: "ok"; role: string }
+  /** `name` and `slug` are the account the key belongs to, so a page can say whose figures it shows. */
+  | { state: "ok"; role: string; name?: string; slug?: string }
   | { state: "refused" }
   /** The server could not be asked. Nothing is claimed either way, and each action still answers for itself. */
   | { state: "unchecked" };

@@ -33,7 +33,8 @@ export async function unavailableReason(): Promise<string> {
   }
 }
 
-export async function buildDatabase(name: string): Promise<Built> {
+/** `loginRole: false` leaves the shared login role alone: a second database built while the tests run must not drop it from under them. */
+export async function buildDatabase(name: string, { loginRole = true }: { loginRole?: boolean } = {}): Promise<Built> {
   const server = new pg.Client({ connectionString: ADMIN_DSN });
   await server.connect();
   try {
@@ -52,8 +53,10 @@ export async function buildDatabase(name: string): Promise<Built> {
     }
     await seed(db);
     // a login role that is not a superuser, so a connection that skips `set local role` still meets row level security
-    await db.query("drop role if exists web_test_login");
-    await db.query("create role web_test_login login password 'web_test_login' in role app_request");
+    if (loginRole) {
+      await db.query("drop role if exists web_test_login");
+      await db.query("create role web_test_login login password 'web_test_login' in role app_request");
+    }
   } finally {
     await db.end();
   }

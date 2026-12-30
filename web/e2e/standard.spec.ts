@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { KEY_A_OPERATOR, KEY_B } from "../tests/fixtures";
+import { planRunsAgain } from "./plan";
 
 const API = "http://127.0.0.1:8000/api";
 
@@ -80,6 +81,23 @@ test.describe("The dashboard, to the standard", () => {
     await expect(byDay(page)).toBeVisible();
   });
 
+  test("the account is named, the trend is drawn against the days before and today is marked as not over", async ({ page }) => {
+    const on = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
+    const orders = (from: number, count: number, each: number) => Array.from({ length: count }, (_, i) => point(on(from + i), "orders", each, null));
+    await backend(page, async (name) => {
+      if (name === "me") return { body: { role: "viewer", account: "Alpha Outfitters", slug: "alpha" } };
+      if (name !== "kpis") return undefined;
+      return { body: { window_days: 7, metrics: [], points: [...orders(8, 7, 3), ...orders(15, 1, 1)], earlier_points: orders(1, 7, 2), today: on(15), last_synced_at: "2026-11-15T03:04:05Z" } };
+    });
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.getByText("Account: Alpha Outfitters.")).toBeVisible();
+    await expect(page.locator(".card").filter({ hasText: "Orders" })).toContainText("Up 50% on the 7 days before");
+    await expect(page.getByRole("img", { name: "Orders by day. Most: 3 on 2026-11-14." })).toBeVisible();
+    await expect(page.locator(".trend-bar.partial").first()).toBeAttached();
+    await expect(firstDay(page)).toContainText("today, so far");
+  });
+
   test("a wait is shown until the figures arrive", async ({ page }) => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -91,10 +109,10 @@ test.describe("The dashboard, to the standard", () => {
     await signIn(page);
     await expect(page.getByText("Loading the stored figures.")).toBeVisible();
     await expect(page.locator(".card[aria-busy='true']").first()).toContainText("loading");
-    await expect(page.getByText("Still working")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".waiting").getByText("Still working")).toBeVisible({ timeout: 10_000 });
     release();
     await expect(byDay(page)).toBeVisible();
-    await expect(page.getByText("Loading the stored figures.")).toHaveCount(0);
+    await expect(page.locator(".waiting")).toHaveCount(0);
   });
 
   test("a server fault is said plainly and Try again recovers", async ({ page }) => {
@@ -180,6 +198,7 @@ test.describe("The dashboard, to the standard", () => {
   });
 
   test("Inventory: search is kept over a reload, a promotion can be undone and cancelling an order asks first", async ({ page }) => {
+    await planRunsAgain();
     await page.goto("/inventory");
     await signIn(page, KEY_B);
     const table = page.getByRole("region", { name: "Planning table" });
@@ -294,6 +313,55 @@ test.describe("The dashboard, to the standard", () => {
       });
       expect(covered, `step ${step}`).toBe("");
     }
+  });
+
+  test("on the narrowest phone every Inventory cell can be seen whole", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto("/inventory");
+    await signIn(page, KEY_A_OPERATOR);
+    for (const name of ["Short variants, scrollable", "All variants, scrollable"]) {
+      const holder = page.getByRole("region", { name });
+      await expect(holder.locator("tbody td").first()).toBeVisible();
+      const hidden = await holder.evaluate((el) =>
+        [...el.querySelectorAll<HTMLElement>("tbody tr:first-child > *")]
+          .filter((cell) => {
+            cell.scrollIntoView({ block: "center", inline: "start" });
+            const box = cell.getBoundingClientRect();
+            const view = el.getBoundingClientRect();
+            const atStart = document.elementFromPoint(Math.max(box.left, view.left) + 3, box.top + 3);
+            return box.width > el.clientWidth + 1 || !(atStart && cell.contains(atStart));
+          })
+          .map((cell) => cell.textContent),
+      );
+      expect(hidden, name).toEqual([]);
+    }
+  });
+
+  test("in the dark the grey hint in a box can still be read", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/inventory");
+    await signIn(page, KEY_A_OPERATOR);
+    await expect(page.getByLabel("Find")).toBeVisible();
+    const ratios = await page.evaluate(() => {
+      const channel = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055, 2.4));
+      const light = (rgb: string) => {
+        const [r, g, b] = (rgb.match(/[\d.]+/g) ?? []).map(Number);
+        return 0.2126 * channel(r ?? 0) + 0.7152 * channel(g ?? 0) + 0.0722 * channel(b ?? 0);
+      };
+      return [...document.querySelectorAll<HTMLInputElement>("input[placeholder]")].map((input) => {
+        const text = light(getComputedStyle(input, "::placeholder").color);
+        const back = light(getComputedStyle(input).backgroundColor);
+        return (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+      });
+    });
+    expect(ratios.length).toBeGreaterThan(0);
+    for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("Reports has a heading for each of its two parts", async ({ page }) => {
+    await page.goto("/reports");
+    await expect(page.getByRole("heading", { name: "Export a report", level: 2 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Saved presets", level: 2 })).toBeVisible();
   });
 
   test("a wrong address offers a way back, and the Reports page links to Inventory", async ({ page }) => {

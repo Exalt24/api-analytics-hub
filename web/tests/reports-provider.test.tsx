@@ -344,15 +344,16 @@ describe("the real ReportForm on the context", () => {
     }
   });
 
-  it("the form is disabled while the export runs, and the sibling alert shows the result after", async () => {
+  it("the form holds still while the export runs, and the sibling alert shows the result after", async () => {
     let release: (r: ExportActionResult) => void = () => undefined;
     const slow = vi.fn(() => new Promise<ExportActionResult>((resolve) => (release = resolve)));
     await mountForm({ call: slow, actions: { csv: slow, xlsx: slow, pdf: slow } });
     await submit();
-    expect(host.querySelector("#month")?.hasAttribute("disabled")).toBe(true);
+    // read only rather than disabled, so a person on the keyboard who pressed Enter in it keeps their place
+    expect([host.querySelector("#month")?.hasAttribute("readonly"), host.querySelector("#month")?.hasAttribute("disabled")]).toEqual([true, false]);
     expect(host.querySelector("button[type=submit]")?.textContent).toBe("Exporting");
     await act(async () => release(OK));
-    expect(host.querySelector("#month")?.hasAttribute("disabled")).toBe(false);
+    expect(host.querySelector("#month")?.hasAttribute("readonly")).toBe(false);
     expect(host.textContent).toContain("Saved report-2026-10.csv");
   });
 });

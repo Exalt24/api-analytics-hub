@@ -28,7 +28,8 @@ import {
 import { displayAmount } from "@/lib/report/format";
 import type { ExportActionResult } from "@/lib/report/action-types";
 
-export type OrderCode = "invalid_input" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "failed";
+/** `stale`: the order changed after the screen was read, so what was typed against it no longer holds. */
+export type OrderCode = "invalid_input" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "stale" | "failed";
 export type OrderFailure = { ok: false; code: OrderCode; message: string; fieldErrors?: Record<string, string[]> };
 
 export type OrderLineView = {
@@ -105,6 +106,7 @@ export function failureOf(err: unknown): OrderFailure {
   const message = err instanceof Error ? err.message : "";
   if (code === "PO404") return { ok: false, code: "not_found", message };
   if (code === "PO006") return { ok: false, code: "invalid_input", message };
+  if (code === "PO007") return { ok: false, code: "stale", message };
   if (/^PO00[1-5]$/.test(code)) return { ok: false, code: "conflict", message };
   return { ok: false, code: "failed", message: "The request failed. Try again." };
 }
@@ -243,7 +245,7 @@ export async function receiveOrder(deps: OrdersDeps, raw: unknown): Promise<Orde
   return change(deps, req.apiKey, async (trx, by) => {
     for (const l of req.lines) {
       // COPY-OK: SQL, not screen text
-      await sql`select (inventory_po_receive(${req.orderId}::uuid, ${l.lineId}, ${l.quantity}, ${req.allowOver}, ${by}, ${req.on ?? null}::date)).id`.execute(trx);
+      await sql`select (inventory_po_receive_seen(${req.orderId}::uuid, ${l.lineId}, ${l.quantity}, ${l.received}, ${req.allowOver}, ${by}, ${req.on ?? null}::date)).id`.execute(trx);
     }
   });
 }

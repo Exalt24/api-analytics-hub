@@ -9,7 +9,7 @@ import { plural } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
 
 /** What a change came to: done, refused by the server, or unanswered, in which case nobody here knows whether it happened. */
-type Outcome = "ok" | "refused" | "lost";
+type Outcome = "ok" | "refused" | "stale" | "lost";
 type Apply = (change: () => Promise<OrdersResult>, done: string, lost: string) => Promise<Outcome>;
 
 type Props = {
@@ -22,10 +22,12 @@ type Props = {
   setError: (message: string | undefined, retry?: boolean) => void;
   setNotice: (message: string | undefined) => void;
   onOrders: (orders: OrderView[]) => void;
+  /** An order was changed, or a change was refused: what the plan says is still to order may have moved. */
+  onChanged: () => void;
 };
 
 /** The purchase orders of the tenant: what was ordered, where each one stands, when it is expected, and what has arrived. The rules are the database's; this draws the next legal buttons. */
-export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders }: Props) {
+export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged }: Props) {
   // COPY-OK: code, not screen text
   const [orders, setOrders] = useState<OrderView[] | undefined>(undefined);
   // The order whose pressed button is gone: its heading takes the focus, even when the card moved to Finished.
@@ -65,14 +67,19 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
       const result = await withTimeLimit(change);
       if (!result.ok) {
         setError(result.message, result.code === "failed");
-        return "refused";
+        // a refusal usually means the screen is behind: it is read again, so only the buttons that are still valid are offered
+        await load();
+        onChanged();
+        return result.code === "stale" ? "stale" : "refused";
       }
       take(result.orders);
       setNotice(done);
+      onChanged();
       return "ok";
     } catch {
       setError(lost);
       await load();
+      onChanged();
       return "lost";
     }
   };
@@ -211,11 +218,11 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus }: C
     setBusy(STEPS[step].doing);
     if (step === "receipt") {
       const outcome = await apply(
-        () => receiveOrderAction({ apiKey: key, orderId: order.id, lines: received(), allowOver }),
+        () => receiveOrderAction({ apiKey: key, orderId: order.id, lines: received().map((l) => ({ ...l, received: order.lines.find((x) => x.id === l.lineId)?.received ?? 0 })), allowOver }),
         `${label}: receipt recorded.`,
         "No answer came back. Check the Received column before entering the receipt again.",
       );
-      // cleared after a lost answer too: quantities left in the boxes are one press from counting the same stock twice
+      // cleared after a lost or an out of date answer too: quantities left in the boxes are one press from counting the same stock twice
       if (outcome !== "refused") setQuantities({});
     } else {
       await apply(

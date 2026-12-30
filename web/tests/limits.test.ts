@@ -4,28 +4,18 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as submitSignature } from "@/app/portal/[slug]/sign/[id]/submit/route";
-import { portalSignIn } from "@/app/portal/[slug]/actions";
+import { POST as session } from "@/app/portal/[slug]/session/route";
 import { SIGN_FORM_MAX_BYTES, TYPED_NAME_MAX, readSignForm } from "@/lib/esign";
 import { PORTAL_KEY_MAX } from "@/lib/portal";
 import { MAX_SYNC_BYTES, respond } from "@/lib/replicache/route";
 
-const seen = vi.hoisted(() => ({ getDb: vi.fn(async () => ({})), authorize: vi.fn(async () => ({ ok: true })), redirected: [] as string[], cookie: vi.fn() }));
+const seen = vi.hoisted(() => ({ getDb: vi.fn(async () => ({})), authorize: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/lib/server/db", async (original) => ({ ...(await original<object>()), getDb: seen.getDb }));
 vi.mock("@/lib/portal", async (original) => ({ ...(await original<object>()), authorizePortal: seen.authorize }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ set: seen.cookie }) }));
-// the real redirect throws to end the action, so the stand-in does too
-vi.mock("next/navigation", () => ({
-  redirect: (to: string) => {
-    seen.redirected.push(to);
-    throw new Error("redirect");
-  },
-}));
 
 beforeEach(() => {
   seen.getDb.mockClear();
   seen.authorize.mockClear();
-  seen.cookie.mockClear();
-  seen.redirected.length = 0;
 });
 
 describe("the preset sync body", () => {
@@ -46,23 +36,21 @@ describe("the preset sync body", () => {
 });
 
 describe("the portal", () => {
-  const signIn = (key: string) => {
-    const form = new FormData();
-    form.set("key", key);
-    return expect(portalSignIn("alpha", form)).rejects.toThrow("redirect");
+  const signIn = async (key: string) => {
+    const response = await session(
+      new Request("http://alpha.portal.test/session", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ key }).toString() }),
+      { params: Promise.resolve({ slug: "alpha" }) },
+    );
+    return [response.headers.get("location"), Boolean(response.headers.get("set-cookie"))];
   };
 
   it("does not look up a key longer than the field allows", async () => {
-    await signIn("k".repeat(PORTAL_KEY_MAX + 1));
+    expect(await signIn("k".repeat(PORTAL_KEY_MAX + 1))).toEqual(["/?error=1", false]);
     expect(seen.authorize).not.toHaveBeenCalled();
-    expect(seen.cookie).not.toHaveBeenCalled();
-    expect(seen.redirected).toEqual(["/?error=1"]);
   });
 
   it("signs in with a key at the bound", async () => {
-    await signIn("k".repeat(PORTAL_KEY_MAX));
-    expect(seen.cookie).toHaveBeenCalledTimes(1);
-    expect(seen.redirected).toEqual(["/"]);
+    expect(await signIn("k".repeat(PORTAL_KEY_MAX))).toEqual(["/", true]);
   });
 
   it("takes a typed name up to the bound and no further", () => {

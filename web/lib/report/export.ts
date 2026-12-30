@@ -33,8 +33,9 @@ export type ExportFailure = {
 
 export type ExportDeps = { db: Db; model: LanguageModel | null; now?: () => Date };
 
-export function reportFilename(month: string, format: Format): string {
-  return `report-${month}.${EXTENSION[format]}`;
+/** Named after the account as well as the month, so two clients' files in one downloads folder are told apart. */
+export function reportFilename(month: string, format: Format, slug?: string): string {
+  return slug ? `report-${slug}-${month}.${EXTENSION[format]}` : `report-${month}.${EXTENSION[format]}`;
 }
 
 /** Validate with Zod, then run. Never throws for a bad request or a missing row; those come back as a failure value. */
@@ -62,7 +63,7 @@ export async function runExport(deps: ExportDeps, raw: unknown, onlyFormat?: For
     if (req.attachment && !req.attachment.objectKey.startsWith(`tenants/${principal.tenantId}/`)) {
       return { ok: false, code: "forbidden", message: "That document belongs to another tenant." };
     }
-    const data = await withTenant(deps.db, principal.tenantId, (trx) => readMonthlySnapshot(trx, req.month));
+    const data = await withTenant(deps.db, principal.tenantId, (trx) => readMonthlySnapshot(trx, req.month, now.toISOString().slice(0, 10)));
     if (req.attachment) data.attachment = req.attachment;
 
     const summary = req.includeSummary ? (await generateSummary(data, deps.model)).summary : undefined;
@@ -74,7 +75,7 @@ export async function runExport(deps: ExportDeps, raw: unknown, onlyFormat?: For
           : await buildPdf(data, summary);
     return {
       ok: true,
-      filename: reportFilename(req.month, req.format),
+      filename: reportFilename(req.month, req.format, data.tenantSlug),
       mimeType: MIME[req.format],
       bytes,
       ...(summary ? { summary } : {}),

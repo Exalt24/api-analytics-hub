@@ -27,7 +27,12 @@ export type KpiResponse = {
   window_days: number;
   metrics: string[];
   points: KpiPoint[];
+  /** The chosen connection's newest sync; with all of them, the connection that has waited longest. */
   last_synced_at: string | null;
+  /** The server's date, whose figures are still coming in. */
+  today?: string | null;
+  /** The days before the window, as many again, to compare it with. */
+  earlier_points?: KpiPoint[];
 };
 
 export type Connection = {
@@ -51,6 +56,22 @@ export type SyncRun = {
   throttle_waits: number;
   error_detail: string | null;
 };
+
+/** One request to sign, as the agency sees it (app/api/esign.py). */
+export type SigningRow = {
+  id: string;
+  document_name: string;
+  signer_name: string;
+  signer_email: string;
+  status: "pending" | "signed" | "declined" | "expired";
+  created_at: string;
+  expires_at: string;
+  signed_at?: string | null;
+  /** The sign page on the client's portal, or null when the portals are not set up. The hub sends no email. */
+  client_link: string | null;
+};
+
+export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number };
 
 export class ApiError extends Error {
   constructor(
@@ -84,16 +105,16 @@ export function errorText(err: unknown, otherwise: string): string {
   return err.status ? `The request was refused (${err.message}).` : err.message;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, read: (res: Response) => Promise<T> = (res) => res.json() as Promise<T>): Promise<T> {
   try {
-    return await withTimeLimit((signal) => send<T>(path, signal, init));
+    return await withTimeLimit((signal) => send<T>(path, signal, read, init));
   } catch (err) {
     if (err instanceof TookTooLong) throw new ApiError(0, "The server took too long to answer. Try again.");
     throw err;
   }
 }
 
-async function send<T>(path: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
+async function send<T>(path: string, signal: AbortSignal, read: (res: Response) => Promise<T>, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     signal,
@@ -118,17 +139,20 @@ async function send<T>(path: string, signal: AbortSignal, init?: RequestInit): P
     }
     throw new ApiError(res.status, detail);
   }
-  return (await res.json()) as T;
+  return await read(res);
 }
 
 export const api = {
-  me: () => request<{ role: string }>("/api/me"),
+  me: () => request<{ role: string; account?: string; slug?: string }>("/api/me"),
   kpis: (days: number, connectionId?: string) =>
     request<KpiResponse>(
       `/api/kpis?days=${days}${connectionId ? `&connection_id=${connectionId}` : ""}`,
     ),
   connections: () => request<{ connections: Connection[] }>("/api/connections"),
   runs: () => request<{ runs: SyncRun[] }>("/api/runs"),
+  signing: () => request<{ requests: SigningRow[] }>("/api/esign/requests"),
+  createSigning: (body: NewSigning) => request<SigningRow>("/api/esign/requests", { method: "POST", body: JSON.stringify(body) }),
+  certificate: (id: string) => request<string>(`/api/esign/requests/${id}/certificate?format=text`, undefined, (res) => res.text()),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean }>("/api/sync", {
       method: "POST",
