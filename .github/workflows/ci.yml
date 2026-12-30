@@ -175,7 +175,14 @@ jobs:
         run: |
           docker run --rm -v "$PWD/deploy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
           docker run --rm -v "$PWD/deploy:/deploy:ro" debian:bookworm-slim sh /deploy/verify_units.sh
-      - run: python tests/mutation_check.py --check-targets
+      # Every mutation script's planted faults still find their text, including the scripts whose full run is not a step here. A stale target fails here instead of going unnoticed.
+      - name: Mutation targets all resolve
+        run: |
+          for f in tests/mutation_check*.py; do
+            grep -q -- '--check-targets' "$f" || continue
+            echo "== $f"
+            python "$f" --check-targets
+          done
       # Australia Post clients: every guard broken one at a time (the runner's checkout is a throwaway copy). Their tests, with the Node example, run in the full suite above.
       - run: python tests/mutation_check_auspost.py
       # Xero connector: every hand-made fault must turn its tests red.

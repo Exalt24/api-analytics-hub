@@ -80,7 +80,7 @@ MUTATIONS = [
      ["warning_inquiry"], "an inquiry moves no funds at Stripe"),
     ("closed before created is ignored", DISPUTES, 'return "held", "dispute %s closed before its opening was recorded" % dispute_id', 'return "ignored", "dispute %s closed before its opening was recorded" % dispute_id',
      ["closed_that_beats_its_created"], "the closing would be lost for good"),
-    ("held events not retried when a dispute opens", WEBHOOKS, '("payment_intent.succeeded", "invoice.paid", "charge.dispute.created"):', '("payment_intent.succeeded", "invoice.paid"):',
+    ("held events not retried when a dispute opens", WEBHOOKS, '"invoice.paid", "charge.dispute.created", "checkout.session.completed"', '"invoice.paid", "checkout.session.completed"',
      ["closed_that_beats_its_created"], "a closing that waited would wait for ever"),
     ("closed twice applied twice", DISPUTES, 'if row["outcome"] is not None:\n        return "ignored"', 'if False:\n        return "ignored"',
      ["second_closed_event_object"], "a repeated closing would release or write off the same credit twice"),
@@ -111,7 +111,7 @@ MUTATIONS = [
 def run_suite(timeout: int = MUTANT_TIMEOUT_SECONDS):
     """(True when green, False when red, None when hung), and the names of the failed tests. A run that skipped tests is red: a mutant must not hide behind a missing database."""
     env = dict(os.environ, BILLING_REQUIRE_DB="1", STRIPE_MOCK_REQUIRE="1")
-    env.setdefault("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5543/analytics")
+    env.setdefault("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
     env.setdefault("STRIPE_MOCK_URL", "http://127.0.0.1:12543")
     try:
         proc = subprocess.run([str(PY), "-m", "pytest", *SUITES, "-q", "-x", "-p", "no:cacheprovider", "-rfEs"], cwd=ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
