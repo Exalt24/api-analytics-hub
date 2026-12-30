@@ -30,6 +30,7 @@ import { dayWords, firstDayStored, daysIn, spanWords, syncReach } from "@/lib/hi
 import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
+import { mayReadMonth } from "@/lib/key-limits";
 import { keep, recall } from "@/lib/remember";
 import { saveText } from "@/lib/report/download";
 import { runProblem } from "@/lib/sync-words";
@@ -59,7 +60,7 @@ function lastMonths(now: Date): string[] {
 async function checkKey(): Promise<Account> {
   try {
     const me = await api.me();
-    return { state: "ok", role: me.role, name: me.account, slug: me.slug, downloads: me.downloads };
+    return { state: "ok", role: me.role, name: me.account, slug: me.slug, downloads: me.downloads, reportsFrom: me.reports_from };
   } catch (err) {
     return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
   }
@@ -229,6 +230,11 @@ export default function Page() {
   const behind = chartDays.some((day) => figures.has(earlierDay(day)));
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
   const account = useAccount(apiKey, checkKey, answer);
+  // a key held to a later month is offered none before it, and a remembered one is let go
+  const reportsFrom = account.state === "ok" ? (account.reportsFrom ?? null) : null;
+  useEffect(() => {
+    if (month && !mayReadMonth(reportsFrom, month)) setMonth(null);
+  }, [month, reportsFrom]);
   const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
   const failed = runs.filter((r) => r.status === "failed");
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
@@ -309,7 +315,7 @@ export default function Page() {
               <option value="">Last days</option>
               {ready
                 ? // a kept month that has aged out of the twelve stays listed, so the box never names another period
-                  [...lastMonths(new Date()), ...(month && !lastMonths(new Date()).includes(month) ? [month] : [])].map((m) => (
+                  [...lastMonths(new Date()), ...(month && !lastMonths(new Date()).includes(month) ? [month] : [])].filter((m) => mayReadMonth(reportsFrom, m)).map((m) => (
                     <option key={m} value={m}>
                       {monthName(m)}
                     </option>
@@ -327,6 +333,8 @@ export default function Page() {
         account={account}
         readOnly="A viewer key cannot start a sync; an admin or operator key can."
       />
+
+      {reportsFrom ? <p className="muted small">This key sees reports from {monthName(reportsFrom)} on.</p> : null}
 
       <PausedSyncs connections={connections} nameOf={nameOf} mayResume={mayWrite(account)} onResumed={() => void load()} />
 

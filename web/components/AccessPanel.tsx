@@ -246,6 +246,8 @@ export function AccessPanel() {
       form,
       box: (refusal) => {
         if (refusal.status !== 422) return null;
+        // about the tick box, so it is said beside the form and no text box is marked
+        if (/downloads are off/i.test(refusal.message)) return null;
         if (/last day/i.test(refusal.message)) return "stops_on";
         return /reports from/i.test(refusal.message) ? "reports_from" : "label";
       },

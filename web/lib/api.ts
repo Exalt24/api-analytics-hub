@@ -134,10 +134,15 @@ export type ShipmentRow = {
   task_status: string | null;
   task_id: string | null;
   customer_told: boolean;
+  /** The number the customer last heard, which is not always the one on the row. */
+  told_number: string | null;
+  /** What 17TRACK asks for before it will follow the parcel. */
+  needs: "carrier" | "number" | "field" | null;
   delivered_at: string | null;
   updated_at: string;
 };
-export type NewShipment = { order_id: string; tracking_number: string; email?: string };
+/** `was`: the number the screen showed when a followed order is edited. */
+export type NewShipment = { order_id: string; tracking_number: string; email?: string; carrier?: number; was?: string };
 export type ReceiptRow = {
   id: string;
   name: string;
@@ -148,15 +153,26 @@ export type ReceiptRow = {
   filed_path: string | null;
   filed_link: string | null;
   filing_problem: string | null;
+  vendor: string | null;
+  receipt_date: string | null;
+  currency: string | null;
+  /** False when nothing was read off the file. */
+  readable: boolean;
   created_at: string;
 };
+/** Only what was changed; an empty text takes the value away. */
+export type ReceiptEdit = { figures: Record<string, string>; vendor?: string; receipt_date?: string; currency?: string };
+/** A file in the watched folder that was not taken. */
+export type SkippedFile = { id: string; name: string; reason: string; at: string };
 export type AdPolicy = { min_spend: number; dead_spend: number; budget_ceiling: number };
 export type AdPlan = {
   id: string;
   since: string;
   until: string;
   currency: string;
-  stats: { ad_id: string; adset_id: string; label: string; reason: string; rank: number | null; spend: number; purchases: number; roas_bp: number | null }[];
+  stats: { ad_id: string; adset_id: string; label: string; reason: string; rank: number | null; spend: number; purchases: number; value: number; impressions: number; tail_spend: number; roas_bp: number | null }[];
+  policy: { min_spend: number; dead_spend: number; budget_ceiling: number; dead_days: number; min_purchases: number; min_impressions: number; winner_roas_pct: number };
+  names: { ads?: Record<string, string>; adsets?: Record<string, string> };
   actions: { key: string; kind: "PAUSE_AD" | "SCALE_ADSET"; object_id: string; before: string; after: string; reason: string }[];
   notes: string[];
   campaigns: { id: string; name: string; status: string | null; spend_cap: string | null }[];
@@ -164,16 +180,21 @@ export type AdPlan = {
   created_at: string;
   applied_at: string | null;
 };
-export type AdsState = { plan: AdPlan | null; daily: boolean; writes: { kind: string; object_id: string; before: string; after: string; outcome: string; detail: string; at: string }[] };
-export type AdResult = { dry_run: boolean; writes?: { outcome: string }[]; skipped?: string[]; stopped_by?: string | null };
+export type AdWrite = { kind: string; object_id: string; before: string; after: string; outcome: string; detail: string; at: string };
+/** `campaigns` are as they are now. `currency` is the ad account's money; both are left out when there is nothing to say. */
+export type AdsState = { plan: AdPlan | null; daily: boolean; writes: AdWrite[]; campaigns?: AdPlan["campaigns"]; currency?: string };
+export type AdResult = { dry_run: boolean; writes?: { outcome: string }[]; skipped?: string[]; stopped_by?: string | null; applied?: number; problems?: string[] };
 export type CommentRules = { reply_rules?: { name: string; keywords: string[]; reply: string }[]; hide_keywords?: string[]; review_keywords?: string[]; hide_links?: boolean };
 export type QueuedComment = { comment_id: string; message: string; reason: string; suggested: "reply" | "hide" | "review" | null; suggested_reply: string | null; created_at: string };
-export type CommentsState = { rules: CommentRules; auto: boolean; queue: QueuedComment[]; done: { action: string; comment_id: string; state: string; at: string }[] };
+export type DoneComment = { action: string; comment_id: string; state: string; at: string; message: string | null; reply: string | null; error: string | null };
+export type CommentsState = { rules: CommentRules; auto: boolean; queue: QueuedComment[]; done: DoneComment[] };
+export type CommentOutcome = { done?: boolean; message?: string; status?: string };
 export type DisputeItem = {
   connection_id: string;
   store: string;
   dispute_id: string;
   order_id: string;
+  order_name: string | null;
   reason: string;
   amount: number;
   currency: string;
@@ -184,10 +205,15 @@ export type DisputeItem = {
   contact_customer_first: boolean;
   have: string[];
   missing: string[];
+  /** What a person typed, as typed. */
+  typed: Record<string, string | number>;
+  /** What the packet holds, typed or followed. */
   facts: Record<string, unknown>;
 };
+export type OtherDispute = { connection_id: string; store: string; dispute_id: string; order_id: string; order_name: string | null; status: string; reason: string | null; amount: number; currency: string; finalized_on: string | null };
 export type DisputeDesk = {
   queue: DisputeItem[];
+  others: OtherDispute[];
   stats: { total: number; win_rate_pct: number | null; at_stake: Record<string, number> };
   evidence: Record<string, string>;
   stores: { connection_id: string; store: string; read_at: string | null; problem: string | null }[];
@@ -324,7 +350,7 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
 }
 
 export const api = {
-  me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean }>("/api/me"),
+  me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>
     request<KpiResponse>(
       `/api/kpis?${month ? `month=${month}` : `days=${days}`}${connectionId ? `&connection_id=${connectionId}` : ""}`,
@@ -382,11 +408,16 @@ export const api = {
   connectTool: (tool: string, fields: Record<string, string>) => request<{ account: string }>(`/api/tools/${tool}`, { method: "POST", body: JSON.stringify({ fields }) }),
   disconnectTool: (tool: string) => request<{ disconnected: string }>(`/api/tools/${tool}/disconnect`, { method: "POST" }),
   shipments: () => request<{ shipments: ShipmentRow[] }>("/api/shipments"),
-  addShipment: (body: NewShipment) => request<{ status: string; note?: string | null }>("/api/shipments", { method: "POST", body: JSON.stringify(body) }),
-  receipts: () => request<{ receipts: ReceiptRow[] }>("/api/receipts"),
+  addShipment: (body: NewShipment) => request<{ order_id?: string; status: string; note?: string | null }>("/api/shipments", { method: "POST", body: JSON.stringify(body) }),
+  removeShipment: (order_id: string) => request<{ removed: string }>("/api/shipments/remove", { method: "POST", body: JSON.stringify({ order_id }) }),
+  receipts: () => request<{ receipts: ReceiptRow[]; skipped: SkippedFile[] }>("/api/receipts"),
+  editReceipt: (id: string, body: ReceiptEdit) => request<ReceiptRow>(`/api/receipts/${id}/edit`, { method: "POST", body: JSON.stringify(body) }),
+  removeReceipt: (id: string) => request<{ removed: string }>(`/api/receipts/${id}/remove`, { method: "POST" }),
+  dismissSkipped: (id: string) => request<{ dismissed: string }>(`/api/receipts/skipped/${id}/dismiss`, { method: "POST" }),
+  unhideComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/unhide`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   addReceipt: (name: string, content_base64: string) => request<ReceiptRow & { already_read?: boolean }>("/api/receipts", { method: "POST", body: JSON.stringify({ name, content_base64 }) }),
   readInbox: () => request<{ read: number; skipped: number }>("/api/receipts/inbox", { method: "POST" }),
-  confirmReceipt: (id: string) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST" }),
+  confirmReceipt: (id: string, seen: Record<string, string>) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST", body: JSON.stringify({ seen }) }),
   ads: () => request<AdsState>("/api/ads"),
   newAdPlan: (policy: AdPolicy, days: number, daily: boolean) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily }) }),
   applyAdPlan: (id: string) => request<AdResult>(`/api/ads/plans/${id}/apply`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
@@ -413,10 +444,24 @@ export const api = {
  * point where it becomes a string for a human, which is why a rounding decision
  * cannot leak back into a stored value.
  */
+// Zero-decimal currencies exist. Dividing JPY by 100 invents a fractional yen.
+const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND", "CLP", "ISK"]);
+
+/** An amount as a box takes it, "12.50" for 1250 US cents. */
+export function amountText(minor: number, currency: string | null): string {
+  return ZERO_DECIMAL.has(currency ?? "USD") ? String(minor) : (minor / 100).toFixed(2);
+}
+
+/** What a person typed as an amount of money, in minor units; null when it is not one. */
+export function minorUnits(typed: string, currency: string | null): number | null {
+  const match = /^\$?\s*(\d{1,9})(?:\.(\d{1,2}))?$/.exec(typed.trim().replace(/,(?=\d{3})/g, ""));
+  if (!match || (match[2] && ZERO_DECIMAL.has(currency ?? "USD"))) return null;
+  return ZERO_DECIMAL.has(currency ?? "USD") ? Number(match[1]) : Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
 export function formatMoney(minor: number, currency: string | null): string {
   const code = currency ?? "USD";
-  // Zero-decimal currencies exist. Dividing JPY by 100 invents a fractional yen.
-  const zeroDecimal = new Set(["JPY", "KRW", "VND", "CLP", "ISK"]);
+  const zeroDecimal = ZERO_DECIMAL;
   const value = zeroDecimal.has(code) ? minor : minor / 100;
   return new Intl.NumberFormat("en-US", {
     style: "currency",

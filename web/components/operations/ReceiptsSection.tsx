@@ -2,10 +2,16 @@
 
 import { type FormEvent } from "react";
 import { api, ApiError, type ReceiptRow } from "@/lib/api";
-import { Said, useChange, useLoaded } from "./shared";
+import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const STATUS = { ok: "Adds up", needs_review: "Needs a look", confirmed: "Confirmed" };
+const FIGURES = [
+  ["SUBTOTAL", "Subtotal"],
+  ["DISCOUNT", "Discount"],
+  ["TAX", "Tax"],
+  ["TOTAL", "Total"],
+] as const;
 
 async function base64Of(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -19,9 +25,114 @@ const figures = (r: ReceiptRow) =>
     .map(([kind, f]) => `${kind.toLowerCase()} ${f.amount}`)
     .join(", ");
 
+/** Who it was paid to, when, and in which money; what was not found is left out. */
+const paid = (r: ReceiptRow) => [r.vendor, r.receipt_date, r.currency].filter(Boolean).join(", ");
+
+function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean; change: Change; reload: () => Promise<unknown> }) {
+  function correct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const filled = new FormData(event.currentTarget);
+    const value = (name: string) => String(filled.get(name) ?? "").trim();
+    // a figure left as it was is not sent, so it keeps the confidence it was read with
+    const changed = FIGURES.filter(([kind]) => value(kind) !== (r.fields[kind]?.amount ?? ""));
+    const details = (["vendor", "receipt_date", "currency"] as const).filter((key) => value(key) !== (r[key] ?? ""));
+    void change.run("Saving the receipt", async () => {
+      if (changed.length === 0 && details.length === 0) throw new ApiError(422, "Nothing was changed.");
+      const saved = await api.editReceipt(r.id, {
+        figures: Object.fromEntries(changed.map(([kind]) => [kind, value(kind)])),
+        ...Object.fromEntries(details.map((key) => [key, value(key)])),
+      });
+      return `${r.name} is saved${saved.status === "ok" ? " and its figures add up" : ""}.`;
+    });
+  }
+
+  function confirm() {
+    const seen = Object.fromEntries(Object.entries(r.fields).map(([kind, f]) => [kind, f.amount]));
+    void change.run("Confirming", async () => {
+      try {
+        await api.confirmReceipt(r.id, seen);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) await reload();
+        throw err;
+      }
+      return `${r.name} is confirmed.`;
+    });
+  }
+
+  return (
+    <li>
+      <strong>{r.name}</strong> ({r.readable ? STATUS[r.status] : "Could not be read"}){paid(r) ? <div className="small">{paid(r)}</div> : null}
+      <div className="muted small">{figures(r)}</div>
+      {r.problems.map((p) => (
+        // a person who confirmed it has seen the warning: it stays as a note
+        <div className={r.status === "confirmed" ? "muted small" : "bad small"} key={p}>
+          {p}
+        </div>
+      ))}
+      {r.filed_path ? (
+        <div className="muted small">
+          Filed at {r.filed_path}
+          {r.filed_link ? (
+            <>
+              {" "}
+              <a href={r.filed_link} rel="noreferrer" target="_blank">
+                Open the file
+              </a>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {r.filing_problem ? <div className="bad small">Not filed: {r.filing_problem}</div> : null}
+      {canRun ? (
+        <>
+          {r.status === "needs_review" && r.readable ? (
+            <button type="button" className="linkish" aria-label={`Confirm ${r.name}`} onClick={confirm}>
+              I checked it, confirm
+            </button>
+          ) : null}
+          <details className="ask">
+            <summary aria-label={`Correct ${r.name}`}>Correct</summary>
+            <form className="signing-form" aria-label={`Correct ${r.name}`} onSubmit={correct} noValidate key={JSON.stringify([r.fields, r.vendor, r.receipt_date, r.currency])}>
+              <label className="field">
+                Paid to
+                <input name="vendor" autoComplete="off" maxLength={120} defaultValue={r.vendor ?? ""} />
+              </label>
+              <label className="field">
+                Date on the receipt, like 2026-12-24
+                <input name="receipt_date" autoComplete="off" maxLength={40} defaultValue={r.receipt_date ?? ""} />
+              </label>
+              <label className="field">
+                Currency, like USD
+                <input name="currency" autoComplete="off" maxLength={3} defaultValue={r.currency ?? ""} />
+              </label>
+              {FIGURES.map(([kind, label]) => (
+                <label className="field" key={kind}>
+                  {label}
+                  <input name={kind} inputMode="decimal" autoComplete="off" maxLength={16} defaultValue={r.fields[kind]?.amount ?? ""} />
+                </label>
+              ))}
+              <button type="submit" className="primary">
+                Save the receipt
+              </button>
+            </form>
+          </details>
+          <details className="ask">
+            <summary aria-label={`Remove ${r.name}`}>Remove</summary>
+            <p>It is taken off this list. A copy already filed in Dropbox stays there.</p>
+            <button type="button" className="linkish" aria-label={`Yes, remove ${r.name}`} onClick={() => void change.run("Removing", async () => (await api.removeReceipt(r.id), `${r.name} is removed.`))}>
+              Yes, remove it
+            </button>
+          </details>
+        </>
+      ) : null}
+    </li>
+  );
+}
+
 export function ReceiptsSection({ canRun }: { canRun: boolean }) {
   const { data, error, reload } = useLoaded(api.receipts);
   const change = useChange(reload);
+  const skipped = data?.skipped ?? [];
 
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,6 +144,10 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
       const answer = await api.addReceipt(file.name, await base64Of(file));
       form.reset();
       if (answer.already_read) return `${file.name} was already read.`;
+      if (answer.readable === false) {
+        await reload();
+        throw new ApiError(424, `${file.name} could not be read. Type its figures with Correct, or remove it.`);
+      }
       return answer.status === "ok" ? `${file.name} is read and its figures add up.` : `${file.name} is read and needs a look.`;
     });
   }
@@ -57,7 +172,7 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
             onClick={() =>
               void change.run("Reading the Dropbox folder", async () => {
                 const answer = await api.readInbox();
-                return `New receipts read from the folder: ${answer.read}.`;
+                return `New receipts read from the folder: ${answer.read}.${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
               })
             }
           >
@@ -68,40 +183,27 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
       {data && data.receipts.length === 0 ? <p className="empty">No receipt has been read yet.</p> : null}
       <ul className="signing-list" aria-label="Receipts read">
         {data?.receipts.map((r) => (
-          <li key={r.id}>
-            <strong>{r.name}</strong> ({STATUS[r.status]})<div className="muted small">{figures(r)}</div>
-            {r.problems.map((p) => (
-              <div className="bad small" key={p}>
-                {p}
-              </div>
-            ))}
-            {r.filed_path ? (
-              <div className="muted small">
-                Filed at {r.filed_path}
-                {r.filed_link ? (
-                  <>
-                    {" "}
-                    <a href={r.filed_link} rel="noreferrer" target="_blank">
-                      Open the file
-                    </a>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-            {r.filing_problem ? <div className="bad small">Not filed: {r.filing_problem}</div> : null}
-            {r.status === "needs_review" && canRun ? (
-              <button
-                type="button"
-                className="linkish"
-                aria-label={`Confirm ${r.name}`}
-                onClick={() => void change.run("Confirming", async () => (await api.confirmReceipt(r.id), `${r.name} is confirmed.`))}
-              >
-                I checked it, confirm
-              </button>
-            ) : null}
-          </li>
+          <Receipt key={r.id} r={r} canRun={canRun} change={change} reload={reload} />
         ))}
       </ul>
+      {skipped.length > 0 ? (
+        <>
+          <h3 className="sub-heading">Files in the folder that were not taken</h3>
+          <ul className="signing-list" aria-label="Files not taken">
+            {skipped.map((f) => (
+              <li key={f.id}>
+                <strong>{f.name}</strong>
+                <div className="bad small">{f.reason}</div>
+                {canRun ? (
+                  <button type="button" className="linkish" aria-label={`Dismiss ${f.name}`} onClick={() => void change.run("Dismissing", async () => (await api.dismissSkipped(f.id), `${f.name} is dismissed.`))}>
+                    Dismiss
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       <Said change={change} loadError={error} />
     </section>
   );

@@ -1,8 +1,8 @@
 "use client";
 
 import { type FormEvent } from "react";
-import { api, ApiError } from "@/lib/api";
-import { Said, useChange, useLoaded } from "./shared";
+import { api, ApiError, type NewShipment, type ShipmentRow } from "@/lib/api";
+import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const STATUS: Record<string, string> = {
   pending: "Not finished",
@@ -13,6 +13,99 @@ const STATUS: Record<string, string> = {
   stopped: "Tracking stopped",
   failed: "Gave up",
 };
+/** A run that ended in one of these did not do what was asked, so it is said as an error. */
+const UNFINISHED = new Set(["pending", "failed", "needs_fix"]);
+
+/** The tracking number, email and carrier typed into a form, as the server takes them; an empty box is left out. */
+function typed(form: HTMLFormElement, order_id: string): NewShipment {
+  const filled = new FormData(form);
+  const value = (name: string) => String(filled.get(name) ?? "").trim();
+  const tracking_number = value("tracking_number");
+  const email = value("email");
+  const carrier = value("carrier");
+  if (!order_id || !tracking_number) throw new ApiError(422, "Give the order number and the tracking number.");
+  if (carrier && !/^[1-9]\d{0,9}$/.test(carrier)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list.");
+  return { order_id, tracking_number, ...(email ? { email } : {}), ...(carrier ? { carrier: Number(carrier) } : {}) };
+}
+
+async function follow(body: NewShipment, reload: () => Promise<unknown>): Promise<string> {
+  const answer = await api.addShipment(body);
+  const order = answer.order_id ?? body.order_id;
+  if (answer.status === "unchanged") return `Order ${order} is already followed with that number.`;
+  if (UNFINISHED.has(answer.status)) {
+    await reload();
+    throw new ApiError(424, `Order ${order} is saved. ${answer.note ?? "It is not being followed yet."}`);
+  }
+  return `Order ${order}: ${(STATUS[answer.status] ?? answer.status).toLowerCase()}. ${answer.note ?? ""}`.trim();
+}
+
+function told(s: ShipmentRow): string {
+  if (s.customer_told) return "Yes";
+  return s.told_number && s.told_number !== s.tracking_number ? `No, they still have ${s.told_number}` : "No";
+}
+
+function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; canRun: boolean; change: Change; reload: () => Promise<unknown> }) {
+  function edit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    // the number shown goes too, so a save from an old screen cannot undo a newer one
+    void change.run("Saving the order", async () => {
+      try {
+        return await follow({ ...typed(form, s.order_id), was: s.tracking_number }, reload);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) await reload();
+        throw err;
+      }
+    });
+  }
+
+  return (
+    <tr>
+      <th scope="row">{s.order_id}</th>
+      <td>{s.tracking_number}</td>
+      <td>{STATUS[s.status] ?? s.status}</td>
+      <td>{told(s)}</td>
+      <td>{s.task_id ? `${s.task_id}${s.task_status ? ` (${s.task_status})` : ""}` : "None"}</td>
+      <td>{s.note ?? ""}</td>
+      {canRun ? (
+        <td>
+          <details className="ask" open={s.needs !== null && s.needs !== undefined}>
+            <summary aria-label={`Edit order ${s.order_id}`}>Edit</summary>
+            <form className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
+              <label className="field">
+                Tracking number
+                <input name="tracking_number" autoComplete="off" maxLength={64} defaultValue={s.tracking_number} />
+              </label>
+              <label className="field">
+                New customer email (empty keeps it)
+                <input name="email" type="email" autoComplete="off" maxLength={254} />
+              </label>
+              <label className="field">
+                Carrier code (only if asked)
+                <input name="carrier" inputMode="numeric" autoComplete="off" maxLength={10} />
+              </label>
+              <button type="submit" className="primary">
+                Save
+              </button>
+            </form>
+          </details>
+          <details className="ask">
+            <summary aria-label={`Remove order ${s.order_id}`}>Remove</summary>
+            <p>It is taken off this list and no longer followed. What the customer was already sent stays sent.</p>
+            <button
+              type="button"
+              className="linkish"
+              aria-label={`Yes, remove order ${s.order_id}`}
+              onClick={() => void change.run("Removing the order", async () => (await api.removeShipment(s.order_id), `Order ${s.order_id} is removed.`))}
+            >
+              Yes, remove it
+            </button>
+          </details>
+        </td>
+      ) : null}
+    </tr>
+  );
+}
 
 export function ShipmentsSection({ canRun }: { canRun: boolean }) {
   const { data, error, reload } = useLoaded(api.shipments);
@@ -21,16 +114,11 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const filled = new FormData(form);
-    const order_id = String(filled.get("order_id") ?? "").trim();
-    const tracking_number = String(filled.get("tracking_number") ?? "").trim();
-    const email = String(filled.get("email") ?? "").trim();
     void change.run("Following the order", async () => {
-      if (!order_id || !tracking_number) throw new ApiError(422, "Give the order number and the tracking number.");
-      const answer = await api.addShipment({ order_id, tracking_number, ...(email ? { email } : {}) });
+      const body = typed(form, String(new FormData(form).get("order_id") ?? "").trim());
+      const said = await follow(body, reload);
       form.reset();
-      if (answer.status === "unchanged") return `Order ${order_id} is already followed with that number.`;
-      return `Order ${order_id}: ${(STATUS[answer.status] ?? answer.status).toLowerCase()}. ${answer.note ?? ""}`.trim();
+      return said;
     });
   }
 
@@ -52,6 +140,10 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
             Customer email (optional)
             <input name="email" type="email" autoComplete="off" maxLength={254} />
           </label>
+          <label className="field">
+            Carrier code (optional)
+            <input name="carrier" inputMode="numeric" autoComplete="off" maxLength={10} />
+          </label>
           <button type="submit" className="primary" aria-disabled={change.doing !== "" || undefined}>
             Follow order
           </button>
@@ -59,7 +151,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
       ) : null}
       {data && data.shipments.length === 0 ? <p className="empty">No order is followed yet.</p> : null}
       {data && data.shipments.length > 0 ? (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Followed orders, scrollable">
           <table aria-label="Followed orders">
             <thead>
               <tr>
@@ -69,18 +161,12 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
                 <th>Customer told</th>
                 <th>Task</th>
                 <th>Note</th>
+                {canRun ? <th>Change</th> : null}
               </tr>
             </thead>
             <tbody>
               {data.shipments.map((s) => (
-                <tr key={s.order_id}>
-                  <th scope="row">{s.order_id}</th>
-                  <td>{s.tracking_number}</td>
-                  <td>{STATUS[s.status] ?? s.status}</td>
-                  <td>{s.customer_told ? "Yes" : "No"}</td>
-                  <td>{s.task_id ? `${s.task_id}${s.task_status ? ` (${s.task_status})` : ""}` : "None"}</td>
-                  <td>{s.note ?? ""}</td>
-                </tr>
+                <Row key={`${s.order_id} ${s.tracking_number}`} shipment={s} canRun={canRun} change={change} reload={reload} />
               ))}
             </tbody>
           </table>

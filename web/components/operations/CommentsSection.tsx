@@ -1,7 +1,7 @@
 "use client";
 
-import { type FormEvent } from "react";
-import { api, ApiError, type CommentRules, type QueuedComment } from "@/lib/api";
+import { type FormEvent, useState } from "react";
+import { api, ApiError, type CommentOutcome, type CommentRules, type DoneComment, type QueuedComment } from "@/lib/api";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const list = (text: string) =>
@@ -9,6 +9,13 @@ const list = (text: string) =>
     .split(",")
     .map((w) => w.trim())
     .filter(Boolean);
+
+/** A comment's words, short enough to name a button by. */
+function short(message: string | null): string {
+  const words = (message ?? "").replace(/\s+/g, " ").trim();
+  if (!words) return "the comment with no text";
+  return words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words;
+}
 
 /** Reply rules as lines: `name | keyword, keyword | the reply`. */
 function replyRules(text: string): NonNullable<CommentRules["reply_rules"]> {
@@ -22,12 +29,28 @@ function replyRules(text: string): NonNullable<CommentRules["reply_rules"]> {
     });
 }
 
-function Queued({ comment, change, canRun }: { comment: QueuedComment; change: Change; canRun: boolean }) {
+/**
+ * One change to the Page about one comment. A write that did not happen is said beside the comment, as an error, and nothing typed is cleared; the sentence
+ * returned is the success note, empty when there is none.
+ */
+async function written(outcome: Promise<CommentOutcome>, words: string, refused: (problem: string) => void, reload: () => Promise<unknown>): Promise<string> {
+  refused("");
+  const out = await outcome;
+  if (!out.done) {
+    refused(out.message ?? "Nothing was done on the Page.");
+    await reload();
+    return "";
+  }
+  return `${(out.message ?? "Done.").replace(/\.$/, "")}: ${words}`;
+}
+
+function Queued({ comment, change, canRun, reload }: { comment: QueuedComment; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
+  const [problem, setProblem] = useState("");
+  const words = short(comment.message);
   const answer = (action: "reply" | "hide" | "delete" | "leave", text: string | null) =>
     void change.run("Sending to the Page", async () => {
       if (action === "reply" && !text?.trim()) throw new ApiError(422, "Write the reply first.");
-      const done = await api.resolveComment(comment.comment_id, action, text);
-      return `Comment ${comment.comment_id}: ${(done.status ?? "done").toLowerCase()}.`;
+      return written(api.resolveComment(comment.comment_id, action, text), words, setProblem, reload);
     });
 
   return (
@@ -37,13 +60,18 @@ function Queued({ comment, change, canRun }: { comment: QueuedComment; change: C
         {comment.reason}
         {comment.suggested && comment.suggested !== "review" ? `. Suggested: ${comment.suggested}` : ""}
       </div>
+      {problem ? (
+        <div className="error" role="alert">
+          {problem}
+        </div>
+      ) : null}
       {canRun ? (
         <>
           <details className="ask">
-            <summary aria-label={`Reply to ${comment.comment_id}`}>Reply</summary>
+            <summary aria-label={`Reply: ${words}`}>Reply</summary>
             <form
               className="signing-form"
-              aria-label={`Reply to comment ${comment.comment_id}`}
+              aria-label={`Reply to comment: ${words}`}
               onSubmit={(e) => {
                 e.preventDefault();
                 answer("reply", String(new FormData(e.currentTarget).get("text") ?? ""));
@@ -54,24 +82,62 @@ function Queued({ comment, change, canRun }: { comment: QueuedComment; change: C
                 Your reply, shown publicly
                 <textarea name="text" rows={3} maxLength={2000} defaultValue={comment.suggested_reply ?? ""} />
               </label>
-              <button type="submit" className="primary">
+              <button type="submit" className="primary" aria-label={`Post reply: ${words}`}>
                 Post reply
               </button>
             </form>
           </details>
           <details className="ask">
-            <summary aria-label={`Hide or delete ${comment.comment_id}`}>Hide or delete</summary>
-            <button type="button" className="linkish" onClick={() => answer("hide", null)}>
+            <summary aria-label={`Hide or delete: ${words}`}>Hide or delete</summary>
+            <button type="button" className="linkish" aria-label={`Hide it: ${words}`} onClick={() => answer("hide", null)}>
               Hide it
             </button>
-            <button type="button" className="linkish" onClick={() => answer("delete", null)}>
+            <button type="button" className="linkish" aria-label={`Delete it for good: ${words}`} onClick={() => answer("delete", null)}>
               Delete it for good
             </button>
           </details>
-          <button type="button" className="linkish" aria-label={`Leave ${comment.comment_id}`} onClick={() => answer("leave", null)}>
+          <button type="button" className="linkish" aria-label={`Leave it: ${words}`} onClick={() => answer("leave", null)}>
             Leave it
           </button>
         </>
+      ) : null}
+    </li>
+  );
+}
+
+/** What the hub did on the Page to one comment, in words. */
+function did(d: DoneComment): string {
+  const reply = d.action === "REPLY";
+  if (d.state === "unhidden") return "Hidden, then shown again";
+  if (d.state === "failed") return reply ? "Reply not posted" : "Not hidden";
+  if (d.state !== "done") return reply ? "Reply not confirmed" : "Not confirmed";
+  if (reply) return "Replied";
+  return d.action === "DELETE" ? "Deleted" : "Hidden";
+}
+
+function Done({ entry, change, canRun, reload }: { entry: DoneComment; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
+  const [problem, setProblem] = useState("");
+  const words = short(entry.message);
+  return (
+    <li>
+      <strong>{did(entry)}</strong> {entry.message ?? "(no text)"}
+      {entry.reply && entry.state === "done" ? <div className="small">Reply: {entry.reply}</div> : null}
+      {entry.error ? <div className="bad small">{entry.error}</div> : null}
+      <div className="muted small">{entry.at.slice(0, 16).replace("T", " ")} UTC</div>
+      {problem ? (
+        <div className="error" role="alert">
+          {problem}
+        </div>
+      ) : null}
+      {canRun && entry.action === "HIDE" && entry.state === "done" ? (
+        <button
+          type="button"
+          className="linkish"
+          aria-label={`Show it again: ${words}`}
+          onClick={() => void change.run("Showing the comment", () => written(api.unhideComment(entry.comment_id), words, setProblem, reload))}
+        >
+          Show it again
+        </button>
       ) : null}
     </li>
   );
@@ -132,8 +198,9 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
           className="linkish"
           onClick={() =>
             void change.run("Reading the comments", async () => {
-              const done = await api.sweepComments();
-              return `Comments waiting for you: ${done.outcomes.QUEUED ?? 0} new.`;
+              const { outcomes } = await api.sweepComments();
+              const acted = [outcomes.REPLIED ? `replied to ${outcomes.REPLIED}` : "", outcomes.HIDDEN ? `hidden ${outcomes.HIDDEN}` : ""].filter(Boolean).join(", ");
+              return `Comments waiting for you: ${outcomes.QUEUED ?? 0} new.${acted ? ` Done by the rules: ${acted}.` : ""}`;
             })
           }
         >
@@ -143,9 +210,19 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
       {data && data.queue.length === 0 ? <p className="empty">No comment is waiting.</p> : null}
       <ul className="signing-list" aria-label="Comments waiting">
         {data?.queue.map((c) => (
-          <Queued key={c.comment_id} comment={c} change={change} canRun={canRun} />
+          <Queued key={c.comment_id} comment={c} change={change} canRun={canRun} reload={reload} />
         ))}
       </ul>
+      {data && data.done.length > 0 ? (
+        <>
+          <h3 className="sub-heading">Done on the Page</h3>
+          <ul className="signing-list" aria-label="Done on the Page">
+            {data.done.map((d) => (
+              <Done key={`${d.action} ${d.comment_id}`} entry={d} change={change} canRun={canRun} reload={reload} />
+            ))}
+          </ul>
+        </>
+      ) : null}
       <Said change={change} loadError={error} />
     </section>
   );

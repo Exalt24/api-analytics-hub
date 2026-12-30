@@ -11,6 +11,8 @@ import { Waiting } from "@/components/Waiting";
 import { withFix } from "@/lib/messages";
 import { ACCEPTED_TEXT, pickFile, putFile, sentText, type Picked } from "@/lib/report/attach";
 import { focusOn } from "@/lib/focus";
+import { LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
+import { monthName } from "@/lib/report/format";
 import { FORMATS, MONTH, UPLOAD_TYPES, exportFormSchema, monthNotInFuture, type ExportForm, type Format } from "@/lib/report/input";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { Button } from "@/components/ui/button";
@@ -23,9 +25,10 @@ import { Switch } from "@/components/ui/switch";
 const FORMAT_LABELS: Record<Format, string> = { csv: "CSV", xlsx: "Excel (.xlsx)", pdf: "PDF" };
 
 /** Why this month cannot take a file, or "" when it can. */
-function monthProblem(month: string): string {
+function monthProblem(month: string, reportsFrom?: string | null): string {
   if (!month) return "Choose the month first.";
   if (!MONTH.test(month)) return "Use a month like 2026-10";
+  if (!mayReadMonth(reportsFrom, month)) return LATER_MONTH;
   return monthNotInFuture(month, new Date()) ? "" : "That month has not started.";
 }
 
@@ -35,7 +38,7 @@ function monthProblem(month: string): string {
  * as the validator: it holds a mirror of those four values, kept in step both ways, and the Zod
  * schema runs over it at submit.
  */
-export function ReportForm() {
+export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}) {
   const { state, busy, setMonth, setFormat, setIncludeSummary, setAttachment, setError, exportReport, stopExport } = useReports();
   const form = useForm<ExportForm>({
     resolver: zodResolver(exportFormSchema),
@@ -90,6 +93,12 @@ export function ReportForm() {
   async function onSubmit(): Promise<void> {
     // the button stays focusable while busy, so a press then is turned away here
     if (uploading) return;
+    // said on the Month box before anything is asked of the server
+    if (state.month && MONTH.test(state.month) && !mayReadMonth(reportsFrom, state.month)) {
+      form.setError("month", { type: "manual", message: LATER_MONTH });
+      focusOn(document.getElementById("month"));
+      return;
+    }
     await exportReport();
   }
 
@@ -100,7 +109,7 @@ export function ReportForm() {
       return;
     }
     // a file is kept under its month, so a missing or mistyped one is said on the Month box and not as a bad file
-    const wrongMonth = monthProblem(state.month);
+    const wrongMonth = monthProblem(state.month, reportsFrom);
     if (wrongMonth) {
       form.setError("month", { type: "manual", message: wrongMonth });
       focusOn(document.getElementById("month"));
@@ -256,6 +265,7 @@ export function ReportForm() {
                   id="month"
                   type="month"
                   max={thisMonth}
+                  min={reportsFrom ?? undefined}
                   aria-describedby="month-limit"
                   readOnly={busy}
                   aria-disabled={busy || undefined}
@@ -267,13 +277,14 @@ export function ReportForm() {
                   onChange={(e) => {
                     field.onChange(e);
                     setMonth(e.target.value);
-                    if (!monthProblem(e.target.value)) form.clearErrors("month");
+                    if (!monthProblem(e.target.value, reportsFrom)) form.clearErrors("month");
                   }}
                 />
               )}
             />
             <p className="text-muted-foreground text-sm" id="month-limit">
-              {typed ? "Type the year and month, like 2026-10. " : ""}Any month up to this one.
+              {typed ? "Type the year and month, like 2026-10. " : ""}
+              {reportsFrom ? `Any month from ${monthName(reportsFrom)} up to this one.` : "Any month up to this one."}
             </p>
             {formState.errors.month ? (
               <p className="text-destructive text-sm" role="alert">

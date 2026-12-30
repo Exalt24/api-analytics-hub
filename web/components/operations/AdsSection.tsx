@@ -1,30 +1,96 @@
 "use client";
 
 import { type FormEvent } from "react";
-import { api, ApiError, formatMoney, type AdPlan } from "@/lib/api";
+import { amountText, api, ApiError, formatMoney, minorUnits, type AdPlan, type AdsState, type AdWrite } from "@/lib/api";
 import { Said, useChange, useLoaded } from "./shared";
 
-const WHOLE = /^\d{1,12}$/;
+type Stat = AdPlan["stats"][number];
 
-/** What one action of a plan does. Budgets are in the account's minor units. */
-function words(a: AdPlan["actions"][number], currency: string): string {
-  if (a.kind === "PAUSE_AD") return `Pause ad ${a.object_id}: ${a.reason}`;
-  const money = (minor: string) => formatMoney(Number(minor), currency);
-  return `Ad set ${a.object_id}: daily budget ${money(a.before)} to ${money(a.after)}. ${a.reason}`;
+const LABEL: Record<string, string> = { WINNER: "Winner", DEAD: "No sales", LEARNING: "Too early to say", HOLD: "Keep as it is" };
+const STATE: Record<string, string> = { ACTIVE: "running", PAUSED: "paused" };
+/** The three amounts a plan is made from, with what a new account starts at, in minor units. */
+const AMOUNTS = [
+  ["min_spend", "Judge an ad after it has spent", 5000],
+  ["dead_spend", "Stop with no sale after", 3000],
+  ["budget_ceiling", "Highest daily budget", 20000],
+] as const;
+
+const money = (minor: number | string, currency: string) => formatMoney(Number(minor), currency || null);
+const times = (bp: number) => (bp / 10000).toFixed(2);
+
+/** Why an ad has its label, from the figures it was judged on. */
+function why(s: Stat, plan: AdPlan): string {
+  const p = plan.policy;
+  const spent = money(s.spend, plan.currency);
+  const back = times(s.roas_bp ?? 0);
+  const wins = times(p.winner_roas_pct * 100);
+  if (s.label === "DEAD") return `Spent ${money(s.tail_spend, plan.currency)} in the last ${p.dead_days} days with no sale.`;
+  if (s.label === "WINNER") return `Returned ${back} times its cost: ${spent} spent, ${s.purchases} sales.`;
+  if (s.label === "HOLD") return `Returned ${back} times its cost, under the winning ${wins}.`;
+  if (s.spend < p.min_spend) return `${spent} spent, judged after ${money(p.min_spend, plan.currency)}.`;
+  if (s.reason.includes("not reported")) return "Meta did not report sales for every day it spent.";
+  if (s.purchases < p.min_purchases) return `Sales so far: ${s.purchases}, judged after ${p.min_purchases}.`;
+  return `Views so far: ${s.impressions}, judged after ${p.min_impressions}.`;
+}
+
+/** What one action of a plan does. */
+function words(a: AdPlan["actions"][number], plan: AdPlan): string {
+  const adName = (id: string) => plan.names?.ads?.[id] ?? id;
+  if (a.kind === "PAUSE_AD") {
+    const judged = plan.stats.find((s) => s.ad_id === a.object_id);
+    return `Pause ad ${adName(a.object_id)}. ${judged && plan.policy ? why(judged, plan) : ""}`.trim();
+  }
+  const set = plan.names?.adsets?.[a.object_id] ?? a.object_id;
+  const best = plan.stats.filter((s) => s.adset_id === a.object_id && s.label === "WINNER").sort((x, y) => (x.rank ?? Infinity) - (y.rank ?? Infinity))[0];
+  const reason = best && plan.policy ? ` Best ad ${adName(best.ad_id)}. ${why(best, plan)}` : "";
+  const [from, to] = [a.before, a.after].map((v) => money(v, plan.currency));
+  return `Raise ad set ${set} from ${from} to ${to} a day.${reason}`;
+}
+
+/** One line of the log of writes, as a sentence. */
+function written(w: AdWrite, state: AdsState, currency: string): string {
+  const campaign = state.campaigns?.find((c) => c.id === w.object_id)?.name;
+  const adName = state.plan?.names?.ads?.[w.object_id];
+  const set = state.plan?.names?.adsets?.[w.object_id] ?? w.object_id;
+  const object = campaign ? `campaign ${campaign}` : adName ? `ad ${adName}` : w.object_id;
+  const cash = (v: string) => money(v, currency);
+  const what =
+    w.kind === "PAUSE_AD"
+      ? `Paused ad ${adName ?? w.object_id}`
+      : w.kind === "SCALE_ADSET"
+        ? `Changed ad set ${set} from ${cash(w.before)} to ${cash(w.after)} a day`
+        : w.kind === "SET_STATUS"
+          ? `${w.after === "ACTIVE" ? "Resumed" : "Paused"} ${object}`
+          : w.kind === "SPEND_CAP"
+            ? `Set the spend cap of ${object} to ${cash(w.after)}`
+            : w.kind === "REMOVE_SPEND_CAP"
+              ? `Removed the spend cap of ${object}`
+              : `Created campaign ${campaign ?? w.object_id}, paused`;
+  if (w.outcome === "APPLIED") return `${what}.`;
+  if (w.outcome === "ALREADY") return `${what}: it was already so.`;
+  return `Not done: ${what.charAt(0).toLowerCase()}${what.slice(1)}.${w.detail ? ` ${w.detail}` : ""}`;
 }
 
 export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: boolean }) {
   const { data, error, reload } = useLoaded(api.ads);
   const change = useChange(reload);
   const plan = data?.plan ?? null;
+  const currency = data?.currency ?? plan?.currency ?? "";
+  const campaigns = data?.campaigns ?? plan?.campaigns ?? [];
+  const unit = currency || "USD";
+
+  /** An amount box, in the account's money. */
+  function amount(typed: FormDataEntryValue | null): number {
+    const minor = minorUnits(String(typed ?? ""), currency || null);
+    if (minor === null || minor <= 0) throw new ApiError(422, `Write an amount of money above zero, like ${amountText(5000, currency || null)}.`);
+    return minor;
+  }
 
   function make(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
-    const typed = ["min_spend", "dead_spend", "budget_ceiling"].map((k) => String(filled.get(k) ?? "").trim());
     void change.run("Reading the ad account", async () => {
-      if (!typed.every((t) => WHOLE.test(t) && Number(t) > 0)) throw new ApiError(422, "Give the three amounts in whole cents.");
-      const [min_spend, dead_spend, budget_ceiling] = typed.map(Number);
+      const [min_spend, dead_spend, budget_ceiling] = AMOUNTS.map(([key]) => amount(filled.get(key)));
       const made = await api.newAdPlan({ min_spend, dead_spend, budget_ceiling }, 14, filled.get("daily") === "on");
       return `Plan ready, changes: ${made.actions.length}. Nothing was changed.`;
     });
@@ -35,12 +101,25 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
     const form = event.currentTarget;
     const filled = new FormData(form);
     const name = String(filled.get("name") ?? "").trim();
-    const cap = String(filled.get("cap") ?? "").trim();
     void change.run("Creating the campaign", async () => {
-      if (!name || !WHOLE.test(cap) || Number(cap) <= 0) throw new ApiError(422, "Give a name and a spend cap in cents.");
-      const made = await api.createCampaign(name, "OUTCOME_SALES", Number(cap));
+      if (!name) throw new ApiError(422, "Give the campaign a name.");
+      const made = await api.createCampaign(name, "OUTCOME_SALES", amount(filled.get("cap")));
       form.reset();
       return made.created ? `${name} is created, paused.` : `${name} was already there.`;
+    });
+  }
+
+  function apply(id: string) {
+    void change.run("Applying the plan", async () => {
+      const done = await api.applyAdPlan(id);
+      const applied = done.applied ?? done.writes?.filter((w) => w.outcome === "APPLIED").length ?? 0;
+      const wait = done.stopped_by ? " Meta asked to wait, so apply again later." : "";
+      if (done.problems?.length || (done.stopped_by && applied === 0)) {
+        await reload();
+        const count = applied === 0 ? "Nothing was applied." : `Changes applied: ${applied}, not all.`;
+        throw new ApiError(424, `${count} ${(done.problems ?? []).join(" ")}${wait}`.trim());
+      }
+      return `Changes applied: ${applied}.${wait}`;
     });
   }
 
@@ -49,19 +128,13 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       <h2 id="ads-heading">Ad plan</h2>
       <p className="muted small">A plan only reads. Applying it changes the ads.</p>
       {canRun && data ? (
-        <form className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate>
-          <label className="field">
-            Judge an ad after, in cents
-            <input name="min_spend" inputMode="numeric" defaultValue="5000" />
-          </label>
-          <label className="field">
-            Stop with no sale after, in cents
-            <input name="dead_spend" inputMode="numeric" defaultValue="3000" />
-          </label>
-          <label className="field">
-            Highest daily budget, in cents
-            <input name="budget_ceiling" inputMode="numeric" defaultValue="20000" />
-          </label>
+        <form className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate key={currency}>
+          {AMOUNTS.map(([key, label, start]) => (
+            <label className="field" key={key}>
+              {label} ({unit})
+              <input name={key} inputMode="decimal" defaultValue={amountText(plan?.policy?.[key] ?? start, currency || null)} />
+            </label>
+          ))}
           <label className="check">
             <input type="checkbox" name="daily" defaultChecked={data.daily} /> Make it again every day
           </label>
@@ -77,27 +150,27 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
             {plan.trigger === "clock" ? ", made by the daily run" : ""}
             {plan.applied_at ? ", applied" : ""}.
           </p>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Ads ranked, scrollable">
             <table aria-label="Ads ranked">
               <thead>
                 <tr>
                   <th>Ad</th>
-                  <th>Label</th>
+                  <th>Verdict</th>
                   <th>Spend</th>
-                  <th>Purchases</th>
+                  <th>Sales</th>
                   <th>Return</th>
-                  <th>Why (money in cents, 10,000 bp is 1.00x)</th>
+                  <th>Why</th>
                 </tr>
               </thead>
               <tbody>
                 {plan.stats.map((s) => (
                   <tr key={s.ad_id}>
-                    <th scope="row">{s.ad_id}</th>
-                    <td>{s.label}</td>
-                    <td>{formatMoney(s.spend, plan.currency || null)}</td>
+                    <th scope="row">{plan.names?.ads?.[s.ad_id] ?? s.ad_id}</th>
+                    <td>{LABEL[s.label] ?? s.label}</td>
+                    <td>{money(s.spend, plan.currency)}</td>
                     <td>{s.purchases}</td>
-                    <td>{s.roas_bp === null ? "" : `${(s.roas_bp / 10000).toFixed(2)}x`}</td>
-                    <td>{s.reason}</td>
+                    <td>{s.roas_bp === null ? "" : `${times(s.roas_bp)}x`}</td>
+                    <td>{plan.policy ? why(s, plan) : s.reason}</td>
                   </tr>
                 ))}
               </tbody>
@@ -106,71 +179,64 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
           {plan.actions.length === 0 ? <p className="empty">The plan changes nothing.</p> : null}
           <ul aria-label="Planned changes">
             {plan.actions.map((a) => (
-              <li key={a.key}>{words(a, plan.currency)}</li>
+              <li key={a.key}>{words(a, plan)}</li>
             ))}
           </ul>
           {plan.actions.length > 0 && canWrite && !plan.applied_at ? (
             <details className="ask">
               <summary>Apply this plan</summary>
               <p>This changes the ad account as listed above.</p>
-              <button
-                type="button"
-                className="linkish"
-                onClick={() =>
-                  void change.run("Applying the plan", async () => {
-                    const done = await api.applyAdPlan(plan.id);
-                    const applied = done.writes?.filter((w) => w.outcome === "APPLIED").length ?? 0;
-                    return `Changes applied: ${applied}.${done.stopped_by ? " Meta asked to wait, so apply again later." : ""}`;
-                  })
-                }
-              >
+              <button type="button" className="linkish" onClick={() => apply(plan.id)}>
                 Yes, apply it
               </button>
             </details>
           ) : null}
-          {plan.campaigns.length > 0 ? (
-            <ul className="signing-list" aria-label="Campaigns">
-              {plan.campaigns.map((c) => (
-                <li key={c.id}>
-                  <strong>{c.name}</strong> ({c.status ?? "unknown"} at plan time)
-                  {canWrite ? (
-                    <details className="ask">
-                      <summary aria-label={`Change ${c.name}`}>Change</summary>
-                      <button type="button" className="linkish" onClick={() => void change.run("Pausing", async () => (await api.setAdStatus(c.id, "PAUSED"), `${c.name} is paused.`))}>
-                        Pause
-                      </button>
-                      <button type="button" className="linkish" onClick={() => void change.run("Resuming", async () => (await api.setAdStatus(c.id, "ACTIVE"), `${c.name} is running.`))}>
-                        Resume spending
-                      </button>
-                      <form
-                        className="signing-form"
-                        aria-label={`Spend cap of ${c.name}`}
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const cap = String(new FormData(e.currentTarget).get("cap") ?? "").trim();
-                          void change.run("Setting the cap", async () => {
-                            if (!WHOLE.test(cap) || Number(cap) <= 0) throw new ApiError(422, "Give the cap in cents.");
-                            await api.setSpendCap(c.id, Number(cap));
-                            return `The spend cap of ${c.name} is set.`;
-                          });
-                        }}
-                        noValidate
-                      >
-                        <label className="field">
-                          Spend cap, in cents
-                          <input name="cap" inputMode="numeric" />
-                        </label>
-                        <button type="submit" className="primary">
-                          Set cap
-                        </button>
-                      </form>
-                    </details>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
         </>
+      ) : null}
+      {campaigns.length > 0 ? (
+        <ul className="signing-list" aria-label="Campaigns">
+          {campaigns.map((c) => (
+            <li key={c.id}>
+              <strong>{c.name}</strong> ({STATE[c.status ?? ""] ?? "state unknown"}){c.spend_cap ? <span className="muted small"> Spend cap {money(c.spend_cap, currency)}</span> : null}
+              {canWrite ? (
+                <details className="ask">
+                  <summary aria-label={`Change ${c.name}`}>Change</summary>
+                  {c.status !== "PAUSED" ? (
+                    <button type="button" className="linkish" aria-label={`Pause: ${c.name}`} onClick={() => void change.run("Pausing", async () => (await api.setAdStatus(c.id, "PAUSED"), `${c.name} is paused.`))}>
+                      Pause
+                    </button>
+                  ) : null}
+                  {c.status !== "ACTIVE" ? (
+                    <button type="button" className="linkish" aria-label={`Resume spending: ${c.name}`} onClick={() => void change.run("Resuming", async () => (await api.setAdStatus(c.id, "ACTIVE"), `${c.name} is running.`))}>
+                      Resume spending
+                    </button>
+                  ) : null}
+                  <form
+                    className="signing-form"
+                    aria-label={`Spend cap of ${c.name}`}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const typed = new FormData(e.currentTarget).get("cap");
+                      void change.run("Setting the cap", async () => {
+                        await api.setSpendCap(c.id, amount(typed));
+                        return `The spend cap of ${c.name} is set.`;
+                      });
+                    }}
+                    noValidate
+                  >
+                    <label className="field">
+                      Spend cap ({unit})
+                      <input name="cap" inputMode="decimal" />
+                    </label>
+                    <button type="submit" className="primary">
+                      Set cap
+                    </button>
+                  </form>
+                </details>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       ) : null}
       {canWrite ? (
         <details className="ask">
@@ -181,8 +247,8 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
               <input name="name" autoComplete="off" maxLength={200} />
             </label>
             <label className="field">
-              Spend cap, in cents
-              <input name="cap" inputMode="numeric" />
+              Spend cap ({unit})
+              <input name="cap" inputMode="decimal" />
             </label>
             <button type="submit" className="primary">
               Create it paused
@@ -192,11 +258,11 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       ) : null}
       {data && data.writes.length > 0 ? (
         <>
-          <h3 className="sub-heading">Writes to the account</h3>
-          <ul aria-label="Writes to the account">
+          <h3 className="sub-heading">Changes made to the account</h3>
+          <ul aria-label="Changes made to the account">
             {data.writes.map((w, i) => (
               <li key={i} className="small">
-                {w.at.slice(0, 16).replace("T", " ")} {w.kind} {w.object_id}: {w.before} to {w.after}, {w.outcome.toLowerCase()}
+                {w.at.slice(0, 16).replace("T", " ")} UTC. {written(w, data, currency)}
               </li>
             ))}
           </ul>
