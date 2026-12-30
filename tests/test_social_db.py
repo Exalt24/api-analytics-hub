@@ -226,3 +226,51 @@ def test_the_clock_worker_is_told_when_a_post_waits_and_the_tick_says_when_the_n
     soonest = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "soonest", "publish_at": soonest.isoformat()}).status_code == 202
     assert datetime.fromisoformat(client.tick()["next_due"]) == soonest
+
+
+def test_a_time_already_past_is_refused_and_a_minute_just_gone_means_now(client, networks):
+    bsky = next(a["id"] for a in client("get", "/api/social").json()["accounts"] if a["account"] == "clock.bsky.social")
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    refused = client("post", "/api/social/posts", json={"account_id": bsky, "text": "a mistyped day", "publish_at": yesterday})
+    assert refused.status_code == 422 and refused.json()["detail"] == "That time has already passed."
+    assert "a mistyped day" not in [p["text"] for p in posts(client)]
+    before = datetime.now(timezone.utc)
+    just = (before - timedelta(seconds=50)).isoformat()
+    assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "this minute", "publish_at": just}).status_code == 202
+    assert datetime.fromisoformat(next(p for p in posts(client) if p["text"] == "this minute")["publish_at"]) >= before - timedelta(seconds=2)
+
+
+def test_a_published_post_carries_the_address_a_person_can_open(client, networks):
+    client.turn()
+    published = {p["network"]: p for p in posts(client) if p["state"] == "published"}
+    number = published["bluesky"]["result"].rsplit("/", 1)[1]
+    assert published["bluesky"]["url"] == "https://bsky.app/profile/did:plc:stand-in/post/" + number
+    assert published["pinterest"]["url"] == "https://www.pinterest.com/pin/%s/" % published["pinterest"]["result"]
+    assert all(p["url"] is None for p in posts(client) if p["state"] != "published")
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_a_network_that_is_busy_or_down_is_not_said_to_refuse_the_details(client, networks, status):
+    networks.token_status = status
+    try:
+        answer = connect(client, "pinterest", board_id="b2", client_id="id", client_secret="secret", refresh_token="r-9")
+    finally:
+        networks.token_status = None
+    assert answer.status_code == 424 and answer.json()["detail"] == "The network could not be reached. Try again in a moment."
+    assert connect(client, "pinterest", board_id="b2", client_id="id", client_secret="wrong", refresh_token="r-9").status_code == 422
+
+
+def test_the_new_refresh_token_is_kept_when_the_pin_is_refused(client, networks):
+    assert connect(client, "pinterest", board_id="b3", client_id="id", client_secret="secret", refresh_token="first").status_code == 201
+    pins = next(a["id"] for a in client("get", "/api/social").json()["accounts"] if a["account"] == "b3")
+    handed_out = networks._tokens
+    body = {"account_id": pins, "title": "t", "image_url": "https://cdn.example.com/c.png"}
+    networks.refuse_pins = True
+    try:
+        for text in ("refused first", "refused second"):
+            assert client("post", "/api/social/posts", json={**body, "text": text}).status_code == 202
+        client.turn()
+    finally:
+        networks.refuse_pins = False
+    assert networks.refresh_tokens_seen[-2:] == ["r-%d" % handed_out, "r-%d" % (handed_out + 1)], "each exchange spends the token the last one gave"
+    assert next(p for p in posts(client) if p["text"] == "refused first")["detail"] == "Pinterest refused it (error 403): check the account's access, or connect it again"

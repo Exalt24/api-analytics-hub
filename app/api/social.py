@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +15,11 @@ from app.social import PublishError, service
 from app.social.bluesky import MAX_GRAPHEMES
 
 router = APIRouter(prefix="/api/social")
+
+#: The answers that say something about the details typed. Any other means the network is busy or broken.
+REFUSALS = frozenset({400, 401, 403, 404, 422})
+#: How far behind the clock a time may be and still mean now.
+JUST_PAST = timedelta(minutes=2)
 
 
 class Strict(BaseModel):
@@ -34,6 +40,18 @@ class NewPost(Strict):
     publish_at: datetime | None = None
 
 
+_BLUESKY_POST = re.compile(r"at://(did:[A-Za-z0-9:._%-]+)/app\.bsky\.feed\.post/([A-Za-z0-9._~-]+)")
+
+
+def _post_url(network: str, result: str) -> str | None:
+    """Where a person sees the post, from the address or number the network gave it; None for anything else."""
+    if network == "bluesky" and (made := _BLUESKY_POST.fullmatch(result)):
+        return "https://bsky.app/profile/%s/post/%s" % made.groups()
+    if network == "pinterest" and re.fullmatch(r"[0-9]+", result):
+        return "https://www.pinterest.com/pin/%s/" % result
+    return None
+
+
 @router.get("")
 async def overview(request: Request, principal: Principal = Depends(requires("read:social"))):
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
@@ -44,7 +62,7 @@ async def overview(request: Request, principal: Principal = Depends(requires("re
         "can_connect": _cipher() is not None,
         "networks": {name: [{"key": k, "label": label, "secret": secret} for k, label, secret in fields] for name, fields in service.FIELDS.items()},
         "accounts": [{"id": str(r["id"]), "network": r["network"], "account": r["account"]} for r in accounts],
-        "posts": [{**dict(r), "id": str(r["id"]), "publish_at": r["publish_at"].isoformat()} for r in posts],
+        "posts": [{**dict(r), "id": str(r["id"]), "publish_at": r["publish_at"].isoformat(), "url": _post_url(r["network"], r["result"])} for r in posts],
     }
 
 
@@ -59,9 +77,10 @@ async def connect(body: NewAccount, request: Request, principal: Principal = Dep
     try:
         kept = await asyncio.to_thread(service.check_account, body.network, values)
     except PublishError as exc:
-        if exc.status is None:
-            raise HTTPException(424, "The network could not be reached. Try again in a moment.") from None
-        raise HTTPException(422, "The network refused these details.") from None
+        # only these say something about what was typed; a busy or broken network must not send the person to change a password that works
+        if exc.status in REFUSALS:
+            raise HTTPException(422, "The network refused these details.") from None
+        raise HTTPException(424, "The network could not be reached. Try again in a moment.") from None
     tenant, name = principal.tenant_id, values[service.NAMED_BY[body.network]]
     async with request.app.state.db.tenant(tenant) as conn:
         account_id = str(await conn.fetchval(
@@ -89,12 +108,16 @@ async def queue(body: NewPost, request: Request, background: BackgroundTasks, pr
     when = body.publish_at or now
     if when.tzinfo is None:
         raise HTTPException(422, "Give the time with its time zone.")
+    # a box that gives minutes is up to a minute behind the clock, so a moment just past still means now
+    if when < now - JUST_PAST:
+        raise HTTPException(422, "That time has already passed.")
+    when = max(when, now)
     if when > now + timedelta(days=366):
         raise HTTPException(422, "Pick a time within a year.")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         network = await conn.fetchval("select network from social_account where id = $1 and removed_at is null", body.account_id)
         if network is None:
-            raise HTTPException(404, "no such account")
+            raise HTTPException(404, "That account is not connected.")
         if network == "bluesky":
             whole = body.text + ((" " + body.link) if body.link and body.link not in body.text else "")
             if not whole and not body.image_url:

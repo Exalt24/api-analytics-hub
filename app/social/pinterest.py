@@ -29,7 +29,10 @@ class PinterestClient:
         if response.status_code >= 300:
             made = path == "/pins" and response.status_code >= 500
             raise PublishError(f"Pinterest answered {response.status_code} to {path}", response.status_code, made)
-        return response.json()
+        try:
+            return response.json()
+        except ValueError:
+            raise PublishError(f"Pinterest answered {path} with something that could not be read", None, path == "/pins") from None
 
     def _token(self, form: dict) -> dict:
         return self._send("POST", "/oauth/token", headers={"Authorization": self._basic}, data=form)
