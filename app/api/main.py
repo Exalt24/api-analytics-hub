@@ -17,6 +17,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -25,6 +26,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app.api.access import router as access_router
 from app.api.auth import Authenticator, Principal, requires
 from app.api.esign import router as esign_router
 from app.api.events import router as events_router
@@ -35,7 +37,7 @@ from app.api.stripe_webhook import build_stripe_webhook_runtime, close_stripe_we
 from app.api.reports import router as reports_router
 from app.connectors.shopify import ShopifyConnector
 from app.crypto import CredentialCipher, CryptoError
-from app.db import Database, fetch_kpis, fetch_kpis_before, latest_runs
+from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
 from app.sync.runner import SyncRunner
@@ -46,6 +48,17 @@ log = logging.getLogger("hub")
 #: an open `days` parameter is an invitation to scan the whole table, and every
 #: value here is one the product actually shows.
 ALLOWED_WINDOWS = (7, 30, 90)
+
+
+def month_range(month: str, today: date) -> tuple[date, date, date]:
+    """(first day, first day of the next month, first day of the month before) for `YYYY-MM`. A month that has not started is refused, as is anything else."""
+    found = re.fullmatch(r"(\d{4})-(0[1-9]|1[0-2])", month)
+    if not found or int(found[1]) < 2000:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="month must be written YYYY-MM")
+    start = date(int(found[1]), int(found[2]), 1)
+    if start > today:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="that month has not started")
+    return start, (start + timedelta(days=32)).replace(day=1), (start - timedelta(days=1)).replace(day=1)
 
 
 class KpiPoint(BaseModel):
@@ -103,6 +116,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="api-analytics-hub", version="0.1.0", lifespan=lifespan)
+app.include_router(access_router)
 app.include_router(reports_router)
 app.include_router(esign_router)
 app.include_router(events_router)
@@ -205,6 +219,7 @@ async def me(principal: Principal = Depends(requires("read:kpis"))):
 async def kpis(
     days: int = Query(7),
     connection_id: str | None = Query(None),
+    month: str | None = Query(None),
     principal: Principal = Depends(requires("read:kpis")),
 ):
     if days not in ALLOWED_WINDOWS:
@@ -213,8 +228,16 @@ async def kpis(
             detail="days must be one of %s" % (ALLOWED_WINDOWS,),
         )
     async with app.state.db.tenant(principal.tenant_id) as conn:
-        rows = await fetch_kpis(conn, days=days, connection_id=connection_id)
-        earlier = await fetch_kpis_before(conn, days=days, connection_id=connection_id)
+        today = await conn.fetchval("select current_date")
+        if month is None:
+            rows = await fetch_kpis(conn, days=days, connection_id=connection_id)
+            earlier = await fetch_kpis_before(conn, days=days, connection_id=connection_id)
+        else:
+            # a calendar month, so the dashboard can show the same days a monthly report holds
+            start, end, before = month_range(month, today)
+            days = (end - start).days
+            rows = await fetch_kpis_between(conn, start=start, end=end, connection_id=connection_id)
+            earlier = await fetch_kpis_between(conn, start=before, end=start, connection_id=connection_id)
         if connection_id:
             last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
         else:
@@ -222,7 +245,6 @@ async def kpis(
             last = await conn.fetchval(
                 "select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s"
             )
-        today = await conn.fetchval("select current_date")
     return KpiResponse(
         window_days=days,
         metrics=sorted({r["metric_key"] for r in rows}),

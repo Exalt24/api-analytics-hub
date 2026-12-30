@@ -3,10 +3,11 @@
 import { accountAction } from "@/app/account-actions";
 import { exportCsvAction, exportPdfAction, exportXlsxAction } from "@/app/reports/actions";
 import { KeyGate } from "@/components/KeyGate";
+import { MonthlyEmail } from "@/components/MonthlyEmail";
 import { PresetsPanel } from "@/components/PresetsPanel";
 import { ReportForm } from "@/components/ReportForm";
 import { ReportsProvider, useReports, type ExportActions } from "@/components/ReportsProvider";
-import { useAccount, type Account } from "@/lib/account";
+import { mayWrite, useAccount, type Account } from "@/lib/account";
 
 const ACTIONS: ExportActions = { csv: exportCsvAction, xlsx: exportXlsxAction, pdf: exportPdfAction };
 
@@ -21,6 +22,7 @@ function ReportsBody() {
       <KeyGate onSet={setTenantKey} next="Pick a month and a format, then press Export report." account={account} />
       <ReportForm />
       <PresetsPanel account={account} />
+      <MonthlyEmail apiKey={state.tenantKey} writer={mayWrite(account)} />
     </>
   );
 }

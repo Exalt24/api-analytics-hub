@@ -21,6 +21,8 @@ const server = vi.hoisted(() => ({
   addPromoAction: vi.fn(),
   removePromoAction: vi.fn(),
   exportPurchaseOrdersAction: vi.fn(),
+  exportOrderAction: vi.fn(),
+  recalculatePlanAction: vi.fn(),
   downloadWorkbookAction: vi.fn(),
 }));
 vi.mock("@/app/inventory/actions", () => server);
@@ -31,7 +33,7 @@ vi.mock("@/app/account-actions", () => ({ accountAction: server.accountAction })
 const line = (over: Partial<LineView>): LineView => ({
   variantId: "v1", name: "Studio Tee", sku: "TEE-1", supplier: "Acme Goods", status: "ok", stockReadOn: "2026-11-24", available: 10, incoming: 0, velocity: 2, velocitySd: 0,
   countedDays: 20, outDays: 8, unknownDays: 0, windowDays: 28, trendRatio: null, revenue: "USD 1,000.00", coverDays: 5, forecastCoverDays: 5, stockoutDate: "2026-11-29", leadTimeDays: 9,
-  safetyStock: 0, reorderPoint: 18, needsReorder: true, suggestedQty: 60, orderedSince: 0, abcClass: "A", label: "best_seller", shortage: "cover_below_lead_time", inboundSource: "none",
+  safetyStock: 0, reorderPoint: 18, needsReorder: true, suggestedQty: 60, orderedSince: 0, receivedSince: 0, openSince: 0, revenueValue: 0, abcClass: "A", label: "best_seller", shortage: "cover_below_lead_time", inboundSource: "none",
   inboundExpectedOn: null, inboundLate: false, ...over,
 });
 
@@ -276,7 +278,7 @@ describe("what was ordered since the plan", () => {
   it("is named in place of a quantity, and the gap until it lands is warned about", async () => {
     server.loadPlanAction.mockResolvedValue({
       ok: true,
-      plan: { ...PLAN, lines: [line({ available: 0, suggestedQty: 0, orderedSince: 60, shortage: "out_of_stock" })], orders: [] },
+      plan: { ...PLAN, lines: [line({ available: 0, suggestedQty: 0, orderedSince: 60, openSince: 60, shortage: "out_of_stock" })], orders: [] },
     });
     await mount();
     const cells = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody td")].map((td) => td.textContent);
@@ -376,5 +378,58 @@ describe("the alerts, the Sheets paste and a removed promotion", () => {
     expect(server.addPromoAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", sku: "TEE-1", startsOn: "2026-12-01", endsOn: "2026-12-07", factor: 1.5, note: "fixture" });
     expect(host.querySelector(".answers [role=status]")?.textContent).toBe("Promotion put back.");
     expect(document.activeElement?.id).toBe("promo");
+  });
+});
+
+describe("what was added after a week of real use", () => {
+  const heads = (region: string) => [...host.querySelectorAll(`[aria-label="${region}"] th`)].map((th) => th.textContent?.replace(/ [▲▼]$/, ""));
+  const names = () => [...host.querySelectorAll('[aria-label="All variants, scrollable"] tbody tr td:first-child')].map((td) => td.textContent);
+
+  it("has the quantity to order beside the name, says the period of the revenue, and sorts by a column", async () => {
+    await mount();
+    expect(heads("All variants, scrollable").slice(0, 2)).toEqual(["Variant", "Order"]);
+    expect(heads("All variants, scrollable")).toContain("Revenue, all time");
+    await press("Variant");
+    expect(names()).toEqual(["Studio Tee TEE-1", "Wool Sock SOCK"]);
+    await press("Variant ▲");
+    expect(names()).toEqual(["Wool Sock SOCK", "Studio Tee TEE-1"]);
+  });
+
+  it("works the plan out again on a press, and says a saved promotion needs that", async () => {
+    server.recalculatePlanAction.mockResolvedValue({ ok: true, asOf: "2026-11-25" });
+    await mount();
+    await press("Recalculate plan");
+    expect(server.recalculatePlanAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1" });
+    expect(server.loadPlanAction).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Plan recalculated for 2026-11-25.");
+  });
+
+  it("receives everything open with one press and the usual question, and labels each figure for a narrow screen", async () => {
+    server.receiveOrderAction.mockResolvedValue({ ok: true, orders: [order({})] });
+    await mount();
+    await press("Receive all open");
+    expect(dialog()?.textContent).toContain("Record 100 units as received?");
+    expect(server.receiveOrderAction).not.toHaveBeenCalled();
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction.mock.calls[0]?.[0]).toMatchObject({ lines: [{ lineId: 1, quantity: 100, received: 0 }] });
+    expect([...host.querySelectorAll('[data-testid="order-o1"] tbody td')].map((td) => td.getAttribute("data-label"))).toEqual([null, "Ordered", "Received", "Open", "Receive"]);
+  });
+
+  it("gives every order its file, in any state", async () => {
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [order({}), order({ id: "o2", supplier: "Cedar", status: "received", openUnits: 0, canReceive: false, nextStatuses: [] })] });
+    server.exportOrderAction.mockResolvedValue({ ok: false, code: "failed", message: "The export failed. Try again." });
+    await mount();
+    await press("Order from Cedar: CSV");
+    expect(server.exportOrderAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", orderId: "o2", format: "csv" });
+    expect(button("Order from Borealis: Excel")).toBeDefined();
+    expect(button("Order from Borealis: Copy for Sheets")).toBeDefined();
+  });
+
+  it("says received goods are received, not still on order", async () => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...PLAN, lines: [line({ suggestedQty: 0, orderedSince: 204, openSince: 0, receivedSince: 204 })], orders: [] } });
+    await mount();
+    expect(host.textContent).toContain("204 received since the plan");
+    expect(host.textContent).toContain("none, 204 received since the plan");
+    expect(host.textContent).not.toContain("+204 ordered since the plan");
   });
 });

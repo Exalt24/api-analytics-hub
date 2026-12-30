@@ -41,7 +41,18 @@ html:has(.answers :is(.ok-note, .error, .waiting)) { scroll-padding-top: 150px; 
 }
 /* a phone cuts the table after two columns, so it says there is more */
 .inv-cue { display: none; }
+.inv-cue.on { display: block; }
 @media (max-width: 720px) { .inv-cue { display: block; } }
+/* a phone has no room for an order's columns side by side: each line is a block, and its receive box sits under it */
+@media (max-width: 720px) {
+  .inv-order table, .inv-order tbody, .inv-order tr, .inv-order td { display: block; width: 100%; }
+  .inv-order thead { display: none; }
+  .inv-order tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .inv-order tbody tr:last-child { border-bottom: 0; }
+  .inv-order td { border-bottom: 0; padding: 3px 10px; white-space: normal; }
+  .inv-order td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .inv-order .inv-qty { width: 96px; }
+}
 .inv-basis { font-size: 11px; color: var(--muted); }
 /* On the narrowest phones a pinned name column leaves no room for a whole cell beside it, so it scrolls with the rest and long cells wrap */
 @media (max-width: 360px) {

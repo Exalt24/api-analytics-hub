@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { ReportData } from "@/lib/report/data";
 import { displayAmount, monthName } from "@/lib/report/format";
-import { AOV_KEY, averageOrder, columnChange, percentChange, wide } from "@/lib/report/wide";
+import { AOV_KEY, averageOrder, columnChange, comparedFigure, percentChange, wide } from "@/lib/report/wide";
 import type { ReportSummary } from "@/lib/report/summary-types";
 
 const PAGE = { width: 595, height: 842 };
@@ -16,6 +16,8 @@ const DATE_WIDTH = 68;
 const PER_TABLE = 5;
 const TABLE_TEXT = 9;
 const CHART_HEIGHT = 80;
+/** The Total row never stands alone on a page: it takes the last few days with it. */
+const KEEP_WITH_TOTAL = 4;
 
 /** The standard PDF fonts encode Latin-1 only. A tenant name with other characters would throw, so they become `?`. */
 export function pdfSafe(text: string): string {
@@ -98,6 +100,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
     y -= 24;
   }
   draw(`Monthly report for ${monthName(data.month)} (${data.month})`, text, 11);
+  if (data.unfinished) draw(`Month to date: ${data.unfinished.note}.`, bold);
 
   if (summary) {
     heading("Summary");
@@ -112,18 +115,21 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   heading("Totals");
   const against = data.comparison;
   if (against) draw(`Change is against ${against.against}.`, text, 9);
-  const moved = (metricKey: string, currency: string | null): string => {
+  if (against?.days) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
+  const moved = (metricKey: string, currency: string | null, total: bigint, unit: "count" | "minor_currency"): string => {
     const change = columnChange({ metricKey, currency }, against);
-    return change ? `, ${change}` : "";
+    if (!change) return "";
+    const figure = comparedFigure({ metricKey, currency }, against, total);
+    return figure === undefined ? `, ${change}` : `, ${change} (${displayAmount(figure, unit, currency)})`;
   };
   for (const t of data.totals) {
     const value = displayAmount(t.total, t.unit, t.currency);
-    draw(`${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} days${moved(t.metricKey, t.currency)}`, mono);
+    draw(`${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} days${moved(t.metricKey, t.currency, t.total, t.unit)}`, mono);
   }
   const average = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
   if (average) {
     const value = displayAmount(average.value, "minor_currency", average.currency);
-    draw(`${"Avg order value".padEnd(26)} ${value.padStart(16)}${moved(AOV_KEY, average.currency)}`, mono);
+    draw(`${"Avg order value".padEnd(26)} ${value.padStart(16)}${moved(AOV_KEY, average.currency, average.value, "minor_currency")}`, mono);
   }
 
   const table = wide(data.daily, data.totals);
@@ -143,7 +149,11 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
     const slot = (PAGE.width - 2 * MARGIN) / series.length;
     const base = y - CHART_HEIGHT;
     series.forEach((v, i) => {
-      if (v > 0) page.drawRectangle({ x: MARGIN + i * slot + 1, y: base, width: Math.max(slot - 2, 1), height: (v / top) * CHART_HEIGHT, color: BAR });
+      if (v <= 0) return;
+      const bar = { x: MARGIN + i * slot + 1, y: base, width: Math.max(slot - 2, 1), height: (v / top) * CHART_HEIGHT };
+      // the day still being filled is an outline, so that it is not read as a fall
+      if (table.rows[i].date === data.unfinished?.partialDay) page.drawRectangle({ ...bar, borderColor: BAR, borderWidth: 0.8, borderDashArray: [2, 2] });
+      else page.drawRectangle({ ...bar, color: BAR });
     });
     page.drawLine({ start: { x: MARGIN, y: base }, end: { x: PAGE.width - MARGIN, y: base }, thickness: 0.5, color: RULE });
     y = base - 12;
@@ -175,9 +185,12 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
       );
     ensure(3 * LEADING);
     head();
-    for (const r of [...table.rows, { date: "Total", cells: table.totals }]) {
-      if (y - LEADING < MARGIN) {
-        ensure(LEADING);
+    const lines = [...table.rows, { date: "Total", cells: table.totals }];
+    for (const [index, r] of lines.entries()) {
+      const left = lines.length - index;
+      const room = (left <= KEEP_WITH_TOTAL ? left : 1) * LEADING;
+      if (y - room < MARGIN) {
+        ensure(room);
         head();
       }
       line(

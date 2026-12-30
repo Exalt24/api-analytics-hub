@@ -93,7 +93,7 @@ describe("the dashboard's states", () => {
     stub();
     signedIn();
     cy.wait("@kpis");
-    cy.get("select").select(connections.connections[0].id);
+    cy.contains("label", "Connection").find("select").select(connections.connections[0].id);
     cy.wait("@kpis").its("request.url").should("contain", `connection_id=${connections.connections[0].id}`);
   });
 

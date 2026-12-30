@@ -72,6 +72,10 @@ _EVENTS: dict[Role, frozenset[str]] = {
 PERMISSIONS = {role: granted | _EVENTS[role] for role, granted in PERMISSIONS.items()}
 
 
+#: The account's own keys (app/api/access.py): only an admin makes and revokes them.
+PERMISSIONS = {role: granted | frozenset({"write:keys"}) if role is Role.ADMIN else granted for role, granted in PERMISSIONS.items()}
+
+
 @dataclass(frozen=True)
 class Principal:
     tenant_id: str

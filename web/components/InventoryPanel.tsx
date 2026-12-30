@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { accountAction } from "@/app/account-actions";
-import { addPromoAction, createOrderAction, downloadWorkbookAction, exportPurchaseOrdersAction, loadPlanAction, removePromoAction } from "@/app/inventory/actions";
+import { addPromoAction, createOrderAction, downloadWorkbookAction, exportOrderAction, exportPurchaseOrdersAction, loadPlanAction, recalculatePlanAction, removePromoAction } from "@/app/inventory/actions";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
@@ -50,7 +50,7 @@ function found(line: LineView, query: string): boolean {
 
 /** What is on the way to a short variant, and whether the stock is gone before it lands. */
 function OnTheWay({ line }: { line: LineView }) {
-  if (line.incoming <= 0 && line.orderedSince <= 0) return "-";
+  if (line.incoming <= 0 && line.openSince <= 0 && line.receivedSince <= 0) return "-";
   const expected = line.inboundLate ? null : line.inboundExpectedOn;
   // stock already gone, with goods coming later, is as much a gap as stock that will not last until they land
   const out = line.available <= 0;
@@ -58,7 +58,8 @@ function OnTheWay({ line }: { line: LineView }) {
   return (
     <>
       {inboundText(line)}
-      {line.orderedSince > 0 ? <div>+{line.orderedSince} ordered since the plan</div> : undefined}
+      {line.openSince > 0 ? <div>+{line.openSince} ordered since the plan</div> : undefined}
+      {line.receivedSince > 0 ? <div>{line.receivedSince} received since the plan</div> : undefined}
       {line.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
       {out ? <div className="bad">{expected === null ? "Out of stock until it arrives" : `Out of stock until ${expected}`}</div> : undefined}
       {gap ? <div className="bad">Runs out before it arrives</div> : undefined}
@@ -69,8 +70,63 @@ function OnTheWay({ line }: { line: LineView }) {
 /** The suggested order cell: the quantity, or why there is none. */
 function suggestedText(line: LineView): string {
   if (line.suggestedQty > 0) return String(line.suggestedQty);
+  if (line.orderedSince > 0 && line.openSince === 0 && line.receivedSince > 0) return `none, ${line.receivedSince} received since the plan`;
   if (line.orderedSince > 0) return `none, ${line.orderedSince} ordered since the plan`;
   return line.incoming > 0 ? `none, ${line.incoming} on the way` : "-";
+}
+
+type SortKey = "name" | "available" | "velocity" | "coverDays" | "suggestedQty" | "revenueValue";
+type LineSort = { key: SortKey; descending: boolean };
+
+/** The planning table in the order asked for. A figure that is not known goes last either way. Null is the plan's own order, shortages first. */
+export function sortLines(lines: readonly LineView[], sort: LineSort | null): LineView[] {
+  if (!sort) return [...lines];
+  const way = sort.descending ? -1 : 1;
+  return [...lines].sort((a, b) => {
+    const x = a[sort.key];
+    const y = b[sort.key];
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return way * (typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y)) || a.name.localeCompare(b.name);
+  });
+}
+
+function SortHead({ label, column, sort, onSort }: { label: string; column: SortKey; sort: LineSort | null; onSort: (next: LineSort) => void }) {
+  const on = sort?.key === column;
+  // the names and the days of cover are read from the low end first, the amounts from the high end
+  const first = column !== "name" && column !== "coverDays";
+  return (
+    <th aria-sort={on ? (sort.descending ? "descending" : "ascending") : undefined}>
+      <button type="button" className="sort" onClick={() => onSort({ key: column, descending: on ? !sort.descending : first })}>
+        {label}
+        <span aria-hidden="true">{on ? (sort.descending ? " ▼" : " ▲") : ""}</span>
+      </button>
+    </th>
+  );
+}
+
+/** A table that may be wider than its box. It says so whenever it is, on any screen. */
+function WideTable({ label, children }: { label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const look = () => setOver(element.scrollWidth > element.clientWidth + 1);
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(look);
+    watch.observe(element);
+    if (element.firstElementChild) watch.observe(element.firstElementChild);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <>
+      <p className={over ? "inv-note inv-cue on" : "inv-note inv-cue"}>Scroll the table sideways for more columns.</p>
+      <div ref={box} className="table-wrap inv-wide" tabIndex={0} role="region" aria-label={label}>
+        {children}
+      </div>
+    </>
+  );
 }
 
 /** The bytes of a text file, which arrive as base64, back into the text. */
@@ -92,6 +148,8 @@ export function InventoryPanel() {
   // What the Undo button beside the notice takes back, while there is something to take back.
   const [undo, setUndo] = useState({} as { run?: () => Promise<void> });
   const [working, setWorking] = useState("");
+  const [sort, setSort] = useState<LineSort | null>(null);
+  const [recalculating, setRecalculating] = useState(false);
   // The supplier whose draft order is being made, and the suppliers that already have a draft.
   const [creating, setCreating] = useState("");
   // COPY-OK: code, not screen text
@@ -240,6 +298,36 @@ export function InventoryPanel() {
     else await fetchFile("Making the file", make);
   }
 
+  async function exportOrder(orderId: string, format: PoFormat) {
+    if (!key) return;
+    const make = () => exportOrderAction({ apiKey: key, orderId, format });
+    if (format === "sheets") await fetchFile("Making the copy", make, copyIt);
+    else await fetchFile("Making the file", make);
+  }
+
+  /** Work the plan out again from the stock, sales, orders and promotions stored now. */
+  async function recalculate() {
+    if (!key || recalculating) return;
+    setError(undefined);
+    say(undefined);
+    setRecalculating(true);
+    try {
+      const result = await withTimeLimit(() => recalculatePlanAction({ apiKey: key }));
+      if (key !== current.current) return;
+      if (!result.ok) {
+        setError(result.message, result.code === "failed");
+        return;
+      }
+      say(`Plan recalculated for ${result.asOf}.`);
+      setOrdersToken((n) => n + 1);
+      await load(key);
+    } catch {
+      setError("No answer came back. Check the plan's date before trying again.", true);
+    } finally {
+      setRecalculating(false);
+    }
+  }
+
   async function createOrder(supplier: string) {
     if (!key || creating) return;
     setError(undefined);
@@ -312,7 +400,7 @@ export function InventoryPanel() {
 
   /** A promotion was saved: offer to take it back, and read the plan again. */
   async function promoSaved(promoId: string) {
-    say("Promotion saved. The next plan uses it.", () => removePromo(promoId));
+    say("Promotion saved. Press Recalculate plan to use it.", () => removePromo(promoId));
     await load(key);
   }
 
@@ -372,6 +460,13 @@ export function InventoryPanel() {
           <p className="sub" data-testid="plan-date">
             Plan for {plan.asOf}, {plan.tenantName}. {plan.alerts.length === 0 ? "No alerts raised so far." : null}
           </p>
+          {writer ? (
+            <div className="inv-actions">
+              <button type="button" disabled={!ready} aria-disabled={recalculating || undefined} onClick={() => void recalculate()}>
+                {recalculating ? "Recalculating" : "Recalculate plan"}
+              </button>
+            </div>
+          ) : null}
           {plan.alerts.length > 0 ? (
             <details className="inv-alerts">
               <summary>{plural(plan.alerts.length, "alert")} raised so far</summary>
@@ -400,8 +495,7 @@ export function InventoryPanel() {
               <p className="empty">Nothing is short against its lead time.</p>
             ) : (
               <>
-                <p className="inv-note inv-cue">Scroll the table sideways for more columns.</p>
-                <div className="table-wrap inv-wide" tabIndex={0} role="region" aria-label="Short variants, scrollable">
+                <WideTable label="Short variants, scrollable">
                   <table>
                     <thead>
                       <tr>
@@ -434,7 +528,7 @@ export function InventoryPanel() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </WideTable>
               </>
             )}
           </section>
@@ -511,7 +605,7 @@ export function InventoryPanel() {
             )}
           </section>
 
-          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} onChanged={() => void load(key)} />
+          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} onChanged={() => void load(key)} onExport={(orderId, format) => void exportOrder(orderId, format)} />
 
           <WorkbookForm ready={ready} onDownload={downloadWorkbook} />
 
@@ -544,33 +638,33 @@ export function InventoryPanel() {
                 </button>
               </p>
             ) : undefined}
-            <p className="inv-note inv-cue">Scroll the table sideways for more columns.</p>
-            <div className="table-wrap inv-wide" tabIndex={0} role="region" aria-label="All variants, scrollable">
+            <WideTable label="All variants, scrollable">
               <table>
                 <thead>
                   <tr>
-                    <th>Variant</th>
+                    <SortHead label="Variant" column="name" sort={sort} onSort={setSort} />
+                    <SortHead label="Order" column="suggestedQty" sort={sort} onSort={setSort} />
                     <th>Class</th>
                     <th>Label</th>
-                    <th>On hand</th>
-                    <th>Sold per day</th>
+                    <SortHead label="On hand" column="available" sort={sort} onSort={setSort} />
+                    <SortHead label="Sold per day" column="velocity" sort={sort} onSort={setSort} />
                     <th>Trend</th>
-                    <th>Cover (days)</th>
+                    <SortHead label="Cover (days)" column="coverDays" sort={sort} onSort={setSort} />
                     <th>Lead time</th>
                     <th>Safety stock</th>
                     <th>Reorder point</th>
-                    <th>Order</th>
-                    <th>Revenue</th>
+                    <SortHead label="Revenue, all time" column="revenueValue" sort={sort} onSort={setSort} />
                   </tr>
                 </thead>
                 <tbody>
-                  {lines.map((l) => (
+                  {sortLines(lines, sort).map((l) => (
                     <tr key={l.variantId}>
                       <td>
                         {l.name}
                         {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
                         {STATUS_TEXT[l.status] ? <div className="muted">{STATUS_TEXT[l.status]}</div> : undefined}
                       </td>
+                      <td>{l.suggestedQty > 0 ? l.suggestedQty : "-"}</td>
                       <td>{l.abcClass}</td>
                       <td>
                         <span className={`inv-tag ${l.label}`}>{LABEL_TEXT[l.label]}</span>
@@ -579,7 +673,8 @@ export function InventoryPanel() {
                         {l.available}
                         {l.incoming > 0 ? <span className="muted"> {inboundText(l)}</span> : undefined}
                         {l.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
-                        {l.orderedSince > 0 ? <span className="muted"> +{l.orderedSince} ordered since the plan</span> : undefined}
+                        {l.openSince > 0 ? <span className="muted"> +{l.openSince} ordered since the plan</span> : undefined}
+                        {l.receivedSince > 0 ? <span className="muted"> {l.receivedSince} received since the plan</span> : undefined}
                       </td>
                       <td>
                         {velocityText(l.velocity)}
@@ -594,13 +689,12 @@ export function InventoryPanel() {
                       <td>{l.leadTimeDays === null ? "-" : `${l.leadTimeDays}`}</td>
                       <td>{l.safetyStock ?? "-"}</td>
                       <td>{l.reorderPoint ?? "-"}</td>
-                      <td>{l.suggestedQty > 0 ? l.suggestedQty : "-"}</td>
                       <td>{l.revenue}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </WideTable>
             <p className="inv-note">Sold per day counts only days on sale. The days used are written under each figure.</p>
           </section>
 

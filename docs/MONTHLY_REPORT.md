@@ -129,6 +129,10 @@ A month with no website rows and no covering run has no figures, shown as "n/a" 
 
 **What this does not do.** Delivery is at least once: if a send succeeds and marking it delivered fails, the next run sends again (the result says so). A 409 that outlasts three retries a few seconds apart is a failed result for that run. The tenants and their API keys are read from an environment variable, which is the n8n service's to protect. The schedule was checked by evaluating its cron expression and by running the Schedule Trigger node in n8n; the first of the month has not been waited for.
 
+## Monthly email from the hub
+
+The Reports page saves one address and one day of the month (1 to 28) for an account (`POST /api/reports/schedule`, an operator or admin key; table `report_schedule`, `migrations/036_report_schedule.sql`). `python scripts/send_monthly_reports.py`, run once a day (`deploy/hub-monthly-reports.timer`), builds last month's deck for each account whose day has come, mails it and marks it delivered. It shares the run and the idempotency key rules above, so a month is sent once, a failed send is tried again the next day and two processes at the same moment send one message. The mail server comes from the environment: `SMTP_HOST`, `SMTP_FROM`, and if needed `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY` (`starttls` by default, `ssl`, or `none` for a server on the same machine only). Set the same names on the API so the page can say whether mail is set up. Delivery is at least once, as above. Tested against Postgres with a stand-in sender.
+
 ## The KPI table
 
 | KPI | How it is computed |

@@ -19,6 +19,9 @@ export default function Page() {
           <Link href="/signing" className="linkish">
             Signing
           </Link>
+          <Link href="/access" className="linkish">
+            Access
+          </Link>
           <Link href="/" className="linkish">
             Back to the dashboard
           </Link>

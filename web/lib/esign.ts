@@ -27,11 +27,13 @@ export type SigningSummary = {
   document_name: string;
   document_sha256: string;
   signer_name: string;
-  status: "pending" | "signed" | "declined" | "expired";
+  status: "pending" | "signed" | "declined" | "expired" | "withdrawn";
   created_at: string;
   expires_at: string;
   signer_email?: string;
   signed_at?: string | null;
+  declined_at?: string | null;
+  withdrawn_at?: string | null;
   /** The address of the sign page on the client's portal, or null when the portals are not set up. The hub sends no email. */
   client_link?: string | null;
 };
@@ -63,6 +65,7 @@ export function refusalMessage(status: number, detail: string | undefined): stri
     case 404:
       return "That signing request was not found.";
     case 409:
+      if (detail && /withdrew/i.test(detail)) return "The sender withdrew this request.";
       return detail && /already signed/i.test(detail) ? "This request is already signed." : "This request cannot be signed as it stands. Reload the page and read it again.";
     case 410:
       return "This request has expired.";
@@ -74,7 +77,7 @@ export function refusalMessage(status: number, detail: string | undefined): stri
 }
 
 type Status = SigningRequest["status"];
-type Code = "name_missing" | "name_long" | "consent_missing" | "name_mismatch" | "stale" | "incomplete" | "changed" | "unreachable" | "key" | "signed" | "expired";
+type Code = "name_missing" | "name_long" | "consent_missing" | "name_mismatch" | "stale" | "incomplete" | "changed" | "unreachable" | "key" | "signed" | "expired" | "withdrawn";
 
 /**
  * The sign page takes a code in its address and never words: the sentence is chosen here, and only for a request whose status it can be true of. So a link somebody
@@ -88,6 +91,7 @@ const SIGN_ERRORS: Record<Code, { text: string; on: Status[] }> = {
   stale: { text: "The page is out of date. Reload it and try again.", on: ["pending"] },
   incomplete: { text: "The form is not complete.", on: ["pending"] },
   changed: { text: refusalMessage(409, undefined), on: ["pending", "declined"] },
+  withdrawn: { text: "The sender withdrew this request.", on: ["withdrawn"] },
   unreachable: { text: refusalMessage(0, undefined), on: ["pending"] },
   key: { text: refusalMessage(401, undefined), on: ["pending"] },
   signed: { text: "This request is already signed.", on: ["signed"] },
@@ -128,12 +132,24 @@ export function signErrorField(code: unknown): "name" | "consent" | null {
   return code === "consent_missing" ? "consent" : null;
 }
 
+type Dated = Pick<SigningSummary, "status" | "expires_at" | "signed_at" | "declined_at" | "withdrawn_at">;
+
+/** What became of a request and when: "Due ...", "Signed ...", "Declined ...". Empty when the date is not known. */
+export function signingOutcome(r: Dated): string {
+  if (r.status === "pending") return `Due ${utcStamp(r.expires_at)}.`;
+  if (r.status === "expired") return `Expired ${utcStamp(r.expires_at)}.`;
+  const [word, at] = r.status === "signed" ? ["Signed", r.signed_at] : r.status === "declined" ? ["Declined", r.declined_at] : ["Withdrawn", r.withdrawn_at];
+  return at ? `${word} ${utcStamp(at)}.` : "";
+}
+
 /** When a request was sent and what became of it, for a list. */
-export function signingDates(r: Pick<SigningSummary, "status" | "created_at" | "expires_at" | "signed_at">): string {
-  const sent = `Sent ${utcStamp(r.created_at)}.`;
-  if (r.status === "pending") return `${sent} Due ${utcStamp(r.expires_at)}.`;
-  if (r.status === "expired") return `${sent} Expired ${utcStamp(r.expires_at)}.`;
-  return r.status === "signed" && r.signed_at ? `${sent} Signed ${utcStamp(r.signed_at)}.` : sent;
+export function signingDates(r: Dated & Pick<SigningSummary, "created_at">): string {
+  return [`Sent ${utcStamp(r.created_at)}.`, signingOutcome(r)].filter(Boolean).join(" ");
+}
+
+/** Where the sign-in form may send a person afterwards: one of this portal's own sign pages, or nowhere. */
+export function signInNext(value: unknown): string | null {
+  return typeof value === "string" && value.startsWith("/sign/") && isRequestId(value.slice("/sign/".length)) ? value : null;
 }
 
 /** A refused signature keeps what was typed, so the person corrects it instead of starting over. It lasts two minutes and only this request's pages are sent it. */

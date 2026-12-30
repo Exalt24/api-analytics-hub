@@ -26,7 +26,7 @@ from . import certificate
 from .chain import Event, Problem, canonical, check_record, event_hash, fmt_time, genesis_hash, head_of, pii_hash, sha256_hex, signature_hash
 from .consent import CURRENT_VERSION, consent_text, consent_text_sha256, names_match
 from .errors import (AlreadySigned, CertificateRefused, ConsentRequired, ConsentVersionMismatch, DocumentChanged, InvalidRequest, NameMismatch, NameRequired, NotSigned,
-                     RequestDeclined, RequestExpired, RequestNotFound)
+                     RequestDeclined, RequestExpired, RequestNotFound, RequestWithdrawn, WithdrawUnavailable)
 
 log = logging.getLogger("hub")
 
@@ -125,14 +125,18 @@ async def _expire_if_due(conn: asyncpg.Connection, req: asyncpg.Record, now: dat
     return True
 
 
-def _view(req: asyncpg.Record, status: str, signature: asyncpg.Record | None) -> dict:
+def _view(req: asyncpg.Record, status: str, signature: asyncpg.Record | None, ended: dict[str, datetime] | None = None) -> dict:
     return {
         "id": str(req["id"]), "document_name": req["document_name"], "document_sha256": req["document_sha256"], "document_bytes": req["document_bytes"],
         "signer_name": req["signer_name"], "signer_email": req["signer_email"], "status": status, "created_at": fmt_time(req["created_at"]),
-        "expires_at": fmt_time(req["expires_at"]), "consent_version": req["consent_version"], "consent_text": consent_text(req["consent_version"]),
+        "expires_at": fmt_time(req["expires_at"]), "declined_at": _stamp((ended or {}).get("declined")), "withdrawn_at": _stamp((ended or {}).get("withdrawn")), "consent_version": req["consent_version"], "consent_text": consent_text(req["consent_version"]),
         "signature": None if signature is None else {"id": str(signature["id"]), "signed_at": fmt_time(signature["signed_at"]), "signature_hash": signature["signature_hash"],
                                                      "signer_name_typed": signature["signer_name_typed"]},
     }
+
+
+def _stamp(at: datetime | None) -> str | None:
+    return None if at is None else fmt_time(at)
 
 
 def _result(sig: asyncpg.Record, replayed: bool) -> SignResult:
@@ -178,11 +182,13 @@ async def list_requests(db, tenant_id: str, *, now: datetime | None = None) -> l
     since it can no longer be signed; the 'expired' row itself is written by the next call that touches the request (or by expire_due)."""
     now = _now(now)
     async with db.tenant(tenant_id) as conn:
-        rows = await conn.fetch("""select r.id, r.document_name, r.document_sha256, r.signer_name, r.signer_email, r.status, r.created_at, r.expires_at, s.signed_at
+        rows = await conn.fetch("""select r.id, r.document_name, r.document_sha256, r.signer_name, r.signer_email, r.status, r.created_at, r.expires_at, s.signed_at,
+                                          (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'declined') as declined_at,
+                                          (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'withdrawn') as withdrawn_at
                                      from esign_request r left join esign_signature s on s.request_id = r.id order by r.created_at desc, r.id""")
     return [{"id": str(r["id"]), "document_name": r["document_name"], "document_sha256": r["document_sha256"], "signer_name": r["signer_name"], "signer_email": r["signer_email"],
              "status": "expired" if r["status"] == "pending" and now >= r["expires_at"] else r["status"],
-             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"]), "signed_at": None if r["signed_at"] is None else fmt_time(r["signed_at"])}
+             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"]), "signed_at": _stamp(r["signed_at"]), "declined_at": _stamp(r["declined_at"]), "withdrawn_at": _stamp(r["withdrawn_at"])}
             for r in rows]
 
 
@@ -195,7 +201,8 @@ async def view_request(db, tenant_id: str, request_id: str, *, actor: str, role:
         status = "expired" if await _expire_if_due(conn, req, now) else req["status"]
         await _append(conn, tenant_id, rid, "viewed", actor, {"what": "request", "role": role}, now)
         sig = await conn.fetchrow("select * from esign_signature where request_id = $1::uuid", rid)
-    return _view(req, status, sig)
+        ended = {r["kind"]: r["at"] for r in await conn.fetch("select kind, at from esign_event where request_id = $1::uuid and kind in ('declined', 'withdrawn')", rid)}
+    return _view(req, status, sig, ended)
 
 
 async def get_document(db, tenant_id: str, request_id: str, *, actor: str, role: str, now: datetime | None = None) -> tuple[str, bytes, str]:
@@ -227,6 +234,8 @@ async def sign(db, tenant_id: str, request_id: str, *, actor: str, typed_name: s
             raise AlreadySigned("this request is already signed")
         if req["status"] == "declined":
             raise RequestDeclined("this request was declined")
+        if req["status"] == "withdrawn":
+            raise RequestWithdrawn("the sender withdrew this request")
         if req["status"] == "expired":
             raise RequestExpired("this request has expired")
         expired = await _expire_if_due(conn, req, now)
@@ -278,6 +287,8 @@ async def decline(db, tenant_id: str, request_id: str, *, actor: str, now: datet
             return "declined"
         if req["status"] == "expired":
             raise RequestExpired("this request has expired")
+        if req["status"] == "withdrawn":
+            raise RequestWithdrawn("the sender withdrew this request")
         expired = await _expire_if_due(conn, req, now)
         if not expired:
             await _append(conn, tenant_id, rid, "declined", actor, {}, now)
@@ -286,6 +297,31 @@ async def decline(db, tenant_id: str, request_id: str, *, actor: str, now: datet
     if expired:
         raise RequestExpired("this request has expired")
     raise AssertionError("unreachable")
+
+
+async def withdraw(db, tenant_id: str, request_id: str, *, actor: str, now: datetime | None = None) -> str:
+    """The sender takes back a request nobody has answered. Returns 'withdrawn'; asking again changes nothing. A signed, declined or expired request stays as it ended."""
+    rid, now = _uuid(request_id), _now(now)
+    try:
+        async with db.tenant(tenant_id) as conn:
+            await _lock(conn, rid)
+            req = await _load(conn, rid)
+            if req["status"] == "signed":
+                raise AlreadySigned("this request is already signed, so it cannot be withdrawn")
+            if req["status"] == "declined":
+                raise RequestDeclined("the signer already declined this request")
+            if req["status"] == "expired":
+                raise RequestExpired("this request has expired")
+            if req["status"] == "withdrawn":
+                return "withdrawn"
+            expired = await _expire_if_due(conn, req, now)
+            if not expired:
+                await _append(conn, tenant_id, rid, "withdrawn", actor, {}, now)
+                await conn.execute("update esign_request set status = 'withdrawn' where id = $1::uuid and status = 'pending'", rid)
+                return "withdrawn"
+    except asyncpg.CheckViolationError:
+        raise WithdrawUnavailable() from None
+    raise RequestExpired("this request has expired")
 
 
 async def expire_due(db, tenant_id: str, *, now: datetime | None = None) -> int:

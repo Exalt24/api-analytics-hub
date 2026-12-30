@@ -37,7 +37,7 @@ DOCUMENT = b"%PDF-1.4\nEngagement letter for Dana Whitfield, DOCMARKER-4471.\n%%
 
 
 def reset_esign_schema() -> None:
-    reset_schema(("003_api_keys.sql", "016_esign.sql"))
+    reset_schema(("003_api_keys.sql", "016_esign.sql", "035_esign_withdraw.sql"))
 
 
 def with_db(fn, *, size: int = 6):

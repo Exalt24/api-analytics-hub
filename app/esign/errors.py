@@ -33,6 +33,17 @@ class RequestDeclined(EsignError):
     pass
 
 
+class RequestWithdrawn(EsignError):
+    """The sender took the request back before it was answered."""
+
+
+class WithdrawUnavailable(EsignError):
+    """The database is older than migration 035, so a withdrawn request cannot be recorded. Nothing was changed."""
+
+    def __init__(self) -> None:
+        super().__init__("Withdrawing is not available on this server yet: its database needs migration 035. Nothing was changed.")
+
+
 class ConsentRequired(EsignError):
     """The consent box was not ticked."""
 

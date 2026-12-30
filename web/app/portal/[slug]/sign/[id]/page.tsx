@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
-import { SIGN_DRAFT_COOKIE, TYPED_NAME_MAX, isRequestId, openSigningRequest, readSignDraft, refusalMessage, signDoneText, signErrorField, signErrorText } from "@/lib/esign";
+import { SIGN_DRAFT_COOKIE, TYPED_NAME_MAX, isRequestId, openSigningRequest, readSignDraft, refusalMessage, signDoneText, signErrorField, signErrorText, signingOutcome } from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
 import { getDb } from "@/lib/server/db";
 
@@ -39,7 +39,7 @@ export default async function Page({
         <h1>Client portal</h1>
         <p className="sub">{unchecked ? "The key could not be checked just now. Try again in a moment." : "Sign in with your viewer key on the portal home page first."}</p>
         <p>
-          <a href={unchecked ? `/sign/${encodeURIComponent(id)}` : "/"}>{unchecked ? "Try again" : "Go to sign in"}</a>
+          <a href={unchecked ? `/sign/${encodeURIComponent(id)}` : isRequestId(id) ? `/?next=${encodeURIComponent(`/sign/${id}`)}` : "/"}>{unchecked ? "Try again" : "Go to sign in"}</a>
         </p>
       </main>
     );
@@ -83,7 +83,7 @@ export default async function Page({
         <div>
           <h1>{req.document_name}</h1>
           <p className="sub">
-            For {req.signer_name}. Status: {req.status}. Expires {utcStamp(req.expires_at)}.
+            For {req.signer_name}. Status: {req.status}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
           </p>
         </div>
       </header>
@@ -105,6 +105,7 @@ export default async function Page({
       </p>
       <h2>Consent</h2>
       <pre style={{ whiteSpace: "pre-wrap" }}>{req.consent_text}</pre>
+      {req.status === "withdrawn" ? <p>The sender withdrew this request. There is nothing to sign.</p> : null}
       {req.signature ? (
         <p>
           Signed by {req.signature.signer_name_typed} at {utcStamp(req.signature.signed_at)}. Signature hash: <code>{req.signature.signature_hash}</code>

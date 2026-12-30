@@ -1,0 +1,17 @@
+[Unit]
+Description=Analytics hub: mail last month's report to the accounts that switched it on
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=hub
+Group=hub
+EnvironmentFile=/etc/hub/hub.env
+# Sends only what is due and not yet delivered, so running it every day sends each month once. A failed send exits 1 and is tried again tomorrow.
+ExecStart=/opt/hub/.venv/bin/python /opt/hub/scripts/send_monthly_reports.py
+TimeoutStartSec=30min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

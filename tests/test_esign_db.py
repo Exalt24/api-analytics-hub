@@ -29,7 +29,7 @@ pytestmark = needs_db
 from app.esign import chain, certificate, service  # noqa: E402
 from app.esign.consent import CURRENT_VERSION  # noqa: E402
 from app.esign.errors import (AlreadySigned, CertificateRefused, ConsentRequired, ConsentVersionMismatch, DocumentChanged, InvalidRequest, NameMismatch, NameRequired,  # noqa: E402
-                              NotSigned, RequestDeclined, RequestExpired, RequestNotFound)
+                              NotSigned, RequestDeclined, RequestExpired, RequestNotFound, RequestWithdrawn)
 
 TABLES = ("esign_request", "esign_signature", "esign_event")
 HOUR = timedelta(hours=1)
@@ -76,6 +76,43 @@ def test_the_connection_really_is_the_request_role_and_not_a_superuser(world):
             return await conn.fetchrow("select current_user as who, r.rolsuper, r.rolbypassrls from pg_roles r where r.rolname = current_user")
     row = with_db(go)
     assert (row["who"], row["rolsuper"], row["rolbypassrls"]) == ("app_request", False, False)
+
+
+# ---- taking a request back ------------------------------------------------------------------------------------------------------------
+
+def test_a_withdrawn_request_cannot_be_signed_and_the_withdrawal_is_written_once(world):
+    async def go(db):
+        view = await make_request(db, world.a)
+        first = await service.withdraw(db, world.a, view["id"], actor="key-firm-1", now=T0 + HOUR)
+        again = await service.withdraw(db, world.a, view["id"], actor="key-firm-1", now=T0 + 2 * HOUR)
+        with pytest.raises(RequestWithdrawn):
+            await sign_as(db, world.a, view, now=T0 + 3 * HOUR)
+        return view, first, again
+    view, first, again = with_db(go)
+    assert (first, again) == ("withdrawn", "withdrawn")
+    assert kinds(view["id"]) == ["created", "withdrawn"]
+    assert counts(view["id"])["signatures"] == 0
+
+
+def test_a_signed_request_cannot_be_withdrawn(world):
+    async def go(db):
+        view = await make_request(db, world.a)
+        await sign_as(db, world.a, view)
+        with pytest.raises(AlreadySigned):
+            await service.withdraw(db, world.a, view["id"], actor="key-firm-1", now=T0 + 2 * HOUR)
+        return view
+    view = with_db(go)
+    assert "withdrawn" not in kinds(view["id"])
+
+
+def test_another_tenant_cannot_withdraw_a_request(world):
+    async def go(db):
+        view = await make_request(db, world.a)
+        with pytest.raises(RequestNotFound):
+            await service.withdraw(db, world.b, view["id"], actor="key-firm-2", now=T0 + HOUR)
+        return view
+    view = with_db(go)
+    assert kinds(view["id"]) == ["created"]
 
 
 # ---- append only -----------------------------------------------------------------------------------------------------------------------

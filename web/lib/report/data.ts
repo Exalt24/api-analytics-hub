@@ -27,14 +27,21 @@ export type TotalRow = {
 
 export type Attachment = { filename: string; objectKey: string };
 
-/** The month's totals against the month before, over the same days of each. */
-export type Comparison = { against: string; current: TotalRow[]; previous: TotalRow[] };
+/**
+ * The month's totals against the month before, over the same days of each. `days` names them ("1 to 29 December") while the month is still
+ * running, when `current` is not the month's own total.
+ */
+export type Comparison = { against: string; current: TotalRow[]; previous: TotalRow[]; days?: string };
+
+/** A month that is still running. `partialDay` is today, when figures for it are already stored. */
+export type Unfinished = { note: string; partialDay?: string };
 
 export type ReportData = {
   tenantName: string;
   /** The account's short name, which the file is named after. */
   tenantSlug?: string;
   comparison?: Comparison;
+  unfinished?: Unfinished;
   month: string;
   daily: DailyRow[];
   totals: TotalRow[];
@@ -96,6 +103,20 @@ export function monthBefore(month: string): string {
   return d.toISOString().slice(0, 7);
 }
 
+/** "1 to 29 December", or "1 December". */
+function daySpan(month: string, through: number): string {
+  const word = monthName(month).split(" ")[0];
+  return through === 1 ? `1 ${word}` : `1 to ${through} ${word}`;
+}
+
+/** What to say on an export of a month that is not over, so that its totals are not read as the whole month's. Undefined for a finished month. */
+export function unfinishedMonth(month: string, daily: readonly DailyRow[], today?: string): Unfinished | undefined {
+  if (today?.slice(0, 7) !== month || daily.length === 0) return undefined;
+  const latest = daily.reduce((max, r) => (r.date > max ? r.date : max), daily[0].date);
+  const days = daySpan(month, Number(latest.slice(8)));
+  return latest >= today ? { note: `${days}, today not complete`, partialDay: today } : { note: `${days}, the month is not over` };
+}
+
 /**
  * This month against the one before. While the month is still running, only its full days are compared, against the same days of the
  * month before, so that a part month is never read as a drop. Undefined when either side has no figures.
@@ -109,7 +130,12 @@ export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRo
   if (current.length === 0 || previous.length === 0) return undefined;
   const before = monthName(monthBefore(month));
   const first = through === 1 ? "the first day" : `the first ${through} days`;
-  return { against: running ? `${first} of ${before}` : before, current: computeTotals(current), previous: computeTotals(previous) };
+  return {
+    against: running ? `${first} of ${before}` : before,
+    current: computeTotals(current),
+    previous: computeTotals(previous),
+    ...(running ? { days: daySpan(month, through) } : {}),
+  };
 }
 
 /**
@@ -123,7 +149,8 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: 
   const daily = await readDaily(trx, month);
   if (daily.length === 0) throw new NoDataError(month);
   const comparison = compareMonths(month, daily, await readDaily(trx, monthBefore(month)), today);
-  return { tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily), ...(comparison ? { comparison } : {}) };
+  const unfinished = unfinishedMonth(month, daily, today);
+  return { tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily), ...(comparison ? { comparison } : {}), ...(unfinished ? { unfinished } : {}) };
 }
 
 /** One month's stored figures, one row for each day, metric and currency. */

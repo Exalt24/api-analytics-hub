@@ -56,6 +56,8 @@ export const MANUAL_STATUSES = ["ordered", "confirmed", "shipped", "cancelled"] 
 
 const ORDER_ID = z.uuid("That is not an order id");
 
+export const orderExportSchema = z.object({ apiKey: KEY, orderId: ORDER_ID, format: z.enum(PO_FORMATS) });
+
 export const orderListSchema = z.object({ apiKey: KEY, status: z.enum(["open", ...ORDER_STATUSES]).optional() });
 
 export const createOrderSchema = z.object({ apiKey: KEY, supplier: z.string().trim().min(1, "Name a supplier").max(120) });

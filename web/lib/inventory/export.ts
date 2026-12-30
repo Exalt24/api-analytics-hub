@@ -9,10 +9,12 @@ import ExcelJS from "exceljs";
 import { AuthError, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
 import { NoPlanError, readPlan } from "@/lib/inventory/data";
-import { PO_EXTENSION, PO_MIME, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
-import { buildPurchaseOrders, poRows } from "@/lib/inventory/po";
+import { PO_EXTENSION, PO_MIME, orderExportSchema, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
+import { PO_HEADER, buildPurchaseOrders, poRows } from "@/lib/inventory/po";
 import { toView, type PlanView } from "@/lib/inventory/view";
 import { csvCell } from "@/lib/report/csv";
+import { plainAmount } from "@/lib/report/format";
+import { sql } from "kysely";
 import type { ExportActionResult } from "@/lib/report/action-types";
 
 export type InventoryCode = "invalid_input" | "unauthorized" | "forbidden" | "no_plan" | "failed";
@@ -143,6 +145,50 @@ export function poFilename(asOf: string, format: PoFormat, supplier?: string): s
   return `purchase-orders-${asOf}${who}.${PO_EXTENSION[format]}`;
 }
 
+/** The rows as the file asked for. */
+async function fileOf(rows: readonly string[][], format: PoFormat, filename: string): Promise<ExportActionResult> {
+  const bytes = format === "csv" ? Buffer.from(buildPoCsv(rows), "utf8") : format === "sheets" ? Buffer.from(buildSheetsPaste(rows), "utf8") : await buildPoXlsx(rows);
+  return { ok: true, filename, mimeType: PO_MIME[format], base64: bytes.toString("base64") };
+}
+
+/** One stored purchase order, in any state, as the file to send its supplier: the same columns as a draft, with the quantities as ordered. */
+export async function runOrderExport(deps: InventoryDeps, raw: unknown): Promise<ExportActionResult> {
+  const parsed = orderExportSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "invalid_input", message: "The request is not valid.", fieldErrors: fieldErrorsOf(parsed.error.issues) };
+  const req = parsed.data;
+  try {
+    const principal = await resolvePrincipal(deps.db, req.apiKey);
+    const found = await withTenant(deps.db, principal.tenantId, async (trx) => {
+      const order = await trx
+        .selectFrom("inventory_purchase_order as o")
+        .select(["o.supplier_name", "o.currency"])
+        .select([sql<string | null>`to_char(o.expected_on, 'YYYY-MM-DD')`.as("expectedOn"), sql<string | null>`to_char(o.ordered_on, 'YYYY-MM-DD')`.as("orderedOn")])
+        .where("o.id", "=", req.orderId)
+        .executeTakeFirst();
+      if (!order) return null;
+      const lines = await trx.selectFrom("inventory_purchase_order_line as l").selectAll("l").where("l.order_id", "=", req.orderId).orderBy("l.sku").orderBy("l.id").execute();
+      return { order, lines };
+    });
+    if (!found) return { ok: false, code: "no_data", message: "That order was not found." };
+    const { order, lines } = found;
+    const rows: string[][] = [
+      [...PO_HEADER],
+      ...lines.map((l) => {
+        const currency = (l.currency ?? order.currency)?.trim() ?? "";
+        const unit = l.unit_cost_minor === null ? null : BigInt(l.unit_cost_minor);
+        const money = (minor: bigint | null) => (minor === null ? "" : plainAmount(minor, "minor_currency", currency || null));
+        // days of cover and class belong to a plan, not to an order that is already made
+        return [order.supplier_name, order.expectedOn ?? "", l.sku ?? "", l.description, String(l.quantity_ordered), money(unit), money(unit === null ? null : unit * BigInt(l.quantity_ordered)), currency, "", ""];
+      }),
+    ];
+    const date = order.orderedOn ?? new Date().toISOString().slice(0, 10);
+    return await fileOf(rows, req.format, poFilename(date, req.format, order.supplier_name).replace(/^purchase-orders-/, "purchase-order-"));
+  } catch (err) {
+    if (err instanceof AuthError) return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
+    return { ok: false, code: "failed", message: "The export failed. Try again." };
+  }
+}
+
 /** The purchase order drafts of the stored plan, as one file: a CSV, a workbook, or a tab separated paste for Sheets. */
 export async function runPoExport(deps: InventoryDeps, raw: unknown): Promise<ExportActionResult> {
   const parsed = poRequestSchema.safeParse(raw);
@@ -155,9 +201,7 @@ export async function runPoExport(deps: InventoryDeps, raw: unknown): Promise<Ex
     if (orders.length === 0) {
       return { ok: false, code: "no_data", message: req.supplier ? `Nothing to order from ${req.supplier}.` : "Nothing needs ordering from a supplier on this plan." };
     }
-    const rows = poRows(orders);
-    const bytes = req.format === "csv" ? Buffer.from(buildPoCsv(rows), "utf8") : req.format === "sheets" ? Buffer.from(buildSheetsPaste(rows), "utf8") : await buildPoXlsx(rows);
-    return { ok: true, filename: poFilename(plan.asOf, req.format, req.supplier), mimeType: PO_MIME[req.format], base64: bytes.toString("base64") };
+    return await fileOf(poRows(orders), req.format, poFilename(plan.asOf, req.format, req.supplier));
   } catch (err) {
     if (err instanceof AuthError) return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
     if (err instanceof NoPlanError) return { ok: false, code: "no_data", message: "No inventory plan is stored yet. Run a sync, then the plan." };

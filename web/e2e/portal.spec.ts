@@ -46,7 +46,9 @@ test.describe("the client portal on the built app", () => {
     await page.goto(`${PORTAL}/sign/${PENDING}`);
     await page.getByRole("link", { name: "Go to sign in" }).click();
     await signIn(page);
-    await expect(page.getByRole("heading", { name: "Alpha Outfitters", level: 1 })).toBeVisible();
+    // signed in from a signing link, the client is back on the document it was for
+    await expect(page).toHaveURL(`${PORTAL}/sign/${PENDING}`);
+    await expect(page.getByRole("link", { name: "Go to sign in" })).toHaveCount(0);
     await onThePortal(page);
   });
 

@@ -27,6 +27,8 @@ import contextlib
 import os
 from typing import Any, AsyncIterator
 
+from datetime import date
+
 import asyncpg
 
 DSN_ENV = "DATABASE_URL"
@@ -201,6 +203,29 @@ async def fetch_kpis_before(
          order by observed_on, metric_key
     """
     rows = await conn.fetch(sql, days, connection_id)
+    return [dict(r) for r in rows]
+
+
+async def fetch_kpis_between(
+    conn: asyncpg.Connection,
+    *,
+    start: date,
+    end: date,
+    connection_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """The daily rows of [start, end), for a calendar month."""
+    sql = """
+        select observed_on,
+               metric_key,
+               value_numeric,
+               currency
+          from metric_snapshot
+         where observed_on >= $1
+           and observed_on < $2
+           and ($3::uuid is null or connection_id = $3::uuid)
+         order by observed_on, metric_key
+    """
+    rows = await conn.fetch(sql, start, end, connection_id)
     return [dict(r) for r in rows]
 
 

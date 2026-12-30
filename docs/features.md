@@ -71,6 +71,10 @@ Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](
 `scripts/monthly_report.py --month 2026-10 --tenant <uuid>` turns one month of stored snapshots into a PowerPoint deck: seven slides for a store, up to ten with a website, ads and search. The narrative is a fixed template; a model's text is used only if every figure in it is computed.
 **The monthly run.** `POST /api/reports/monthly` builds the same deck byte for byte and says whether it was delivered, so a rerun sends nothing. [The n8n workflow](../n8n/monthly_report.workflow.json) calls it for each tenant at 13:00 UTC on the first of the month; ([output](test-runs/2026-10-26-n8n.txt)). `--drive-folder <id>` uploads the deck to Google Drive ([detail](drive-delivery.md)). [Method and limits](MONTHLY_REPORT.md).
 
+**Monthly email.** On the Reports page an account chooses an address and a day, and `scripts/send_monthly_reports.py`, run once a day, mails last month's deck when it is due and not yet delivered ([setup](MONTHLY_REPORT.md#monthly-email-from-the-hub)).
+
+**A month on screen, and who may get in.** The dashboard shows the last 7, 30 or 90 days or one calendar month beside the month before it, and the client portal shows a month by day as a chart and a table. The Access page (`/access`, an admin key) makes and revokes keys, connects a Shopify store with its Admin API token (stored encrypted, so the API needs `CREDENTIAL_KEYS`) and adds a client account (the API needs `AGENCY_KEY`, at least 16 characters, and whoever adds the client types it). A browser keeps each key it has accepted, so changing client is one choice and signing out forgets them all.
+
 
 ---
 

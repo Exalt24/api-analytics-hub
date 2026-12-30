@@ -371,3 +371,44 @@ describe("after a signature is posted", () => {
     expect(html).toContain(`href="/sign/${ID}/certificate?format=json"`);
   });
 });
+
+describe("what a client runs into", () => {
+  const day = (date: string, metricKey: string, value: bigint, currency: string | null = null) => ({ date, metricKey, label: metricKey === "orders" ? "Orders" : "Gross sales", unit: currency ? "minor_currency" : "count", currency, value });
+
+  it("sees the figures by day as a chart and a table, not only as a download", async () => {
+    seen.month.mockResolvedValue({ ...REPORT, daily: [day("2026-10-01", "orders", 20n), day("2026-10-02", "orders", 30n), day("2026-10-01", "gross_sales", 100_000n, "USD")] });
+    const html = await home();
+    expect(html).toContain('aria-label="Orders by day.');
+    expect(html).toContain('aria-label="Gross sales by day.');
+    expect(html).toContain("<td>2026-10-02</td>");
+    expect(html).toContain("<td>Total</td>");
+  });
+
+  it("finds what waits for a signature apart from what is finished, with the date it was answered", async () => {
+    const request = { document_sha256: "x", signer_name: "Ana", created_at: "2026-10-01T00:00:00Z", expires_at: "2026-10-04T00:00:00Z" };
+    seen.signing.mockResolvedValue({ ok: true, value: [{ ...request, id: "a", document_name: "No.pdf", status: "declined", declined_at: "2026-10-02T00:00:00Z" }, { ...request, id: "b", document_name: "Open.pdf", status: "pending" }] });
+    const html = await home();
+    const [waiting, finished] = [html.indexOf("Waiting for your signature"), html.indexOf("Finished")];
+    expect(waiting).toBeGreaterThan(-1);
+    expect(html.indexOf("Open.pdf")).toBeGreaterThan(waiting);
+    expect(html.indexOf("Open.pdf")).toBeLessThan(finished);
+    expect(html.indexOf("No.pdf")).toBeGreaterThan(finished);
+    expect(html).toMatch(/Declined 2026-10-02/);
+  });
+
+  it("returns to the document it was asked for after signing in", async () => {
+    seen.key = "";
+    expect(await sign()).toContain(`href="/?next=%2Fsign%2F${ID}"`);
+    const page = renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ next: `/sign/${ID}` }) }));
+    expect(page).toContain(`name="next" value="/sign/${ID}"`);
+    const post = async (next: string) => {
+      const body = new URLSearchParams({ key: "aah_portal_test_key", next });
+      const res = await session(new Request("http://alpha.localhost/session", { method: "POST", body }), { params: Promise.resolve({ slug: "alpha" }) });
+      return res.headers.get("location");
+    };
+    expect(await post(`/sign/${ID}`)).toBe(`/sign/${ID}`);
+    expect(await post("//evil.example")).toBe("/");
+    seen.access.mockResolvedValue({ ok: false, status: 401, message: "no" });
+    expect(await post(`/sign/${ID}`)).toBe(`/?error=1&next=%2Fsign%2F${ID}`);
+  });
+});

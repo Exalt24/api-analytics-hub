@@ -21,6 +21,7 @@ import {
   expectedDateSchema,
   moveOrderSchema,
   orderListSchema,
+  planRequestSchema,
   receiptSchema,
   workbookRequestSchema,
   type OrderStatus,
@@ -248,6 +249,29 @@ export async function receiveOrder(deps: OrdersDeps, raw: unknown): Promise<Orde
       await sql`select (inventory_po_receive_seen(${req.orderId}::uuid, ${l.lineId}, ${l.quantity}, ${l.received}, ${req.allowOver}, ${by}, ${req.on ?? null}::date)).id`.execute(trx);
     }
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------- the plan
+
+export type RecalculateResult = { ok: true; asOf: string } | OrderFailure;
+
+/** Ask the backend to work the plan out again from what is stored now (app/inventory/store.py). The key travels as a bearer token and nothing names a tenant. */
+export async function recalculatePlan(deps: WorkbookDeps, raw: unknown): Promise<RecalculateResult> {
+  const parsed = planRequestSchema.safeParse(raw);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  let answer: Response;
+  try {
+    answer = await (deps.fetchImpl ?? fetch)(`${apiBase(deps)}/api/inventory/plan`, { method: "POST", headers: { Authorization: `Bearer ${parsed.data.apiKey}` }, cache: "no-store", signal: AbortSignal.timeout(60_000) });
+  } catch {
+    return { ok: false, code: "failed", message: "The planning service did not answer. Try again." };
+  }
+  // COPY-OK: the dashboard already calls it an API key
+  if (answer.status === 401) return { ok: false, code: "unauthorized", message: "The API key was not accepted." };
+  if (answer.status === 403) return { ok: false, code: "forbidden", message: "This key cannot recalculate the plan." };
+  if (answer.status === 404) return { ok: false, code: "not_found", message: "There is no plan to recalculate yet." };
+  const body: unknown = answer.ok ? await answer.json().catch(() => undefined) : undefined;
+  if (!body || typeof body !== "object" || !("as_of" in body) || typeof body.as_of !== "string") return { ok: false, code: "failed", message: "The plan could not be recalculated. Try again." };
+  return { ok: true, asOf: body.as_of };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the workbook

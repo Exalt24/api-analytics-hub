@@ -1,6 +1,6 @@
 """Signing requests as HTTP calls: a firm creates one, the client opens, reads and signs it, and either side can verify it and fetch the certificate.
 
-WHO MAY DO WHAT, by the key's role (app/api/auth.py): an operator or admin creates a request (`write:esign`); every role can list, open, read the document, sign,
+WHO MAY DO WHAT, by the key's role (app/api/auth.py): an operator or admin creates a request and withdraws one (`write:esign`); every role can list, open, read the document, sign,
 decline and verify the requests of its own tenant (`read:esign`, `sign:esign`). The tenant comes from the key and nowhere else, as everywhere in this service. A request id
 that belongs to another tenant answers 404 with exactly the body of an id that does not exist.
 
@@ -28,14 +28,14 @@ from app.api.auth import Principal, requires
 from app.esign import service
 from app.esign.certificate import render_text
 from app.esign.errors import (AlreadySigned, CertificateRefused, ConsentRequired, ConsentVersionMismatch, DocumentChanged, EsignError, InvalidRequest, NameMismatch,
-                              NameRequired, NotSigned, RequestDeclined, RequestExpired, RequestNotFound)
+                              NameRequired, NotSigned, RequestDeclined, RequestExpired, RequestNotFound, RequestWithdrawn, WithdrawUnavailable)
 
 log = logging.getLogger("hub")
 router = APIRouter()
 
 _STATUS_OF = {
     RequestNotFound: 404, AlreadySigned: 409, RequestDeclined: 409, ConsentVersionMismatch: 409, DocumentChanged: 409, RequestExpired: 410,
-    InvalidRequest: 422, ConsentRequired: 422, NameRequired: 422, NameMismatch: 422, NotSigned: 409, CertificateRefused: 409,
+    InvalidRequest: 422, ConsentRequired: 422, NameRequired: 422, NameMismatch: 422, NotSigned: 409, CertificateRefused: 409, RequestWithdrawn: 409, WithdrawUnavailable: 409,
 }
 
 _process_key: bytes | None = None
@@ -171,6 +171,15 @@ async def sign(request_id: str, body: SignBody, request: Request, principal: Pri
 async def decline(request_id: str, request: Request, principal: Principal = Depends(requires("sign:esign"))):
     try:
         return {"status": await service.decline(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id)}
+    except EsignError as exc:
+        raise refuse(exc) from None
+
+
+@router.post("/api/esign/requests/{request_id}/withdraw")
+async def withdraw(request_id: str, request: Request, principal: Principal = Depends(requires("write:esign"))):
+    """Take back a request nobody has answered. The request and its document stay on record."""
+    try:
+        return {"status": await service.withdraw(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id)}
     except EsignError as exc:
         raise refuse(exc) from None
 

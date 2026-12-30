@@ -182,7 +182,18 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(order.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
   });
 
-  test("a placed order's table stays inside its card: whole at 1280 wide, scrolling inside the card at 390", async ({ page }) => {
+  test("the quantity to order is on screen beside the name, and a table that runs off says so", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await openInventory(page, KEY_A);
+    const table = page.getByRole("region", { name: "Planning table" });
+    const holder = page.getByRole("region", { name: "All variants, scrollable" });
+    const [column, frame] = [await holder.getByRole("columnheader", { name: "Order", exact: true }).boundingBox(), await holder.boundingBox()];
+    expect((column?.x ?? 9999) + (column?.width ?? 0)).toBeLessThanOrEqual((frame?.x ?? 0) + (frame?.width ?? 0));
+    const runsOff = await holder.evaluate((el) => el.scrollWidth > el.clientWidth);
+    await expect(table.getByText("Scroll the table sideways for more columns.")).toBeVisible({ visible: runsOff });
+  });
+
+  test("a placed order's table stays inside its card, every receive box on screen at 1280 and at 390", async ({ page }) => {
     await planRunsAgain();
     await openInventory(page, KEY_A_OPERATOR);
     const orders = page.getByRole("region", { name: "Purchase orders" });
@@ -225,7 +236,11 @@ test.describe("Inventory page on the built dashboard", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const card of await measure()) {
       expect.soft(card.holderPastCard, "390: what holds the table ends inside the card").toBe(0);
-      expect.soft(card.scrolls, "390: the table scrolls inside its card").toBe(true);
+      expect.soft(card.hidden, "390: nothing is hidden behind a scroll").toBeLessThanOrEqual(0);
+    }
+    for (const box of await live.getByRole("spinbutton").all()) {
+      const at = await box.boundingBox();
+      expect.soft((at?.x ?? 0) + (at?.width ?? 999), "390: a receive box is on screen").toBeLessThanOrEqual(390);
     }
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), "390: the page itself does not scroll sideways").toBeLessThanOrEqual(390);
 

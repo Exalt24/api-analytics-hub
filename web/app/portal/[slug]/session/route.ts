@@ -1,5 +1,5 @@
 import { PORTAL_KEY_MAX, authorizePortal, portalCookie } from "@/lib/portal";
-import { isSameOrigin, seeOther } from "@/lib/esign";
+import { isSameOrigin, seeOther, signInNext } from "@/lib/esign";
 import { getDb } from "@/lib/server/db";
 
 /** The sign in form is a key and nothing else: anything far larger is not it. */
@@ -20,8 +20,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   if (Number(request.headers.get("content-length") ?? 0) > SESSION_FORM_MAX_BYTES) return new Response(null, { status: 413 });
   const form = await request.formData();
 
+  // the page the person was sent from, so that a signing link leads to its document after signing in
+  const next = signInNext(form.get("next"));
   const withCookie = (key: string | null) => {
-    const response = seeOther("/");
+    const response = seeOther((key && next) || "/");
     response.headers.append("Set-Cookie", portalCookie(key));
     return response;
   };
@@ -39,5 +41,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   } catch {
     error = "2";
   }
-  return error ? seeOther(`/?error=${error}`) : withCookie(key);
+  return error ? seeOther(`/?error=${error}${next ? `&next=${encodeURIComponent(next)}` : ""}`) : withCookie(key);
 }

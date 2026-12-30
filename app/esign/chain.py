@@ -181,6 +181,8 @@ def check_record(request: dict, events: Sequence[Event], signature: dict | None,
         problems.append(Problem("status_mismatch", "the request is marked declined but the audit log has no 'declined' row"))
     if status == "expired" and not by_kind.get("expired"):
         problems.append(Problem("status_mismatch", "the request is marked expired but the audit log has no 'expired' row"))
-    if status == "pending" and (by_kind.get("declined") or by_kind.get("expired")):
+    if status == "withdrawn" and not by_kind.get("withdrawn"):
+        problems.append(Problem("status_mismatch", "the request is marked withdrawn but the audit log has no 'withdrawn' row"))
+    if status == "pending" and (by_kind.get("declined") or by_kind.get("expired") or by_kind.get("withdrawn")):
         problems.append(Problem("status_mismatch", "the audit log shows the request ended, but it is still marked pending"))
     return problems

@@ -178,6 +178,14 @@ export function byDay(points: KpiPoint[]): {
     row[p.metric_key] = p;
     days.set(p.observed_on, row);
   }
+  // the day's order value from its own gross sales and orders, as the cards and the reports work it out, so a store that keeps no daily average still has one
+  for (const row of days.values()) {
+    const gross = row.gross_sales;
+    const orders = row.orders;
+    if (gross && orders && orders.value_numeric > 0) {
+      row.avg_order_value = { ...gross, metric_key: "avg_order_value", value_numeric: Math.floor(gross.value_numeric / orders.value_numeric) };
+    }
+  }
   return [...days.entries()]
     .sort((a, b) => (a[0] < b[0] ? 1 : -1))
     .map(([day, values]) => ({ day, values }));
@@ -237,11 +245,41 @@ export function compare(points: readonly KpiPoint[], today: string, days: number
   };
 }
 
-/** How one figure moved: "Up 12%", "Down 3%", "No change", or what there was nothing to compare with. */
-export function changeText(current: number | null | undefined, previous: number | null | undefined, days: number): string | undefined {
+/**
+ * A calendar month against the one before. A month still running is compared over its full days only, against the same days of the month before.
+ * Null when there is nothing on either side to compare.
+ */
+export function compareMonth(points: readonly KpiPoint[], earlier: readonly KpiPoint[], month: string, today: string): { current: Totals; previous: Totals; through: number | null } | null {
+  const through = today.slice(0, 7) === month ? Number(today.slice(8)) - 1 : null;
+  const kept = (p: KpiPoint) => through === null || Number(p.observed_on.slice(8)) <= through;
+  const current = points.filter(kept);
+  const previous = earlier.filter(kept);
+  if (current.length === 0 || previous.length === 0) return null;
+  return { current: totals(current), previous: totals(previous), through };
+}
+
+/** The days of a month, `YYYY-MM-DD`, up to and including `today` when the month is still running. */
+export function monthDays(month: string, today: string): string[] {
+  const out: string[] = [];
+  for (let day = `${month}-01`; day.startsWith(month) && day <= today; day = shiftDay(day, 1)) out.push(day);
+  return out;
+}
+
+/** The month before, `YYYY-MM`. */
+export function monthBefore(month: string): string {
+  return shiftDay(`${month}-01`, -1).slice(0, 7);
+}
+
+/**
+ * How one figure moved: "Up 12%", "Down 3%", "No change", or what there was nothing to compare with. `earlier` names the earlier one, a
+ * number standing for "the N days before". `figure` is given when the figure compared is not the one on the card (the card also holds today), and is then said.
+ */
+export function changeText(current: number | null | undefined, previous: number | null | undefined, earlier: number | string, figure?: { days: string; text: string }): string | undefined {
   if (current === null || current === undefined || previous === null || previous === undefined) return undefined;
-  if (previous === 0) return current === 0 ? `No change on the ${days} days before` : `None in the ${days} days before`;
+  const period = typeof earlier === "number" ? `the ${earlier} days before` : earlier;
+  const of = figure ? ` for ${figure.days} (${figure.text})` : "";
+  if (previous === 0) return current === 0 ? `No change on ${period}${of}` : `None in ${period}`;
   const percent = Math.round(((current - previous) / Math.abs(previous)) * 100);
-  if (percent === 0) return `No change on the ${days} days before`;
-  return `${percent > 0 ? "Up" : "Down"} ${Math.abs(percent)}% on the ${days} days before`;
+  if (percent === 0) return `No change on ${period}${of}`;
+  return `${percent > 0 ? "Up" : "Down"} ${Math.abs(percent)}% on ${period}${of}`;
 }

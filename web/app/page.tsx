@@ -20,7 +20,8 @@ import {
   type KpiResponse,
   type SyncRun,
 } from "@/lib/api";
-import { byDay, changeText, compare, daysCsv, METRICS, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { byDay, changeText, compare, compareMonth, daysCsv, METRICS, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { monthName } from "@/lib/report/format";
 import { keep, recall } from "@/lib/remember";
 import { saveText } from "@/lib/report/download";
 
@@ -31,14 +32,23 @@ import { saveText } from "@/lib/report/download";
  * property the whole architecture exists for, and the "synced" line makes that
  * visible instead of implying the figures are live.
  */
-type View = { days: number; selected: string | null };
+type View = { days: number; selected: string | null; month?: string | null };
 const VIEW = "dashboard-view";
 const WINDOWS = [7, 30, 90];
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function isView(v: unknown): v is View {
   const x = v as View;
-  return typeof x === "object" && x !== null && WINDOWS.includes(x.days) && (x.selected === null || typeof x.selected === "string");
+  return typeof x === "object" && x !== null && WINDOWS.includes(x.days) && (x.selected === null || typeof x.selected === "string") && (x.month === undefined || x.month === null || MONTH.test(x.month));
 }
+
+/** The twelve months up to the one `now` falls in, newest first. */
+function lastMonths(now: Date): string[] {
+  return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+}
+
+/** "December" of "2026-12". */
+const monthWord = (month: string): string => monthName(month).split(" ")[0];
 
 async function checkKey(): Promise<Account> {
   try {
@@ -51,6 +61,8 @@ async function checkKey(): Promise<Account> {
 
 export default function Page() {
   const [days, setDays] = useState(7);
+  // a calendar month when one is chosen, which then stands in place of the last N days
+  const [month, setMonth] = useState<string | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [data, setData] = useState<KpiResponse | null>(null);
@@ -72,13 +84,14 @@ export default function Page() {
     if (kept) {
       setDays(kept.days);
       setSelected(kept.selected);
+      setMonth(kept.month ?? null);
     }
     setReady(true);
   }, []);
 
   useEffect(() => {
-    if (ready) keep(VIEW, { days, selected });
-  }, [ready, days, selected]);
+    if (ready) keep(VIEW, { days, selected, month });
+  }, [ready, days, selected, month]);
 
   const load = useCallback(async () => {
     const mine = ++latest.current;
@@ -98,7 +111,7 @@ export default function Page() {
     setLoading(true);
     try {
       const [k, c, r] = await Promise.all([
-        api.kpis(days, selected ?? undefined),
+        api.kpis(days, selected ?? undefined, month ?? undefined),
         api.connections(),
         api.runs(),
       ]);
@@ -117,7 +130,7 @@ export default function Page() {
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, [days, selected]);
+  }, [days, selected, month]);
 
   useEffect(() => {
     if (ready) void load();
@@ -138,11 +151,28 @@ export default function Page() {
   const rows = data ? sortDays(byDay(data.points), sort) : [];
   const today = data?.today ?? null;
   const all = data ? [...(data.earlier_points ?? []), ...data.points] : [];
-  const moved = data && today ? compare(all, today, data.window_days) : null;
-  // the chart's days are the window's own, with the same day one window earlier behind each
-  const chartDays = data && today ? Array.from({ length: data.window_days }, (_, i) => shiftDay(today, i - data.window_days + 1)) : [];
+  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today) : null;
+  const moved = data && today ? (month ? byMonth : compare(all, today, data.window_days)) : null;
+  // what each change is against, the days it is of when they are not all of those on the card, and the sentence under the cards
+  let against: number | string = data?.window_days ?? 0;
+  let compared = `the last ${data?.window_days} full days`;
+  let note = `Each change compares the last ${data?.window_days} full days with the ${data?.window_days} before them. Today is left out.`;
+  let missing = `Not enough history to compare ${data?.window_days} days with the ${data?.window_days} before them.`;
+  if (month) {
+    const before = monthName(monthBefore(month));
+    const through = byMonth?.through ?? null;
+    compared = through === null ? monthName(month) : `1 to ${through} ${monthWord(month)}`;
+    against = through === null ? before : `1 to ${through} ${before.split(" ")[0]}`;
+    note = through === null ? `Each change compares ${monthName(month)} with ${before}.` : `Each change compares ${compared} with ${against}. Today is left out.`;
+    missing = `Not enough history to compare ${monthName(month)} with ${before}.`;
+  }
+  // the chart's days are the period's own, with the matching earlier day behind each: one window back, or the same day of the month before
+  const chartDays = data && today ? (month ? monthDays(month, today) : Array.from({ length: data.window_days }, (_, i) => shiftDay(today, i - data.window_days + 1))) : [];
   const figures = new Map(byDay(all).map((r) => [r.day, r.values]));
-  const series = (metric: string, back = 0) => chartDays.map((day) => figures.get(shiftDay(day, -back))?.[metric]?.value_numeric);
+  const earlierDay = (day: string) => (month ? `${monthBefore(month)}${day.slice(7)}` : shiftDay(day, -(data?.window_days ?? 0)));
+  const series = (metric: string, earlier = false) => chartDays.map((day) => figures.get(earlier ? earlierDay(day) : day)?.[metric]?.value_numeric);
+  const behind = chartDays.some((day) => figures.has(earlierDay(day)));
+  const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
   const account = useAccount(apiKey, checkKey);
   const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
   const failed = runs.filter((r) => r.status === "failed");
@@ -172,6 +202,9 @@ export default function Page() {
           <Link href="/signing" className="linkish">
             Signing
           </Link>
+          <Link href="/access" className="linkish">
+            Access
+          </Link>
           <label className="field">
             <span>Connection</span>
             <select
@@ -187,11 +220,27 @@ export default function Page() {
             </select>
           </label>
           <WindowPicker
-            value={days}
+            value={month ? 0 : days}
             options={WINDOWS}
-            onChange={setDays}
+            onChange={(next) => {
+              setMonth(null);
+              setDays(next);
+            }}
             disabled={loading}
           />
+          <label className="field">
+            <span>Month</span>
+            <select value={month ?? ""} onChange={(e) => setMonth(e.target.value || null)}>
+              <option value="">Last days</option>
+              {ready
+                ? lastMonths(new Date()).map((m) => (
+                    <option key={m} value={m}>
+                      {monthName(m)}
+                    </option>
+                  ))
+                : null}
+            </select>
+          </label>
           {isViewer(account) ? null : <SyncButton key={keyNumber} targets={syncTargets} days={days} onAccepted={() => void load()} />}
         </div>
       </header>
@@ -228,7 +277,17 @@ export default function Page() {
               label={spec.label}
               value={value}
               loading={loading && !data && signedIn}
-              change={moved ? changeText(moved.current[spec.key]?.value, moved.previous[spec.key]?.value, data?.window_days ?? 0) : undefined}
+              change={
+                moved
+                  ? changeText(
+                      moved.current[spec.key]?.value,
+                      moved.previous[spec.key]?.value,
+                      against,
+                      // the card holds today and the change does not, so the figure the change is of is said beside it
+                      cell && moved.current[spec.key]?.value !== cell.value ? { days: compared, text: shown(spec.kind, moved.current[spec.key]?.value ?? 0, cell.currency) } : undefined,
+                    )
+                  : undefined
+              }
               hint={
                 cell?.mixed
                   ? "held in more than one currency: choose one connection"
@@ -244,7 +303,7 @@ export default function Page() {
           );
         })}
       </section>
-      {moved ? <p className="muted small">Each change compares the last {data?.window_days} full days with the {data?.window_days} before them. Today is left out.</p> : null}
+      {data && today && rows.length > 0 ? <p className="muted small">{moved ? note : missing}</p> : null}
 
       {data && today && rows.length > 0 ? (
         <section aria-labelledby="trend">
@@ -258,14 +317,17 @@ export default function Page() {
                   title={m.label}
                   days={chartDays}
                   values={series(m.key)}
-                  before={series(m.key, data.window_days)}
+                  before={series(m.key, true)}
                   format={(v) => (m.kind === "money" ? formatMoney(v, currency) : formatCount(v))}
                   today={today}
                 />
               );
             })}
           </div>
-          <p className="muted small">The pale bars are the same days one period earlier. Today's bar is an outline, since the day is not over.</p>
+          <p className="muted small">
+            {behind ? "The pale bars are the same days one period earlier." : "No earlier figures are stored to show behind these."}
+            {chartDays.includes(today) ? " Today's bar is an outline, since the day is not over." : ""}
+          </p>
         </section>
       ) : null}
 
@@ -279,10 +341,17 @@ export default function Page() {
           <p className="empty">The daily figures could not be loaded.</p>
         ) : rows.length === 0 ? (
           <div className="empty">
-            <p>No stored data for this window. Run a sync, or widen the range.</p>
+            <p>No stored data for {month ? monthName(month) : "this window"}. Run a sync, or widen the range.</p>
             {connections.length === 0 ? <p>No store is connected to this account yet, so an admin connects one first.</p> : null}
-            {days < 90 ? (
-              <button type="button" className="primary" onClick={() => setDays(90)}>
+            {days < 90 || month ? (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  setMonth(null);
+                  setDays(90);
+                }}
+              >
                 Show 90 days
               </button>
             ) : null}
@@ -291,11 +360,11 @@ export default function Page() {
           <>
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
-              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows), `analytics-${slug}by-day-${days}-days.csv`, "text/csv; charset=utf-8")}>
+              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
                 Download CSV
               </button>
             </p>
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+            <div className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
               <table>
                 <thead>
                   <tr>

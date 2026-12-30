@@ -1,0 +1,11 @@
+[Unit]
+Description=Analytics hub: the daily check for monthly reports to mail
+
+[Timer]
+OnCalendar=*-*-* 06:00:00
+RandomizedDelaySec=10min
+# A machine that was off at 06:00 runs the missed check at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

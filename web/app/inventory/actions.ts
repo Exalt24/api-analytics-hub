@@ -6,8 +6,8 @@
  * and no action accepts a tenant id.
  */
 import type { ExportActionResult } from "@/lib/report/action-types";
-import { addPromotion, loadPlan, removePromotion, runPoExport, type PlanResult, type PromoResult } from "@/lib/inventory/export";
-import { createOrder, downloadWorkbook, loadOrders, moveOrder, receiveOrder, setExpectedDate, type OrdersResult } from "@/lib/inventory/orders";
+import { addPromotion, loadPlan, removePromotion, runOrderExport, runPoExport, type PlanResult, type PromoResult } from "@/lib/inventory/export";
+import { createOrder, downloadWorkbook, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrdersResult, type RecalculateResult } from "@/lib/inventory/orders";
 import { getDb } from "@/lib/server/db";
 
 const NOT_SET_UP = { ok: false, code: "failed", message: "Inventory is not set up on this server." } as const;
@@ -102,6 +102,21 @@ export async function receiveOrderAction(raw: unknown): Promise<OrdersResult> {
     return ORDERS_NOT_SET_UP;
   }
   return receiveOrder({ db }, raw);
+}
+
+export async function exportOrderAction(raw: unknown): Promise<ExportActionResult> {
+  let db;
+  try {
+    db = await getDb();
+  } catch {
+    return ORDERS_NOT_SET_UP;
+  }
+  return runOrderExport({ db }, raw);
+}
+
+/** The backend works the plan out, and authenticates the key itself, as for the workbook. */
+export async function recalculatePlanAction(raw: unknown): Promise<RecalculateResult> {
+  return recalculatePlan({}, raw);
 }
 
 /** The plan workbook comes from the backend, which authenticates the key itself, so no database is needed here. */

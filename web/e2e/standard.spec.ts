@@ -81,6 +81,20 @@ test.describe("The dashboard, to the standard", () => {
     await expect(byDay(page)).toBeVisible();
   });
 
+  test("on a phone the day stays put while the figures of the day table are scrolled", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await backend(page);
+    await page.goto("/");
+    await signIn(page);
+    const before = (await firstDay(page).boundingBox())?.x;
+    const moved = await byDay(page).evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft;
+    });
+    expect(moved, "the table is wider than the phone").toBeGreaterThan(0);
+    expect((await firstDay(page).boundingBox())?.x).toBeCloseTo(before ?? 0, 0);
+  });
+
   test("the account is named, the trend is drawn against the days before and today is marked as not over", async ({ page }) => {
     const on = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
     const orders = (from: number, count: number, each: number) => Array.from({ length: count }, (_, i) => point(on(from + i), "orders", each, null));

@@ -93,9 +93,14 @@ describe("the three formats hold the same data", () => {
       ["gross_sales", "Gross sales", 3722.21, "USD", 3],
       ["orders", "Orders", 38, "", 3],
       ["refunds", "Refunds", 35.5, "USD", 2],
+      // a row with no days of its own: it is worked out from the two above
+      ["average_order_value", "Avg order value", 97.95, "USD"],
     ]);
-    expect(sheets.Daily?.[1]).toEqual(["2026-10-01", "gross_sales", "Gross sales", 1234.56, "USD"]);
-    expect(sheets.Daily?.length).toBe(1 + data.daily.length);
+    // the same columns as the CSV: one row for each day, then the month's own row
+    expect(sheets.Daily?.[0]).toEqual(["Date", "Orders", "Gross sales (USD)", "Refunds (USD)", "Avg order value (USD)"]);
+    expect(sheets.Daily?.[1]).toEqual(["2026-10-01", 15, 1234.56, 10, 82.3]);
+    expect(sheets.Daily?.at(-1)).toEqual(["Total", 38, 3722.21, 35.5, 97.95]);
+    expect(sheets.Daily?.length).toBe(5);
     expect(formats.Totals).toContain("#,##0.00");
   });
 

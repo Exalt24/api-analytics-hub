@@ -73,17 +73,15 @@ run("exporting a tenant's month through the real database layer", () => {
       ["gross_sales", "Gross sales", 3722.21, "USD", 3],
       ["orders", "Orders", 38, "", 3],
       ["refunds", "Refunds", 35.5, "USD", 3],
+      // a row with no days of its own: it is worked out from the two above
+      ["average_order_value", "Avg order value", 97.95, "USD"],
     ]);
-    expect(sheets.Daily?.slice(1).map((r) => [r[0], r[1], r[3]])).toEqual([
-      ["2026-10-01", "gross_sales", 1234.56],
-      ["2026-10-01", "orders", 15],
-      ["2026-10-01", "refunds", 10],
-      ["2026-10-02", "gross_sales", 987.65],
-      ["2026-10-02", "orders", 8],
-      ["2026-10-02", "refunds", 0],
-      ["2026-10-03", "gross_sales", 1500],
-      ["2026-10-03", "orders", 15],
-      ["2026-10-03", "refunds", 25.5],
+    expect(sheets.Daily).toEqual([
+      ["Date", "Orders", "Gross sales (USD)", "Refunds (USD)", "Avg order value (USD)"],
+      ["2026-10-01", 15, 1234.56, 10, 82.3],
+      ["2026-10-02", 8, 987.65, 0, 123.45],
+      ["2026-10-03", 15, 1500, 25.5, 100],
+      ["Total", 38, 3722.21, 35.5, 97.95],
     ]);
   });
 

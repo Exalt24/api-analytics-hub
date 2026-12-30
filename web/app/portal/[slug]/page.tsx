@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { KpiCard } from "@/components/KpiCard";
+import { TrendChart } from "@/components/TrendChart";
 import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
-import { listSigningRequests, signingDates } from "@/lib/esign";
+import { listSigningRequests, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
+import { monthDays } from "@/lib/kpis";
 import { displayAmount, monthName } from "@/lib/report/format";
-import { columnChange, wide } from "@/lib/report/wide";
+import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wide";
 
 export const metadata: Metadata = { title: "Client portal" };
 export const dynamic = "force-dynamic";
@@ -14,6 +16,21 @@ const WRONG_KEY = "That key does not open this portal. Paste the whole key your 
 // COPY-OK: two short sentences, so that nobody throws away a good key
 const NOT_CHECKED = "The key could not be checked just now. Try again in a moment.";
 const SIGN_IN_ERRORS: Record<string, string> = { "1": WRONG_KEY, "2": NOT_CHECKED };
+
+const titleOf = (column: Column, columns: readonly Column[]): string =>
+  columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;
+
+function Documents({ requests }: { requests: readonly SigningSummary[] }) {
+  return (
+    <ul>
+      {requests.map((r) => (
+        <li key={r.id}>
+          <a href={`/sign/${r.id}`}>{r.document_name}</a> ({r.status}) <span className="muted small">{signingDates(r)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * One client's portal. The slug is the one the proxy took from the Host header; the page
@@ -25,10 +42,11 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string; month?: string }>;
+  searchParams: Promise<{ error?: string; month?: string; next?: string }>;
 }) {
   const { slug } = await params;
-  const { error, month: asked } = await searchParams;
+  const { error, month: asked, next: wanted } = await searchParams;
+  const next = signInNext(wanted);
 
   let db;
   try {
@@ -68,6 +86,7 @@ export default async function Page({
             <li>Read your figures, download a report and sign any document that is waiting.</li>
           </ol>
           <form className="keygate-row" method="post" action="/session">
+            {next ? <input type="hidden" name="next" value={next} /> : null}
             <label className="field">
               Viewer key
               <input name="key" type="password" autoComplete="off" required maxLength={PORTAL_KEY_MAX} autoFocus aria-invalid={problem === WRONG_KEY || undefined} aria-describedby={problem ? "key-problem" : undefined} />
@@ -87,6 +106,12 @@ export default async function Page({
   const today = new Date().toISOString().slice(0, 10);
   const report = month ? await readPortalMonth(db, access.tenant.id, month, today) : undefined;
   const figures = report ? wide(report.daily, report.totals) : undefined;
+  const days = report ? monthDays(report.month, today) : [];
+  const byDate = new Map(figures?.rows.map((r) => [r.date, r.cells]));
+  // the two figures worth a picture, each in every currency it is held in
+  const charted = figures?.columns.flatMap((column, i) => (column.metricKey === "gross_sales" || column.metricKey === "orders" ? [{ column, i }] : [])) ?? [];
+  const waiting = signing.ok ? signing.value.filter((r) => r.status === "pending") : [];
+  const finished = signing.ok ? signing.value.filter((r) => r.status !== "pending") : [];
   return (
     <main>
       <header className="top">
@@ -124,18 +149,21 @@ export default async function Page({
           <p className="sub">
             {today.startsWith(report.month) ? `${monthName(report.month)} so far, latest day ${summary.latestDay}.` : `${monthName(report.month)}.`}
             {report.comparison ? ` Each change is against ${report.comparison.against}.` : ""}
+            {report.comparison?.days ? ` It is the change for ${report.comparison.days}, since today is not complete.` : ""}
           </p>
           <div className="cards">
             {figures.columns.map((column, i) => {
               const total = figures.totals[i];
               const change = columnChange(column, report.comparison);
-              const two = figures.columns.filter((c) => c.metricKey === column.metricKey).length > 1;
+              const figure = total === undefined ? undefined : comparedFigure(column, report.comparison, total);
+              // the card holds every stored day and a running month's change does not, so the figure the change is of is said with it
+              const of = figure === undefined ? "" : ` for ${report.comparison?.days} (${displayAmount(figure, column.unit, column.currency)})`;
               return (
                 <KpiCard
                   key={column.id}
-                  label={two ? `${column.label} (${column.currency})` : column.label}
+                  label={titleOf(column, figures.columns)}
                   value={total === undefined ? null : displayAmount(total, column.unit, column.currency)}
-                  change={change ? change.charAt(0).toUpperCase() + change.slice(1) : undefined}
+                  change={change ? `${change.charAt(0).toUpperCase()}${change.slice(1)}${of}` : undefined}
                 />
               );
             })}
@@ -144,6 +172,49 @@ export default async function Page({
             Download the {monthName(report.month)} report: <a href={`/report?month=${report.month}&format=pdf`}>PDF</a>, <a href={`/report?month=${report.month}&format=csv`}>CSV</a> or{" "}
             <a href={`/report?month=${report.month}&format=xlsx`}>Excel</a>
           </p>
+          <div className="trends">
+            {charted.map(({ column, i }) => (
+              <TrendChart
+                key={column.id}
+                title={titleOf(column, figures.columns)}
+                days={days}
+                values={days.map((day) => {
+                  const value = byDate.get(day)?.[i];
+                  return value === undefined ? undefined : Number(value);
+                })}
+                before={days.map(() => undefined)}
+                format={(value) => displayAmount(BigInt(value), column.unit, column.currency)}
+                today={report.unfinished?.partialDay}
+              />
+            ))}
+          </div>
+          {report.unfinished?.partialDay ? <p className="muted small">Today&apos;s bar is an outline, since the day is not over.</p> : null}
+          <h2>Day by day</h2>
+          <div className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  {figures.columns.map((column) => (
+                    <th key={column.id} scope="col">
+                      {titleOf(column, figures.columns)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[...figures.rows, { date: "Total", cells: figures.totals }].map((r) => (
+                  <tr key={r.date}>
+                    <td>{r.date}</td>
+                    {figures.columns.map((column, i) => {
+                      const value = r.cells[i];
+                      return <td key={column.id}>{value === undefined ? "-" : displayAmount(value, column.unit, column.currency)}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
       <h2>Documents to sign</h2>
@@ -152,19 +223,24 @@ export default async function Page({
           <span role="alert">Your documents could not be loaded.</span>
           <a href="/">Try again</a>
         </div>
-      ) : signing.value.length === 0 ? (
-        <p className="empty">No document is waiting. New ones show here.</p>
       ) : (
-        <ul>
-          {/* the ones still waiting for a signature come first */}
-          {[...signing.value]
-            .sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"))
-            .map((r) => (
-              <li key={r.id}>
-                <a href={`/sign/${r.id}`}>{r.document_name}</a> ({r.status}) <span className="muted small">{signingDates(r)}</span>
-              </li>
-            ))}
-        </ul>
+        <>
+          {/* what still needs a signature is kept apart from what is over */}
+          {waiting.length === 0 ? (
+            <p className="empty">No document is waiting. New ones show here.</p>
+          ) : (
+            <>
+              <h3>Waiting for your signature</h3>
+              <Documents requests={waiting} />
+            </>
+          )}
+          {finished.length > 0 ? (
+            <>
+              <h3>Finished</h3>
+              <Documents requests={finished} />
+            </>
+          ) : null}
+        </>
       )}
     </main>
   );

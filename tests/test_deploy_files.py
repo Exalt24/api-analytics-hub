@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 DEPLOY = Path(__file__).resolve().parent.parent / "deploy"
-UNITS = ["hub-backup.service", "hub-backup.timer", "hub-backup-check.service", "hub-backup-check.timer"]
+UNITS = ["hub-backup.service", "hub-backup.timer", "hub-backup-check.service", "hub-backup-check.timer", "hub-monthly-reports.service", "hub-monthly-reports.timer"]
 
 
 def read(name):
@@ -26,7 +26,7 @@ def test_every_unit_file_exists():
         assert (DEPLOY / u).is_file(), u
 
 
-@pytest.mark.parametrize("name", ["hub-backup.service", "hub-backup-check.service"])
+@pytest.mark.parametrize("name", ["hub-backup.service", "hub-backup-check.service", "hub-monthly-reports.service"])
 def test_services_run_as_the_hub_user_and_are_sandboxed(name):
     t = read(name)
     assert keys(t, "Type") == ["oneshot"]
@@ -38,6 +38,13 @@ def test_services_run_as_the_hub_user_and_are_sandboxed(name):
 def test_the_calendar_timer_catches_up_after_downtime():
     assert keys(read("hub-backup.timer"), "OnCalendar")
     assert keys(read("hub-backup.timer"), "Persistent") == ["true"]
+
+
+def test_the_monthly_report_check_runs_daily_catches_up_and_starts_a_script_that_exists():
+    timer = read("hub-monthly-reports.timer")
+    assert keys(timer, "OnCalendar") == ["*-*-* 06:00:00"] and keys(timer, "Persistent") == ["true"]
+    script = re.search(r"/opt/hub/(scripts/\S+\.py)", keys(read("hub-monthly-reports.service"), "ExecStart")[0]).group(1)
+    assert (DEPLOY.parent / script).is_file()
 
 
 def test_the_interval_timer_does_not_rely_on_persistent():

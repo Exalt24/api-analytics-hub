@@ -20,8 +20,10 @@ nothing about the cause: the log has it.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import date
 
+import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
@@ -121,6 +123,41 @@ async def monthly_delivered(month: str, request: Request, principal: Principal =
     if not found:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no report has been built for that month")
     return {"month": month, "delivered": True, "already_delivered": already}
+
+
+class Schedule(BaseModel):
+    email: str = Field(max_length=254, pattern=r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
+    day_of_month: int = Field(default=1, ge=1, le=28)
+    enabled: bool = True
+
+
+def _mail_set() -> bool:
+    return bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_FROM"))
+
+
+@router.get("/api/reports/schedule")
+async def get_schedule(request: Request, principal: Principal = Depends(requires("read:report"))):
+    """The account's monthly email (migrations/036, sent by scripts/send_monthly_reports.py): the setting, the last month that went out, and whether this server can send."""
+    try:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            row = await conn.fetchrow("select email, day_of_month, enabled from report_schedule")
+            last = await conn.fetchval("select max(month) from report_run where delivered_at is not null")
+    except asyncpg.UndefinedTableError:
+        return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None}
+    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last}
+
+
+@router.post("/api/reports/schedule")
+async def put_schedule(body: Schedule, request: Request, principal: Principal = Depends(requires("write:report"))):
+    try:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            await conn.execute("""insert into report_schedule (tenant_id, email, day_of_month, enabled) values ($1::uuid, $2, $3, $4)
+                                  on conflict (tenant_id) do update set email = excluded.email, day_of_month = excluded.day_of_month,
+                                  enabled = excluded.enabled, updated_at = now()""", principal.tenant_id, body.email, body.day_of_month, body.enabled)
+    except asyncpg.UndefinedTableError:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="The monthly email is not available on this server yet: its database needs migration 036. Nothing was saved.") from None
+    return body.model_dump()
 
 
 @router.get("/api/reports/ad-spend")

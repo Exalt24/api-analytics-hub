@@ -63,13 +63,24 @@ export type SigningRow = {
   document_name: string;
   signer_name: string;
   signer_email: string;
-  status: "pending" | "signed" | "declined" | "expired";
+  status: "pending" | "signed" | "declined" | "expired" | "withdrawn";
   created_at: string;
   expires_at: string;
   signed_at?: string | null;
+  declined_at?: string | null;
+  withdrawn_at?: string | null;
   /** The sign page on the client's portal, or null when the portals are not set up. The hub sends no email. */
   client_link: string | null;
 };
+
+export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean };
+
+/** What an admin sees of the account's access (app/api/access.py). */
+export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[] };
+
+/** The account's monthly report email (app/api/reports.py). */
+export type MailSchedule = { email: string; day_of_month: number; enabled: boolean };
+export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null };
 
 export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number };
 
@@ -144,15 +155,26 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
 
 export const api = {
   me: () => request<{ role: string; account?: string; slug?: string }>("/api/me"),
-  kpis: (days: number, connectionId?: string) =>
+  kpis: (days: number, connectionId?: string, month?: string) =>
     request<KpiResponse>(
-      `/api/kpis?days=${days}${connectionId ? `&connection_id=${connectionId}` : ""}`,
+      `/api/kpis?${month ? `month=${month}` : `days=${days}`}${connectionId ? `&connection_id=${connectionId}` : ""}`,
     ),
   connections: () => request<{ connections: Connection[] }>("/api/connections"),
   runs: () => request<{ runs: SyncRun[] }>("/api/runs"),
   signing: () => request<{ requests: SigningRow[] }>("/api/esign/requests"),
   createSigning: (body: NewSigning) => request<SigningRow>("/api/esign/requests", { method: "POST", body: JSON.stringify(body) }),
   certificate: (id: string) => request<string>(`/api/esign/requests/${id}/certificate?format=text`, undefined, (res) => res.text()),
+  signingDocument: (id: string) => request<Blob>(`/api/esign/requests/${id}/document`, undefined, (res) => res.blob()),
+  withdrawSigning: (id: string) => request<{ status: string }>(`/api/esign/requests/${id}/withdraw`, { method: "POST" }),
+  mailSchedule: () => request<MailScheduleState>("/api/reports/schedule"),
+  saveMailSchedule: (body: MailSchedule) => request<MailSchedule>("/api/reports/schedule", { method: "POST", body: JSON.stringify(body) }),
+  access: () => request<Access>("/api/access"),
+  createKey: (label: string, role: string) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role }) }),
+  revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
+  connectStore: (shop: string, access_token: string, name: string) =>
+    request<{ shop: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, access_token, ...(name ? { name } : {}) }) }),
+  addClient: (name: string, slug: string, agency_key: string) =>
+    request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean }>("/api/sync", {
       method: "POST",

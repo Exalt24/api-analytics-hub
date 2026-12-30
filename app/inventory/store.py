@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from dataclasses import fields
 from datetime import date, timedelta
 from typing import Sequence
 
@@ -129,6 +130,17 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
         key = str(r["variant_id"])
         snaps[key][r["observed_on"]] = r["available"]
         latest[key] = r
+    # Goods recorded as received after a variant's stock was last read are on the shelf but not in that reading. Without them a plan worked out again after a delivery
+    # would order the same goods a second time. The order tables of 021 may be absent on a database that has only the planning tables.
+    arrived: dict[str, int] = {}
+    if await conn.fetchval("select to_regclass('inventory_po_event') is not null"):
+        arrived = {str(r["variant_id"]): int(r["units"]) for r in await conn.fetch(
+            """select l.variant_id, sum((e.detail->>'quantity')::integer)::bigint as units
+                 from inventory_po_event e
+                 join inventory_purchase_order_line l on l.id = (e.detail->>'line_id')::bigint
+                 join lateral (select s.synced_at from inventory_snapshot s where s.variant_id = l.variant_id and s.observed_on <= $1 order by s.observed_on desc limit 1) read on true
+                where e.kind = 'receipt' and e.created_at > read.synced_at
+                group by l.variant_id""", as_of)}
     sales: dict[str, dict[date, int]] = defaultdict(dict)
     for r in await conn.fetch(
             """select variant_id, processed_on, sum(quantity)::bigint as units from inventory_order_line
@@ -155,7 +167,7 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
         snap = latest.get(key)
         total = totals.get(key)
         inputs.append(VariantInput(
-            key=key, available=int(snap["available"]) if snap else 0, incoming=int(snap["incoming"]) if snap else 0, tracked=v["tracked"], stock_known=snap is not None,
+            key=key, available=int(snap["available"]) + arrived.get(key, 0) if snap else 0, incoming=int(snap["incoming"]) if snap else 0, tracked=v["tracked"], stock_known=snap is not None,
             snapshots=snaps.get(key, {}), sales=sales.get(key, {}), units_all=int(total["units"]) if total else 0, revenue_minor=int(total["revenue"]) if total else 0,
             lead_time_days=v["lead_time_days"], lead_time_sd_days=float(v["lead_time_sd_days"] or 0.0), moq=v["moq"], pack_size=v["pack_size"],
             promos=tuple(promos.get(None, [])) + tuple(promos.get(key, [])), arrivals=tuple(arrivals.get(key, []))))
@@ -190,6 +202,19 @@ async def make_plan(conn: asyncpg.Connection, tenant_id: str, as_of: date, param
             r.promo_factor, r.lead_time_days, r.lead_time_sd_days, r.safety_stock, r.reorder_point, r.needs_reorder, r.suggested_qty, v["unit_cost_minor"], r.abc_class, r.label, read_on.get(r.key),
             alerts.shortage_kind(r.status, r.velocity.mean, r.available, r.lead_time_days, r.alert_cover_days, r.forecast_cover_days), r.inbound_source, r.inbound_expected_on, r.inbound_late)
     return str(run_id), rows
+
+
+async def recalculate(conn: asyncpg.Connection, tenant_id: str, today: date) -> tuple[date, int]:
+    """Work the plan out again as of `today` with the settings of the last run, so the orders, receipts and promotions entered since then count. LookupError when no plan was ever made."""
+    last = await conn.fetchrow("select as_of, params from inventory_plan_run order by as_of desc limit 1")
+    if last is None:
+        raise LookupError("no stored inventory plan: run the plan first")
+    stored = json.loads(last["params"]) if isinstance(last["params"], str) else dict(last["params"])
+    known = {f.name for f in fields(PlanParams)}
+    # a plan made for a later day (a backfill, a demo) is worked out again for that day, so the newest plan is the one replaced
+    as_of = max(today, last["as_of"])
+    _, rows = await make_plan(conn, tenant_id, as_of, PlanParams(**{k: v for k, v in stored.items() if k in known}))
+    return as_of, len(rows)
 
 
 async def _currency(conn: asyncpg.Connection) -> str | None:

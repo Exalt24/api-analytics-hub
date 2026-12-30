@@ -117,6 +117,8 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { font-size: 12px; color: var(--muted); font-weight: 500; }
 tbody tr:last-child td { border-bottom: 0; }
+/* the day stays in view while the figures beside it are scrolled */
+.table-wrap.days th:first-child, .table-wrap.days td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 td { font-variant-numeric: tabular-nums; }
 
 .muted { color: var(--muted); }
@@ -171,6 +173,9 @@ a { color: var(--accent); }
 .sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
 .ask summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.keybar-client { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.keybar-client select { border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg); padding: 4px 6px; font-size: 13px; }
+.access-made code { word-break: break-all; }
 .keygate form label { flex: 1 1 240px; }
 .keygate form .check { flex: 1 1 100%; }
 .keygate-row .field input { width: 100%; }

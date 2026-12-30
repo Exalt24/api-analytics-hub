@@ -32,6 +32,10 @@ export type LineView = {
   needsReorder: boolean;
   suggestedQty: number;
   orderedSince: number;
+  receivedSince: number;
+  openSince: number;
+  /** Revenue as a number, to sort by. `revenue` is the text shown. */
+  revenueValue: number;
   abcClass: "A" | "B" | "C";
   label: Label;
   shortage: Shortage | null;
@@ -86,6 +90,9 @@ export function toView(plan: PlanData): PlanView {
     needsReorder: l.needsReorder,
     suggestedQty: l.suggestedQty,
     orderedSince: l.orderedSince,
+    receivedSince: l.receivedSince,
+    openSince: l.openSince,
+    revenueValue: Number(l.revenueMinor),
     abcClass: l.abcClass,
     label: l.label,
     shortage: l.shortage,

@@ -7,7 +7,7 @@ import { isViewer, mayWrite, useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, type SigningRow } from "@/lib/api";
 import { signingDates } from "@/lib/esign";
-import { saveText } from "@/lib/report/download";
+import { saveBlob, saveText } from "@/lib/report/download";
 
 /** The backend's bounds (app/esign/service.py), met here before a large file is read and sent. */
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
@@ -15,7 +15,7 @@ const NAME_MAX = 200;
 const EMAIL_MAX = 254;
 const DAYS_MAX = 365;
 
-const STATUS = { pending: "Waiting", signed: "Signed", declined: "Declined", expired: "Expired" };
+const STATUS = { pending: "Waiting", signed: "Signed", declined: "Declined", expired: "Expired", withdrawn: "Withdrawn" };
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
 type Field = "file" | "name" | "email" | "days";
@@ -145,6 +145,35 @@ export function SigningPanel() {
     }
   }
 
+  async function document_(row: SigningRow) {
+    setError(null);
+    try {
+      saveBlob(await api.signingDocument(row.id), row.document_name);
+      announce(`Saved ${row.document_name}`);
+    } catch (err) {
+      setError(errorText(err, UNREACHED));
+    }
+  }
+
+  async function withdraw(row: SigningRow) {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await api.withdrawSigning(row.id);
+      announce(`The request for ${row.signer_name} is withdrawn.`);
+      setMade(null);
+      await load();
+    } catch (err) {
+      setError(errorText(err, UNREACHED));
+      // the signer may have answered in the meantime: the list is read again, and the reason stays on screen
+      const answer = await api.signing().catch(() => null);
+      if (answer) setRows(answer.requests);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function certificate(row: SigningRow) {
     setError(null);
     try {
@@ -237,10 +266,22 @@ export function SigningPanel() {
                     {row.signer_name}, {row.signer_email}. {signingDates(row)}
                   </div>
                   {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} /> : null}
+                  <button type="button" className="linkish" aria-label={`Download the document ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>
+                    Download document
+                  </button>
                   {row.status === "signed" ? (
                     <button type="button" className="linkish" aria-label={`Download the certificate for ${row.document_name}`} onClick={() => void certificate(row)}>
                       Download certificate
                     </button>
+                  ) : null}
+                  {row.status === "pending" && mayWrite(account) && !isViewer(account) ? (
+                    <details className="ask">
+                      <summary aria-label={`Withdraw the request for ${row.document_name}`}>Withdraw request</summary>
+                      <p>{row.signer_name} can then no longer sign it. This cannot be undone.</p>
+                      <button type="button" className="linkish" aria-disabled={busy || undefined} onClick={() => void withdraw(row)}>
+                        Yes, withdraw it
+                      </button>
+                    </details>
                   ) : null}
                 </li>
               ))}

@@ -60,13 +60,21 @@ systemctl daemon-reload
 systemctl enable --now hub-backup.timer hub-backup-check.timer
 ```
 
-`/etc/hub/hub.env` is read by `EnvironmentFile=` and needs exactly two names: `DATABASE_URL` (a role that can read every table, which for these forced row level security tables means a superuser or a role with `BYPASSRLS`, since `pg_dump` otherwise errors; it must also be able to `CREATE DATABASE` and connect to the `postgres` database, because `prove` restores into a throwaway database it creates and drops) and `SLACK_WEBHOOK_URL`, the only variable the alert reads. With `SLACK_WEBHOOK_URL` unset, nobody is paged: the check logs `alert_not_configured` as an error, exits 1 (the unit shows up in `systemctl --failed`) and remembers nothing, so the alert goes out on the first run after you set it. Set it before relying on the timers.
+For the monthly report email ([what it does](MONTHLY_REPORT.md#monthly-email-from-the-hub)), add `SMTP_HOST`, `SMTP_FROM` and the other mail settings to `/etc/hub/hub.env`, then:
+
+```
+cp deploy/hub-monthly-reports.service deploy/hub-monthly-reports.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now hub-monthly-reports.timer
+```
+
+`/etc/hub/hub.env` is read by `EnvironmentFile=` and needs two names for the backups: `DATABASE_URL` (a role that can read every table, which for these forced row level security tables means a superuser or a role with `BYPASSRLS`, since `pg_dump` otherwise errors; it must also be able to `CREATE DATABASE` and connect to the `postgres` database, because `prove` restores into a throwaway database it creates and drops) and `SLACK_WEBHOOK_URL`, the only variable the alert reads. With `SLACK_WEBHOOK_URL` unset, nobody is paged: the check logs `alert_not_configured` as an error, exits 1 (the unit shows up in `systemctl --failed`) and remembers nothing, so the alert goes out on the first run after you set it. Set it before relying on the timers.
 
 ## What was run
 
 - `caddy validate` with the `caddy:2` image: valid. From the repository root: `docker run --rm -v "$PWD/deploy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile` (on Git Bash for Windows set `MSYS_NO_PATHCONV=1` and use `$(pwd -W)` for the path).
 - A request through a running Caddy container to a stub upstream, over TLS with Caddy's own local certificate: `/api/kpis`, `/health` and `/` returned 200 from the upstream, `/metrics` returned 404 (a later widening of the matcher to `/metrics /metrics/*` covers its children, and an adversary pass over 30 spellings saw 404 for each). The first version used a bare `respond` for `/metrics` and the catch-all `handle` answered it first, so `/metrics` leaked through; the live request is what showed it, and `tests/test_deploy_files.py` pins the fix.
-- `deploy/verify_units.sh` in a `debian:bookworm-slim` container (`docker run --rm -v "$PWD/deploy:/deploy:ro" debian:bookworm-slim sh /deploy/verify_units.sh`; add `-e BREAK=1` to see it fail on a broken unit): it installs systemd and creates stand-in files for `/opt/hub/.venv/bin/python`, `db_backup.py` and `/etc/hub/hub.env`, so `systemd-analyze verify` checks that the four units parse and that the `ExecStart` binaries they name exist, not that your real virtualenv does; it does not check `EnvironmentFile=` (it passes with `/etc/hub/hub.env` missing) or the `ReadWritePaths` directories. It passes on all four units. With one `ExecStart` pointed at a missing binary the same script exits 1 with `Command ... is not executable`, so the check does fail on a bad unit.
+- `deploy/verify_units.sh` in a `debian:bookworm-slim` container (`docker run --rm -v "$PWD/deploy:/deploy:ro" debian:bookworm-slim sh /deploy/verify_units.sh`; add `-e BREAK=1` to see it fail on a broken unit): it installs systemd and creates stand-in files for `/opt/hub/.venv/bin/python`, both scripts and `/etc/hub/hub.env`, so `systemd-analyze verify` checks that the six units parse and that the `ExecStart` binaries they name exist, not that your real virtualenv does; it does not check `EnvironmentFile=` (it passes with `/etc/hub/hub.env` missing) or the `ReadWritePaths` directories. It passes on all six units. With one `ExecStart` pointed at a missing binary the same script exits 1 with `Command ... is not executable`, so the check does fail on a bad unit.
 - `tests/test_deploy_files.py`: the properties above (the `hub` user, the sandbox, `Persistent=true`, backup before prove, every flag exists in `db_backup.py`, every written directory is allowed). Three of its checks were turned red on purpose (the Caddyfile once, the timers twice) and green again after restoring each file.
 
 ## Not run

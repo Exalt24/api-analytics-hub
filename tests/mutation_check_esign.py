@@ -134,7 +134,12 @@ MUTATIONS = [
      ["even_the_owner_cannot_update"], "the document and signer never change"),
     ("append only: a status can go backward",
      "m016", "if new.status <> old.status and old.status <> 'pending' then", "if false then", ["status_moves_forward"], "signed stays signed"),
-    # -- the chain and the checks
+    # -- withdrawal
+("withdraw: a withdrawn request can be signed",
+"service", '        if req["status"] == "withdrawn":\n            raise RequestWithdrawn("the sender withdrew this request")\n        if req["status"] == "expired":', '        if req["status"] == "expired":', ["withdrawn_request_cannot_be_signed"], "a withdrawn request must not be signed"),
+("withdraw: a signed request can be withdrawn",
+"service", '                raise AlreadySigned("this request is already signed, so it cannot be withdrawn")', '                pass', ["signed_request_cannot_be_withdrawn"], "a signature cannot be undone by withdrawing"),
+# -- the chain and the checks
     ("chain: a new row does not link to the row before it",
      "service", '    prev = last["entry_hash"] if last else genesis_hash(tenant_id, request_id)', "    prev = genesis_hash(tenant_id, request_id)",
      ["untouched_record_verifies", "simulation_world"], "every row must carry the hash of the one before"),

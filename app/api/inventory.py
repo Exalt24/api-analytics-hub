@@ -138,6 +138,17 @@ async def receive(order_id: str, body: ReceiptBody, request: Request, principal:
         raise refuse(exc) from None
 
 
+@router.post("/api/inventory/plan")
+async def recalculate_plan(request: Request, principal: Principal = Depends(requires("write:inventory"))):
+    """Work the plan out again from what is stored now. It replaces the plan of the same day."""
+    try:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            as_of, variants = await store.recalculate(conn, principal.tenant_id, _today())
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    return {"as_of": as_of, "variants": variants}
+
+
 @router.post("/api/inventory/late-check")
 async def late_check(request: Request, principal: Principal = Depends(requires("write:inventory"))):
     """Raise the late alert for each open order past its expected date, once each. Safe to call as often as a scheduler likes: an order already reported is counted, not raised again."""

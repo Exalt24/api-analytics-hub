@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import pg from "pg";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT, inboundText } from "@/lib/inventory/format";
 import { MANUAL_STATUSES, ORDER_STATUSES, createOrderSchema, moveOrderSchema, receiptSchema, workbookRequestSchema } from "@/lib/inventory/input";
-import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, failureOf, loadOrders, moveOrder, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
+import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, failureOf, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
+import { runOrderExport } from "@/lib/inventory/export";
+import { readCsv } from "./readback";
 import { readPlan } from "@/lib/inventory/data";
 import { createDb, pgDialect, withTenant, type Db } from "@/lib/server/db";
 import { buildDatabase, type Built } from "./db-build";
@@ -295,6 +297,33 @@ run("purchase orders against Postgres, as the request role", () => {
     expect(second).toMatchObject({ ok: false, code: "stale" });
     const after = await loadOrders(deps(), { apiKey: KEY_A, status: "partly_received" });
     expect(after.ok && after.orders.find((o) => o.id === draft.id)?.lines[0]?.received).toBe(20);
+    // what came in is said as received, and only the rest is still on order
+    expect(await tee()).toMatchObject({ orderedSince: 60, receivedSince: 20, openSince: 40 });
+
+    // the order can still be handed to its supplier: as a file, with the quantities as ordered
+    const file = await runOrderExport({ db }, { apiKey: KEY_A, orderId: draft.id, format: "csv" });
+    expect(file.ok && file.filename).toMatch(/^purchase-order-\d{4}-\d{2}-\d{2}-acme-goods\.csv$/);
+    const rows = readCsv(Buffer.from(file.ok ? file.base64 : "", "base64"));
+    expect(rows[1]).toEqual(["Acme Goods", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "", ""]);
+    // another account's order is not there
+    expect(await runOrderExport({ db }, { apiKey: KEY_B, orderId: draft.id, format: "csv" })).toMatchObject({ ok: false, code: "no_data" });
+  });
+
+  it("asks the backend to work the plan out again, with the key and no tenant, and says why it could not", async () => {
+    let seen = "";
+    const answer = (status: number, body: object) =>
+      (async (url: string | URL | Request, init?: RequestInit) => {
+        seen = `${init?.method} ${String(url)} ${new Headers(init?.headers).get("authorization")}`;
+        return new Response(JSON.stringify(body), { status });
+      }) as typeof fetch;
+    const call = (status: number, body: object = {}) => recalculatePlan({ fetchImpl: answer(status, body), apiBase: "http://b.test" }, { apiKey: KEY_A_OPERATOR });
+    expect(await call(200, { as_of: "2026-12-30", variants: 4 })).toEqual({ ok: true, asOf: "2026-12-30" });
+    expect(seen).toBe(`POST http://b.test/api/inventory/plan Bearer ${KEY_A_OPERATOR}`);
+    expect(await call(401)).toMatchObject({ ok: false, code: "unauthorized" });
+    expect(await call(403)).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await call(404)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await call(500)).toMatchObject({ ok: false, code: "failed" });
+    expect(await call(200, {})).toMatchObject({ ok: false, code: "failed" });
   });
 
   it("the stored plan carries where the inbound figure came from", async () => {

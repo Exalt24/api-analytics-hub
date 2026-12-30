@@ -21,8 +21,7 @@ from .chain import Event, Problem, check_chain, fmt_time, genesis_hash, sha256_h
 from .consent import CONSENT_TEXTS
 
 FORMAT = "esign-certificate-v1"
-REGISTER = ("A signing record with a tamper evident audit trail, built and tested against a local Postgres. It is not a certified e-signature service "
-            "and not legal advice.")
+REGISTER = "A signing record with a tamper evident audit trail. It is not a certified e-signature service and not legal advice."
 
 
 def parse_time(text: str) -> datetime:
@@ -131,7 +130,8 @@ def render_text(cert: dict) -> str:
     ]
     for e in c["events"]:
         lines.append("  %d  %s  %-9s  %s" % (e["seq"], e["at"], e["kind"], e["entry_hash"]))
-    lines += ["", "To check it again: python -m app.esign.certificate verify <this file as JSON> --document <the document>", "", cert["register"], ""]
+    lines += ["", "To have it checked later, keep the signed document and the certificate data (the JSON file) and send both to the sender.",
+              "The check fails if either one was changed.", "", cert["register"], ""]
     return "\n".join(lines)
 
 

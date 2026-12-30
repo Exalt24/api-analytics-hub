@@ -66,7 +66,7 @@ describe("the dashboard against the real API", () => {
 
   it("shows a viewer the role and offers no sync it would be refused", () => {
     signIn("VIEWER_KEY");
-    cy.get("select option").should("have.length", 2);
+    cy.contains("label", "Connection").find("option").should("have.length", 2);
     cy.contains("Your role: viewer.");
     cy.contains("A viewer key cannot start a sync; an admin or operator key can.");
     cy.contains("button", "Sync").should("not.exist");
@@ -74,7 +74,7 @@ describe("the dashboard against the real API", () => {
 
   it("queues a sync for an admin and says queued, not done", () => {
     signIn("ADMIN_KEY");
-    cy.get("select option").should("have.length", 2);
+    cy.contains("label", "Connection").find("option").should("have.length", 2);
     cy.contains("button", "Sync now").click();
     cy.wait("@sync").its("response.statusCode").should("eq", 202);
     cy.get('[role="status"]').should("have.text", "Sync queued. Reload the figures in a minute to see the new numbers.");
@@ -90,6 +90,6 @@ describe("the dashboard against the real API", () => {
     cy.get(".card-value").each((el) => expect(el.text()).to.eq("not available"));
     cy.contains("h2", "By day").parent().find("tbody tr").should("not.exist");
     cy.contains("h2", "Recent syncs").parent().contains("No syncs recorded yet.");
-    cy.get("select option").should("have.length", 1);
+    cy.contains("label", "Connection").find("option").should("have.length", 1);
   });
 });

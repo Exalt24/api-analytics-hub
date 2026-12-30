@@ -2,7 +2,7 @@
  * The month laid out the way a client reads it: one row for each day, one column for each figure, and the average order value
  * beside them. The CSV and the PDF both draw this, so they cannot disagree.
  */
-import type { DailyRow, TotalRow } from "@/lib/report/data";
+import type { Comparison, DailyRow, TotalRow } from "@/lib/report/data";
 import type { Unit } from "@/lib/report/format";
 
 export type Column = { id: string; metricKey: string; label: string; unit: Unit; currency: string | null };
@@ -68,12 +68,21 @@ export function percentChange(current: bigint | undefined, previous: bigint | un
   return `${percent > 0 ? "up" : "down"} ${Math.abs(percent)}%`;
 }
 
+function figureOf(column: Pick<Column, "metricKey" | "currency">, rows: readonly TotalRow[]): bigint | undefined {
+  return column.metricKey === AOV_KEY
+    ? averageOrder(rows.map((r) => ({ metricKey: r.metricKey, currency: r.currency, amount: r.total })))?.value
+    : rows.find((r) => r.metricKey === column.metricKey && r.currency === column.currency)?.total;
+}
+
 /** How one column of the month moved against the comparison's earlier days. */
-export function columnChange(column: Pick<Column, "metricKey" | "currency">, against: { current: readonly TotalRow[]; previous: readonly TotalRow[] } | undefined): string | undefined {
+export function columnChange(column: Pick<Column, "metricKey" | "currency">, against: Pick<Comparison, "current" | "previous"> | undefined): string | undefined {
   if (!against) return undefined;
-  const at = (rows: readonly TotalRow[]): bigint | undefined =>
-    column.metricKey === AOV_KEY
-      ? averageOrder(rows.map((r) => ({ metricKey: r.metricKey, currency: r.currency, amount: r.total })))?.value
-      : rows.find((r) => r.metricKey === column.metricKey && r.currency === column.currency)?.total;
-  return percentChange(at(against.current), at(against.previous));
+  return percentChange(figureOf(column, against.current), figureOf(column, against.previous));
+}
+
+/** The figure a change is of, when it is not the month's total printed beside it: a running month is compared over its full days only. */
+export function comparedFigure(column: Pick<Column, "metricKey" | "currency">, against: Comparison | undefined, total: bigint): bigint | undefined {
+  if (!against?.days || columnChange(column, against) === undefined) return undefined;
+  const compared = figureOf(column, against.current);
+  return compared === total ? undefined : compared;
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isViewer, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { forgetClients, keptClients, rememberClient, type KeptClient } from "@/lib/clients";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -65,12 +66,25 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
   const pressed = useRef(false);
   const signOut = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  // the other accounts this browser has signed in to, and whether the box for one more is open
+  const [clients, setClients] = useState<KeptClient[]>([]);
+  const [adding, setAdding] = useState(false);
+  const addAnother = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
-    (hasKey ? signOut : input).current?.focus();
-  }, [hasKey]);
+    (adding || !hasKey ? input : signOut).current?.focus();
+  }, [hasKey, adding]);
+
+  // a key the server accepted is kept under its account's name, so that moving between clients takes one choice and no pasting
+  const name = account.state === "ok" ? account.name : undefined;
+  const slug = account.state === "ok" ? account.slug : undefined;
+  const role = account.state === "ok" ? account.role : undefined;
+  useEffect(() => {
+    const key = window.localStorage.getItem("apiKey");
+    setClients(key && name && role ? rememberClient({ key, name, slug: slug ?? name, role }) : keptClients());
+  }, [name, slug, role]);
 
   // what the server said of a key it did not take is read out: the line it is written in was made with its words already in it
   const state = hasKey ? account.state : "none";
@@ -108,6 +122,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     setProblem("");
     pressed.current = true;
     window.localStorage.setItem("apiKey", trimmed);
+    setAdding(false);
     setValue("");
     setHasKey(true);
     onSet(trimmed);
@@ -121,19 +136,48 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
   function clear() {
     pressed.current = true;
     window.localStorage.removeItem("apiKey");
+    // signing out leaves no key behind, the kept ones included
+    forgetClients();
+    setClients([]);
+    setAdding(false);
     setHasKey(false);
     onSet(null);
   }
 
   if (hasKey === null) return null;
 
-  if (hasKey) {
+  const current = hasKey ? window.localStorage.getItem("apiKey") : null;
+
+  if (hasKey && !adding) {
     return (
       <>
         <div className="keybar">
           <span className={account.state === "refused" ? "bad" : "muted"}>{KEY_LINE[account.state]}</span>
           {account.state === "ok" && account.name ? <span className="muted">Account: {account.name}.</span> : null}
           {account.state === "ok" ? <span className="muted">Your role: {account.role}.</span> : null}
+          {clients.length > 1 ? (
+            <label className="keybar-client">
+              Client
+              <select value={current ?? ""} onChange={(e) => save(e.target.value)}>
+                {clients.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.name} ({c.role})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button
+            ref={addAnother}
+            type="button"
+            className="linkish"
+            onClick={() => {
+              pressed.current = true;
+              setAdding(true);
+            }}
+          >
+            Add another key
+          </button>
           <button ref={signOut} type="button" className="linkish" onClick={clear}>
             Sign out
           </button>
@@ -146,7 +190,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
   return (
     <div className="keygate">
       {/* COPY-OK: the dashboard already calls it an API key */}
-      <p>This page needs your API key. It decides which account you see.</p>
+      <p>{adding ? "Paste the key of another account. You can then switch between them." : "This page needs your API key. It decides which account you see."}</p>
       <ol className="steps">
         {/* COPY-OK: the dashboard already calls it an API key */}
         <li>Paste your API key. Your account admin has it.</li>
@@ -166,6 +210,20 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
         <button type="submit" className="primary" disabled={!value.trim()}>
           Use key
         </button>
+        {adding ? (
+          <button
+            type="button"
+            className="linkish"
+            onClick={() => {
+              pressed.current = true;
+              setValue("");
+              setProblem("");
+              setAdding(false);
+            }}
+          >
+            Keep the current key
+          </button>
+        ) : null}
         {DEMO_VIEWER_KEY && (
           <button type="button" className="linkish" onClick={() => save(DEMO_VIEWER_KEY)}>
             use the read-only demo key

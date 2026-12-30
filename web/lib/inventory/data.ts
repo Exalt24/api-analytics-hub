@@ -43,6 +43,9 @@ export type PlanLine = {
   suggestedQty: number;
   /** Units on orders placed since the plan ran, which its stock figures therefore do not hold. */
   orderedSince: number;
+  /** Units recorded as received since the plan ran, and how many of `orderedSince` are still to arrive. */
+  receivedSince: number;
+  openSince: number;
   unitCostMinor: bigint | null;
   abcClass: "A" | "B" | "C";
   label: Label;
@@ -108,6 +111,17 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
   const since = await sql<{ line_id: string; ordered_since: number; still_to_order: number }>`
     select line_id, ordered_since, still_to_order from inventory_plan_still_to_order(${run.id}::uuid)`.execute(trx);
   const left = new Map(since.rows.map((s) => [String(s.line_id), s]));
+  // what came in after the plan ran, and how much of it was on an order placed after the plan ran
+  const arrived = await sql<{ variant_id: string; units: number; of_new_orders: number }>`
+    select l.variant_id::text as variant_id, sum((e.detail->>'quantity')::integer)::integer as units,
+           coalesce(sum((e.detail->>'quantity')::integer) filter (where exists (
+             select 1 from inventory_po_event o where o.order_id = e.order_id and o.kind = 'status' and o.to_status = 'ordered' and o.created_at > r.created_at)), 0)::integer as of_new_orders
+      from inventory_plan_run r
+      join inventory_po_event e on e.tenant_id = r.tenant_id and e.kind = 'receipt' and e.created_at > r.created_at
+      join inventory_purchase_order_line l on l.id = (e.detail->>'line_id')::bigint
+     where r.id = ${run.id}::uuid
+     group by l.variant_id`.execute(trx);
+  const came = new Map(arrived.rows.map((a) => [a.variant_id, a]));
 
   const lines: PlanLine[] = rows.map((r) => ({
     variantId: r.variant_id,
@@ -139,6 +153,8 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
     needsReorder: r.needs_reorder,
     suggestedQty: left.get(String(r.id))?.still_to_order ?? r.suggested_qty,
     orderedSince: left.get(String(r.id))?.ordered_since ?? 0,
+    receivedSince: came.get(String(r.variant_id))?.units ?? 0,
+    openSince: Math.max((left.get(String(r.id))?.ordered_since ?? 0) - (came.get(String(r.variant_id))?.of_new_orders ?? 0), 0),
     unitCostMinor: r.unit_cost_minor === null ? null : BigInt(r.unit_cost_minor),
     abcClass: r.abc_class,
     label: r.label,

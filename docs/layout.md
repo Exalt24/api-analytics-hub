@@ -61,6 +61,7 @@ app/
     adspend.py       the combined ad spend view: cost per conversion by platform and week, booked jobs beside it, text and JSON
     adspend_service.py  reads a tenant's ad and booking snapshots for the view
     drive.py         the Google Drive delivery step: Drive API v3 multipart and resumable upload, a stable file name so a rerun replaces, retries, token renewal (docs/drive-delivery.md)
+scripts/send_monthly_reports.py   mails last month's deck to the accounts that switched it on (app/report/schedule.py; docs/MONTHLY_REPORT.md)
 scripts/check_sync_health.py   cron entry point that alerts a Slack webhook
 scripts/db_backup.py           pg_dump with a manifest, a scratch restore that compares row counts, and the backup alert
 scripts/monthly_report.py      builds the monthly deck from stored snapshots: store, website, ads and search; with --drive-folder it then delivers the deck to Google Drive
@@ -77,7 +78,7 @@ migrations/          001 core + RLS, 002 control plane, 003 API keys, 004 sync h
 docs/GA4_SOURCES.md, META_SOURCES.md, GSC_SOURCES.md, AD_AND_BUSINESS_SOURCES.md   what each vendor's pages said, and what is UNVERIFIED
 docs/ad-spend.md   the five connectors, their env variables, the ad spend view, its rules and limits
 seed_demo.py         invented figures and two API keys, for anyone without the owner's Shopify store
-deploy/              Caddyfile, systemd units for the nightly backup and its alert, and the script that verifies them (docs/deploy.md)
+deploy/              Caddyfile, systemd units for the nightly backup, its alert and the monthly report email, and the script that verifies them (docs/deploy.md)
 app/lead_match.py    lead dedupe, attribution to a call and a source, and the missed call queue, each answer with a reason code (docs/salesforce.md)
 app/similar_queries.py hashed-trigram embedding and the tenant-scoped nearest-query lookup (docs/test-runs/2026-10-30-pgvector-rls-recall.md)
 app/inventory/       inventory planning: stock per variant as dated snapshots, stockout adjusted velocity, safety stock, reorder point, cover, classes, alerts (docs/inventory-planning.md)
@@ -90,6 +91,7 @@ app/inventory/       inventory planning: stock per variant as dated snapshots, s
   order_store.py     purchase orders as the request role: a draft from the plan, moves, expected date, receipts, the late alert (the rules are in migration 021)
   workbook.py        the plan as an Excel workbook whose figures are live formulas (Inputs, Plan, Classes, Scenario)
   workbook_check.py  recalculates that workbook in LibreOffice (or the formulas package) and compares every computed cell with the Python plan
+app/api/access.py    the routes under /api/access: keys, store connections and new client accounts (admin)
 app/api/inventory.py   the order routes and the workbook download (read:inventory, write:inventory)
 migrations/021_purchase_orders.sql   orders, lines, events, late alerts and their outbox; a trigger holds the transition table; four functions are the operations
 scripts/inventory_plan.py   sync, supplier, assign, promo, plan, order commands, workbook, alerts and digest from the command line
@@ -154,7 +156,8 @@ migrations/016_esign.sql   the three tables: forced row level security, append o
 web/lib/esign.ts, web/app/portal/[slug]/sign/   the portal page where the client reads, signs or declines, and the portal route that serves the document
 web/                 Next.js dashboard
   app/reports/       the Reports page and its Server Actions (CSV, Excel, PDF, presigned upload)
-  app/signing/       the agency's Signing page: send a document, copy the client's link, download the certificate
+  app/signing/       the agency's Signing page: send a document, copy the client's link, download the certificate, download or withdraw it
+  app/access/        the Access page: keys, connecting a store, adding a client (components/AccessPanel.tsx); components/MonthlyEmail.tsx is the email setting on Reports
   app/portal/[slug]/ a client's portal: sign in and out, a month's figures, the report download and the signing pages
   lib/server/        Kysely database layer with the tenant setting and role switch, API key to tenant, the TypeScript port of the query embedding and lookup
   lib/report/        month data, CSV, Excel and PDF writers, the Zod input schemas, the figure guard, the AI summary and its template fallback

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
-import { DAY } from "@/lib/inventory/input";
+import { DAY, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView, OrdersResult } from "@/lib/inventory/orders";
 import { plural } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
@@ -24,10 +24,12 @@ type Props = {
   onOrders: (orders: OrderView[]) => void;
   /** An order was changed, or a change was refused: what the plan says is still to order may have moved. */
   onChanged: () => void;
+  /** Hand over one order as a file or a paste, to send its supplier. */
+  onExport: (orderId: string, format: PoFormat) => void;
 };
 
 /** The purchase orders of the tenant: what was ordered, where each one stands, when it is expected, and what has arrived. The rules are the database's; this draws the next legal buttons. */
-export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged }: Props) {
+export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, setNotice, onOrders, onChanged, onExport }: Props) {
   // COPY-OK: code, not screen text
   const [orders, setOrders] = useState<OrderView[] | undefined>(undefined);
   // The order whose pressed button is gone: its heading takes the focus, even when the card moved to Finished.
@@ -88,7 +90,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
   const live = orders.filter((o) => o.status !== "received" && o.status !== "cancelled");
   const closed = orders.filter((o) => o.status === "received" || o.status === "cancelled");
   const card = (o: OrderView) => (
-    <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} />
+    <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} onExport={onExport} />
   );
 
   return (
@@ -119,6 +121,7 @@ type CardProps = {
   apply: Apply;
   focused: boolean;
   setFocus: (orderId: string) => void;
+  onExport: Props["onExport"];
 };
 
 /** The presses that cannot be taken back. Each asks first. */
@@ -149,7 +152,13 @@ function question(step: Step, supplier: string, units: number): string {
   }
 }
 
-function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus }: CardProps) {
+const EXPORTS: [PoFormat, string][] = [
+  ["csv", "CSV"],
+  ["xlsx", "Excel"],
+  ["sheets", "Copy for Sheets"],
+];
+
+function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onExport }: CardProps) {
   const [expected, setExpected] = useState(order.expectedOn ?? "");
   // COPY-OK: code, not screen text
   const [quantities, setQuantities] = useState<Record<number, string>>({});
@@ -205,6 +214,14 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus }: C
       }
     }
     setAsking(step);
+  }
+
+  /** Everything still open, as one receipt: the boxes are filled and the usual question is asked. */
+  function receiveAll() {
+    if (busy) return;
+    setLocalError(undefined);
+    setQuantities(Object.fromEntries(order.lines.filter((l) => l.open > 0).map((l) => [l.id, String(l.open)])));
+    setAsking("receipt");
   }
 
   function putAway() {
@@ -285,14 +302,14 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus }: C
                   {l.description}
                   {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
                 </td>
-                <td>{l.ordered}</td>
-                <td>
+                <td data-label="Ordered">{l.ordered}</td>
+                <td data-label="Received">
                   {l.received}
                   {l.overReceived ? <span className="muted"> accepted over</span> : undefined}
                 </td>
-                <td>{l.open}</td>
+                <td data-label="Open">{l.open}</td>
                 {writer && order.canReceive ? (
-                  <td>
+                  <td data-label="Receive">
                     <input
                       className="inv-qty"
                       inputMode="numeric"
@@ -350,6 +367,11 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus }: C
                   Record receipt
                 </button>
               )}
+              {asking === "receipt" || order.openUnits === 0 ? undefined : (
+                <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={receiveAll}>
+                  Receive all open
+                </button>
+              )}
               <label className="inv-check">
                 <input type="checkbox" checked={allowOver} onChange={(e) => setAllowOver(e.target.checked)} /> Accept more than ordered
               </label>
@@ -377,6 +399,13 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus }: C
           </div>
         </div>
       ) : undefined}
+      <div className="inv-actions">
+        {EXPORTS.map(([format, name]) => (
+          <button key={format} type="button" disabled={!ready} aria-label={`Order from ${label}: ${name}`} onClick={() => onExport(order.id, format)}>
+            {name}
+          </button>
+        ))}
+      </div>
       {writer && order.canReceive ? (
         <div className="inv-actions">
           <label className="inv-check">

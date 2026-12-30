@@ -8,7 +8,7 @@ export function saveText(text: string, filename: string, mimeType: string): void
   saveBlob(new Blob([text], { type: mimeType }), filename);
 }
 
-function saveBlob(blob: Blob, filename: string): void {
+export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

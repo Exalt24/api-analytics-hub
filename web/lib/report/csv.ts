@@ -20,7 +20,7 @@ function row(cells: string[], numericAt: number[] = []): string {
 }
 
 // One row for each day and one column for each figure, then the month's totals on a row dated `total`. A column is named for its metric,
-// with the currency added when a metric is held in two. The rows dated summary, summary_source and source_document carry the prose.
+// with the currency added when a metric is held in two. The rows dated note (a month not over), summary, summary_source and source_document carry the prose.
 export function buildCsv(data: ReportData, summary?: ReportSummary): string {
   const { columns, rows, totals } = wide(data.daily, data.totals);
   const currencies = [...new Set(columns.flatMap((c) => (c.unit === "minor_currency" && c.currency ? [c.currency] : [])))];
@@ -33,6 +33,7 @@ export function buildCsv(data: ReportData, summary?: ReportSummary): string {
   const words = (...cells: string[]): string => row([...cells, ...Array<string>(Math.max(header.length - cells.length, 0)).fill("")]);
 
   const lines: string[] = [row(header), ...rows.map((r) => figures(r.date, r.cells)), figures("total", totals)];
+  if (data.unfinished) lines.push(words("note", data.unfinished.note));
   if (summary) {
     lines.push(words("summary", summary.headline));
     for (const h of summary.highlights) lines.push(words("summary", h));
