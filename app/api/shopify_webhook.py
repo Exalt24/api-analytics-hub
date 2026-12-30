@@ -1,0 +1,119 @@
+"""Shopify's webhook endpoint: POST /api/webhooks/shopify.
+
+No credential: the `X-Shopify-Hmac-Sha256` header over the raw body is the authentication (app/connectors/shopify_webhooks.py). The webhook is the trigger and the
+sync is the writer: an order that arrives marks its connection due and the clock reads Shopify again, so a repeat or an out-of-order delivery can never count a
+sale twice. A paid order is also reported to Meta, and what happened is kept beside the delivery.
+
+The answers are Shopify's contract: 200 once the delivery is recorded (a repeat included, or Shopify keeps sending it), 401 when the seal is wrong, 503 when this
+server has no secret. Anything that fails before the delivery is recorded answers 500, so Shopify sends it again.
+
+POST /api/webhooks/tick runs whatever is due. A free host sleeps when idle and its loop with it, so an outside timer calls this (deploy/clock-worker).
+
+CONFIGURATION: SHOPIFY_WEBHOOK_SECRET, the app's client secret. TICK_SECRET, shared with the timer.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import os
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+
+from app.connectors.shopify_webhooks import SHOP_HEADER, TOPIC_HEADER, WEBHOOK_ID_HEADER, WebhookRejected, verify_signature
+from app.conversions import meta
+from app.sync.clock import ensure_schedules, mark_due
+
+log = logging.getLogger("hub")
+
+router = APIRouter(prefix="/api/webhooks")
+#: Topics after which the stored figures are out of date.
+CHANGES_FIGURES = ("orders/create", "orders/paid", "orders/updated", "orders/edited", "orders/cancelled", "orders/delete", "refunds/create")
+MAX_BODY = 2_000_000
+
+
+async def _report_sale(db, connection_ids: list[str], webhook_id: str, order: dict) -> None:
+    """Once per delivery, whatever the number of accounts holding the shop: one order is one sale."""
+    try:
+        result, note = "sent", await meta.send_purchase(order)
+    except meta.ConversionSkipped as exc:
+        result, note = "skipped", str(exc)
+    except meta.ConversionFailed as exc:
+        result, note = "failed", str(exc)
+        log.warning("conversion not sent", extra={"event": "conversion_failed"})
+    async with db.unscoped() as conn:
+        await conn.execute(
+            "update shopify_delivery set conversion = $3, conversion_note = $4 where webhook_id = $1 and connection_id = any($2::uuid[])",
+            webhook_id, connection_ids, result, note,
+        )
+
+
+@router.post("/shopify")
+async def shopify_webhook(request: Request, background: BackgroundTasks):
+    secret = os.environ.get("SHOPIFY_WEBHOOK_SECRET", "")
+    if not secret:
+        raise HTTPException(status_code=503, detail="the Shopify webhook is not configured here")
+    raw = await request.body()
+    if len(raw) > MAX_BODY:
+        raise HTTPException(status_code=413, detail="too large")
+    try:
+        verify_signature(raw, request.headers, secret)
+    except WebhookRejected as exc:
+        log.warning("webhook rejected: %s", exc, extra={"event": "webhook_rejected"})
+        raise HTTPException(status_code=401, detail="not authentic") from None
+    webhook_id = request.headers.get(WEBHOOK_ID_HEADER, "")
+    shop = request.headers.get(SHOP_HEADER, "").lower()
+    topic = request.headers.get(TOPIC_HEADER, "")
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        body = None
+    if not webhook_id or not shop or not topic or not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="not a Shopify delivery")
+    order_id = body.get("order_id") if topic.startswith("refunds/") else body.get("id") if topic.startswith("orders/") else None
+
+    db = request.app.state.worker_db
+    fresh: list[str] = []
+    async with db.unscoped() as conn:
+        connections = await conn.fetch(
+            "select id, tenant_id from platform_connection where platform = 'shopify' and lower(external_account) = $1 and status = 'active'", shop,
+        )
+        if topic in CHANGES_FIGURES:
+            await ensure_schedules(conn)
+        for row in connections:
+            connection_id = str(row["id"])
+            added = await conn.fetchval(
+                "insert into shopify_delivery (connection_id, webhook_id, tenant_id, topic, order_id) values ($1::uuid, $2, $3, $4, $5) "
+                "on conflict (connection_id, webhook_id) do nothing returning 1",
+                connection_id, webhook_id, row["tenant_id"], topic, None if order_id is None else str(order_id),
+            )
+            if not added:
+                continue
+            fresh.append(connection_id)
+            if topic in CHANGES_FIGURES:
+                await mark_due(conn, connection_id)
+            if topic == "app/uninstalled":
+                await conn.execute("update platform_connection set status = 'revoked' where id = $1::uuid", connection_id)
+
+    if not connections:
+        # 200: an unknown shop will not become known by being sent again, and repeated failures make Shopify drop the subscription
+        log.warning("webhook for a shop with no connection", extra={"event": "webhook_unknown_shop"})
+        return {"result": "no connection for this shop"}
+    if not fresh:
+        return {"result": "already received"}
+    if topic in CHANGES_FIGURES:
+        background.add_task(request.app.state.run_due)
+    if topic == "orders/paid":
+        background.add_task(_report_sale, db, fresh, webhook_id, body)
+    return {"result": "received"}
+
+
+@router.post("/tick", status_code=202)
+async def tick(request: Request, background: BackgroundTasks):
+    secret = os.environ.get("TICK_SECRET", "")
+    if not secret:
+        raise HTTPException(status_code=503, detail="no timer is set up here")
+    if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
+        raise HTTPException(status_code=401, detail="not authentic")
+    background.add_task(request.app.state.run_due)
+    return {"accepted": True}

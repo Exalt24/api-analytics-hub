@@ -17,9 +17,10 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.auth import Principal, requires
 from app.events import analysis
@@ -48,6 +49,16 @@ def _cors(request: Request) -> dict[str, str]:
     if origin and origin in allowed:
         return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
     return {}
+
+
+#: The built browser SDK (sdk/build.mjs), served by the hub so a site loads it from the same place it sends to.
+SDK_FILE = Path(__file__).resolve().parents[2] / "sdk" / "dist" / "hub-events.js"
+
+
+@router.get("/sdk.js")
+async def sdk_script(request: Request) -> FileResponse:
+    """No key: the file holds none, and a page's script tag cannot send one. A module script from another origin needs the CORS header."""
+    return FileResponse(SDK_FILE, media_type="text/javascript", headers={**_cors(request), "Cache-Control": "public, max-age=300"})
 
 
 @router.post("")

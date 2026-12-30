@@ -14,6 +14,8 @@ level security, so a forgotten WHERE clause in this file cannot leak anything.
 from __future__ import annotations
 
 import hmac
+import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -36,11 +38,13 @@ from app.api.jobs import build_jobs_runtime, close_jobs_runtime, router as jobs_
 from app.api.portal import build_portal_runtime, close_portal_runtime, router as portal_router
 from app.api.stripe_webhook import build_stripe_webhook_runtime, close_stripe_webhook_runtime, router as stripe_webhook_router
 from app.api.reports import router as reports_router
+from app.api.shopify_webhook import router as shopify_webhook_router
 from app.connectors.shopify import ShopifyConnector
 from app.crypto import CredentialCipher, CryptoError
 from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
+from app.sync.clock import run_due
 from app.sync.runner import SyncRunner
 
 log = logging.getLogger("hub")
@@ -93,6 +97,19 @@ class SyncRequest(BaseModel):
     days: int = 7
 
 
+#: Seconds between two looks at what is due while the server is awake.
+CLOCK_SECONDS = 60
+
+
+async def _clock_loop(run) -> None:
+    while True:
+        try:
+            await run()
+        except Exception:  # noqa: BLE001  the database blinked; the next look tries again
+            log.exception("sync clock failed", extra={"event": "sync_clock_failed"})
+        await asyncio.sleep(CLOCK_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
@@ -108,9 +125,16 @@ async def lifespan(app: FastAPI):
     app.state.jobs = await build_jobs_runtime(db)
     app.state.portal = await build_portal_runtime(db)
     app.state.stripe_webhooks = await build_stripe_webhook_runtime(db)
+    # One clock for the webhook, the timer route and the loop, so there is one path to a scheduled sync.
+    app.state.run_due = lambda: run_due(worker_db, _shopify_connector)
+    loop_task = asyncio.create_task(_clock_loop(app.state.run_due)) if os.environ.get("SYNC_CLOCK") == "1" else None
     try:
         yield
     finally:
+        if loop_task is not None:
+            loop_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await loop_task
         await close_stripe_webhook_runtime(app.state.stripe_webhooks)
         await close_portal_runtime(app.state.portal)
         await close_jobs_runtime(app.state.jobs)
@@ -127,6 +151,7 @@ app.include_router(jobs_router)
 app.include_router(inventory_router)
 app.include_router(portal_router)
 app.include_router(stripe_webhook_router)
+app.include_router(shopify_webhook_router)
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.

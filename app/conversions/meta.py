@@ -1,0 +1,109 @@
+"""A paid Shopify order, reported to Meta's Conversions API from the server.
+
+The event id is `purchase.<order id>`, the same as the store's checkout pixel sends, and Meta counts the sale once. Email and phone leave only as SHA-256 of the
+normalised value, which is what Meta asks for. Nothing here keeps the customer's details or writes them to a log.
+
+CONFIGURATION: META_CAPI_TOKEN and META_DATASET_ID switch it on. META_TEST_EVENT_CODE sends into Events Manager's test view; without one, META_CAPI_LIVE=1 is
+required, so a hub set up for a trial never reports into a real account by accident.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+import httpx
+
+GRAPH = "https://graph.facebook.com/v21.0"
+
+
+class ConversionSkipped(Exception):
+    """There is nothing to send, and this says why."""
+
+
+class ConversionFailed(Exception):
+    """Meta did not take the event. The text never holds the token."""
+
+
+def _hashed(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def purchase_event(order: dict) -> dict:
+    """The CAPI event for an order as Shopify's webhook carries it."""
+    order_id = order.get("id")
+    if not order_id:
+        raise ConversionSkipped("the order has no id")
+    if order.get("test") and not os.environ.get("META_TEST_EVENT_CODE"):
+        raise ConversionSkipped("a test order is not reported as a real sale")
+    email = str(order.get("email") or order.get("contact_email") or "").strip().lower()
+    phone = re.sub(r"\D", "", str(order.get("phone") or (order.get("customer") or {}).get("phone") or "")).lstrip("0")
+    user = {}
+    if email:
+        user["em"] = [_hashed(email)]
+    if len(phone) >= 7:
+        user["ph"] = [_hashed(phone)]
+    client = order.get("client_details") or {}
+    if client.get("user_agent"):
+        user["client_user_agent"] = str(client["user_agent"])
+    if client.get("browser_ip"):
+        user["client_ip_address"] = str(client["browser_ip"])
+    if not user:
+        raise ConversionSkipped("the order carries nothing Meta can match a person by")
+    try:
+        value = Decimal(str(order.get("total_price")))
+    except InvalidOperation:
+        raise ConversionSkipped("the order has no total") from None
+    try:
+        at = int(datetime.fromisoformat(str(order.get("processed_at") or order.get("created_at")).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        raise ConversionSkipped("the order has no time") from None
+    event = {
+        "event_name": "Purchase",
+        "event_time": at,
+        "event_id": f"purchase.{order_id}",          # the id shopify-theme-lab pixels/checkout-completed.js sends
+        "action_source": "website",
+        "user_data": user,
+        "custom_data": {"currency": str(order.get("currency") or ""), "value": float(value), "order_id": str(order_id)},
+    }
+    if order.get("order_status_url"):
+        event["event_source_url"] = str(order["order_status_url"]).split("?")[0]
+    return event
+
+
+def configured() -> bool:
+    return bool(os.environ.get("META_CAPI_TOKEN") and os.environ.get("META_DATASET_ID"))
+
+
+async def send_purchase(order: dict, client: httpx.AsyncClient | None = None) -> str:
+    """Send one sale. Returns what happened in words; raises ConversionSkipped or ConversionFailed."""
+    if not configured():
+        raise ConversionSkipped("no Meta dataset is set up here")
+    code = os.environ.get("META_TEST_EVENT_CODE", "")
+    if not code and os.environ.get("META_CAPI_LIVE") != "1":
+        raise ConversionSkipped("neither a test code nor live sending is switched on")
+    body: dict = {"data": [purchase_event(order)]}
+    if code:
+        body["test_event_code"] = code
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=15)
+    try:
+        answer = await client.post(
+            f"{os.environ.get('META_GRAPH_URL', GRAPH)}/{os.environ['META_DATASET_ID']}/events",
+            json=body, headers={"Authorization": f"Bearer {os.environ['META_CAPI_TOKEN']}"},
+        )
+    except httpx.HTTPError as exc:
+        raise ConversionFailed(f"Meta could not be reached ({type(exc).__name__})") from None
+    finally:
+        if own:
+            await client.aclose()
+    try:
+        parsed = answer.json()
+    except ValueError:
+        parsed = {}
+    if answer.status_code // 100 != 2 or not parsed.get("events_received"):
+        error = parsed.get("error") or {}
+        raise ConversionFailed(f"Meta answered {answer.status_code}, code {error.get('code')}")
+    return "Meta accepted it in test mode" if code else "Meta accepted it"

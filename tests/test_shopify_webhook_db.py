@@ -1,0 +1,336 @@
+"""The Shopify webhook from the socket to the schedule, the clock behind it, and the sale reported to Meta."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import os
+import sys
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+psycopg = pytest.importorskip("psycopg", reason="psycopg not installed")
+httpx = pytest.importorskip("httpx")
+pytest.importorskip("fastapi")
+pytest.importorskip("asyncpg")
+
+DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
+
+
+def _reachable() -> bool:
+    try:
+        with psycopg.connect(DSN, connect_timeout=3):
+            return True
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
+
+from app.connectors.base import ConnectorError  # noqa: E402
+from app.conversions import meta  # noqa: E402
+from app.db import Database  # noqa: E402
+from app.sync.clock import PAUSE_AFTER, run_due  # noqa: E402
+
+SECRET = "shpss_test_secret"
+SHOP = "hooked.myshopify.com"
+ORDER = {"id": 5551234, "email": " Buyer@Example.com ", "total_price": "540.00", "currency": "PHP", "processed_at": "2026-12-30T21:00:00+08:00",
+         "client_details": {"user_agent": "Mozilla/5.0", "browser_ip": "203.0.113.9"}, "order_status_url": "https://hooked.myshopify.com/orders/abc?key=secretkey"}
+
+
+@pytest.fixture(scope="module")
+def world():
+    tenant, connection = str(uuid.uuid4()), None
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("drop schema if exists public cascade; create schema public")
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "038_shopify_deliveries.sql"):
+            cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
+        cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
+        cur.execute("insert into tenant (id, slug, name) values (%s, 'hooked', 'hooked')", (tenant,))
+        cur.execute("insert into platform_connection (tenant_id, platform, external_account, display_name, credentials_enc) values (%s, 'shopify', %s, 'Hooked', %s) returning id",
+                    (tenant, SHOP, b"ciphertext"))
+        connection = str(cur.fetchone()[0])
+    return {"tenant": tenant, "connection": connection}
+
+
+@pytest.fixture(scope="module")
+def client(world):
+    os.environ["DATABASE_URL"] = DSN
+    os.environ.setdefault("DASHBOARD_ORIGIN", "http://localhost:3000")
+    from contextlib import AsyncExitStack
+
+    from app.api.main import app as fastapi_app
+
+    loop = asyncio.new_event_loop()
+    c = httpx.AsyncClient(transport=httpx.ASGITransport(app=fastapi_app), base_url="http://test")
+    stack = AsyncExitStack()
+    loop.run_until_complete(stack.enter_async_context(fastapi_app.router.lifespan_context(fastapi_app)))
+    yield loop, c, fastapi_app
+    loop.run_until_complete(stack.aclose())
+    loop.run_until_complete(c.aclose())
+    loop.close()
+
+
+@pytest.fixture
+def woken(client, monkeypatch):
+    calls = []
+
+    async def record():
+        calls.append(1)
+
+    monkeypatch.setitem(client[2].state._state, "run_due", record)     # State keeps its attributes here; undoing a setattr would delete it
+    monkeypatch.setenv("SHOPIFY_WEBHOOK_SECRET", SECRET)
+    for name in ("META_CAPI_TOKEN", "META_DATASET_ID", "META_TEST_EVENT_CODE", "META_CAPI_LIVE"):
+        monkeypatch.delenv(name, raising=False)
+    return calls
+
+
+def deliver(client, body, *, topic="orders/create", delivery=None, shop=SHOP, secret=SECRET):
+    loop, c, _app = client
+    raw = json.dumps(body).encode()
+    headers = {"X-Shopify-Hmac-Sha256": base64.b64encode(hmac.new(secret.encode(), raw, hashlib.sha256).digest()).decode(),
+               "X-Shopify-Topic": topic, "X-Shopify-Shop-Domain": shop, "X-Shopify-Webhook-Id": delivery or str(uuid.uuid4())}
+    return loop.run_until_complete(c.post("/api/webhooks/shopify", content=raw, headers=headers))
+
+
+def rows(sql, *args):
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute(sql, args)
+        return cur.fetchall()
+
+
+def test_a_wrong_seal_is_refused_and_leaves_nothing(client, woken):
+    before = rows("select count(*) from shopify_delivery")
+    assert deliver(client, ORDER, secret="not the secret").status_code == 401
+    assert rows("select count(*) from shopify_delivery") == before and woken == []
+
+
+def test_without_a_secret_the_route_says_it_is_not_set_up(client, woken, monkeypatch):
+    monkeypatch.delenv("SHOPIFY_WEBHOOK_SECRET")
+    assert deliver(client, ORDER).status_code == 503
+
+
+def test_an_order_is_recorded_once_marks_the_connection_due_and_wakes_the_clock(client, world, woken):
+    first = deliver(client, ORDER, delivery="d-1")
+    assert first.status_code == 200 and first.json() == {"result": "received"}
+    assert rows("select topic, order_id from shopify_delivery where webhook_id = 'd-1'") == [("orders/create", "5551234")]
+    assert rows("select next_run_at <= now() from sync_schedule where connection_id = %s", world["connection"]) == [(True,)]
+    assert woken == [1]
+    assert deliver(client, ORDER, delivery="d-1").json() == {"result": "already received"}
+    assert rows("select count(*) from shopify_delivery where webhook_id = 'd-1'") == [(1,)] and woken == [1]
+
+
+def test_a_shop_nobody_connected_is_answered_and_stored_nowhere(client, woken):
+    r = deliver(client, ORDER, shop="stranger.myshopify.com", delivery="d-stranger")
+    assert r.status_code == 200 and rows("select count(*) from shopify_delivery where webhook_id = 'd-stranger'") == [(0,)] and woken == []
+
+
+def test_a_paid_order_says_what_happened_to_the_sale(client, woken, monkeypatch):
+    deliver(client, ORDER, topic="orders/paid", delivery="d-paid-off")
+    assert rows("select conversion, conversion_note from shopify_delivery where webhook_id = 'd-paid-off'") == [("skipped", "no Meta dataset is set up here")]
+
+    async def accepted(order, client=None):
+        assert order["id"] == ORDER["id"]
+        return "Meta accepted it in test mode"
+
+    monkeypatch.setattr(meta, "send_purchase", accepted)
+    deliver(client, ORDER, topic="orders/paid", delivery="d-paid-on")
+    assert rows("select conversion, conversion_note from shopify_delivery where webhook_id = 'd-paid-on'") == [("sent", "Meta accepted it in test mode")]
+
+
+class _Connector:
+    def __init__(self, fail=False, during=None):
+        self.fail, self.during, self.windows = fail, during, []
+
+    async def fetch(self, *, window_start, window_end):
+        self.windows.append((window_start, window_end))
+        if self.during:
+            await self.during()
+        if self.fail:
+            raise ConnectorError("the token was refused")
+        return
+        yield
+
+    async def aclose(self):
+        pass
+
+
+def clock(client, connector):
+    async def go():
+        db = Database(dsn=DSN, max_size=3, role="sync_worker")
+        await db.connect()
+        try:
+            async def make(_tenant, _connection):
+                return connector
+            return await run_due(db, make)
+        finally:
+            await db.close()
+
+    return client[0].run_until_complete(go())
+
+
+def due(world):
+    rows_ = "update sync_schedule set next_run_at = now(), enabled = true, paused_reason = null, consecutive_failures = 0 where connection_id = %s"
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute(rows_, (world["connection"],))
+
+
+def test_the_clock_syncs_what_is_due_once_and_waits_its_turn_after(client, world, woken):
+    deliver(client, ORDER, delivery="d-clock")
+    due(world)
+    connector = _Connector()
+    assert [o.status for o in clock(client, connector)] == ["succeeded"]
+    assert connector.windows[0][1] > date.today()          # today is inside the window
+    assert clock(client, connector) == [] and len(connector.windows) == 1
+    assert rows("select last_succeeded_at is not null, consecutive_failures from sync_schedule where connection_id = %s", world["connection"]) == [(True, 0)]
+
+
+def test_an_order_that_arrives_during_a_run_is_read_on_the_next_turn(client, world, woken):
+    deliver(client, ORDER, delivery="d-mid-seed")
+    due(world)
+
+    async def another_order():
+        with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+            cur.execute("update sync_schedule set next_run_at = now() where connection_id = %s", (world["connection"],))
+
+    clock(client, _Connector(during=another_order))
+    assert [o.status for o in clock(client, _Connector())] == ["succeeded"]
+
+
+def test_an_order_brings_a_connection_that_was_waiting_forward_to_now(client, world, woken):
+    deliver(client, ORDER, delivery="d-waiting-seed")
+    rows("update sync_schedule set next_run_at = now() + interval '1 hour' where connection_id = %s returning 1", world["connection"])
+    deliver(client, ORDER, delivery="d-waiting")
+    assert rows("select next_run_at <= now() from sync_schedule where connection_id = %s", world["connection"]) == [(True,)]
+
+
+def test_a_turn_another_clock_took_meanwhile_is_not_run_again(client, world, woken):
+    deliver(client, ORDER, delivery="d-two-seed")
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("select set_config('app.tenant_id', %s, false)", (world["tenant"],))
+        cur.execute("insert into platform_connection (tenant_id, platform, external_account, display_name, credentials_enc) values (%s, 'shopify', 'second.myshopify.com', 'Second', %s) "
+                    "on conflict (tenant_id, platform, external_account) do update set status = 'active' returning id", (world["tenant"], b"ciphertext"))
+        second = str(cur.fetchone()[0])
+        cur.execute("insert into sync_schedule (connection_id, tenant_id, cadence_seconds, next_run_at) values (%s, %s, 3600, now()) "
+                    "on conflict (connection_id) do update set next_run_at = now(), enabled = true, paused_reason = null", (second, world["tenant"]))
+    due(world)
+    rows("update sync_schedule set next_run_at = now() - interval '1 minute' where connection_id = %s returning 1", world["connection"])   # it is read first
+
+    async def the_other_clock_takes_the_second():
+        with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+            cur.execute("update sync_schedule set next_run_at = now() + interval '1 hour' where connection_id = %s", (second,))
+
+    assert len(clock(client, _Connector(during=the_other_clock_takes_the_second))) == 1
+    rows("update platform_connection set status = 'paused' where id = %s returning 1", second)
+
+
+def test_a_connection_that_keeps_failing_stops_and_says_why(client, world, woken):
+    deliver(client, ORDER, delivery="d-fail-seed")
+    due(world)
+    for _turn in range(PAUSE_AFTER):
+        rows("update sync_schedule set next_run_at = now() where connection_id = %s returning 1", world["connection"])
+        clock(client, _Connector(fail=True))
+    assert rows("select enabled, paused_reason from sync_schedule where connection_id = %s", world["connection"]) == [(False, "it failed %d times in a row" % PAUSE_AFTER)]
+    due(world)
+
+
+def test_an_uninstalled_app_revokes_the_connection(client, world, woken):
+    deliver(client, {"id": 1}, topic="app/uninstalled", delivery="d-gone")
+    assert rows("select status from platform_connection where id = %s", world["connection"]) == [("revoked",)]
+    rows("update platform_connection set status = 'active' where id = %s returning 1", world["connection"])
+
+
+def test_the_timer_route_runs_the_clock_only_for_its_own_secret(client, woken, monkeypatch):
+    loop, c, _app = client
+
+    def tick(token=None):
+        return loop.run_until_complete(c.post("/api/webhooks/tick", headers={"Authorization": "Bearer %s" % token} if token else {}))
+
+    monkeypatch.delenv("TICK_SECRET", raising=False)
+    assert tick("x").status_code == 503
+    monkeypatch.setenv("TICK_SECRET", "timer-secret")
+    assert tick().status_code == 401 and tick("wrong").status_code == 401 and woken == []
+    assert tick("timer-secret").status_code == 202 and woken == [1]
+
+
+def test_the_sale_sent_to_meta_holds_no_raw_personal_data_and_shares_its_id_with_the_pixel(monkeypatch):
+    sent = []
+
+    def graph(request):
+        sent.append(json.loads(request.content))
+        assert request.headers["authorization"] == "Bearer tok" and "tok" not in str(request.url)
+        return httpx.Response(200, json={"events_received": 1})
+
+    monkeypatch.setenv("META_CAPI_TOKEN", "tok")
+    monkeypatch.setenv("META_DATASET_ID", "123")
+    monkeypatch.delenv("META_TEST_EVENT_CODE", raising=False)
+    monkeypatch.delenv("META_CAPI_LIVE", raising=False)
+    with pytest.raises(meta.ConversionSkipped):
+        asyncio.run(meta.send_purchase(ORDER))                                   # neither test code nor live switch
+    monkeypatch.setenv("META_TEST_EVENT_CODE", "TESTHUB")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(graph)) as c:
+            return await meta.send_purchase(ORDER, client=c)
+
+    assert asyncio.run(go()) == "Meta accepted it in test mode"
+    event = sent[0]["data"][0]
+    assert sent[0]["test_event_code"] == "TESTHUB" and event["event_id"] == "purchase.5551234"
+    assert event["user_data"]["em"] == [hashlib.sha256(b"buyer@example.com").hexdigest()]
+    assert "example.com" not in json.dumps(sent).lower() and "secretkey" not in json.dumps(sent)
+
+
+def test_meta_saying_no_is_a_failure_that_never_quotes_the_token(monkeypatch):
+    monkeypatch.setenv("META_CAPI_TOKEN", "tok-very-secret")
+    monkeypatch.setenv("META_DATASET_ID", "123")
+    monkeypatch.setenv("META_TEST_EVENT_CODE", "TESTHUB")
+
+    async def go():
+        transport = httpx.MockTransport(lambda _r: httpx.Response(400, json={"error": {"code": 190, "message": "bad token tok-very-secret"}}))
+        async with httpx.AsyncClient(transport=transport) as c:
+            await meta.send_purchase(ORDER, client=c)
+
+    with pytest.raises(meta.ConversionFailed) as raised:
+        asyncio.run(go())
+    assert "190" in str(raised.value) and "very-secret" not in str(raised.value)
+
+
+def test_the_clock_loop_keeps_going_after_a_failure_and_stops_when_cancelled(monkeypatch):
+    from app.api import main
+
+    monkeypatch.setattr(main, "CLOCK_SECONDS", 0)
+    seen = []
+
+    async def run():
+        seen.append(1)
+        if len(seen) == 1:
+            raise OSError("the database blinked")
+
+    async def drive():
+        task = asyncio.create_task(main._clock_loop(run))
+        for _ in range(50):
+            await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(drive())
+    assert len(seen) > 2
+
+
+def test_the_tracking_script_is_served_to_a_listed_site(client, monkeypatch):
+    loop, c, _app = client
+    monkeypatch.setenv("EVENTS_ALLOWED_ORIGINS", "https://shop.example")
+    got = loop.run_until_complete(c.get("/api/events/sdk.js", headers={"Origin": "https://shop.example"}))
+    assert got.status_code == 200 and got.headers["content-type"].startswith("text/javascript")
+    assert got.headers["access-control-allow-origin"] == "https://shop.example" and "export" in got.text
+    other = loop.run_until_complete(c.get("/api/events/sdk.js", headers={"Origin": "https://elsewhere.example"}))
+    assert "access-control-allow-origin" not in other.headers

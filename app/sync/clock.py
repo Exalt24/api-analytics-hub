@@ -1,0 +1,94 @@
+"""The clock of the sync: every connection that is due is synced, with nobody pressing anything.
+
+`run_due` is the one path the scheduler loop, the Shopify webhook and the tick route all call. `claim_sync` stays the only lock, so two callers can never run one
+connection at the same time. A connection takes its turn BEFORE it runs: a failing one then waits its cadence like any other, and a webhook that arrives while it
+runs marks it due again, so the order that came in mid-run is read on the next turn.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+from typing import Awaitable, Callable
+
+from app.sync.runner import RunOutcome, SyncRunner
+
+log = logging.getLogger("hub")
+
+#: Seconds between two scheduled reads of one connection. A webhook brings an order in sooner than this.
+CADENCE_SECONDS = 3600
+#: Days re-read on each turn, today included, so a late refund or edit still lands.
+WINDOW_DAYS = 3
+#: After this many failures in a row the schedule stops and says why. A revoked token otherwise retries forever.
+PAUSE_AFTER = 8
+
+ConnectorFor = Callable[[str, str], Awaitable[object]]
+
+
+async def ensure_schedules(conn, cadence: int = CADENCE_SECONDS) -> None:
+    """A schedule row for every active Shopify connection that has none."""
+    await conn.execute(
+        "insert into sync_schedule (connection_id, tenant_id, cadence_seconds) "
+        "select id, tenant_id, $1 from platform_connection where platform = 'shopify' and status = 'active' "
+        "on conflict (connection_id) do nothing",
+        cadence,
+    )
+
+
+async def mark_due(conn, connection_id: str) -> None:
+    await conn.execute("update sync_schedule set next_run_at = now() where connection_id = $1::uuid and enabled", connection_id)
+
+
+async def _after(db, connection_id: str, outcome: RunOutcome | None) -> None:
+    async with db.unscoped() as conn:
+        if outcome is not None and not outcome.claimed:
+            # someone else is reading it now: come back shortly, in case their window missed what woke us
+            await conn.execute("update sync_schedule set next_run_at = now() + interval '30 seconds' where connection_id = $1::uuid", connection_id)
+        elif outcome is not None and outcome.status in ("succeeded", "partial"):
+            await conn.execute("update sync_schedule set last_succeeded_at = now(), consecutive_failures = 0 where connection_id = $1::uuid", connection_id)
+        else:
+            await conn.execute(
+                "update sync_schedule set consecutive_failures = consecutive_failures + 1, "
+                "enabled = consecutive_failures + 1 < $2, "
+                "paused_reason = case when consecutive_failures + 1 < $2 then paused_reason else 'it failed ' || $2::int || ' times in a row' end "
+                "where connection_id = $1::uuid",
+                connection_id, PAUSE_AFTER,
+            )
+
+
+async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[RunOutcome]:
+    """Sync what is due, oldest first. `db` is a pool in the worker role."""
+    async with db.unscoped() as conn:
+        await ensure_schedules(conn)
+        due = await conn.fetch(
+            "select s.connection_id, s.tenant_id from sync_schedule s join platform_connection c on c.id = s.connection_id "
+            "where s.enabled and c.platform = 'shopify' and c.status = 'active' and s.next_run_at <= now() order by s.next_run_at limit $1",
+            limit,
+        )
+    outcomes: list[RunOutcome] = []
+    for row in due:
+        connection_id, tenant_id = str(row["connection_id"]), str(row["tenant_id"])
+        async with db.unscoped() as conn:
+            taken = await conn.fetchval(
+                "update sync_schedule set next_run_at = now() + make_interval(secs => cadence_seconds) "
+                "where connection_id = $1::uuid and next_run_at <= now() returning 1",
+                connection_id,
+            )
+        if not taken:
+            continue
+        outcome = None
+        connector = None
+        try:
+            connector = await connector_for(tenant_id, connection_id)
+            end = date.today() + timedelta(days=1)  # the first day NOT read, so today's orders are in
+            outcome = await SyncRunner(db).run_once(
+                tenant_id=tenant_id, connection_id=connection_id, connector=connector,
+                window_start=end - timedelta(days=WINDOW_DAYS), window_end=end, trigger="schedule",
+            )
+            outcomes.append(outcome)
+        except Exception:  # noqa: BLE001  one broken connection must not stop the others; the failure is recorded below
+            log.exception("scheduled sync failed", extra={"event": "scheduled_sync_failed"})
+        finally:
+            if connector is not None:
+                await connector.aclose()
+        await _after(db, connection_id, outcome)
+    return outcomes
