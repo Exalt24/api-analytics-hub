@@ -8,7 +8,7 @@ One order is one run of three steps, each with its own safeguard against a repea
   2. Klaviyo `Order Shipped` event with `unique_id = shipped:<order id>`, so a repeat after a lost answer records nothing new.
   3. ClickUp task found or created by the tag `order-<order id>` (the create call has no idempotency key, so the flow looks first).
 
-A status push for a tracked number then does only what changes something: Delivered records a Klaviyo `Order Delivered` event and completes the task; an exception or failed delivery comments once per
+A status push for a tracked number then does only what changes something: Delivered records a Klaviyo `Order Delivered` event and moves the task to the list's closed status; an exception or failed delivery comments once per
 distinct status and raises the task's priority; a stopped tracking comments once. The same push twice does nothing the second time.
 """
 from __future__ import annotations
@@ -67,7 +67,8 @@ class RunResult:
 
 
 class ShipFlow:
-    def __init__(self, track: track17.Track17Client, klaviyo: KlaviyoClient, clickup: ClickUpClient, *, clickup_list_id: str, state: FlowState | None = None):
+    def __init__(self, track: track17.Track17Client, klaviyo: KlaviyoClient | None, clickup: ClickUpClient, *, clickup_list_id: str, state: FlowState | None = None):
+        """`klaviyo` is None for a shop that sends no customer events: the order is still tracked and still gets its task."""
         self.track, self.klaviyo, self.clickup, self.list_id = track, klaviyo, clickup, clickup_list_id
         self.state = state or FlowState()
 
@@ -123,6 +124,9 @@ class ShipFlow:
         if st.get("problem"):
             result.skipped.append("klaviyo: tracking problem, the customer is not sent a bad number")
             return
+        if self.klaviyo is None:
+            result.skipped.append("klaviyo: not connected")
+            return
         if not s.email:
             result.skipped.append("klaviyo: no email on the order")
             return
@@ -164,12 +168,14 @@ class ShipFlow:
         task_id = st.get("task_id")
         if status == "Delivered":
             email = st.get("email")
-            if email and not st.get("delivered_sent"):
+            if email and self.klaviyo is not None and not st.get("delivered_sent"):
                 self.klaviyo.track_event("Order Delivered", {"email": email}, properties={"order_id": order_id, "tracking_number": event["number"]}, unique_id="delivered:%s" % order_id)
                 st["delivered_sent"] = True
             if task_id:
                 self.clickup.add_comment(task_id, "Delivered (%s)." % event.get("sub_status"))
-                self.clickup.update_task(task_id, status="complete")
+                closed = self.clickup.closed_status(self.list_id)
+                if closed:
+                    self.clickup.update_task(task_id, status=closed)
             outcome = "delivered"
         elif status in PROBLEM_STATUSES:
             if task_id:

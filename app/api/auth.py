@@ -72,6 +72,16 @@ _EVENTS: dict[Role, frozenset[str]] = {
 PERMISSIONS = {role: granted | _EVENTS[role] for role, granted in PERMISSIONS.items()}
 
 
+#: The flows that act (app/api/automations.py): every role reads them; an operator or admin runs them and answers comments; only an admin writes to the ad account.
+_WORK: dict[Role, frozenset[str]] = {
+    Role.VIEWER: frozenset({"read:work"}),
+    Role.OPERATOR: frozenset({"read:work", "write:work"}),
+    Role.ADMIN: frozenset({"read:work", "write:work", "write:ads"}),
+    Role.COLLECTOR: frozenset(),
+}
+PERMISSIONS = {role: granted | _WORK[role] for role, granted in PERMISSIONS.items()}
+
+
 #: The account's own keys (app/api/access.py): only an admin makes and revokes them.
 PERMISSIONS = {role: granted | frozenset({"write:keys"}) if role is Role.ADMIN else granted for role, granted in PERMISSIONS.items()}
 

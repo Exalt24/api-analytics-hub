@@ -227,6 +227,14 @@ class DropboxClient:
                 return e
         return None
 
+    # -- download
+    def download(self, path: str, *, max_bytes: int = UPLOAD_ENDPOINT_MAX) -> bytes:
+        """POST files/download: the arguments in `Dropbox-API-Arg`, no body, the file's bytes as the answer (Dropbox's HTTP reference for /2/files/download)."""
+        data = self._send("%s/files/download" % self._content, idempotent=True, headers={"Dropbox-API-Arg": arg_header({"path": path})}).content
+        if len(data) > max_bytes:
+            raise ValueError("%s is larger than %d bytes" % (path, max_bytes))
+        return data
+
     # -- upload
     def upload(self, path: str, source: bytes | Path, *, mode: str = "add", autorename: bool = False, verify: bool = True) -> UploadResult:
         """Put a file at `path`. `source` is the bytes or a file on disk (read in chunks, never all at once). One request up to `single_max`, an upload session beyond it; the content hash is compared after."""

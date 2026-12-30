@@ -217,6 +217,8 @@ def _register_builtin() -> None:
     from .tiktok_shop import TikTokShopConnector
     from .shopify import ShopifyConnector
     from .shopmonkey import ShopmonkeyConnector
+    from .servicem8 import ServiceM8Connector
+    from .servicetitan import ServiceTitanConnector
     from .square import SquareConnector
     from .tiktok import TikTokConnector
     from .xero import XeroConnector
@@ -728,6 +730,43 @@ def _register_builtin() -> None:
                 "scanned and filtered here because the pages give no filter syntax. 429 carries Retry-After and the per minute figures. "
                 "Never run against a live shop: none is held."
             ),
+        )
+    )
+    registry.register(
+        ConnectorSpec(
+            platform="servicem8",
+            label="ServiceM8",
+            auth_kind=AuthKind.STATIC_TOKEN,
+            rate_limit_style=RateLimitStyle.REQUEST_COUNT,
+            supported_metrics=ServiceM8Connector.supported_metrics,
+            credential_fields=(
+                CredentialField("api_key", "API key", hint="Settings, API Keys in ServiceM8, for your own account"),
+                CredentialField("account_name", "Account name", secret=False, hint="only to tell two accounts apart", optional=True),
+            ),
+            factory=ServiceM8Connector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes="Jobs opened and completed per day from job.json. Built and tested against a stand-in server written from developer.servicem8.com.",
+        )
+    )
+    registry.register(
+        ConnectorSpec(
+            platform="servicetitan",
+            label="ServiceTitan",
+            auth_kind=AuthKind.OAUTH_REFRESH,
+            rate_limit_style=RateLimitStyle.UNDOCUMENTED,
+            supported_metrics=ServiceTitanConnector.supported_metrics,
+            credential_fields=(
+                CredentialField("tenant_id", "Tenant id", secret=False),
+                CredentialField("client_id", "Client id", secret=False),
+                CredentialField("client_secret", "Client secret"),
+                CredentialField("app_key", "App key", hint="the key of the app in the developer portal"),
+                CredentialField("time_zone", "Time zone", secret=False, hint="such as America/New_York; UTC when empty", optional=True),
+            ),
+            factory=ServiceTitanConnector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes="Jobs opened and completed per day from the jpm jobs list. Built and tested against a stand-in server written from the vendor's developer pages.",
         )
     )
 

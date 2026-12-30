@@ -2,6 +2,8 @@
 
     SHOPIFY_ADMIN_TOKEN=... python scripts/subscribe_shopify_webhooks.py --shop example.myshopify.com --url https://hub.example.com/api/webhooks/shopify
 
+The two fulfillment topics carry tracking numbers to the shipment flow and need the app's read_fulfillments scope; a store that refuses them says so and keeps the rest.
+
 The token must belong to the app whose client secret the hub holds as SHOPIFY_WEBHOOK_SECRET: Shopify seals each delivery with the secret of the app that subscribed.
 """
 from __future__ import annotations
@@ -13,7 +15,8 @@ import sys
 import urllib.request
 
 API = "2025-07"
-TOPICS = ("ORDERS_CREATE", "ORDERS_PAID", "ORDERS_UPDATED", "ORDERS_EDITED", "ORDERS_CANCELLED", "ORDERS_DELETE", "REFUNDS_CREATE", "APP_UNINSTALLED")
+TOPICS = ("ORDERS_CREATE", "ORDERS_PAID", "ORDERS_UPDATED", "ORDERS_EDITED", "ORDERS_CANCELLED", "ORDERS_DELETE", "REFUNDS_CREATE", "APP_UNINSTALLED",
+          "FULFILLMENTS_CREATE", "FULFILLMENTS_UPDATE")
 LIST = "{ webhookSubscriptions(first: 100) { nodes { topic endpoint { ... on WebhookHttpEndpoint { callbackUrl } } } } }"
 CREATE = """mutation($topic: WebhookSubscriptionTopic!, $url: URL!) {
   webhookSubscriptionCreate(topic: $topic, webhookSubscription: {callbackUrl: $url, format: JSON}) { userErrors { message } webhookSubscription { id } } }"""

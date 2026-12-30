@@ -61,6 +61,8 @@ TYPED = {
     "quickbooks": {"realm_id": "1234567890", "access_token": "t"},
     "salesforce": {"instance_url": "https://acme.my.salesforce.com", "currency": "USD", "client_id": "c", "client_secret": "s", "refresh_token": "r"},
     "shopee": {"partner_id": "1000", "partner_key": "k", "shop_id": "2000", "access_token": "t", "refresh_token": "r"},
+    "servicem8": {"api_key": "k"},
+    "servicetitan": {"tenant_id": "1234567", "client_id": "c", "client_secret": "s", "app_key": "a"},
     "shopmonkey": {"currency": "USD", "access_token": "t"},
     "square": {"location_id": "LOC123", "access_token": "t"},
     "tiktok": {"advertiser_id": "1234567890", "access_token": "t"},

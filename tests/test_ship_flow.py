@@ -151,6 +151,19 @@ def push_events(world, handler_target):
     return rx, stop
 
 
+def test_a_list_that_names_its_own_statuses_has_its_task_moved_to_the_closed_one(world):
+    """A ClickUp list closes with whatever it calls that status; asking such a list for "complete" is refused and the delivery was never recorded."""
+    world.cu.statuses["901"] = [("planned", "open"), ("rolled back", "done"), ("released", "closed")]
+    world.flow.order_shipped(order())
+    rx, stop = push_events(world, lambda ev: world.flow.on_tracking_event(ev))
+    try:
+        world.tr.set_status("RR123456789CN", "Delivered", "Delivered_Other")
+        assert world.tr.push("RR123456789CN") == 200
+        assert [t["status"] for t in world.tasks()] == [{"status": "released"}]
+    finally:
+        stop()
+
+
 def test_a_delivered_push_over_real_http_records_one_event_completes_the_task_and_a_repeat_does_nothing(world):
     world.flow.order_shipped(order())
     rx, stop = push_events(world, lambda ev: world.flow.on_tracking_event(ev))

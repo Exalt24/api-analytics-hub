@@ -1,0 +1,205 @@
+"""The ad account's writer: ads ranked into a plan (app/orchestration/meta_ad_rank.py), and campaign changes (meta_ads_write.py), each made only when a person confirms.
+
+A plan is built by a person, or once a day by the clock when they asked for that, and building one only reads. Applying it, creating a campaign, pausing or
+resuming an object and moving a spend cap all answer with what WOULD be written unless the request says `confirm: true`. Every write is added to `ad_write`.
+"""
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+import logging
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from app.automations import tools
+from app.orchestration.errors import OrchestrationError, OutcomeUnknown
+from app.orchestration.meta_ad_rank import Action, AuditLog, AuditRow, Plan, Policy, apply_plan, build_plan, collect_days, read_state
+from app.orchestration.meta_ads_write import MetaAdsWriter
+
+log = logging.getLogger("hub")
+
+#: A plan older than this is made again before it is applied: the figures it was judged on have moved.
+PLAN_HOURS = 48
+DEFAULT_DAYS = 14
+
+
+class Refused(RuntimeError):
+    """This cannot be done as asked. The message is for the person."""
+
+
+def policy_from(raw: dict[str, Any]) -> Policy:
+    try:
+        return Policy(**raw)
+    except TypeError:
+        known = ", ".join(f.name for f in dataclasses.fields(Policy))
+        raise Refused("A policy has min_spend, dead_spend and budget_ceiling, and may have: %s." % known) from None
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+
+
+async def _writer(worker_db, tenant_id: str) -> tuple[MetaAdsWriter, str, dict[str, Any]]:
+    found = await tools.need(worker_db, tenant_id, "meta_ads")
+    return found.client(), found.values["ad_account_id"], found.settings
+
+
+def _plan_row(row) -> dict[str, Any]:
+    return {"id": str(row["id"]), "since": row["since"].isoformat(), "until": row["day"].isoformat(), "currency": row["currency"], "policy": json.loads(row["policy"]),
+            "stats": json.loads(row["stats"]), "actions": json.loads(row["actions"]), "notes": json.loads(row["notes"]), "campaigns": json.loads(row["campaigns"]),
+            "trigger": row["trigger"], "created_at": row["created_at"].isoformat(), "applied_at": row["applied_at"] and row["applied_at"].isoformat()}
+
+
+async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int, trigger: str) -> dict[str, Any]:
+    """Read the last `days` complete days and keep the plan they give. Nothing is written to the ad account."""
+    writer, account, _ = await _writer(worker_db, tenant_id)
+    until = date.today() - timedelta(days=1)
+    since = until - timedelta(days=max(days, policy.dead_days) - 1)
+
+    def work():
+        rows = collect_days(writer, account, since, until)
+        budgets, status = read_state(writer, rows)
+        campaigns = [{k: c.get(k) for k in ("id", "name", "status", "effective_status", "spend_cap")} for c in writer.iter_campaigns(account)]
+        return build_plan(rows, policy, until, adset_budgets=budgets, ad_status=status), campaigns
+
+    try:
+        plan, campaigns = await asyncio.to_thread(work)
+    finally:
+        writer.close()
+    stats = [{**dataclasses.asdict(s), "first_day": s.first_day.isoformat(), "roas_bp": s.roas_bp} for s in plan.stats]
+    async with app_db.tenant(tenant_id) as conn:
+        row = await conn.fetchrow(
+            "insert into ad_plan (tenant_id, since, day, currency, policy, stats, actions, notes, campaigns, trigger) "
+            "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10) returning *",
+            tenant_id, since, until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
+            json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger)
+    return _plan_row(row)
+
+
+async def overview(app_db, tenant_id: str) -> dict[str, Any]:
+    async with app_db.tenant(tenant_id) as conn:
+        plan = await conn.fetchrow("select * from ad_plan order by created_at desc limit 1")
+        writes = await conn.fetch("select kind, object_id, before, after, outcome, detail, at from ad_write order by id desc limit 50")
+        daily = await conn.fetchval("select coalesce((settings ->> 'daily')::boolean, false) from tool_connection where tool = 'meta_ads'")
+    return {"plan": None if plan is None else _plan_row(plan), "writes": [{**dict(w), "at": w["at"].isoformat()} for w in writes], "daily": bool(daily)}
+
+
+async def set_daily(app_db, tenant_id: str, policy: Policy, days: int, daily: bool) -> None:
+    await tools.set_setting(app_db, tenant_id, "meta_ads", "policy", dataclasses.asdict(policy))
+    await tools.set_setting(app_db, tenant_id, "meta_ads", "days", days)
+    await tools.set_setting(app_db, tenant_id, "meta_ads", "daily", daily)
+
+
+async def daily_plan(app_db, worker_db, tenant_id: str) -> None:
+    """The clock's turn for one tenant: a new plan from the saved policy, for a person to read. It never applies one."""
+    found = await tools.load(worker_db, tenant_id, "meta_ads")
+    if found is None or not found.settings.get("daily") or not found.settings.get("policy"):
+        return
+    try:
+        await make_plan(app_db, worker_db, tenant_id, policy_from(found.settings["policy"]), int(found.settings.get("days", DEFAULT_DAYS)), "clock")
+        await tools.set_problem(app_db, tenant_id, "meta_ads", None)
+    except Exception as exc:  # noqa: BLE001  said on the connection, tried again tomorrow
+        log.warning("daily ad plan failed", extra={"event": "ad_plan_failed"})
+        await tools.set_problem(app_db, tenant_id, "meta_ads", "The daily plan failed: %s" % exc)
+
+
+async def _record(app_db, tenant_id: str, plan_id: str | None, row: AuditRow, actor: str) -> None:
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute(
+            "insert into ad_write (tenant_id, plan_id, key, kind, object_id, before, after, outcome, detail, actor) values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)",
+            tenant_id, plan_id, row.key, row.kind, row.object_id, row.before, row.after, row.outcome, row.detail[:400], actor)
+
+
+class _StoredAudit(AuditLog):
+    """The audit log of one apply: what was settled before comes from the database, and each new row is written there before the next call is made."""
+
+    def __init__(self, earlier: list[AuditRow], write):
+        super().__init__()
+        self.rows, self._write = earlier, write
+
+    def add(self, row: AuditRow) -> None:
+        super().add(row)
+        self._write(row)
+
+
+async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, confirm: bool) -> dict[str, Any]:
+    async with app_db.tenant(tenant_id) as conn:
+        row = await conn.fetchrow("select *, created_at < now() - make_interval(hours => $2) as stale, "
+                                  "exists (select 1 from ad_plan n where n.created_at > p.created_at) as superseded from ad_plan p where id = $1::uuid", plan_id, PLAN_HOURS)
+    if row is None:
+        raise LookupError("no such plan")
+    actions = [Action(**a) for a in json.loads(row["actions"])]
+    if not confirm:
+        return {"dry_run": True, "would_write": [dataclasses.asdict(a) for a in actions]}
+    if row["stale"] or row["superseded"]:
+        raise Refused("That plan is out of date. Make a new one and read it before applying.")
+    async with app_db.tenant(tenant_id) as conn:
+        if not await conn.fetchval("update ad_plan set lease_until = now() + interval '5 minutes' where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1", plan_id):
+            raise Refused("That plan is being applied now.")
+        earlier = [AuditRow(**{**dict(r), "at": r["at"].isoformat()}) for r in await conn.fetch(
+            "select key, kind, object_id, before, after, outcome, detail, at from ad_write where key = any($1::text[]) order by id", [a.key for a in actions])]
+    done = False
+    try:
+        writer, _, _ = await _writer(worker_db, tenant_id)
+        loop = asyncio.get_running_loop()
+        audit = _StoredAudit(earlier, lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor), loop).result(timeout=30))
+        try:
+            result = await asyncio.to_thread(apply_plan, writer, Plan(row["day"], row["currency"], [], actions), audit)
+        finally:
+            writer.close()
+        done = result.stopped_by is None
+    finally:
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute("update ad_plan set lease_until = null, applied_at = case when $2 then now() else applied_at end where id = $1::uuid", plan_id, done)
+    return {"dry_run": False, "writes": [dataclasses.asdict(r) for r in result.rows], "skipped": result.skipped, "stopped_by": result.stopped_by}
+
+
+async def _one_write(app_db, worker_db, tenant_id: str, actor: str, kind: str, object_id: str, before: str, after: str, work) -> Any:
+    """One change outside a plan, recorded whether it went through or not."""
+    writer, account, _ = await _writer(worker_db, tenant_id)
+    at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    key = "%s:%s:%s" % (at, kind, object_id)
+    try:
+        value = await asyncio.to_thread(work, writer, account)
+    except OrchestrationError as exc:
+        outcome = "UNKNOWN" if isinstance(exc, OutcomeUnknown) else "FAILED"
+        await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, outcome, str(exc), at), actor)
+        raise
+    finally:
+        writer.close()
+    return value, key, at
+
+
+async def create_campaign(app_db, worker_db, tenant_id: str, actor: str, name: str, objective: str, spend_cap: int, confirm: bool) -> dict[str, Any]:
+    """A campaign by this name, created paused with its spend cap, or the one already there."""
+    if not confirm:
+        return {"dry_run": True, "would_write": {"create_campaign": name, "objective": objective, "spend_cap": spend_cap, "status": "PAUSED"}}
+    (campaign_id, created), key, at = await _one_write(app_db, worker_db, tenant_id, actor, "CREATE_CAMPAIGN", name, "", "PAUSED cap %d" % spend_cap,
+                                                       lambda w, account: w.ensure_campaign(account, name, objective, spend_cap=spend_cap))
+    await _record(app_db, tenant_id, None, AuditRow(key, "CREATE_CAMPAIGN", campaign_id, "", "PAUSED cap %d" % spend_cap, "APPLIED" if created else "ALREADY", name, at), actor)
+    return {"dry_run": False, "campaign_id": campaign_id, "created": created}
+
+
+async def change(app_db, worker_db, tenant_id: str, actor: str, object_id: str, field: str, value: str, confirm: bool) -> dict[str, Any]:
+    """`field` is status (PAUSED or ACTIVE), spend_cap (minor units) or remove_spend_cap. What the object holds now is read first and shown."""
+    writer, _, _ = await _writer(worker_db, tenant_id)
+    read_field = "status" if field == "status" else "spend_cap"
+    try:
+        before = str((await asyncio.to_thread(writer.read_object, object_id, read_field)).get(read_field, ""))
+    finally:
+        writer.close()
+    kind = {"status": "SET_STATUS", "spend_cap": "SPEND_CAP", "remove_spend_cap": "REMOVE_SPEND_CAP"}[field]
+    after = "none" if field == "remove_spend_cap" else value
+    if not confirm:
+        return {"dry_run": True, "would_write": {"object_id": object_id, "field": read_field, "before": before, "after": after}}
+
+    def work(w, _account):
+        if field == "status":
+            w.set_status(object_id, value)
+        elif field == "spend_cap":
+            w.set_spend_cap(object_id, int(value))
+        else:
+            w.remove_spend_cap(object_id)
+
+    _, key, at = await _one_write(app_db, worker_db, tenant_id, actor, kind, object_id, before, after, work)
+    await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, "APPLIED", "", at), actor)
+    return {"dry_run": False, "object_id": object_id, "before": before, "after": after}

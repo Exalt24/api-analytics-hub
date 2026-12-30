@@ -9,7 +9,8 @@ A request quota (`quota` per `window` seconds) answers the request past it with 
 `X-RateLimit-Reset` (a Unix timestamp). It sends no `Retry-After`, because the page names none.
 
 INVENTED by this stand-in, because the saved pages do not say: the shape of an error body (`{"err": ..., "ECODE": ...}` and its codes), the task id format, the `url` of a task, a closed task's status
-name ("complete"), the 404 for an unknown list or task, and that a webhook delivery is made synchronously.
+name ("complete"), the 404 for an unknown list or task, the 400 for a status the list does not have, and that a webhook delivery is made synchronously.
+`GET /list/{list_id}` answers the list's statuses with their `type` (open, custom, done, closed), as a free workspace's list answered on 2026-12-30.
 """
 from __future__ import annotations
 
@@ -37,6 +38,8 @@ class FakeClickUp(FakeHTTP):
         self._stamps: list[float] = []
         self._ids = itertools.count(1)
         self.lists: dict[str, list[str]] = {}
+        #: list id -> its statuses as (name, type); a list not named here has "to do" and "complete"
+        self.statuses: dict[str, list[tuple[str, str]]] = {}
         self.tasks: dict[str, dict[str, Any]] = {}
         self.comments: dict[str, list[dict[str, Any]]] = {}
         self.webhooks: dict[str, dict[str, Any]] = {}
@@ -47,6 +50,9 @@ class FakeClickUp(FakeHTTP):
     def add_list(self, list_id: str = "901") -> str:
         self.lists.setdefault(list_id, [])
         return list_id
+
+    def _statuses(self, list_id: str) -> list[tuple[str, str]]:
+        return self.statuses.get(list_id, [("to do", "open"), ("complete", "closed")])
 
     @staticmethod
     def _error(status: int, message: str, ecode: str, headers: dict[str, str] | None = None) -> Answer:
@@ -77,6 +83,11 @@ class FakeClickUp(FakeHTTP):
         path = seen.path
         if path == "/user" and seen.method == "GET":
             return 200, {}, {"user": {"id": 1, "username": "Stand-in User", "email": "standin@example.com"}}
+        m = re.fullmatch(r"/list/([^/]+)", path)
+        if m and seen.method == "GET":
+            if m.group(1) not in self.lists:
+                return self._error(404, "List ID invalid", "ITEM_001")
+            return 200, {}, {"id": m.group(1), "statuses": [{"status": name, "type": kind} for name, kind in self._statuses(m.group(1))]}
         m = re.fullmatch(r"/list/([^/]+)/task", path)
         if m:
             return self._create_task(m.group(1), body) if seen.method == "POST" else self._list_tasks(m.group(1), seen) if seen.method == "GET" else self._error(405, "Method not allowed", "APP_001")
@@ -117,7 +128,7 @@ class FakeClickUp(FakeHTTP):
         rows = []
         for tid in self.lists[list_id]:
             task = self.tasks[tid]
-            if task["status"]["status"] == "complete" and not include_closed:
+            if (task["status"]["status"], "closed") in self._statuses(list_id) and not include_closed:
                 continue
             names = {t["name"].lower() for t in task["tags"]}
             if wanted and not all(w in names for w in wanted):
@@ -134,6 +145,8 @@ class FakeClickUp(FakeHTTP):
             if key in body:
                 task[key] = body[key]
         if "status" in body:
+            if body["status"] not in [name for name, _ in self._statuses(task["list"]["id"])]:
+                return self._error(400, "Status not found", "CRTSK_001")
             task["status"] = {"status": body["status"]}
         return 200, {}, task
 

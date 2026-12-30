@@ -1,0 +1,344 @@
+"""Every flow of app/automations/ driven through the running app over HTTP, against real Postgres and the vendor stand-ins (tests/automations_world.py).
+
+The tests run in the order written: the tools are connected first, then each flow. `-s` prints what came out of each one. AUTOMATIONS_PORT fixes the port.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+psycopg = pytest.importorskip("psycopg", reason="psycopg not installed")
+httpx = pytest.importorskip("httpx")
+pytest.importorskip("fastapi")
+pytest.importorskip("asyncpg")
+pytest.importorskip("uvicorn")
+
+DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
+
+
+def _reachable() -> bool:
+    try:
+        with psycopg.connect(DSN, connect_timeout=3):
+            return True
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
+
+from app.connectors import clickup_fake, dropbox_fake, klaviyo_fake, meta_ads_write_fake, meta_page_fake, servicem8_fake, textract_fake, track17_fake  # noqa: E402
+from app.connectors.jira_fake import EMAIL as JIRA_EMAIL, TOKEN as JIRA_TOKEN, FakeJira  # noqa: E402
+from app.connectors.shopify_admin_fake import SHOP  # noqa: E402
+from automations_world import SHOPIFY_WEBHOOK_SECRET, World, free_port  # noqa: E402
+
+PNG = b"\x89PNG-receipt-bytes"
+TOOL_FIELDS = {
+    "track17": {"key": track17_fake.KEY},
+    "klaviyo": {"api_key": klaviyo_fake.API_KEY},
+    "clickup": {"token": clickup_fake.TOKEN, "list_id": "901", "team_id": "9000"},
+    "dropbox": {"access_token": dropbox_fake.TOKEN, "app_secret": dropbox_fake.APP_SECRET, "inbox_folder": "/receipts/inbox", "filed_folder": "/receipts/filed", "share_links": "yes"},
+    "textract": {"access_key": textract_fake.ACCESS_KEY, "secret_key": textract_fake.SECRET_KEY, "region": textract_fake.REGION},
+    "meta_ads": {"access_token": meta_ads_write_fake.TOKEN, "ad_account_id": "1234567"},
+    "meta_page": {"page_token": meta_page_fake.TOKEN, "page_id": meta_page_fake.PAGE_ID, "app_secret": meta_page_fake.APP_SECRET, "verify_token": meta_page_fake.VERIFY_TOKEN},
+}
+
+
+def said(label: str, value) -> None:
+    print("  %s: %s" % (label, json.dumps(value, default=str)[:600]))
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    made = World(DSN, int(os.environ.get("AUTOMATIONS_PORT") or free_port()))
+    made.clickup.add_list("901")
+    made.start(tmp_path_factory.mktemp("app") / "app.log")
+    yield made
+    made.stop()
+
+
+@pytest.fixture(scope="module")
+def connected(world):
+    hooks = {}
+    for tool, fields in TOOL_FIELDS.items():
+        answer = world.call("POST", "/api/tools/%s" % tool, json={"fields": fields})
+        assert answer.status_code == 201, (tool, answer.text)
+        hooks[tool] = answer.json()["hook_path"]
+    world.track17.webhook_url = world.base + hooks["track17"]
+    return hooks
+
+
+def test_only_an_admin_connects_a_tool_and_a_stored_credential_is_never_given_back(world, connected):
+    assert world.call("GET", "/api/tools", key="operator").status_code == 403
+    listed = world.call("GET", "/api/tools").json()["tools"]
+    assert {t["tool"] for t in listed if t["connected"]} == set(TOOL_FIELDS)
+    text = json.dumps(listed)
+    assert not [s for s in (clickup_fake.TOKEN, dropbox_fake.APP_SECRET, textract_fake.SECRET_KEY, meta_page_fake.TOKEN) if s in text]
+    assert not any(t["connected"] for t in world.call("GET", "/api/tools", key="other").json()["tools"]), "another tenant sees none of them"
+    refused = world.call("POST", "/api/tools/clickup", key="other", json={"fields": {"token": "wrong", "list_id": "901"}})
+    assert refused.status_code == 422, refused.text
+    dead = world.call("POST", "/api/tools/textract", key="other", json={"fields": {**TOOL_FIELDS["textract"], "secret_key": "not-the-secret"}})
+    assert dead.status_code in (422, 424), dead.text
+    assert [r[0] for r in world.rows("select tool from tool_connection where tenant_id = %s", world.other)] == []
+    said("tools", sorted(t["tool"] for t in listed if t["connected"]))
+
+
+def test_a_webhook_clickup_refuses_leaves_the_connection_and_says_so(world, connected, monkeypatch):
+    """Connected a second time, the webhook ClickUp already has is kept. In another workspace ClickUp refuses one: the connection stays and says why."""
+    def connect(fields):
+        answer = world.call("POST", "/api/tools/clickup", json={"fields": fields})
+        assert answer.status_code == 201, answer.text
+        return next(t["connected"] for t in world.call("GET", "/api/tools").json()["tools"] if t["tool"] == "clickup")
+
+    made = set(world.clickup.webhooks)
+    assert connect(TOOL_FIELDS["clickup"])["problem"] is None
+    assert set(world.clickup.webhooks) == made and len(made) == 1, "no second webhook"
+
+    monkeypatch.setattr(world.clickup, "_create_webhook", lambda team_id, body: world.clickup._error(400, "Specified URL not allowed", "WEBHOOK_001"))
+    refused = connect({**TOOL_FIELDS["clickup"], "team_id": "9001"})
+    assert "Specified URL not allowed" in refused["problem"]
+    said("clickup", refused["problem"])
+    monkeypatch.undo()
+    # back in the first workspace a webhook is registered again, since the refused connection holds none
+    assert connect(TOOL_FIELDS["clickup"])["problem"] is None
+    for stale in made:
+        del world.clickup.webhooks[stale]
+
+
+def shopify_delivery(world, topic: str, body: dict, webhook_id: str) -> httpx.Response:
+    raw = json.dumps(body).encode()
+    signature = base64.b64encode(hmac.new(SHOPIFY_WEBHOOK_SECRET.encode(), raw, hashlib.sha256).digest()).decode()
+    headers = {"X-Shopify-Topic": topic, "X-Shopify-Shop-Domain": SHOP, "X-Shopify-Webhook-Id": webhook_id, "X-Shopify-Hmac-Sha256": signature, "Content-Type": "application/json"}
+    return httpx.post(world.base + "/api/webhooks/shopify", content=raw, headers=headers, timeout=30)
+
+
+def shipments(world, key="operator") -> dict:
+    return {s["order_id"]: s for s in world.call("GET", "/api/shipments", key=key).json()["shipments"]}
+
+
+def test_a_shopify_fulfillment_is_registered_told_and_tasked_and_both_webhooks_keep_it_current(world, connected):
+    number = "RR123456785CN"
+    fulfillment = {"order_id": 5001, "status": "success", "tracking_number": number, "email": "buyer@example.test", "line_items": [{"title": "Mug"}], "created_at": "2026-12-20T10:00:00Z"}
+    assert shopify_delivery(world, "fulfillments/create", fulfillment, "w-ful-1").json() == {"result": "received"}
+    order = world.until(lambda: shipments(world).get("5001", {}).get("task_id") and shipments(world)["5001"])
+    assert order["status"] == "tracking" and order["customer_told"] and order["tracking_number"] == number
+    said("after the fulfillment", order)
+
+    world.track17.set_status(number, "Delivered", "Delivered_Other")
+    assert world.track17.push(number) == 200
+    order = shipments(world)["5001"]
+    assert order["status"] == "delivered" and order["delivered_at"]
+
+    (hook_id,) = world.clickup.webhooks
+    assert world.clickup.deliver(hook_id, "taskStatusUpdated", [{"field": "status", "after": {"status": "complete"}}], task_id=order["task_id"]) == 200
+    assert shipments(world)["5001"]["task_status"] == "complete"
+    said("after both webhooks", shipments(world)["5001"])
+
+    assert world.clickup.deliver(hook_id, "taskStatusUpdated", [], task_id=order["task_id"], secret="not-the-secret") == 401
+    assert world.track17.push(number, signature="0" * 64) == 401
+    assert shipments(world, key="other") == {}
+
+    typed = world.call("POST", "/api/shipments", key="operator", json={"order_id": "5002", "tracking_number": "RR000000005CN"})
+    assert typed.status_code == 200 and typed.json()["status"] == "tracking", typed.text
+    assert world.call("POST", "/api/shipments", key="operator", json={"order_id": "5002", "tracking_number": "RR000000005CN"}).json()["status"] == "unchanged"
+    assert world.call("POST", "/api/shipments", key="viewer", json={"order_id": "5003", "tracking_number": "RR000000005CN"}).status_code == 403
+
+
+def test_a_receipt_uploaded_or_dropped_in_the_folder_is_read_checked_and_filed(world, connected):
+    good = [textract_fake.field(k, v) for k, v in (("SUBTOTAL", "80.00"), ("DISCOUNT", "5.00"), ("TAX", "6.00"), ("TOTAL", "81.00"))]
+    world.textract.load(PNG, good)
+    upload = {"name": "taxi.png", "content_base64": base64.b64encode(PNG).decode()}
+    first = world.call("POST", "/api/receipts", key="operator", json=upload)
+    assert first.status_code == 200, first.text
+    row = first.json()
+    assert row["status"] == "ok" and row["filed_path"].startswith("/receipts/filed/") and row["filed_link"]
+    assert world.call("POST", "/api/receipts", key="operator", json=upload).json()["already_read"]
+    said("uploaded", row)
+
+    off = b"\x89PNG-does-not-add-up"
+    world.textract.load(off, [textract_fake.field(k, v) for k, v in (("SUBTOTAL", "80.00"), ("TAX", "6.00"), ("TOTAL", "90.00"))])
+    world.dropbox.put("/receipts/inbox/lunch.png", off)
+    body = world.dropbox.webhook_body("dbid:stand-in")
+    headers = {"X-Dropbox-Signature": world.dropbox.webhook_signature(body), "Content-Type": "application/json"}
+    assert httpx.post(world.base + connected["dropbox"], content=body, headers=headers, timeout=30).status_code == 200
+    lunch = world.until(lambda: [r for r in world.call("GET", "/api/receipts").json()["receipts"] if r["name"] == "lunch.png" and r["filed_path"]])[0]
+    assert lunch["source"] == "dropbox" and lunch["status"] == "needs_review" and lunch["problems"]
+    said("from the folder", lunch)
+    assert httpx.post(world.base + connected["dropbox"], content=body, headers={"X-Dropbox-Signature": "0" * 64}, timeout=30).status_code == 403
+    assert world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="other").status_code == 404
+    assert world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="operator").status_code == 200
+    assert world.call("GET", "/api/receipts", key="other").json()["receipts"] == []
+
+
+def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(world, connected):
+    created = {"name": "Winter", "objective": "OUTCOME_SALES", "spend_cap": 500000}
+    assert world.call("POST", "/api/ads/campaigns", json=created).json()["dry_run"] is True and world.ads.campaigns == {}
+    assert world.call("POST", "/api/ads/campaigns", key="operator", json={**created, "confirm": True}).status_code == 403
+    campaign = world.call("POST", "/api/ads/campaigns", json={**created, "confirm": True}).json()["campaign_id"]
+    adset = world.ads.add_adset(campaign, daily_budget=1000)
+    winner, loser = world.ads.add_ad(adset), world.ads.add_ad(adset)
+    for back in range(1, 15):
+        day = (date.today() - timedelta(days=back)).isoformat()
+        world.ads.add_insight(winner, day, "10.00", purchases="2", value="60.00")
+        world.ads.add_insight(loser, day, "10.00", purchases="0", value="0")
+    policy = {"min_spend": 5000, "dead_spend": 3000, "budget_ceiling": 20000}
+    plan = world.call("POST", "/api/ads/plans", key="operator", json={"policy": policy, "daily": True})
+    assert plan.status_code == 201, plan.text
+    plan = plan.json()
+    assert world.ads.ads[loser]["status"] == "ACTIVE", "a plan only reads"
+    kinds = {a["kind"]: a["object_id"] for a in plan["actions"]}
+    assert kinds.get("PAUSE_AD") == loser, plan
+    said("plan", plan["actions"])
+
+    assert world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], json={}).json()["dry_run"] is True and world.ads.ads[loser]["status"] == "ACTIVE"
+    assert world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], key="operator", json={"confirm": True}).status_code == 403
+    applied = world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], json={"confirm": True})
+    assert applied.status_code == 200, applied.text
+    assert world.ads.ads[loser]["status"] == "PAUSED"
+    again = world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], json={"confirm": True}).json()
+    assert not [w for w in again["writes"] if w["outcome"] == "APPLIED" and w["at"] > applied.json()["writes"][-1]["at"]], "nothing is written twice"
+    said("applied", applied.json()["writes"])
+
+    paused = world.call("POST", "/api/ads/objects/%s/status" % campaign, json={"status": "PAUSED", "confirm": True})
+    capped = world.call("POST", "/api/ads/campaigns/%s/spend-cap" % campaign, json={"amount": 600000, "confirm": True})
+    assert paused.status_code == capped.status_code == 200, (paused.text, capped.text)
+    assert world.ads.campaigns[campaign]["status"] == "PAUSED" and world.ads.campaigns[campaign]["spend_cap"] == 600000
+    state = world.call("GET", "/api/ads", key="viewer").json()
+    assert state["daily"] is True and len(state["writes"]) >= 4
+    assert world.call("GET", "/api/ads", key="other").json() == {"plan": None, "writes": [], "daily": False}
+
+    before = world.rows("select count(*) from ad_plan")[0][0]
+    world.tick()
+    world.until(lambda: world.rows("select count(*) from ad_plan where trigger = 'clock'")[0][0] == 1)
+    assert world.rows("select count(*) from ad_plan")[0][0] == before + 1
+    said("the clock's plan", world.call("GET", "/api/ads").json()["plan"]["trigger"])
+
+
+def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world, connected):
+    post = world.page.add_post("New mugs")
+    price = world.page.add_comment(post, "how much is it?")
+    spam = world.page.add_comment(post, "cheap followers http://spam.example", from_id="9002")
+    rules = {"reply_rules": [{"name": "price", "keywords": ["how much"], "reply": "Prices are on the product page."}], "hide_links": True}
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": True}).status_code == 422
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules}).status_code == 200
+    swept = world.call("POST", "/api/comments/sweep", key="operator")
+    assert swept.status_code == 200, swept.text
+    queue = {c["comment_id"]: c for c in world.call("GET", "/api/comments").json()["queue"]}
+    assert queue[price]["suggested"] == "reply" and queue[spam]["suggested"] == "hide"
+    assert not world.page.replies_by_page(price) and not world.page.comments[spam]["is_hidden"], "nothing was written to the Page"
+    said("swept", swept.json())
+
+    ask = {"action": "reply", "text": "Prices are on the product page."}
+    assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json=ask).json()["dry_run"] is True and not world.page.replies_by_page(price)
+    done = world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True})
+    assert done.status_code == 200 and len(world.page.replies_by_page(price)) == 1, done.text
+    assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True}).status_code == 422
+    assert world.call("POST", "/api/comments/%s/resolve" % spam, key="operator", json={"action": "hide", "confirm": True}).status_code == 200
+    assert world.page.comments[spam]["is_hidden"]
+    said("answered", done.json())
+
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": True, "confirm": True}).status_code == 200
+    late = world.page.add_comment(post, "and how much to ship?", from_id="9003")
+    body = world.page.webhook_body(late)
+    signature = "sha256=" + hmac.new(meta_page_fake.APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    pushed = httpx.post(world.base + connected["meta_page"], content=body, headers={"X-Hub-Signature-256": signature, "Content-Type": "application/json"}, timeout=30)
+    assert pushed.status_code == 200 and len(world.page.replies_by_page(late)) == 1, pushed.text
+    said("pushed with automatic answering on", pushed.json())
+    hello = httpx.get(world.base + connected["meta_page"], params={"hub.mode": "subscribe", "hub.verify_token": meta_page_fake.VERIFY_TOKEN, "hub.challenge": "42"}, timeout=30)
+    assert hello.text == "42"
+    assert world.call("GET", "/api/comments", key="other").json()["queue"] == []
+
+
+def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks(world, connected):
+    customer = world.shopify.add_customer()
+    order = world.shopify.add_order(customer, total="80.00")
+    due = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    world.shopify.add_dispute(order, amount="80.00", reason="PRODUCT_NOT_RECEIVED", evidence_due_by=due)
+    assert world.call("POST", "/api/disputes/refresh", key="other", json={"connection_id": world.store}).status_code == 404
+    read = world.call("POST", "/api/disputes/refresh", key="operator", json={"connection_id": world.store})
+    assert read.status_code == 200 and read.json()["problem"] is None and read.json()["read"] == 1, read.text
+    desk = world.call("GET", "/api/disputes", key="viewer").json()
+    (item,) = desk["queue"]
+    assert item["missing"] and item["hours_left"] is not None
+    said("desk", item)
+    facts = {"connection_id": world.store, "dispute_id": item["dispute_id"], "facts": {"ordered_at": "2026-12-01", "customer_messages": 2}}
+    assert world.call("POST", "/api/disputes/facts", key="operator", json=facts).status_code == 200
+    after = world.call("GET", "/api/disputes").json()["queue"][0]
+    assert len(after["missing"]) < len(item["missing"])
+    said("after the typed facts", after["missing"])
+    assert world.call("GET", "/api/disputes", key="other").json()["queue"] == []
+
+    world.shopify.add_dispute(order, amount="20.00", type="INQUIRY", evidence_due_by=due)
+    world.rows("update shopify_dispute_read set tried_at = now() - interval '7 hours'")
+    world.tick()
+    world.until(lambda: len(world.call("GET", "/api/disputes").json()["queue"]) == 2)
+    said("after the clock", [q["amount"] for q in world.call("GET", "/api/disputes").json()["queue"]])
+
+
+def test_field_service_jobs_are_connected_as_platforms_and_synced_into_the_figures(world):
+    today = date.today()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    world.sm8.add("job", date=yesterday, status="Completed", completion_date=yesterday + " 16:00:00", active=1)
+    world.sm8.add("job", date=yesterday, status="Work Order", completion_date="0000-00-00 00:00:00", active=1)
+    world.st.set_rows("jpm", "jobs", [{"id": 1, "createdOn": yesterday + "T09:00:00Z", "completedOn": yesterday + "T15:00:00Z"}])
+    for platform, credentials, keys in (
+        ("servicem8", {"api_key": servicem8_fake.API_KEY}, ("sm8_jobs_created", "sm8_jobs_completed")),
+        ("servicetitan", {"tenant_id": "1234567", "client_id": "cid.test", "client_secret": "secret-test", "app_key": "ak1.test"}, ("st_jobs_created", "st_jobs_completed")),
+    ):
+        made = world.call("POST", "/api/platforms/%s/connections" % platform, json={"credentials": credentials})
+        assert made.status_code == 201, made.text
+        connection = made.json()["id"]
+        assert world.call("POST", "/api/sync", json={"connection_id": connection, "days": 3}).status_code == 202
+
+        def figures():
+            points = world.call("GET", "/api/kpis", params={"days": 7, "connection_id": connection}).json()["points"]
+            return {(p["metric_key"], p["observed_on"]): p["value_numeric"] for p in points}
+
+        got = world.until(figures)
+        assert got[(keys[0], yesterday)] == (2 if platform == "servicem8" else 1) and got[(keys[1], yesterday)] == 1, got
+        said(platform, {k[0]: v for k, v in got.items() if k[1] == yesterday})
+
+
+def test_closing_a_jira_issue_closes_the_ledger_ticket_through_the_receiver_script(tmp_path):
+    with FakeJira() as jira:
+        env = {**os.environ, "JIRA_EMAIL": JIRA_EMAIL, "JIRA_API_TOKEN": JIRA_TOKEN, "JIRA_WEBHOOK_SECRET": "stand-in-jira-secret", "PYTHONDONTWRITEBYTECODE": "1"}
+        log = tmp_path / "build.log"
+        log.write_text("step test\nAssertionError: the total is wrong\n", encoding="utf-8")
+        ledger = str(tmp_path / "ledger")
+        made = subprocess.run([sys.executable, "scripts/failure_to_ticket.py", "--sink", "jira", "--jira-url", jira.url, "--jira-project", "OPS", "--log", str(log), "--pipeline", "web-ci",
+                               "--stage", "tests", "--run-id", "41", "--run-url", "https://ci.example.test/41", "--ledger-dir", ledger], cwd=ROOT, env=env, capture_output=True, encoding="utf-8", timeout=60)
+        assert made.returncode == 0, made.stderr
+        port = free_port()
+        server = subprocess.Popen([sys.executable, "scripts/jira_webhook_server.py", "--jira-url", jira.url, "--ledger-dir", ledger, "--port", str(port), "--for", "8"],
+                                  cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+        try:
+            first = server.stdout.readline()
+            hook = first.split("/hooks/jira/")[1].split()[0]
+            (issue_id,) = list(jira.issues)
+            jira.set_status(issue_id, "Done")
+            event = {"webhookEvent": "jira:issue_updated", "issue": {"id": issue_id, "fields": {}}}
+            url = "http://127.0.0.1:%d/hooks/jira/%s" % (port, hook)
+            assert FakeJira.deliver(url, event, "stand-in-jira-secret") == 200
+            assert FakeJira.deliver(url, event, "wrong-secret") == 401
+            rest = server.communicate(timeout=30)[0]
+        finally:
+            server.kill()
+        assert server.returncode == 0, rest
+        import sqlite3
+
+        with sqlite3.connect(str(tmp_path / "ledger" / "jira.db")) as db:
+            states = [r[0] for r in db.execute("select state from tickets")]
+        assert states == ["closed"], states
+        said("ticket", {"made": made.stdout.strip(), "after": states, "server": rest.strip()})

@@ -24,6 +24,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
+from functools import partial
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api.access import router as access_router
+from app.api.automations import router as automations_router
 from app.api.auth import Authenticator, Principal, requires
 from app.api.esign import router as esign_router
 from app.api.events import router as events_router
@@ -47,7 +49,7 @@ from app.connectors.stored import Unreadable, keep_rotated, stored_connector
 from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
-from app.sync.clock import run_due
+from app.automations.clock import run_all
 from app.sync.runner import SyncRunner
 
 log = logging.getLogger("hub")
@@ -137,7 +139,8 @@ async def lifespan(app: FastAPI):
     app.state.portal = await build_portal_runtime(db)
     app.state.stripe_webhooks = await build_stripe_webhook_runtime(db)
     # One clock for the webhook, the timer route and the loop, so there is one path to a scheduled sync.
-    app.state.run_due = lambda: run_due(worker_db, _connector)
+    # a partial, not a lambda: a background task awaits only what it can see is a coroutine function
+    app.state.connector_for, app.state.run_due = _connector, partial(run_all, worker_db, db, _connector)
     loop_task = asyncio.create_task(_clock_loop(app.state.run_due)) if os.environ.get("SYNC_CLOCK") == "1" else None
     try:
         yield
@@ -164,6 +167,7 @@ app.include_router(portal_router)
 app.include_router(stripe_webhook_router)
 app.include_router(shopify_webhook_router)
 app.include_router(platforms_router)
+app.include_router(automations_router)
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.
