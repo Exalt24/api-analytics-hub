@@ -123,5 +123,26 @@ async def add_inventory() -> int:
         await conn.close()
 
 
+async def add_features() -> int:
+    """--features-only: add the invented Operations records to a database that was already seeded, keeping its figures and keys."""
+    conn = await asyncpg.connect(DSN)
+    try:
+        for row in await conn.fetch("select distinct tenant_id from api_key"):
+            tenant_id = str(row["tenant_id"])
+            await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
+            if await conn.fetchval("select slug from tenant") == "demo":
+                shop = await conn.fetchval("select id from platform_connection where platform = 'shopify' and external_account = 'demo-store.invalid'")
+                if shop is None:
+                    break
+                print("operations :", await seed_features(conn, tenant_id, str(shop), date.today()))
+                return 0
+        print("no demo tenant with the invented store here: run this file without arguments first", file=sys.stderr)
+        return 1
+    finally:
+        await conn.close()
+
+
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(add_inventory() if "--inventory-only" in sys.argv[1:] else main()))
+    only = {"--inventory-only": add_inventory, "--features-only": add_features}
+    chosen = next((run for flag, run in only.items() if flag in sys.argv[1:]), main)
+    raise SystemExit(asyncio.run(chosen()))

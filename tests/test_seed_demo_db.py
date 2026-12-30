@@ -87,3 +87,30 @@ def test_the_script_seeds_a_tenant_and_prints_two_working_keys():
     assert inventory() == (lines, orders, alerts)
     with psycopg.connect(DSN, autocommit=True) as conn:
         assert {r[0] for r in conn.execute("select key_hash from api_key").fetchall()} == hashes
+        tenant_id = str(conn.execute("select tenant_id from api_key limit 1").fetchone()[0])
+
+    # no section of the Operations page is empty, read through the same functions its routes call, and adding the records again adds none
+    async def operations():
+        from app.automations import ads, comments, disputes, receipts, shipping
+        from app.db import Database
+
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            return (await shipping.listed(db, tenant_id), await receipts.listed(db, tenant_id), await disputes.desk(db, tenant_id),
+                    await ads.overview(db, tenant_id), await comments.overview(db, tenant_id))
+        finally:
+            await db.close()
+
+    shipments, read, desk, ad, page = asyncio.run(operations())
+    assert {s["status"] for s in shipments} == {"delivered", "tracking", "problem", "needs_fix"}
+    assert sorted(r["status"] for r in read) == ["needs_review", "needs_review", "ok"]     # a discount counted twice and a faint tax figure
+    assert [d["bucket"] for d in desk["queue"]] and len(desk["queue"]) == 2 and not desk["unrecognised"]
+    assert ad["plan"]["actions"] and ad["plan"]["currency"] == "USD"
+    assert len(page["queue"]) == 3
+
+    with redirect_stdout(io.StringIO()):
+        assert asyncio.run(seed_demo.add_features()) == 0
+    again = asyncio.run(operations())
+    assert [len(again[0]), len(again[1]), len(again[2]["queue"]), len(again[4]["queue"])] == [4, 3, 2, 3]
+    assert again[3]["plan"]["id"] == ad["plan"]["id"]
