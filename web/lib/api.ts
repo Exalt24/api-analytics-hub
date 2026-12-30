@@ -28,6 +28,9 @@ export type SearchRow = { query: string; clicks: number; impressions: number; po
 /** The search queries the synced properties were found by (app/api/search.py). */
 export type SearchQueries = { days: number; top: SearchRow[]; like: SearchRow[] | null };
 
+/** One message a store sent the server, and what became of the sale report it led to (app/api/shopify_webhook.py). */
+export type StoreDelivery = { received_at: string; topic: string; order_id: string | null; conversion: "sent" | "skipped" | "failed" | null; conversion_note: string | null; store: string };
+
 /** Social publishing as the server holds it (app/api/social.py). */
 export type Social = {
   can_connect: boolean;
@@ -231,6 +234,7 @@ export const api = {
   createKey: (label: string, role: string, limits?: KeyLimits) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role, ...limits }) }),
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
   searchQueries: (like?: string) => request<SearchQueries>(like ? `/api/search?like=${encodeURIComponent(like)}` : "/api/search"),
+  storeDeliveries: () => request<{ deliveries: StoreDelivery[] }>("/api/webhooks/deliveries"),
   social: () => request<Social>("/api/social"),
   connectSocial: (body: { network: string; fields: Record<string, string> }) => request<{ account: string }>("/api/social/accounts", { method: "POST", body: JSON.stringify(body) }),
   removeSocial: (id: string) => request<{ removed: boolean }>(`/api/social/accounts/${encodeURIComponent(id)}/remove`, { method: "POST" }),

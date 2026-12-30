@@ -21,6 +21,8 @@
 
 Subscribe the topics with `python scripts/subscribe_shopify_webhooks.py`. A free host sleeps when idle, so `deploy/clock-worker` is a Cloudflare worker that calls the tick route every six hours from a Durable Object alarm, which costs none of the account's cron triggers. Deploy it with `npx wrangler deploy`, set `TICK_SECRET`, then open the worker's address once to arm the alarm.
 
+The dashboard lists the last fifty messages under Store messages, with what became of each sale report (`GET /api/webhooks/deliveries`).
+
 ## The store side
 
 The theme renders `hub-events` (the snippet lives in [shopify-theme-lab](https://github.com/Exalt24/shopify-theme-lab/blob/main/snippets/hub-events.liquid)). It asks for consent, loads `/api/events/sdk.js`, and writes the visitor's id to the cart attributes and to the product form's line item properties. Both are needed: "Buy it now" skips the cart and keeps only the properties.

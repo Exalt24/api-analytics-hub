@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { hasCore, otherPoints, OtherFigures } from "@/components/OtherFigures";
+import { DeliveriesPanel } from "@/components/DeliveriesPanel";
 import { SearchPanel } from "@/components/SearchPanel";
 import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
@@ -502,6 +503,8 @@ export default function Page() {
           </>
         )}
       </section>
+
+      {apiKey ? <DeliveriesPanel key={keyNumber} /> : null}
 
       <section>
         <h2>Recent syncs</h2>
