@@ -24,11 +24,12 @@ describe("the dashboard against the real API", () => {
     cy.intercept("GET", "**/api/kpis*").as("kpis");
     cy.intercept("POST", "**/api/sync").as("sync");
     cy.visit("/");
-    cy.wait("@kpis").its("response.statusCode").should("eq", 401);
+    cy.contains("show here once you add your key above");
   });
 
-  it("asks for a key and shows the server's reason, with no figures and no empty-data advice, when nobody is signed in", () => {
-    cy.get('[role="alert"]').should("have.text", "401: missing bearer token");
+  it("asks for a key, with no error, no figures and no empty-data advice, when nobody is signed in", () => {
+    cy.get(".steps li").should("have.length", 3);
+    cy.get('[role="alert"]').should("not.exist");
     cy.get(".card-value").should("have.length", 6).each((el) => expect(el.text()).to.eq("not available"));
     cy.contains("No stored data for this window").should("not.exist");
     cy.contains("button", "Sync now").should("be.disabled");
@@ -37,7 +38,7 @@ describe("the dashboard against the real API", () => {
   it("refuses a key that does not exist", () => {
     cy.get('[aria-label="API key"]').type("aah_not_a_real_key");
     cy.contains("button", "Use key").click();
-    cy.get('[role="alert"]').should("have.text", "401: invalid credentials");
+    cy.get('[role="alert"]').should("have.text", "That API key was not accepted (invalid credentials). Sign out, then enter it again.");
     card("Orders").should("have.text", "not available");
   });
 
@@ -68,7 +69,7 @@ describe("the dashboard against the real API", () => {
     cy.get("select option").should("have.length", 2);
     cy.contains("button", "Sync now").click();
     cy.wait("@sync").its("response.statusCode").should("eq", 403);
-    cy.get('[role="status"]').should("have.text", "403: role viewer may not write:sync");
+    cy.get('[role="status"]').should("have.text", "This key may not do that (role viewer may not write:sync). Use a key with a higher role.");
   });
 
   it("queues a sync for an admin and says queued, not done", () => {
@@ -76,15 +77,16 @@ describe("the dashboard against the real API", () => {
     cy.get("select option").should("have.length", 2);
     cy.contains("button", "Sync now").click();
     cy.wait("@sync").its("response.statusCode").should("eq", 202);
-    cy.get('[role="status"]').should("have.text", "Sync queued. Numbers update when it finishes.");
+    cy.get('[role="status"]').should("have.text", "Sync queued. Reload the figures in a minute to see the new numbers.");
   });
 
   it("takes every figure off the screen on sign out", () => {
     signIn("VIEWER_KEY");
     card("Orders").should("not.have.text", "not available");
     cy.contains("h2", "By day").parent().find("tbody tr").should("have.length.greaterThan", 0);
-    cy.contains("button", "sign out").click();
-    cy.get('[role="alert"]').should("have.text", "401: missing bearer token");
+    cy.contains("button", "Sign out").click();
+    cy.contains("show here once you add your key above");
+    cy.get('[role="alert"]').should("not.exist");
     cy.get(".card-value").each((el) => expect(el.text()).to.eq("not available"));
     cy.contains("h2", "By day").parent().find("tbody tr").should("not.exist");
     cy.contains("h2", "Recent syncs").parent().contains("No syncs recorded yet.");

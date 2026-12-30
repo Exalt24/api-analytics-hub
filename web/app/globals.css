@@ -10,7 +10,10 @@
   --muted: #667085;
   --line: #e4e7ec;
   --card: #f9fafb;
-  --accent: #1f6feb;
+  --accent: #1a63d6;
+  --on-accent: #ffffff;
+  --good: #176b2e;
+  --warn: #855800;
   --bad: #b42318;
   --radius: 10px;
 }
@@ -23,6 +26,9 @@
     --line: #242830;
     --card: #161a21;
     --accent: #4c8dff;
+    --on-accent: #0b0d11;
+    --good: #4ac26b;
+    --warn: #d8a02a;
     --bad: #f97066;
   }
 }
@@ -59,12 +65,12 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
   padding: 8px 14px; border: 0; background: transparent; color: var(--muted);
   font-size: 14px; cursor: pointer;
 }
-.seg.active { background: var(--accent); color: #fff; }
+.seg.active { background: var(--accent); color: var(--on-accent); }
 .seg:disabled { opacity: .6; cursor: default; }
 
 .primary {
   padding: 9px 16px; border-radius: var(--radius); border: 0;
-  background: var(--accent); color: #fff; font-size: 14px; cursor: pointer;
+  background: var(--accent); color: var(--on-accent); font-size: 14px; cursor: pointer;
 }
 .primary:disabled { opacity: .55; cursor: default; }
 .sync { display: flex; align-items: center; gap: 10px; }
@@ -118,3 +124,37 @@ td { font-variant-numeric: tabular-nums; }
   background: none; border: 0; padding: 0; cursor: pointer;
   color: var(--accent); font-size: 13px; text-decoration: underline;
 }
+
+/* Keyboard focus is always drawn. A segmented control clips its buttons, so their ring sits inside, in the text colour. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg:focus-visible { outline: 2px solid var(--fg); outline-offset: -4px; }
+
+/* without this a link keeps the browser's own blue, which cannot be read on the dark background */
+a { color: var(--accent); }
+.small { font-size: 12px; }
+.keygate form .small { flex: 1 1 100%; margin: 0; }
+.steps { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+.waiting { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; margin: 8px 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.error { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: var(--bg); }
+.error a { color: var(--accent); }
+.ok-note {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--card);
+  padding: 10px 14px; margin: 0 0 12px; font-size: 14px;
+}
+.table-tools { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin: 0 0 8px; font-size: 13px; }
+.sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.ask summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.keygate form label { flex: 1 1 240px; }
+.keygate form .check { flex: 1 1 100%; }
+.keygate-row .field input { width: 100%; }
+.keygate form:not(.keygate-row) { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.keygate form input:not([type="checkbox"]) {
+  width: 100%; padding: 8px 10px; font-size: 14px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--fg);
+}
+/* long hashes and names wrap instead of pushing the page sideways on a phone */
+code { overflow-wrap: anywhere; }
+h1, h3, li, p { overflow-wrap: anywhere; }

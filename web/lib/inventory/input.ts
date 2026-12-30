@@ -34,14 +34,19 @@ export const promoFormSchema = z
     sku: z.string().trim().max(80).optional(),
     startsOn: z.string().regex(DAY, "Use a date like 2026-12-01"),
     endsOn: z.string().regex(DAY, "Use a date like 2026-12-07"),
-    factor: z.number().gt(0, "The factor must be above 0").max(20, "The factor can be at most 20"),
+    factor: z.number({ error: "Enter the factor as a number, such as 1.5" }).gt(0, "The factor must be above 0").max(20, "The factor can be at most 20"),
     note: z.string().trim().max(200).optional(),
   })
-  .refine((v) => v.endsOn >= v.startsOn, { message: "The promotion cannot end before it starts", path: ["endsOn"] });
+  .refine((v) => v.endsOn >= v.startsOn, { message: "The promotion cannot end before it starts", path: ["endsOn"] })
+  // the bound migrations/020 holds (promo_is_bounded), said here so it does not come back as a bare failure
+  .refine((v) => Date.parse(v.endsOn) - Date.parse(v.startsOn) <= 366 * 86_400_000 || v.endsOn < v.startsOn, { message: "A promotion can run for at most a year. Pick a closer end date.", path: ["endsOn"] });
 export type PromoForm = z.infer<typeof promoFormSchema>;
 
 export const promoRequestSchema = promoFormSchema.safeExtend({ apiKey: KEY });
 export type PromoRequest = z.infer<typeof promoRequestSchema>;
+
+/** Taking back a promotion that was entered: the id is the one the save returned. */
+export const promoRemoveSchema = z.object({ apiKey: KEY, promoId: z.uuid("That is not a promotion id") });
 
 /** migrations/021: what a purchase order request may contain. The key names the tenant; no schema accepts a tenant id. */
 export const ORDER_STATUSES = ["draft", "ordered", "confirmed", "shipped", "partly_received", "received", "cancelled"] as const;
@@ -79,7 +84,7 @@ export const receiptSchema = z.object({
 /** The plan workbook: every field optional, because the backend defaults them from the stored plan and the promotions entered. */
 export const workbookRequestSchema = z.object({
   apiKey: KEY,
-  promoFactor: z.number().gt(0, "The promotion factor must be above 0").max(20, "The promotion factor can be at most 20").optional(),
+  promoFactor: z.number({ error: "Enter the promotion factor as a number, such as 1.5" }).gt(0, "The promotion factor must be above 0").max(20, "The promotion factor can be at most 20").optional(),
   promoFrom: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
   promoTo: z.string().regex(DAY, "Use a date like 2026-12-07").optional(),
   serviceLevel: z.number().min(0.5, "At least 0.5").lt(1, "Under 1").optional(),

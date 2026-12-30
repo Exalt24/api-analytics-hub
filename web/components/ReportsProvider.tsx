@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
 import type { Format } from "@/lib/report/input";
-import { initialReportsState, isFormat, reportsReducer, type Attachment, type ReportsState } from "@/lib/report/reports-state";
+import { initialReportsState, isFormat, isKept, reportsReducer, type Attachment, type ReportsState } from "@/lib/report/reports-state";
+import { keep, recall } from "@/lib/remember";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 
 export type ExportActions = Record<Format, (raw: unknown) => Promise<ExportActionResult>>;
@@ -22,7 +23,11 @@ export type ReportsContextValue = {
   setError: (message: string | undefined) => void;
   /** Runs the export for the state as it is now, saves the file, and records the outcome in `state`. */
   exportReport: () => Promise<void>;
+  /** Gives up on the export in flight: no file is saved and the form is free again. */
+  stopExport: () => void;
 };
+
+const REPORTS = "reports-form";
 
 const ReportsContext = createContext<ReportsContextValue | null>(null);
 
@@ -50,6 +55,20 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
   // The newest state for exportReport, which runs from an event handler after the last render.
   const latest = useRef(state);
   latest.current = state;
+  // Which export is current. A stopped one that answers late is ignored.
+  const run = useRef(0);
+  const [restored, setRestored] = useState(false);
+
+  // The form as it was before a reload, or before a trip to another page. Saving starts only once that is read back.
+  useEffect(() => {
+    const saved = recall(REPORTS, isKept);
+    if (saved) dispatch({ type: "restore", saved });
+    setRestored(true);
+  }, []);
+  const { month, format, includeSummary, attachment } = state;
+  useEffect(() => {
+    if (restored) keep(REPORTS, { month, format, includeSummary, attachment });
+  }, [restored, month, format, includeSummary, attachment]);
 
   // localStorage does not exist on the server, so the key is read after mount, and again when another tab changes it.
   useEffect(() => {
@@ -74,6 +93,7 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
       return;
     }
     dispatch({ type: "exportStarted" });
+    const mine = ++run.current;
     try {
       const request = {
         format: s.format,
@@ -83,6 +103,7 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
         apiKey: s.tenantKey,
       };
       const result = await withTimeLimit(() => actions[s.format](request));
+      if (mine !== run.current) return;
       if (!result.ok) {
         dispatch({ type: "exportFailed", message: result.message });
         return;
@@ -90,9 +111,16 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
       save(result.base64, result.filename, result.mimeType);
       dispatch({ type: "exportSaved", saved: { filename: result.filename, ...(result.summary ? { summary: result.summary } : {}) } });
     } catch (err) {
+      if (mine !== run.current) return;
       dispatch({ type: "exportFailed", message: err instanceof TookTooLong ? "The export took too long. Try again." : "Could not reach the server. Try again." });
     }
   }, [actions, save]);
+
+  const stopExport = useCallback(() => {
+    if (latest.current.exportStatus !== "exporting") return;
+    run.current++;
+    dispatch({ type: "exportStopped" });
+  }, []);
 
   const value = useMemo<ReportsContextValue>(
     () => ({
@@ -105,8 +133,9 @@ export function ReportsProvider({ children, actions, save = saveFile, now }: Pro
       setAttachment: (attachment) => dispatch({ type: "attachment", attachment }),
       setError: (message) => dispatch({ type: "error", message }),
       exportReport,
+      stopExport,
     }),
-    [state, setFormat, exportReport],
+    [state, setFormat, exportReport, stopExport],
   );
 
   return <ReportsContext.Provider value={value}>{children}</ReportsContext.Provider>;

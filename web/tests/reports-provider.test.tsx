@@ -40,6 +40,7 @@ let root: Root;
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

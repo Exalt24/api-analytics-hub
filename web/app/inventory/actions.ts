@@ -6,7 +6,7 @@
  * and no action accepts a tenant id.
  */
 import type { ExportActionResult } from "@/lib/report/action-types";
-import { addPromotion, loadPlan, runPoExport, type PlanResult, type PromoResult } from "@/lib/inventory/export";
+import { addPromotion, loadPlan, removePromotion, runPoExport, type PlanResult, type PromoResult } from "@/lib/inventory/export";
 import { createOrder, downloadWorkbook, loadOrders, moveOrder, receiveOrder, setExpectedDate, type OrdersResult } from "@/lib/inventory/orders";
 import { getDb } from "@/lib/server/db";
 
@@ -30,6 +30,16 @@ export async function addPromoAction(raw: unknown): Promise<PromoResult> {
     return NOT_SET_UP;
   }
   return addPromotion({ db }, raw);
+}
+
+export async function removePromoAction(raw: unknown): Promise<PromoResult> {
+  let db;
+  try {
+    db = await getDb();
+  } catch {
+    return NOT_SET_UP;
+  }
+  return removePromotion({ db }, raw);
 }
 
 export async function exportPurchaseOrdersAction(raw: unknown): Promise<ExportActionResult> {

@@ -39,12 +39,23 @@ const T = {
   esign: "tests/esign.test.ts",
   inv: "tests/inventory.test.ts",
   invo: "tests/inventory-orders.test.ts",
+  attach: "tests/attach.test.ts",
+  form: "tests/report-form.test.tsx",
+  limits: "tests/limits.test.ts",
 };
 
 /** One edit: the text must occur exactly once in the file. */
 const e = (file, find, replace) => ({ file, find, replace });
 
 const MUTANTS = [
+  // ---- the bounds on what public endpoints read, and the export form
+  { name: "limits.sync_body_unbounded", tests: [T.limits], edits: [e("lib/replicache/route.ts", "    if (text.length > MAX_SYNC_BYTES) return tooLarge();\n", "")] },
+  { name: "limits.long_portal_key_looked_up", tests: [T.limits], edits: [e("app/portal/[slug]/actions.ts", "key.length <= PORTAL_KEY_MAX && ", "")] },
+  { name: "limits.typed_name_unbounded", tests: [T.limits], edits: [e("lib/esign.ts", "if (typedName.length > TYPED_NAME_MAX) return", "if (false) return")] },
+  { name: "limits.sign_form_unbounded", tests: [T.limits], edits: [e("app/portal/[slug]/sign/[id]/submit/route.ts", "> SIGN_FORM_MAX_BYTES) return", "> Infinity) return")] },
+  { name: "attach.several_files_taken", tests: [T.attach], edits: [e("lib/report/attach.ts", "if (files.length > 1) return", "if (false) return")] },
+  { name: "attach.stopped_export_still_saves", tests: [T.form], edits: [e("components/ReportsProvider.tsx", "      if (mine !== run.current) return;\n      if (!result.ok) {", "      if (!result.ok) {")] },
+  { name: "attach.document_follows_another_key", tests: [T.form], edits: [e("lib/report/reports-state.ts", "if (state.tenantKey === null || action.key === state.tenantKey)", "if (true)")] },
   // ---- subdomain client portals (lib/portal.ts, proxy.ts)
   { name: "portal.slug_not_compared", tests: [T.portal], edits: [e("lib/portal.ts", "if (!tenant || tenant.slug !== slug) {", "if (!tenant) {")] },
   { name: "portal.reserved_labels_open", tests: [T.portal], edits: [e("lib/portal.ts", "if (!LABEL.test(label) || RESERVED_LABELS.has(label)) return null;", "if (!LABEL.test(label)) return null;")] },
@@ -117,7 +128,7 @@ const MUTANTS = [
   { name: "summary.bare_highlights_accepted", tests: [T.sum], edits: [e("lib/report/summary.ts", "if (unclear.length === 0) {", "if (true) {")] },
   { name: "api.no_time_limit", tests: [T.api], edits: [e("lib/api.ts", "await withTimeLimit((signal) => send<T>(path, signal, init))", "await send<T>(path, new AbortController().signal, init)")] },
   { name: "context.export_no_time_limit", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "await withTimeLimit(() => actions[s.format](request))", "await actions[s.format](request)")] },
-  { name: "context.upload_no_time_limit", tests: [T.prov], edits: [e("components/ReportForm.tsx", "        return put.ok ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      });", "        return put.ok ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      }, 3_600_000);")] },
+  { name: "context.upload_no_time_limit", tests: [T.prov], edits: [e("components/ReportForm.tsx", "        return arrived ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      });", "        return arrived ? { objectKey: signed.objectKey } : { error: \"The upload failed. Try again.\" };\n      }, 3_600_000);")] },
   { name: "summary.no_retry", tests: [T.sum, T.exp], edits: [e("lib/report/summary.ts", "export const MAX_ATTEMPTS = 2;", "export const MAX_ATTEMPTS = 1;")] },
   { name: "summary.guard_verdict_ignored", tests: [T.sum, T.exp], edits: [e("lib/report/summary.ts", "if (!verdict.ok) {", "if (false) {")] },
   { name: "summary.fallback_is_not_a_template", tests: [T.sum, T.exp], edits: [e("lib/report/summary.ts", 'summary: templateSummary(data, `${reason}; tried ${plural(attempts, "time")}`),', 'summary: { source: "ai", headline: "x", highlights: [] },')] },
@@ -144,7 +155,7 @@ const MUTANTS = [
 
   // ---- the Reports context (lib/report/reports-state.ts, components/ReportsProvider.tsx, ReportForm.tsx, ReportsPanel.tsx)
   { name: "context.format_not_validated", tests: [T.state, T.prov], edits: [e("lib/report/reports-state.ts", "return isFormat(action.format) ? { ...state, format: action.format } : state;", "return { ...state, format: action.format as Format };")] },
-  { name: "context.old_result_kept_on_new_export", tests: [T.state], edits: [e("lib/report/reports-state.ts", 'const { error: _e, lastExport: _l, ...rest } = state;\n      return { ...rest, exportStatus: "exporting" };', 'const { error: _e, ...rest } = state;\n      return { ...rest, exportStatus: "exporting" };')] },
+  { name: "context.old_result_kept_on_new_export", tests: [T.state], edits: [e("lib/report/reports-state.ts", 'const { error: _e, lastExport: _l, stopped: _s, ...rest } = state;\n      return { ...rest, exportStatus: "exporting" };', 'const { error: _e, stopped: _s, ...rest } = state;\n      return { ...rest, exportStatus: "exporting" };')] },
   { name: "context.failure_keeps_old_result", tests: [T.state], edits: [e("lib/report/reports-state.ts", 'const { lastExport: _l, ...rest } = state;\n      return { ...rest, exportStatus: "failed", error: action.message };', 'const { ...rest } = state;\n      return { ...rest, exportStatus: "failed", error: action.message };')] },
   { name: "context.hook_works_outside_provider", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "if (ctx === null) throw new Error(", "if (false) throw new Error(")] },
   { name: "context.export_without_key", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", "if (!s.tenantKey) {", "if (false) {")] },
@@ -154,7 +165,7 @@ const MUTANTS = [
   { name: "context.other_tab_key_ignored", tests: [T.prov], edits: [e("components/ReportsProvider.tsx", 'window.addEventListener("storage", onStorage);', "")] },
   { name: "context.month_not_shared", tests: [T.prov], edits: [e("components/ReportForm.tsx", "                    setMonth(e.target.value);\n", "")] },
   { name: "context.summary_switch_not_shared", tests: [T.prov], edits: [e("components/ReportForm.tsx", "                    setIncludeSummary(v);\n", "")] },
-  { name: "context.key_bar_not_wired", tests: [T.prov], edits: [e("components/ReportsPanel.tsx", "<KeyGate onSet={setTenantKey} />", "<KeyGate onSet={() => undefined} />")] },
+  { name: "context.key_bar_not_wired", tests: [T.prov], edits: [e("components/ReportsPanel.tsx", "<KeyGate onSet={setTenantKey} ", "<KeyGate onSet={() => undefined} ")] },
 
   // ---- local-first sync of saved presets (lib/replicache/server.ts, client.ts)
   { name: "sync.replay_applied_twice", tests: [T.sync], edits: [e("lib/replicache/server.ts", "    if (m.id < expected) continue; // already applied: a retried push must not apply it again\n", "")] },
@@ -184,7 +195,8 @@ const MUTANTS = [
   { name: "inventory.po_cost_not_multiplied", tests: [T.inv], edits: [e("lib/inventory/po.ts", "l.unitCostMinor * BigInt(l.suggestedQty)", "l.unitCostMinor")] },
   { name: "inventory.po_least_cover_not_first", tests: [T.inv], edits: [e("lib/inventory/po.ts", "(a.coverDays ?? Infinity) - (b.coverDays ?? Infinity) || ", "")] },
   { name: "inventory.po_blank_cost_written_as_zero", tests: [T.inv], edits: [e("lib/inventory/po.ts", 'l.unitCostMinor === null ? "" : plainAmount(l.unitCostMinor', 'l.unitCostMinor === null ? "0" : plainAmount(l.unitCostMinor')] },
-  { name: "inventory.export_viewer_may_enter_promo", tests: [T.inv], edits: [e("lib/inventory/export.ts", 'if (principal.role === "viewer") return', "if (false) return")] },
+  { name: "inventory.export_viewer_may_enter_promo", tests: [T.inv], edits: [e("lib/inventory/export.ts", 'if (principal.role === "viewer") return { ok: false, code: "forbidden", message: "A viewer key cannot enter', 'if (false) return { ok: false, code: "forbidden", message: "A viewer key cannot enter')] },
+  { name: "inventory.export_viewer_may_remove_promo", tests: [T.inv], edits: [e("lib/inventory/export.ts", 'if (principal.role === "viewer") return { ok: false, code: "forbidden", message: "A viewer key cannot remove', 'if (false) return { ok: false, code: "forbidden", message: "A viewer key cannot remove')] },
   { name: "inventory.export_tab_kept_in_paste", tests: [T.inv], edits: [e("lib/inventory/export.ts", "const TSV_BAD = /[\\t\\r\\n]/g;", "const TSV_BAD = /[\\r\\n]/g;")] },
   { name: "inventory.export_paste_formula_not_defused", tests: [T.inv], edits: [e("lib/inventory/export.ts", "!numeric && /^[=+\\-@]/.test(clean) ?", "false ?")] },
   { name: "inventory.export_empty_draft_written", tests: [T.inv], edits: [e("lib/inventory/export.ts", "if (orders.length === 0) {", "if (false) {")] },

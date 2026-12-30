@@ -1,0 +1,17 @@
+/** Words shared by the pages. */
+
+/** A refusal of the key gets the way forward beside it; every other message already says what to do. */
+export function withFix(message: string): string {
+  return /api key/i.test(message) && /invalid|revoked|missing|not accepted/i.test(message) ? `${message.replace(/\.$/, "")}. Sign out above, then enter your key again.` : message;
+}
+
+/** `1 line`, `2 lines`. */
+export function plural(count: number, one: string, many: string = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** A time from a server (ISO 8601) as a person reads it: `2026-12-30 14:05 UTC`. Anything else is shown as it came. */
+export function utcStamp(iso: string): string {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}

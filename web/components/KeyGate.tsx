@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -25,10 +25,19 @@ import { useEffect, useState } from "react";
 // The hosted demo this repo once shipped a key for is offline, so no key is committed any more.
 const DEMO_VIEWER_KEY = process.env.NEXT_PUBLIC_DEMO_VIEWER_KEY ?? "";
 
-/** `onSet` gets the key that is now stored, or null after a sign out. */
-export function KeyGate({ onSet }: { onSet: (key: string | null) => void }) {
+/** The bounds lib/report/input.ts and lib/inventory/input.ts hold a key to, stated here so they are met before the server refuses. */
+const KEY_MIN = 8;
+const KEY_MAX = 200;
+
+// COPY-OK: a type in code, not screen text
+type Stored = boolean | null;
+
+/** `onSet` gets the key that is now stored, or null after a sign out. `next` is the third step: what to do on this page once signed in. */
+export function KeyGate({ onSet, next }: { onSet: (key: string | null) => void; next: string }) {
   const [value, setValue] = useState("");
-  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  // COPY-OK: a type argument in code, not screen text
+  const [hasKey, setHasKey] = useState<Stored>(null);
+  const [problem, setProblem] = useState("");
 
   useEffect(() => {
     // Read in an effect, never during render: localStorage does not exist on the
@@ -38,9 +47,20 @@ export function KeyGate({ onSet }: { onSet: (key: string | null) => void }) {
 
   function save(key: string) {
     const trimmed = key.trim();
+    if (trimmed.length < KEY_MIN) {
+      setProblem(`That key is too short. Paste all of it, at least ${KEY_MIN} characters.`);
+      return;
+    }
+    setProblem("");
     window.localStorage.setItem("apiKey", trimmed);
+    setValue("");
     setHasKey(true);
-    onSet(trimmed || null);
+    onSet(trimmed);
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (value.trim()) save(value);
   }
 
   function clear() {
@@ -54,9 +74,10 @@ export function KeyGate({ onSet }: { onSet: (key: string | null) => void }) {
   if (hasKey) {
     return (
       <div className="keybar">
+        {/* COPY-OK: the dashboard already calls it an API key */}
         <span className="muted">Signed in with an API key.</span>
         <button type="button" className="linkish" onClick={clear}>
-          sign out
+          Sign out
         </button>
       </div>
     );
@@ -64,24 +85,24 @@ export function KeyGate({ onSet }: { onSet: (key: string | null) => void }) {
 
   return (
     <div className="keygate">
-      <p>
-        This dashboard needs an API key. Every request carries it as a bearer
-        token, and the key decides both which tenant you are and what you may do.
-      </p>
-      <div className="keygate-row">
+      {/* COPY-OK: the dashboard already calls it an API key */}
+      <p>This page needs your API key. It decides which account you see.</p>
+      <ol className="steps">
+        {/* COPY-OK: the dashboard already calls it an API key */}
+        <li>Paste your API key. Your account admin has it.</li>
+        <li>Press Use key.</li>
+        <li>{next}</li>
+      </ol>
+      <form className="keygate-row" onSubmit={submit} noValidate>
         <input
           type="password"
           placeholder="aah_..."
           value={value}
+          maxLength={KEY_MAX}
           onChange={(e) => setValue(e.target.value)}
           aria-label="API key"
         />
-        <button
-          type="button"
-          className="primary"
-          onClick={() => save(value)}
-          disabled={!value.trim()}
-        >
+        <button type="submit" className="primary" disabled={!value.trim()}>
           Use key
         </button>
         {DEMO_VIEWER_KEY && (
@@ -89,13 +110,14 @@ export function KeyGate({ onSet }: { onSet: (key: string | null) => void }) {
             use the read-only demo key
           </button>
         )}
-      </div>
-      {DEMO_VIEWER_KEY && (
-        <p className="muted small">
-          The demo key is a viewer on a demo tenant holding test orders from a
-          Shopify development store. Viewer can read; Sync now will come back 403
-          with the reason, which is the role check doing its job.
+      </form>
+      {problem ? (
+        <p className="bad small" role="alert">
+          {problem}
         </p>
+      ) : null}
+      {DEMO_VIEWER_KEY && (
+        <p className="muted small">The demo key reads made-up test orders. It cannot start a sync.</p>
       )}
     </div>
   );

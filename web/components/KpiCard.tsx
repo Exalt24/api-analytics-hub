@@ -7,17 +7,19 @@ type Props = {
   label: string;
   value: string | null;
   hint?: string;
+  /** True while the first answer is still on its way: the card says so, and not that the figure does not exist. */
+  loading?: boolean;
 };
 
-export function KpiCard({ label, value, hint }: Props) {
+export function KpiCard({ label, value, hint, loading }: Props) {
   return (
-    <div className="card">
+    <div className="card" aria-busy={loading || undefined}>
       <div className="card-label">{label}</div>
       {/* An unavailable metric says so. Rendering a dash instead of 0 is the whole
           point: zero is a business result, unavailable is a permissions or sync
           problem, and they must never look the same. */}
       <div className={value === null ? "card-value muted" : "card-value"}>
-        {value ?? "not available"}
+        {value ?? (loading ? "loading" : "not available")}
       </div>
       {hint ? <div className="card-hint">{hint}</div> : null}
     </div>

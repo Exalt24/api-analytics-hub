@@ -10,6 +10,10 @@ import { createPresetStore, listPresets, type PresetStore } from "@/lib/replicac
 import type { Preset } from "@/lib/replicache/preset";
 
 const FORMAT_LABELS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
+/** Past this many, a box to find one by name appears. */
+const FIND_PAST = 12;
+
+const settingsText = (p: Pick<Preset, "format" | "includeSummary">): string => `${FORMAT_LABELS[p.format]} ${p.includeSummary ? "with" : "without"} the AI summary`;
 
 /**
  * Saved export settings that work with no network. The presets live in this browser's IndexedDB through
@@ -20,17 +24,22 @@ const FORMAT_LABELS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
 export function PresetsPanel() {
   const { state, setFormat, setIncludeSummary } = useReports();
   const key = state.tenantKey;
-  // COPY-OK: a type argument in code, not screen text
-  const [store, setStore] = useState<PresetStore | null>(null);
-  const [presets, setPresets] = useState<Preset[]>([]);
+  const [store, setStore] = useState(null as PresetStore | null);
+  const [presets, setPresets] = useState([] as Preset[]);
   const [pending, setPending] = useState(0);
   const [online, setOnline] = useState(true);
   const [name, setName] = useState("");
-  const [problem, setProblem] = useState<string | undefined>();
+  const [find, setFind] = useState("");
+  const [problem, setProblem] = useState("");
+  const [done, setDone] = useState("");
+  // The preset just deleted, kept so one press brings it back.
+  const [removed, setRemoved] = useState(undefined as Preset | undefined);
   const [supported, setSupported] = useState(true);
 
   // One Replicache instance per key; it is closed when the key changes or the page goes away.
   useEffect(() => {
+    setRemoved(undefined);
+    setDone("");
     if (!key) {
       setStore(null);
       setPresets([]);
@@ -72,20 +81,44 @@ export function PresetsPanel() {
     e.preventDefault();
     if (!store) return;
     const trimmed = name.trim();
+    setDone("");
+    setRemoved(undefined);
     if (!trimmed) {
       setProblem("Give the preset a name.");
       return;
     }
-    setProblem(undefined);
+    if (presets.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+      setProblem(`${trimmed} already exists. Pick another name.`);
+      return;
+    }
+    setProblem("");
     await store.mutate.savePreset({ id: crypto.randomUUID(), name: trimmed.slice(0, 60), format: state.format, includeSummary: state.includeSummary });
     setName("");
+    setDone(`Saved ${trimmed}.`);
     syncSoon(store);
   }
 
-  async function onDelete(id: string): Promise<void> {
+  async function onDelete(preset: Preset): Promise<void> {
     if (!store) return;
-    await store.mutate.deletePreset({ id });
+    setDone("");
+    await store.mutate.deletePreset({ id: preset.id });
+    setRemoved(preset);
     syncSoon(store);
+  }
+
+  async function onUndo(): Promise<void> {
+    if (!store || !removed) return;
+    await store.mutate.savePreset(removed);
+    setDone(`Restored ${removed.name}.`);
+    setRemoved(undefined);
+    syncSoon(store);
+  }
+
+  function onUse(preset: Preset): void {
+    setFormat(preset.format);
+    setIncludeSummary(preset.includeSummary);
+    setRemoved(undefined);
+    setDone(`Using ${preset.name}: ${settingsText(preset)}.`);
   }
 
   const status = !online
@@ -93,6 +126,7 @@ export function PresetsPanel() {
     : pending > 0
       ? `${pending} ${pending === 1 ? "change" : "changes"} waiting to sync.`
       : "Everything is synced.";
+  const shown = find.trim() ? presets.filter((p) => p.name.toLowerCase().includes(find.trim().toLowerCase())) : presets;
 
   return (
     <Card>
@@ -108,29 +142,37 @@ export function PresetsPanel() {
             <form onSubmit={(e) => void onSave(e)} className="flex flex-col gap-2" noValidate>
               <Label htmlFor="preset-name">Preset name</Label>
               <div className="flex gap-2">
-                <Input id="preset-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+                <Input id="preset-name" value={name} maxLength={60} aria-describedby="preset-limit" onChange={(e) => setName(e.target.value)} />
                 <Button type="submit" disabled={!store}>
                   Save preset
                 </Button>
               </div>
+              <p className="text-muted-foreground text-sm" id="preset-limit">
+                Up to 60 characters.
+              </p>
               {supported ? undefined : <p className="text-muted-foreground text-sm">This browser cannot keep presets.</p>}
               {problem ? (
                 <p className="text-destructive text-sm" role="alert">
                   {problem}
                 </p>
               ) : undefined}
-              <p className="text-muted-foreground text-sm">
-                Saves {FORMAT_LABELS[state.format]}
-                {state.includeSummary ? " with the AI summary" : " without the AI summary"}.
-              </p>
+              <p className="text-muted-foreground text-sm">Saves {settingsText(state)}.</p>
             </form>
             <p className="text-sm" role="status" aria-live="polite" data-testid="sync-status">
               {status}
             </p>
+            {presets.length > FIND_PAST ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="preset-find">Find a preset</Label>
+                <Input id="preset-find" type="search" value={find} onChange={(e) => setFind(e.target.value)} />
+              </div>
+            ) : null}
             <ul className="flex flex-col gap-2" aria-label="Saved presets">
-              {presets.length === 0 ? <li className="text-muted-foreground text-sm">No presets yet.</li> : undefined}
-              {presets.map((p) => (
-                <li key={p.id} className="flex items-center justify-between gap-2">
+              {/* COPY-OK: two short sentences, what is missing and what to do */}
+              {presets.length === 0 ? <li className="text-muted-foreground text-sm">No presets yet. Name this choice and save it.</li> : undefined}
+              {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground text-sm">No preset has that name.</li> : undefined}
+              {shown.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     {p.name}{" "}
                     <span className="text-muted-foreground text-sm">
@@ -139,24 +181,27 @@ export function PresetsPanel() {
                     </span>
                   </span>
                   <span className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setFormat(p.format);
-                        setIncludeSummary(p.includeSummary);
-                      }}
-                    >
+                    <Button type="button" variant="outline" size="sm" onClick={() => onUse(p)}>
                       Use {p.name}
                     </Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => void onDelete(p.id)}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => void onDelete(p)}>
                       Delete {p.name}
                     </Button>
                   </span>
                 </li>
               ))}
             </ul>
+            <div aria-live="polite" className="text-sm">
+              {removed ? (
+                <p>
+                  Deleted {removed.name}.{" "}
+                  <button type="button" className="linkish" onClick={() => void onUndo()}>
+                    Undo
+                  </button>
+                </p>
+              ) : null}
+              {done ? <p>{done}</p> : null}
+            </div>
           </>
         )}
       </CardContent>

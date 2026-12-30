@@ -23,6 +23,8 @@ export type ReportsState = {
   /** The last export that was saved; cleared when a new export starts. */
   lastExport?: SavedExport;
   error?: string;
+  /** True after the person gave up on an export, until the next one starts. */
+  stopped?: boolean;
 };
 
 export type ReportsAction =
@@ -34,7 +36,25 @@ export type ReportsAction =
   | { type: "error"; message: string | undefined }
   | { type: "exportStarted" }
   | { type: "exportSaved"; saved: SavedExport }
-  | { type: "exportFailed"; message: string };
+  | { type: "exportFailed"; message: string }
+  | { type: "exportStopped" }
+  | { type: "restore"; saved: Kept };
+
+/** What the form keeps across a reload or a trip to another page. */
+export type Kept = Pick<ReportsState, "month" | "format" | "includeSummary" | "attachment">;
+
+export function isKept(value: unknown): value is Kept {
+  const v = value as Kept;
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    typeof v.month === "string" &&
+    typeof v.format === "string" &&
+    isFormat(v.format) &&
+    typeof v.includeSummary === "boolean" &&
+    (v.attachment === undefined || (typeof v.attachment.objectKey === "string" && typeof v.attachment.filename === "string"))
+  );
+}
 
 export function isFormat(value: string): value is Format {
   return (FORMATS as readonly string[]).includes(value);
@@ -52,8 +72,14 @@ export function initialReportsState(now: Date = new Date()): ReportsState {
 
 export function reportsReducer(state: ReportsState, action: ReportsAction): ReportsState {
   switch (action.type) {
-    case "tenantKey":
-      return { ...state, tenantKey: action.key };
+    case "tenantKey": {
+      // A document belongs to the account of the key that uploaded it, so another key, or a sign out, lets it go.
+      if (state.tenantKey === null || action.key === state.tenantKey) return { ...state, tenantKey: action.key };
+      const { attachment: _old, ...rest } = state;
+      return { ...rest, tenantKey: action.key };
+    }
+    case "restore":
+      return { ...state, ...action.saved };
     case "month":
       return { ...state, month: action.month };
     case "format":
@@ -70,7 +96,7 @@ export function reportsReducer(state: ReportsState, action: ReportsAction): Repo
       return action.message === undefined ? rest : { ...rest, error: action.message };
     }
     case "exportStarted": {
-      const { error: _e, lastExport: _l, ...rest } = state;
+      const { error: _e, lastExport: _l, stopped: _s, ...rest } = state;
       return { ...rest, exportStatus: "exporting" };
     }
     case "exportSaved": {
@@ -80,6 +106,10 @@ export function reportsReducer(state: ReportsState, action: ReportsAction): Repo
     case "exportFailed": {
       const { lastExport: _l, ...rest } = state;
       return { ...rest, exportStatus: "failed", error: action.message };
+    }
+    case "exportStopped": {
+      const { error: _e, lastExport: _l, ...rest } = state;
+      return { ...rest, exportStatus: "idle", stopped: true };
     }
   }
 }

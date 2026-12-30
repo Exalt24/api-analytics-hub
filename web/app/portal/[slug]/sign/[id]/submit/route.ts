@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
-import { declineRequest, isRequestId, isSameOrigin, readSignForm, seeOther, signRequest } from "@/lib/esign";
+import { SIGN_FORM_MAX_BYTES, declineRequest, isRequestId, isSameOrigin, readSignForm, seeOther, signRequest } from "@/lib/esign";
 import { getDb } from "@/lib/server/db";
 
 /**
@@ -17,6 +17,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const { slug, id } = await params;
   if (!isRequestId(id)) return seeOther("/");
   if (!isSameOrigin(request.headers.get("origin"), request.headers.get("host"))) return new Response(null, { status: 403 });
+  // the form is a name, a tick and two hashes: anything far larger is not it, and is refused before it is read
+  if (Number(request.headers.get("content-length") ?? 0) > SIGN_FORM_MAX_BYTES) return new Response(null, { status: 413 });
 
   const key = (await cookies()).get(PORTAL_COOKIE)?.value ?? "";
   let allowed = false;

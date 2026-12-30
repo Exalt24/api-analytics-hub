@@ -5,6 +5,7 @@ import { loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateA
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
 import { DAY } from "@/lib/inventory/input";
 import type { OrderView, OrdersResult } from "@/lib/inventory/orders";
+import { plural } from "@/lib/messages";
 
 type Props = {
   apiKey: string | undefined;
@@ -99,6 +100,8 @@ function OrderCard({ order, apiKey, ready, apply }: CardProps) {
   const [expected, setExpected] = useState(order.expectedOn ?? "");
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const [allowOver, setAllowOver] = useState(false);
+  // Cancelling cannot be taken back, so it asks first.
+  const [asking, setAsking] = useState(false);
   const [localError, setLocalError] = useState<string | undefined>(undefined);
   const key = apiKey ?? "";
   const label = order.supplier;
@@ -146,7 +149,7 @@ function OrderCard({ order, apiKey, ready, apply }: CardProps) {
         {order.expectedOn ? `, expected ${order.expectedOn}` : ""}
         {order.total ? `, ${order.total}` : ""}
       </div>
-      <div className="table-wrap">
+      <div className="table-wrap" tabIndex={0} role="region" aria-label={`Lines ordered from ${label}, scrollable`}>
         <table>
           <thead>
             <tr>
@@ -186,7 +189,8 @@ function OrderCard({ order, apiKey, ready, apply }: CardProps) {
           </tbody>
         </table>
       </div>
-      {order.linesWithoutCost > 0 ? <p className="inv-note">{order.linesWithoutCost} line(s) have no unit cost and are left out of the total.</p> : undefined}
+      {order.linesWithoutCost > 0 ? <p className="inv-note">{plural(order.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
+      {order.canReceive ? <p className="inv-note">Receive whole numbers, from 1 to 1,000,000.</p> : undefined}
       {localError ? (
         <p className="inv-note" role="alert">
           {localError}
@@ -194,8 +198,8 @@ function OrderCard({ order, apiKey, ready, apply }: CardProps) {
       ) : undefined}
       <div className="inv-actions">
         {order.nextStatuses.map((to) =>
-          to === "draft" || to === "partly_received" || to === "received" ? undefined : (
-            <button key={to} type="button" disabled={!ready} onClick={() => void move(to)}>
+          to === "draft" || to === "partly_received" || to === "received" || (to === "cancelled" && asking) ? undefined : (
+            <button key={to} type="button" disabled={!ready} onClick={() => (to === "cancelled" ? setAsking(true) : void move(to))}>
               {ORDER_ACTION_TEXT[to]}
             </button>
           ),
@@ -211,6 +215,28 @@ function OrderCard({ order, apiKey, ready, apply }: CardProps) {
           </>
         ) : undefined}
       </div>
+      {asking && order.nextStatuses.includes("cancelled") ? (
+        <div className="inv-ask" role="alertdialog" aria-label={`Cancel the order from ${label}`} onKeyDown={(e) => (e.key === "Escape" ? setAsking(false) : undefined)}>
+          {/* COPY-OK: the consequence, said before the press that cannot be undone */}
+          <p>Cancel this order? It cannot be reopened.</p>
+          <div className="inv-actions">
+            <button type="button" autoFocus onClick={() => setAsking(false)}>
+              Keep order
+            </button>
+            <button
+              type="button"
+              className="bad"
+              disabled={!ready}
+              onClick={() => {
+                setAsking(false);
+                void move("cancelled");
+              }}
+            >
+              Yes, cancel order
+            </button>
+          </div>
+        </div>
+      ) : undefined}
       {order.canReceive ? (
         <div className="inv-actions">
           <label className="inv-check">

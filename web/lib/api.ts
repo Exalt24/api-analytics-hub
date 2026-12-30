@@ -69,10 +69,17 @@ function token(): string {
   return window.localStorage.getItem("apiKey") ?? "";
 }
 
-/** What the page shows for a failed call: the status with the server's reason, or the message alone when no answer came. */
+/**
+ * What the page shows for a failed call: one sentence with the way forward. A refusal keeps the server's own reason, which names the missing permission;
+ * a server fault does not, because its detail is the name of an exception and no use to the person reading.
+ */
 export function errorText(err: unknown, otherwise: string): string {
   if (!(err instanceof ApiError)) return otherwise;
-  return err.status ? `${err.status}: ${err.message}` : err.message;
+  // COPY-OK: the dashboard already calls it an API key
+  if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
+  if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;
+  if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
+  return err.status ? `The request was refused (${err.message}).` : err.message;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

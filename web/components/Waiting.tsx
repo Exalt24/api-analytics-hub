@@ -1,0 +1,28 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+/**
+ * Shown while something takes time. It names the work at once; after two seconds it says it is still working and
+ * how long it has been, so a slow answer never looks like a dead button. `onStop` adds a way to give up on it.
+ */
+export function Waiting({ what, onStop }: { what: string; onStop?: () => void }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <p className="waiting" aria-live="polite">
+      <span>
+        {what}.{seconds >= 2 ? ` Still working, ${seconds} s.` : ""}
+      </span>
+      {onStop ? (
+        <button type="button" className="linkish" onClick={onStop}>
+          Stop
+        </button>
+      ) : null}
+    </p>
+  );
+}

@@ -10,6 +10,8 @@
  * combines and the reducer obeys that, rather than every caller remembering.
  */
 
+import { csvCell } from "@/lib/report/csv";
+import { plainAmount } from "@/lib/report/format";
 import type { KpiPoint } from "./api";
 
 export type Aggregation = "sum" | "latest" | "derived_aov" | "daily_average";
@@ -140,4 +142,35 @@ export function byDay(points: KpiPoint[]): {
   return [...days.entries()]
     .sort((a, b) => (a[0] < b[0] ? 1 : -1))
     .map(([day, values]) => ({ day, values }));
+}
+
+export type DayRow = ReturnType<typeof byDay>[number];
+export type DaySort = { key: string; descending: boolean };
+
+/** The day table in the order a person asked for: by day, or by one figure. A day with no figure goes last either way, since it is unknown and not zero. */
+export function sortDays(rows: readonly DayRow[], sort: DaySort): DayRow[] {
+  const value = (r: DayRow) => (sort.key === "day" ? r.day : r.values[sort.key]?.value_numeric);
+  return [...rows].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (x === y) return a.day < b.day ? 1 : -1;
+    if (x === undefined) return 1;
+    if (y === undefined) return -1;
+    return (x < y ? -1 : 1) * (sort.descending ? -1 : 1);
+  });
+}
+
+/** The day table as CSV: money in plain decimal units with its currency in the last column, an unknown figure left empty. */
+export function daysCsv(rows: readonly DayRow[]): string {
+  const lines = [["day", ...METRICS.map((m) => m.key), "currency"].join(",")];
+  for (const row of rows) {
+    const currency = Object.values(row.values).find((p) => p.currency)?.currency ?? "";
+    const cells = METRICS.map((m) => {
+      const p = row.values[m.key];
+      if (!p) return "";
+      return plainAmount(BigInt(Math.round(p.value_numeric)), m.kind === "money" ? "minor_currency" : "count", p.currency);
+    });
+    lines.push([csvCell(row.day), ...cells, csvCell(currency)].join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
 }

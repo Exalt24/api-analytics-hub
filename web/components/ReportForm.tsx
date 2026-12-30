@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { createUploadUrlAction } from "@/app/reports/actions";
 import { ExportResult } from "@/components/ExportResult";
 import { useReports } from "@/components/ReportsProvider";
-import { FORMATS, MAX_UPLOAD_BYTES, UPLOAD_TYPES, exportFormSchema, type ExportForm, type Format } from "@/lib/report/input";
+import { Waiting } from "@/components/Waiting";
+import { withFix } from "@/lib/messages";
+import { ACCEPTED_TEXT, pickFile, putFile, sentText, type Picked } from "@/lib/report/attach";
+import { FORMATS, UPLOAD_TYPES, exportFormSchema, type ExportForm, type Format } from "@/lib/report/input";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,17 +27,24 @@ const FORMAT_LABELS: Record<Format, string> = { csv: "CSV", xlsx: "Excel (.xlsx)
  * schema runs over it at submit.
  */
 export function ReportForm() {
-  const { state, busy, setMonth, setFormat, setIncludeSummary, setAttachment, setError, exportReport } = useReports();
+  const { state, busy, setMonth, setFormat, setIncludeSummary, setAttachment, setError, exportReport, stopExport } = useReports();
   const form = useForm<ExportForm>({
     resolver: zodResolver(exportFormSchema),
     defaultValues: { format: state.format, month: state.month, includeSummary: state.includeSummary },
   });
   const { control, handleSubmit, setValue, getValues, formState } = form;
   const [uploading, setUploading] = useState(false);
+  const [sent, setSent] = useState("");
+  const [uploadProblem, setUploadProblem] = useState("");
+  // The file of a failed upload, so it can be sent again without choosing it again.
+  const [unsent, setUnsent] = useState<Extract<Picked, { ok: true }> | undefined>(undefined);
+  const [dragging, setDragging] = useState(false);
+  const upload = useRef<AbortController | undefined>(undefined);
   // The button stays off until the page is interactive, so an early click cannot submit the form as a plain page load.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const attachment = state.attachment;
+  const thisMonth = ready ? new Date().toISOString().slice(0, 7) : undefined;
 
   // A change made through the context (not through these controls) reaches the validator too.
   useEffect(() => {
@@ -49,44 +59,110 @@ export function ReportForm() {
     await exportReport();
   }
 
-  async function onFile(file: File | undefined): Promise<void> {
-    setError(undefined);
-    setAttachment(undefined);
-    if (!file) return;
-    const type = UPLOAD_TYPES.find((t) => t === file.type);
-    if (!type) {
-      setError("That file type is not allowed.");
-      return;
-    }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setError("That file is over 10 MB.");
-      return;
-    }
+  async function send(picked: Extract<Picked, { ok: true }>): Promise<void> {
+    const { file, type } = picked;
     if (!state.tenantKey) {
-      setError("Add your key above first.");
+      setUploadProblem("Add your key above first.");
       return;
     }
+    const controller = new AbortController();
+    upload.current?.abort();
+    upload.current = controller;
     setUploading(true);
+    setSent("");
+    setUnsent(undefined);
+    setUploadProblem("");
     try {
       const request = { apiKey: state.tenantKey, month: state.month, filename: file.name, contentType: type, size: file.size };
       // One time limit for both steps: asking for the upload address, then sending the file to it.
       const outcome = await withTimeLimit(async (signal) => {
         const signed = await createUploadUrlAction(request);
         if (!signed.ok) return { error: signed.message };
-        const put = await fetch(signed.url, { method: "PUT", headers: { "Content-Type": type }, body: file, signal });
-        return put.ok ? { objectKey: signed.objectKey } : { error: "The upload failed. Try again." };
+        if (controller.signal.aborted) return { error: "" };
+        signal.addEventListener("abort", () => controller.abort(), { once: true });
+        const arrived = await putFile(signed.url, file, type, controller.signal, (done, total) => setSent(sentText(done, total)));
+        return arrived ? { objectKey: signed.objectKey } : { error: "The upload failed. Try again." };
       });
-      if ("error" in outcome) {
-        setError(outcome.error);
+      if (upload.current !== controller || controller.signal.aborted) return;
+      if (!outcome.objectKey) {
+        setUploadProblem(withFix(outcome.error ?? "The upload failed. Try again."));
+        setUnsent(picked);
         return;
       }
       setAttachment({ objectKey: outcome.objectKey, filename: file.name });
     } catch (err) {
-      setError(err instanceof TookTooLong ? "The upload took too long. Try again." : "The upload failed. Try again.");
+      // A stop is the person's own doing and has already said so. A time limit also aborts the send, so it is told apart first.
+      if (upload.current !== controller) return;
+      if (err instanceof TookTooLong) setUploadProblem("The upload took too long. Try again.");
+      else if (!controller.signal.aborted) setUploadProblem("The upload failed. Try again.");
+      else return;
+      setUnsent(picked);
     } finally {
-      setUploading(false);
+      if (upload.current === controller) setUploading(false);
     }
   }
+
+  async function onFiles(files: File[]): Promise<void> {
+    if (!files.length) return;
+    setError(undefined);
+    setAttachment(undefined);
+    setUnsent(undefined);
+    const picked = pickFile(files);
+    if (!picked.ok) {
+      setUploadProblem(picked.message);
+      return;
+    }
+    await send(picked);
+  }
+
+  function stopUpload(): void {
+    upload.current?.abort();
+    upload.current = undefined;
+    setUploading(false);
+    setUploadProblem("Upload stopped. No file is attached.");
+  }
+
+  // A file dropped anywhere on the page, or a screenshot pasted into it, is taken as the source document. Without this a
+  // drop that missed the box would leave the page to show the file, and lose what was typed.
+  const take = useRef(onFiles);
+  take.current = onFiles;
+  const free = useRef(true);
+  free.current = !busy && !uploading;
+  const receive = useCallback((files: FileList | undefined | null): boolean => {
+    if (!files || files.length === 0) return false;
+    if (free.current) void take.current([...files]);
+    return true;
+  }, []);
+  useEffect(() => {
+    const carriesFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes("Files"));
+    const over = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (e.relatedTarget === null) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      setDragging(false);
+      receive(e.dataTransfer?.files);
+    };
+    const paste = (e: ClipboardEvent) => {
+      if (receive(e.clipboardData?.files)) e.preventDefault();
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    window.addEventListener("paste", paste);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+      window.removeEventListener("paste", paste);
+    };
+  }, [receive]);
 
   return (
     <Card>
@@ -133,6 +209,8 @@ export function ReportForm() {
                 <Input
                   id="month"
                   type="month"
+                  max={thisMonth}
+                  aria-describedby="month-limit"
                   disabled={busy}
                   aria-invalid={Boolean(formState.errors.month)}
                   name={field.name}
@@ -146,6 +224,9 @@ export function ReportForm() {
                 />
               )}
             />
+            <p className="text-muted-foreground text-sm" id="month-limit">
+              Any month up to this one.
+            </p>
             {formState.errors.month ? (
               <p className="text-destructive text-sm" role="alert">
                 {formState.errors.month.message}
@@ -176,18 +257,49 @@ export function ReportForm() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className={dragging ? "dropzone over flex flex-col gap-2" : "dropzone flex flex-col gap-2"}>
             <Label htmlFor="source">Source document</Label>
+            <p className="text-muted-foreground text-sm" id="source-limits">
+              Optional. One {ACCEPTED_TEXT} file, up to 10 MB.
+            </p>
             <Input
               id="source"
               type="file"
-              accept={UPLOAD_TYPES.join(",")}
+              accept={[...UPLOAD_TYPES, ".pdf", ".csv", ".png", ".jpg", ".jpeg", ".jfif", ".xlsx"].join(",")}
+              aria-describedby="source-limits"
               disabled={busy || uploading}
-              onChange={(e) => void onFile(e.target.files?.[0])}
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                // cleared, so choosing the same file again after a failure is a change the page hears
+                e.target.value = "";
+                void onFiles(files);
+              }}
             />
-            <p className="text-muted-foreground text-sm" aria-live="polite">
-              {uploading ? "Uploading." : attachment ? `Attached ${attachment.filename}.` : "Optional. Up to 10 MB."}
-            </p>
+            <p className="text-muted-foreground text-sm">Drop a file here, paste a screenshot, or choose one.</p>
+            {uploading ? (
+              <>
+                <Waiting what="Uploading" onStop={stopUpload} />
+                {sent ? <p className="text-muted-foreground text-sm">{sent}</p> : null}
+              </>
+            ) : null}
+            {uploadProblem ? (
+              <p className="text-destructive text-sm" role="alert">
+                {uploadProblem}{" "}
+                {unsent ? (
+                  <button type="button" className="linkish" onClick={() => void send(unsent)}>
+                    Try the upload again
+                  </button>
+                ) : null}
+              </p>
+            ) : null}
+            {attachment && !uploading ? (
+              <p className="text-sm" role="status">
+                Attached {attachment.filename}.{" "}
+                <button type="button" className="linkish" onClick={() => setAttachment(undefined)} disabled={busy}>
+                  Remove file
+                </button>
+              </p>
+            ) : null}
           </div>
 
           <ExportResult />
@@ -196,6 +308,7 @@ export function ReportForm() {
             <Button type="submit" disabled={!ready || busy || uploading}>
               {busy ? "Exporting" : "Export report"}
             </Button>
+            {busy ? <Waiting what="Making the file" onStop={stopExport} /> : null}
           </div>
         </form>
       </CardContent>

@@ -11,7 +11,7 @@ const ACTIONS: ExportActions = { csv: exportCsvAction, xlsx: exportXlsxAction, p
 /** The key bar writes the key into the Reports context; the form reads it from there at submit. */
 function ReportsKeyGate() {
   const { setTenantKey } = useReports();
-  return <KeyGate onSet={setTenantKey} />;
+  return <KeyGate onSet={setTenantKey} next="Pick a month and a format, then press Export report." />;
 }
 
 /** The key bar, the export form and the saved presets, sharing one ReportsProvider. */

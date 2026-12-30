@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
+import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
 import { WindowPicker } from "@/components/WindowPicker";
 import {
@@ -16,7 +17,9 @@ import {
   type KpiResponse,
   type SyncRun,
 } from "@/lib/api";
-import { byDay, METRICS, totals } from "@/lib/kpis";
+import { byDay, daysCsv, METRICS, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { keep, recall } from "@/lib/remember";
+import { saveText } from "@/lib/report/download";
 
 /**
  * The dashboard.
@@ -25,6 +28,15 @@ import { byDay, METRICS, totals } from "@/lib/kpis";
  * property the whole architecture exists for, and the "synced" line makes that
  * visible instead of implying the figures are live.
  */
+type View = { days: number; selected: string | null };
+const VIEW = "dashboard-view";
+const WINDOWS = [7, 30, 90];
+
+function isView(v: unknown): v is View {
+  const x = v as View;
+  return typeof x === "object" && x !== null && WINDOWS.includes(x.days) && (x.selected === null || typeof x.selected === "string");
+}
+
 export default function Page() {
   const [days, setDays] = useState(7);
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -33,13 +45,42 @@ export default function Page() {
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // False until the remembered window is read, so the first call already asks for it.
+  const [ready, setReady] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [keyNumber, setKeyNumber] = useState(0);
+  const [sort, setSort] = useState<DaySort>({ key: "day", descending: true });
+  const [failedOnly, setFailedOnly] = useState(false);
   // The newest request. An answer to an older one (another window, or a key since signed out) is dropped.
   const latest = useRef(0);
 
+  useEffect(() => {
+    const kept = recall(VIEW, isView);
+    if (kept) {
+      setDays(kept.days);
+      setSelected(kept.selected);
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (ready) keep(VIEW, { days, selected });
+  }, [ready, days, selected]);
+
   const load = useCallback(async () => {
     const mine = ++latest.current;
-    setLoading(true);
     setError(null);
+    const hasKey = Boolean(window.localStorage.getItem("apiKey"));
+    setSignedIn(hasKey);
+    if (!hasKey) {
+      // Nothing to ask for yet: the key box says what is needed, so no error is raised over it.
+      setData(null);
+      setRuns([]);
+      setConnections([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
       const [k, c, r] = await Promise.all([
         api.kpis(days, selected ?? undefined),
@@ -50,20 +91,22 @@ export default function Page() {
       setData(k);
       setConnections(c.connections);
       setRuns(r.runs);
+      // A remembered connection this key does not have is let go.
+      if (selected && !c.connections.some((x) => x.id === selected)) setSelected(null);
     } catch (err) {
       if (mine !== latest.current) return;
       // Figures from an earlier window must not stay on screen under an error.
       setData(null);
       setRuns([]);
-      setError(errorText(err, "Could not reach the API"));
+      setError(errorText(err, "Could not reach the server. Check your connection, then try again."));
     } finally {
       if (mine === latest.current) setLoading(false);
     }
   }, [days, selected]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (ready) void load();
+  }, [ready, load]);
 
   // A new key, or a sign out: nothing read with the old one stays.
   function keyChanged() {
@@ -71,11 +114,16 @@ export default function Page() {
     setRuns([]);
     setConnections([]);
     setSelected(null);
+    setKeyNumber((n) => n + 1);
     void load();
   }
 
   const t = data ? totals(data.points) : {};
-  const rows = data ? byDay(data.points) : [];
+  const rows = data ? sortDays(byDay(data.points), sort) : [];
+  const failed = runs.filter((r) => r.status === "failed");
+  const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
+  const sortBy = (key: string) => setSort((s) => ({ key, descending: s.key === key ? !s.descending : true }));
+  const columns = [{ key: "day", label: "Day" }, ...METRICS];
 
   return (
     <main>
@@ -85,7 +133,8 @@ export default function Page() {
           {/* Staleness stated up front. The numbers are as old as the last sync
               and pretending otherwise is the failure this design prevents. */}
           <p className="sub">
-            Reading stored data. Last sync {relativeAge(data?.last_synced_at ?? null)}.
+            Orders and sales as stored.
+            {data ? ` Last sync ${relativeAge(data.last_synced_at)}.` : ""}
           </p>
         </div>
         <div className="controls">
@@ -111,11 +160,12 @@ export default function Page() {
           </label>
           <WindowPicker
             value={days}
-            options={[7, 30, 90]}
+            options={WINDOWS}
             onChange={setDays}
             disabled={loading}
           />
           <SyncButton
+            key={keyNumber}
             connectionId={selected ?? connections[0]?.id ?? null}
             days={days}
             onAccepted={() => void load()}
@@ -123,13 +173,17 @@ export default function Page() {
         </div>
       </header>
 
-      <KeyGate onSet={keyChanged} />
+      <KeyGate onSet={keyChanged} next="Pick a date range. An admin or operator key can also press Sync now." />
 
       {error ? (
-        <div className="error" role="alert">
-          {error}
+        <div className="error">
+          <span role="alert">{error}</span>
+          <button type="button" className="linkish" onClick={() => void load()}>
+            Try again
+          </button>
         </div>
       ) : null}
+      {loading && signedIn ? <Waiting what="Loading the stored figures" /> : null}
 
       <section className="cards">
         {METRICS.map((spec) => {
@@ -144,12 +198,13 @@ export default function Page() {
             <KpiCard
               key={spec.key}
               label={spec.label}
-              value={loading && !data ? null : value}
+              value={value}
+              loading={loading && !data && signedIn}
               hint={
                 spec.key === "avg_order_value"
-                  ? "gross over orders"
+                  ? "gross sales divided by orders"
                   : spec.key === "customers"
-                    ? "distinct per day, not summable across days"
+                    ? "an average day; days cannot be added up"
                     : undefined
               }
             />
@@ -159,41 +214,65 @@ export default function Page() {
 
       <section>
         <h2>By day</h2>
-        {data && rows.length === 0 && !loading ? (
-          <p className="empty">
-            No stored data for this window. Run a sync, or widen the range.
-          </p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Day</th>
-                  {METRICS.map((m) => (
-                    <th key={m.key}>{m.label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.day}>
-                    <td>{row.day}</td>
-                    {METRICS.map((m) => {
-                      const p = row.values[m.key];
-                      if (!p) return <td key={m.key} className="muted">-</td>;
-                      return (
-                        <td key={m.key}>
-                          {m.kind === "money"
-                            ? formatMoney(p.value_numeric, p.currency)
-                            : formatCount(p.value_numeric)}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {!signedIn ? (
+          <p className="empty">Your orders and sales for each day show here once you add your key above.</p>
+        ) : loading && !data ? (
+          <p className="empty">Loading.</p>
+        ) : !data ? (
+          <p className="empty">The daily figures could not be loaded.</p>
+        ) : rows.length === 0 ? (
+          <div className="empty">
+            <p>No stored data for this window. Run a sync, or widen the range.</p>
+            {connections.length === 0 ? <p>No store is connected to this account yet, so an admin connects one first.</p> : null}
+            {days < 90 ? (
+              <button type="button" className="primary" onClick={() => setDays(90)}>
+                Show 90 days
+              </button>
+            ) : null}
           </div>
+        ) : (
+          <>
+            <p className="table-tools">
+              <span className="muted">Press a column name to sort.</span>
+              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows), `analytics-by-day-${days}-days.csv`, "text/csv; charset=utf-8")}>
+                Download CSV
+              </button>
+            </p>
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+              <table>
+                <thead>
+                  <tr>
+                    {columns.map((c) => (
+                      <th key={c.key} aria-sort={sort.key === c.key ? (sort.descending ? "descending" : "ascending") : undefined}>
+                        <button type="button" className="sort" onClick={() => sortBy(c.key)}>
+                          {c.label}
+                          <span aria-hidden="true">{sort.key === c.key ? (sort.descending ? " ▼" : " ▲") : ""}</span>
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.day}>
+                      <td>{row.day}</td>
+                      {METRICS.map((m) => {
+                        const p = row.values[m.key];
+                        if (!p) return <td key={m.key} className="muted">-</td>;
+                        return (
+                          <td key={m.key}>
+                            {m.kind === "money"
+                              ? formatMoney(p.value_numeric, p.currency)
+                              : formatCount(p.value_numeric)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -201,28 +280,36 @@ export default function Page() {
         <h2>Recent syncs</h2>
         {/* Exposed on purpose. "The number looks wrong" is unanswerable without a
             run log, and hiding failures does not make them stop happening. */}
-        <div className="table-wrap">
+        {failed.length > 0 ? (
+          <p className="table-tools">
+            <label className="check">
+              <input type="checkbox" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} />
+              Only the {failed.length} that failed
+            </label>
+          </p>
+        ) : null}
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Sync log, scrollable">
           <table>
             <thead>
               <tr>
-                <th>Started</th>
-                <th>Trigger</th>
+                <th>Started (UTC)</th>
+                <th>Started by</th>
                 <th>Status</th>
-                <th>Rows</th>
-                <th>API calls</th>
-                <th>Throttle waits</th>
+                <th>Rows saved</th>
+                <th>Store requests</th>
+                <th>Rate limit waits</th>
                 <th>Error</th>
               </tr>
             </thead>
             <tbody>
-              {runs.length === 0 ? (
+              {shownRuns.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="muted">
-                    No syncs recorded yet.
+                    {loading && signedIn ? "Loading." : "No syncs recorded yet."}
                   </td>
                 </tr>
               ) : (
-                runs.map((r) => (
+                shownRuns.map((r) => (
                   <tr key={r.id}>
                     <td>{r.started_at?.replace("T", " ").slice(0, 16) ?? "-"}</td>
                     <td>{r.trigger}</td>

@@ -2,17 +2,25 @@
 
 import { useReports } from "@/components/ReportsProvider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { withFix } from "@/lib/messages";
 
-/** The error and the "Saved" alert, read from the Reports context, so any component can cause them. */
+/** The error, the "Saved" alert and the note after a stop, read from the Reports context, so any component can cause them. */
 export function ExportResult() {
   const { state } = useReports();
-  const { error, lastExport } = state;
+  const { error, lastExport, stopped } = state;
   return (
     <>
       {error ? (
         <Alert variant="destructive">
           <AlertTitle>Could not export</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{withFix(error)}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {stopped ? (
+        <Alert>
+          <AlertTitle>Export stopped</AlertTitle>
+          <AlertDescription>No file was saved. Press Export report to run it again.</AlertDescription>
         </Alert>
       ) : null}
 

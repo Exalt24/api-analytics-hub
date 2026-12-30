@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { PORTAL_COOKIE, authorizePortal, readPortalSummary } from "@/lib/portal";
+import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
 import { listSigningRequests } from "@/lib/esign";
 import { portalSignIn, portalSignOut } from "./actions";
@@ -30,7 +30,7 @@ export default async function Page({
     return (
       <main>
         <h1>Client portal</h1>
-        <p className="sub">The portal is not set up on this server.</p>
+        <p className="sub">The portal is not set up on this server. Ask your agency.</p>
       </main>
     );
   }
@@ -47,14 +47,27 @@ export default async function Page({
             <p className="sub">Sign in with your viewer key.</p>
           </div>
         </header>
-        {error || (access && !access.ok) ? <p role="alert">That key does not open this portal.</p> : null}
-        <form action={portalSignIn.bind(null, slug)}>
-          <label>
-            Viewer key
-            <input name="key" type="password" autoComplete="off" required />
-          </label>
-          <button type="submit">Open portal</button>
-        </form>
+        {error || (access && !access.ok) ? (
+          <p className="error" role="alert">
+            That key does not open this portal. Paste the whole key your agency sent.
+          </p>
+        ) : null}
+        <div className="keygate">
+          <ol className="steps">
+            <li>Paste the viewer key your agency sent you.</li>
+            <li>Press Open portal.</li>
+            <li>Read your figures and sign any document that is waiting.</li>
+          </ol>
+          <form className="keygate-row" action={portalSignIn.bind(null, slug)}>
+            <label className="field">
+              Viewer key
+              <input name="key" type="password" autoComplete="off" required maxLength={PORTAL_KEY_MAX} />
+            </label>
+            <button type="submit" className="primary">
+              Open portal
+            </button>
+          </form>
+        </div>
       </main>
     );
   }
@@ -75,18 +88,26 @@ export default async function Page({
         </form>
       </header>
       <p>{`${summary.snapshots} stored figures${summary.latestDay ? `, latest day ${summary.latestDay}` : ""}.`}</p>
-      {signing.ok && signing.value.length > 0 ? (
-        <>
-          <h2>Documents to sign</h2>
-          <ul>
-            {signing.value.map((r) => (
+      <h2>Documents to sign</h2>
+      {!signing.ok ? (
+        <div className="error">
+          <span role="alert">Your documents could not be loaded.</span>
+          <a href="/">Try again</a>
+        </div>
+      ) : signing.value.length === 0 ? (
+        <p className="empty">No document is waiting. New ones show here.</p>
+      ) : (
+        <ul>
+          {/* the ones still waiting for a signature come first */}
+          {[...signing.value]
+            .sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"))
+            .map((r) => (
               <li key={r.id}>
                 <a href={`/sign/${r.id}`}>{r.document_name}</a> ({r.status})
               </li>
             ))}
-          </ul>
-        </>
-      ) : null}
+        </ul>
+      )}
     </main>
   );
 }

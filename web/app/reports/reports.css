@@ -15,5 +15,10 @@
   --color-border: var(--line);
   --color-muted-foreground: var(--muted);
   --color-primary: var(--accent);
+  --color-on-primary: var(--on-accent);
   --color-destructive: var(--bad);
 }
+
+/* where a file can be dropped; it lights up while one is being dragged over the page */
+.dropzone { border: 1px dashed var(--line); border-radius: var(--radius); padding: 12px; }
+.dropzone.over { border-color: var(--accent); background: var(--card); }

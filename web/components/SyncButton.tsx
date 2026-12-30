@@ -13,7 +13,8 @@ import { api, errorText } from "@/lib/api";
  *
  * It reports ACCEPTED, never "done". The work is asynchronous, and telling
  * someone their data is refreshed before the sync has run is the fastest way to
- * make a correct dashboard look broken.
+ * make a correct dashboard look broken. So it offers a reload of the figures
+ * for when the sync has had time to run.
  */
 type Props = {
   connectionId: string | null;
@@ -24,19 +25,22 @@ type Props = {
 export function SyncButton({ connectionId, days, onAccepted }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [queued, setQueued] = useState(false);
 
   async function click() {
     if (!connectionId) return;
     setBusy(true);
     setMessage(null);
+    setQueued(false);
     try {
       await api.syncNow(connectionId, days);
-      setMessage("Sync queued. Numbers update when it finishes.");
+      setMessage("Sync queued. Reload the figures in a minute to see the new numbers.");
+      setQueued(true);
       onAccepted();
     } catch (err) {
       // Show the server's reason. A viewer clicking this should read "role viewer
       // may not write:sync", not "something went wrong".
-      setMessage(errorText(err, "Request failed"));
+      setMessage(errorText(err, "Could not reach the server. Try again."));
     } finally {
       setBusy(false);
     }
@@ -57,6 +61,11 @@ export function SyncButton({ connectionId, days, onAccepted }: Props) {
         <span className="sync-msg" role="status">
           {message}
         </span>
+      ) : null}
+      {queued ? (
+        <button type="button" className="linkish" onClick={onAccepted}>
+          Reload figures
+        </button>
       ) : null}
     </div>
   );

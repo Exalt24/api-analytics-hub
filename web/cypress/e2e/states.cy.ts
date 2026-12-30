@@ -53,11 +53,12 @@ describe("the dashboard's states", () => {
     });
   });
 
-  it("while loading, says not available, never zero, and holds the window buttons", () => {
+  it("while loading, says loading, never zero, and holds the window buttons", () => {
     stub();
     cy.intercept("GET", "**/api/kpis*", { body: kpis, delay: 1500 }).as("held");
     signedIn();
-    card("Orders").should("have.text", "not available");
+    card("Orders").should("have.text", "loading");
+    cy.contains("Loading the stored figures.");
     cy.contains("button", "30 days").should("be.disabled");
     cy.contains("No stored data for this window").should("not.exist");
     cy.wait("@held");
@@ -99,7 +100,8 @@ describe("the dashboard's states", () => {
     card("Orders").should("have.text", "5");
     cy.intercept("GET", "**/api/kpis*", { statusCode: 503, body: { detail: "database unreachable: ConnectionError" } });
     cy.contains("button", "90 days").click();
-    cy.get('[role="alert"]').should("have.text", "503: database unreachable: ConnectionError");
+    // the server's own detail names an exception, which is no use to the person reading
+    cy.get('[role="alert"]').should("have.text", "The server could not answer (error 503). Try again in a moment.");
     card("Orders").should("have.text", "not available");
     cy.contains("h2", "By day").parent().find("tbody tr").should("not.exist");
     cy.contains("No stored data for this window").should("not.exist");
@@ -109,7 +111,8 @@ describe("the dashboard's states", () => {
     stub();
     cy.intercept("GET", "**/api/kpis*", { forceNetworkError: true });
     signedIn();
-    cy.get('[role="alert"]').should("have.text", "Could not reach the API");
+    cy.get('[role="alert"]').should("have.text", "Could not reach the server. Check your connection, then try again.");
+    cy.contains("button", "Try again");
   });
 
   it("does not let an answer that arrives after sign out put the figures back", () => {
@@ -124,10 +127,11 @@ describe("the dashboard's states", () => {
         markWhenAnswerIsRead(w);
       },
     });
-    cy.contains("button", "sign out").click();
-    cy.get('[role="alert"]').should("have.text", "401: missing bearer token");
+    cy.contains("button", "Sign out").click();
+    cy.contains("show here once you add your key above");
     cy.window().its("lateAnswerRead").should("eq", true);
     card("Orders").should("have.text", "not available");
-    cy.get('[role="alert"]').should("have.text", "401: missing bearer token");
+    cy.contains("h2", "By day").parent().find("tbody tr").should("not.exist");
+    cy.get('[role="alert"]').should("not.exist");
   });
 });

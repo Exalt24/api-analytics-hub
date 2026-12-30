@@ -75,7 +75,7 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(page.getByRole("status")).toContainText("Saved purchase-orders-2026-11-24-acme-goods.csv");
 
     const borealis = page.getByTestId("po-Borealis Textiles");
-    await expect(borealis).toContainText("1 line(s) have no unit cost and are left out of the total.");
+    await expect(borealis).toContainText("1 line without a unit cost, left out of the total.");
     const [paste] = await Promise.all([page.waitForEvent("download"), borealis.getByRole("button", { name: "Sheets paste for Borealis Textiles" }).click()]);
     expect(paste.suggestedFilename()).toBe("purchase-orders-2026-11-24-borealis-textiles.tsv");
     expect(readFileSync(await paste.path(), "utf8").trimEnd().split("\r\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD\t0.0\tsteady");
@@ -199,6 +199,8 @@ test.describe("Inventory page on the built dashboard", () => {
     // leave no open order behind: another browser run shares this database
     for (let left = 2; left > 0; left -= 1) {
       await live.first().getByRole("button", { name: "Cancel order" }).click();
+      await expect(live).toHaveCount(left); // nothing is cancelled until the second press
+      await live.first().getByRole("button", { name: "Yes, cancel order" }).click();
       await expect(live).toHaveCount(left - 1);
     }
   });

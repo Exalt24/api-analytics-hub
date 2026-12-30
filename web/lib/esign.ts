@@ -67,10 +67,15 @@ export function refusalMessage(status: number, detail: string | undefined): stri
   }
 }
 
+/** The longest typed name and the largest sign form the portal reads. */
+export const TYPED_NAME_MAX = 200;
+export const SIGN_FORM_MAX_BYTES = 10_000;
+
 /** Read the sign form. The name and the tick are checked here only to save a trip; the backend checks them again and is the one that counts. */
 export function readSignForm(data: FormData): { ok: true; form: SignForm } | { ok: false; message: string } {
   const typedName = String(data.get("typed_name") ?? "").trim();
   if (!typedName) return { ok: false, message: "Type your full name to sign." };
+  if (typedName.length > TYPED_NAME_MAX) return { ok: false, message: `Type your name only, up to ${TYPED_NAME_MAX} characters.` };
   if (data.get("consent") !== "on") return { ok: false, message: "Tick the box to agree before you sign." };
   const consentVersion = String(data.get("consent_version") ?? "");
   const documentSha256 = String(data.get("document_sha256") ?? "");

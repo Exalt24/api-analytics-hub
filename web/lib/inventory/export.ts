@@ -9,7 +9,7 @@ import ExcelJS from "exceljs";
 import { AuthError, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
 import { NoPlanError, readPlan } from "@/lib/inventory/data";
-import { PO_EXTENSION, PO_MIME, planRequestSchema, poRequestSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
+import { PO_EXTENSION, PO_MIME, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
 import { buildPurchaseOrders, poRows } from "@/lib/inventory/po";
 import { toView, type PlanView } from "@/lib/inventory/view";
 import { csvCell } from "@/lib/report/csv";
@@ -28,7 +28,7 @@ function fieldErrorsOf(issues: readonly { path: readonly PropertyKey[]; message:
 }
 
 function invalid(issues: readonly { path: readonly PropertyKey[]; message: string }[]): InventoryFailure {
-  return { ok: false, code: "invalid_input", message: "The request is not valid.", fieldErrors: fieldErrorsOf(issues) };
+  return { ok: false, code: "invalid_input", message: issues[0]?.message ?? "The request is not valid.", fieldErrors: fieldErrorsOf(issues) };
 }
 
 function failureOf(err: unknown): InventoryFailure {
@@ -82,6 +82,22 @@ export async function addPromotion(deps: InventoryDeps, raw: unknown): Promise<P
     });
     if (promoId === null) return { ok: false, code: "invalid_input", message: "No single variant has that SKU.", fieldErrors: { sku: ["No single variant has that SKU."] } };
     return { ok: true, promoId };
+  } catch (err) {
+    return failureOf(err);
+  }
+}
+
+/** Undo a promotion just entered. The same keys that may enter one may take it back, and row level security keeps another tenant's out of reach. */
+export async function removePromotion(deps: InventoryDeps, raw: unknown): Promise<PromoResult> {
+  const parsed = promoRemoveSchema.safeParse(raw);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  const req = parsed.data;
+  try {
+    const principal = await resolvePrincipal(deps.db, req.apiKey);
+    if (principal.role === "viewer") return { ok: false, code: "forbidden", message: "A viewer key cannot remove a promotion." };
+    const gone = await withTenant(deps.db, principal.tenantId, (trx) => trx.deleteFrom("inventory_promo").where("id", "=", req.promoId).returning("id").executeTakeFirst());
+    if (!gone) return { ok: false, code: "invalid_input", message: "That promotion is already gone." };
+    return { ok: true, promoId: req.promoId };
   } catch (err) {
     return failureOf(err);
   }

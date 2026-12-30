@@ -56,7 +56,7 @@ export function SelectItem({ className, children, ...props }: React.ComponentPro
       className={cn(
         "relative flex w-full cursor-default items-center rounded-sm py-1.5 pr-8 pl-2",
         "text-sm outline-none select-none data-[highlighted]:bg-primary",
-        "data-[highlighted]:text-white data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "data-[highlighted]:text-on-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
       )}
       {...props}

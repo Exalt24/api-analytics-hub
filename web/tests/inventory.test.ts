@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import pg from "pg";
 import { NoPlanError, compareLines, displayName, readPlan, summarise, type PlanLine } from "@/lib/inventory/data";
-import { addPromotion, buildPoCsv, buildSheetsPaste, loadPlan, poFilename, runPoExport } from "@/lib/inventory/export";
+import { addPromotion, buildPoCsv, buildSheetsPaste, loadPlan, poFilename, removePromotion, runPoExport } from "@/lib/inventory/export";
 import { LABEL_TEXT, SHORTAGE_TEXT, basisText, coverText, matchesFilter, trendText } from "@/lib/inventory/format";
 import { poRequestSchema, promoFormSchema, promoRequestSchema } from "@/lib/inventory/input";
 import { buildPurchaseOrders, orderable, poRows } from "@/lib/inventory/po";
 import { toView } from "@/lib/inventory/view";
 import { createDb, pgDialect, withTenant, type Db } from "@/lib/server/db";
-import { KEY_A, KEY_A_REVOKED, KEY_B, PLAN_DAY, TENANT_A, TENANT_B, TENANT_EMPTY, V } from "./fixtures";
+import { KEY_A, KEY_A_OPERATOR, KEY_A_REVOKED, KEY_B, PLAN_DAY, TENANT_A, TENANT_B, TENANT_EMPTY, V } from "./fixtures";
 import { readCsv, readXlsx } from "./readback";
 
 const adminDsn = inject("adminDsn");
@@ -163,6 +163,13 @@ describe("the request schemas", () => {
     expect(promoRequestSchema.safeParse({ ...good, apiKey: "long_enough_key" }).success).toBe(true);
   });
 
+  it("says what to type when the factor is not a number, and holds a promotion to a year", () => {
+    const good = { startsOn: "2026-01-01", endsOn: "2027-01-02", factor: 1.5 };
+    expect(promoFormSchema.safeParse(good).success).toBe(true);
+    expect(promoFormSchema.safeParse({ ...good, endsOn: "2027-01-03" }).error?.issues[0]?.message).toBe("A promotion can run for at most a year. Pick a closer end date.");
+    expect(promoFormSchema.safeParse({ ...good, factor: Number("abc") }).error?.issues[0]?.message).toBe("Enter the factor as a number, such as 1.5");
+  });
+
   it("an export request needs a known format and a key, and ignores a tenant id", () => {
     expect(poRequestSchema.safeParse({ apiKey: "long_enough_key", format: "pdf" }).success).toBe(false);
     const parsed = poRequestSchema.safeParse({ apiKey: "long_enough_key", format: "csv", tenantId: TENANT_B });
@@ -284,6 +291,20 @@ run("the Inventory page's data layer on the real database", () => {
     const wide = await admin.query("select variant_id from inventory_promo where note = 'everything'");
     expect(wide.rows).toEqual([{ variant_id: null }]);
     await admin.query("delete from inventory_promo where note in ('launch', 'everything')");
+  });
+
+  it("a promotion can be taken back by the tenant that entered it, and by nobody else", async () => {
+    const saved = await addPromotion(deps(), { startsOn: "2026-12-10", endsOn: "2026-12-12", factor: 2, apiKey: KEY_B, note: "undo me" });
+    const promoId = saved.ok ? saved.promoId : "";
+    const count = async () => (await admin.query("select count(*)::int as n from inventory_promo where note = 'undo me'")).rows[0].n;
+    expect(await removePromotion(deps(), { apiKey: KEY_A, promoId })).toMatchObject({ ok: false, code: "forbidden" });
+    // another tenant's operator sees no such row
+    expect(await removePromotion(deps(), { apiKey: KEY_A_OPERATOR, promoId })).toMatchObject({ ok: false, message: "That promotion is already gone." });
+    expect(await removePromotion(deps(), { apiKey: KEY_B, promoId: "not-an-id" })).toMatchObject({ ok: false, code: "invalid_input", message: "That is not a promotion id" });
+    expect(await count()).toBe(1);
+    expect(await removePromotion(deps(), { apiKey: KEY_B, promoId })).toEqual({ ok: true, promoId });
+    expect(await count()).toBe(0);
+    expect(await removePromotion(deps(), { apiKey: KEY_B, promoId })).toMatchObject({ ok: false, message: "That promotion is already gone." });
   });
 
   it("a promotion with a bad factor or dates never reaches the database", async () => {

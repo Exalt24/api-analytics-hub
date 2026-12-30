@@ -7,7 +7,7 @@
  */
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
+import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
 
 export async function portalSignIn(slug: string, formData: FormData): Promise<void> {
@@ -15,8 +15,8 @@ export async function portalSignIn(slug: string, formData: FormData): Promise<vo
   const back = `/?${new URLSearchParams({ error: "1" })}`;
   let ok = false;
   try {
-    const access = await authorizePortal(await getDb(), String(slug), key);
-    ok = access.ok;
+    // an over long value is refused before it is hashed or looked up
+    ok = key.length <= PORTAL_KEY_MAX && (await authorizePortal(await getDb(), String(slug), key)).ok;
   } catch {
     ok = false;
   }

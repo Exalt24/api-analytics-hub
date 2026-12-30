@@ -16,6 +16,9 @@ import { withTenant, type Db } from "@/lib/server/db";
 /** The sign-in cookie. Host only, so one portal's key is never sent to another subdomain. */
 export const PORTAL_COOKIE = "portal_key";
 
+/** The longest key the sign-in form sends and the server reads, the same bound the exports hold a key to. */
+export const PORTAL_KEY_MAX = 200;
+
 /** Subdomains that are the product's own, never a client's portal. */
 export const RESERVED_LABELS: ReadonlySet<string> = new Set([
   "www",

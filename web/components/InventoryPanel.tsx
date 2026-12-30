@@ -1,13 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { addPromoAction, createOrderAction, downloadWorkbookAction, exportPurchaseOrdersAction, loadPlanAction } from "@/app/inventory/actions";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { addPromoAction, createOrderAction, downloadWorkbookAction, exportPurchaseOrdersAction, loadPlanAction, removePromoAction } from "@/app/inventory/actions";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
+import { Waiting } from "@/components/Waiting";
 import { FILTERS, LABEL_TEXT, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
 import { promoFormSchema, workbookRequestSchema, type PoFormat } from "@/lib/inventory/input";
-import type { PlanView } from "@/lib/inventory/view";
+import type { LineView, PlanView } from "@/lib/inventory/view";
+import { plural, withFix } from "@/lib/messages";
+import { keep, recall } from "@/lib/remember";
+import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
 
 function storedKey(): string | undefined {
@@ -18,6 +22,22 @@ function storedKey(): string | undefined {
   }
 }
 
+const VIEW = "inventory-view";
+const NO_ANSWER = "Could not reach the server. Try again.";
+
+type View = { filter: LabelFilter; query: string };
+
+function isView(v: unknown): v is View {
+  const x = v as View;
+  return typeof x === "object" && x !== null && typeof x.query === "string" && FILTERS.some((f) => f.value === x.filter);
+}
+
+/** True when the words typed are in the variant's name or SKU. */
+function found(line: LineView, query: string): boolean {
+  const words = query.trim().toLowerCase();
+  return words === "" || `${line.name} ${line.sku ?? ""}`.toLowerCase().includes(words);
+}
+
 /** The key bar, the exceptions, the planning table, the purchase order drafts and the promotion form, all over the stored plan. */
 export function InventoryPanel() {
   const [key, setKey] = useState<string | undefined>(undefined);
@@ -25,12 +45,30 @@ export function InventoryPanel() {
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
-  const [filter, setFilter] = useState<LabelFilter>("all");
+  const [view, setView] = useState({ filter: "all", query: "" } as View);
   const [ready, setReady] = useState(false);
   const [ordersToken, setOrdersToken] = useState(0);
+  const [noPlan, setNoPlan] = useState(false);
+  // What the Undo button beside the notice takes back, while there is something to take back.
+  const [undo, setUndo] = useState({} as { run?: () => Promise<void> });
+  const [working, setWorking] = useState("");
+  // Which download is current. A stopped one that answers late saves nothing.
+  const job = useRef(0);
+  const { filter, query } = view;
+
+  const say = useCallback((message: string | undefined, takeBack?: () => Promise<void>) => {
+    setNotice(message);
+    setUndo({ run: takeBack });
+  }, []);
+
+  function show(next: View) {
+    setView(next);
+    keep(VIEW, next);
+  }
 
   const load = useCallback(async (apiKey: string | undefined) => {
     setError(undefined);
+    setNoPlan(false);
     if (!apiKey) {
       setPlan(undefined);
       return;
@@ -41,10 +79,11 @@ export function InventoryPanel() {
       if (result.ok) setPlan(result.plan);
       else {
         setPlan(undefined);
-        setError(result.message);
+        if (result.code === "no_plan") setNoPlan(true);
+        else setError(result.message);
       }
     } catch {
-      setError("Could not reach the server. Try again.");
+      setError(NO_ANSWER);
     } finally {
       setLoading(false);
     }
@@ -52,6 +91,8 @@ export function InventoryPanel() {
 
   useEffect(() => {
     const k = storedKey();
+    const kept = recall(VIEW, isView);
+    if (kept) setView(kept);
     setKey(k);
     setReady(true);
     void load(k);
@@ -59,30 +100,53 @@ export function InventoryPanel() {
 
   function onKey(next: string | undefined) {
     setKey(next);
+    say(undefined);
     void load(next);
   }
 
-  async function download(format: PoFormat, supplier?: string) {
-    if (!key) return;
+  /** Read everything again with the same key: the retry after a failure. */
+  function again() {
+    setOrdersToken((n) => n + 1);
+    void load(key);
+  }
+
+  /** A file made by the server: say what is being made, let it be stopped, save it when it arrives. */
+  async function fetchFile(what: string, make: () => Promise<ExportActionResult>) {
     setError(undefined);
-    setNotice(undefined);
+    say(undefined);
+    const mine = ++job.current;
+    setWorking(what);
     try {
-      const result = await exportPurchaseOrdersAction({ apiKey: key, format, ...(supplier ? { supplier } : {}) });
+      const result = await make();
+      if (mine !== job.current) return;
       if (!result.ok) {
         setError(result.message);
         return;
       }
       saveFile(result.base64, result.filename, result.mimeType);
-      setNotice(`Saved ${result.filename}`);
+      say(`Saved ${result.filename}`);
     } catch {
-      setError("Could not reach the server. Try again.");
+      if (mine === job.current) setError(NO_ANSWER);
+    } finally {
+      if (mine === job.current) setWorking("");
     }
+  }
+
+  function stopFile() {
+    job.current++;
+    setWorking("");
+    say("Stopped. No file was saved.");
+  }
+
+  async function download(format: PoFormat, supplier?: string) {
+    if (!key) return;
+    await fetchFile("Making the file", () => exportPurchaseOrdersAction({ apiKey: key, format, ...(supplier ? { supplier } : {}) }));
   }
 
   async function createOrder(supplier: string) {
     if (!key) return;
     setError(undefined);
-    setNotice(undefined);
+    say(undefined);
     try {
       const result = await createOrderAction({ apiKey: key, supplier });
       if (!result.ok) {
@@ -90,52 +154,81 @@ export function InventoryPanel() {
         return;
       }
       setOrdersToken((n) => n + 1);
-      setNotice(`Draft order made for ${supplier}. Place it below when it is sent.`);
+      say(`Draft order made for ${supplier}. Place it below when it is sent.`);
     } catch {
-      setError("Could not reach the server. Try again.");
+      setError(NO_ANSWER);
     }
   }
 
   async function downloadWorkbook(settings: { promoFactor?: number; promoFrom?: string; promoTo?: string }) {
     if (!key) return;
-    setError(undefined);
-    setNotice(undefined);
-    try {
-      const result = await downloadWorkbookAction({ apiKey: key, ...settings });
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      saveFile(result.base64, result.filename, result.mimeType);
-      setNotice(`Saved ${result.filename}`);
-    } catch {
-      setError("Could not reach the server. Try again.");
-    }
+    await fetchFile("Making the workbook", () => downloadWorkbookAction({ apiKey: key, ...settings }));
   }
 
-  const lines = plan ? plan.lines.filter((l) => matchesFilter(l, filter)) : [];
+  /** A promotion was saved: offer to take it back, and read the plan again. */
+  async function promoSaved(promoId: string) {
+    const apiKey = key;
+    if (!apiKey) return;
+    say("Promotion saved. The next plan uses it.", async () => {
+      setError(undefined);
+      try {
+        const result = await removePromoAction({ apiKey, promoId });
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        say("Promotion removed.");
+        await load(apiKey);
+      } catch {
+        setError(NO_ANSWER);
+      }
+    });
+    await load(apiKey);
+  }
+
+  const lines = plan ? plan.lines.filter((l) => matchesFilter(l, filter) && found(l, query)) : [];
   const shortages = plan ? plan.lines.filter((l) => l.shortage) : [];
 
   return (
     <>
-      <KeyGate onSet={(k) => onKey(k ?? undefined)} />
+      <KeyGate onSet={(k) => onKey(k ?? undefined)} next="Read the exceptions first, then make orders from the drafts." />
 
-      {error ? (
-        <div className="error" role="alert">
-          {error}
+      {/* stays at the top of the window while the page scrolls, so the answer to a button far down is still seen */}
+      <div className="answers">
+        {error ? (
+          <div className="error">
+            <span role="alert">{withFix(error)}</span>
+            <button type="button" className="linkish" onClick={again}>
+              Try again
+            </button>
+          </div>
+        ) : undefined}
+        {notice ? (
+          <div className="ok-note">
+            <span role="status">{notice}</span>
+            {undo.run ? (
+              <button type="button" className="linkish" onClick={() => void undo.run?.()}>
+                Undo
+              </button>
+            ) : null}
+          </div>
+        ) : undefined}
+        {working ? <Waiting what={working} onStop={stopFile} /> : undefined}
+      </div>
+      {loading && !plan ? <Waiting what="Loading the stored plan" /> : undefined}
+      {noPlan ? (
+        <div className="empty">
+          <p>No inventory plan is stored yet. Run a sync, then the plan.</p>
+          <button type="button" className="primary" onClick={again}>
+            Check again
+          </button>
         </div>
       ) : undefined}
-      {notice ? (
-        <div className="ok-note" role="status">
-          {notice}
-        </div>
-      ) : undefined}
-      {loading && !plan ? <p className="empty">Loading the stored plan.</p> : undefined}
 
       {plan ? (
         <>
           <p className="sub" data-testid="plan-date">
-            Plan for {plan.asOf}, {plan.tenantName}. {plan.alerts.length} alert{plan.alerts.length === 1 ? "" : "s"} raised so far.
+            Plan for {plan.asOf}, {plan.tenantName}. {plural(plan.alerts.length, "alert")} raised so far.
           </p>
           <section className="cards" aria-label="Summary">
             <KpiCard label="Variants" value={String(plan.summary.variants)} />
@@ -151,7 +244,7 @@ export function InventoryPanel() {
             {shortages.length === 0 ? (
               <p className="empty">Nothing is short against its lead time.</p>
             ) : (
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Short variants, scrollable">
                 <table>
                   <thead>
                     <tr>
@@ -206,7 +299,7 @@ export function InventoryPanel() {
                           </li>
                         ))}
                       </ul>
-                      {o.linesWithoutCost > 0 ? <p className="inv-note">{o.linesWithoutCost} line(s) have no unit cost and are left out of the total.</p> : undefined}
+                      {o.linesWithoutCost > 0 ? <p className="inv-note">{plural(o.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
                       <div className="inv-actions">
                         <button type="button" disabled={!ready} onClick={() => void createOrder(o.supplier)}>
                           Create order for {o.supplier}
@@ -231,13 +324,16 @@ export function InventoryPanel() {
                   <button type="button" disabled={!ready} onClick={() => void download("xlsx")}>
                     All suppliers, Excel
                   </button>
+                  <button type="button" disabled={!ready} onClick={() => void download("sheets")}>
+                    All suppliers, Sheets paste
+                  </button>
                 </div>
                 <p className="inv-note">A draft is for you to approve and send.</p>
               </>
             )}
           </section>
 
-          <PurchaseOrders apiKey={key} ready={ready} reloadToken={ordersToken} setError={setError} setNotice={setNotice} />
+          <PurchaseOrders apiKey={key} ready={ready} reloadToken={ordersToken} setError={setError} setNotice={say} />
 
           <WorkbookForm ready={ready} onDownload={downloadWorkbook} setError={setError} />
 
@@ -246,7 +342,7 @@ export function InventoryPanel() {
             <div className="inv-toolbar">
               <label className="field">
                 <span>Show</span>
-                <select aria-label="Show" value={filter} onChange={(e) => setFilter(e.target.value as LabelFilter)}>
+                <select aria-label="Show" value={filter} onChange={(e) => show({ filter: e.target.value as LabelFilter, query })}>
                   {FILTERS.map((f) => (
                     <option key={f.value} value={f.value}>
                       {f.text}
@@ -254,11 +350,23 @@ export function InventoryPanel() {
                   ))}
                 </select>
               </label>
+              <label className="field">
+                <span>Find</span>
+                <input type="search" value={query} placeholder="name or SKU" maxLength={80} onChange={(e) => show({ filter, query: e.target.value })} />
+              </label>
               <span className="muted">
                 {lines.length} of {plan.lines.length} variants
               </span>
             </div>
-            <div className="table-wrap">
+            {lines.length === 0 && plan.lines.length > 0 ? (
+              <p className="empty">
+                No variant matches.{" "}
+                <button type="button" className="linkish" onClick={() => show({ filter: "all", query: "" })}>
+                  Show everything
+                </button>
+              </p>
+            ) : undefined}
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="All variants, scrollable">
               <table>
                 <thead>
                   <tr>
@@ -295,7 +403,11 @@ export function InventoryPanel() {
                       </td>
                       <td title={basisText(l.countedDays, l.windowDays, l.outDays, l.unknownDays)}>{velocityText(l.velocity)}</td>
                       <td>{trendText(l.trendRatio, l.label)}</td>
-                      <td className={l.shortage ? "bad" : undefined}>{coverText(l.coverDays)}</td>
+                      <td className={l.shortage ? "bad" : undefined}>
+                        {coverText(l.coverDays)}
+                        {/* a word beside the colour */}
+                        {l.shortage ? " short" : ""}
+                      </td>
                       <td>{l.leadTimeDays === null ? "-" : `${l.leadTimeDays}`}</td>
                       <td>{l.safetyStock ?? "-"}</td>
                       <td>{l.reorderPoint ?? "-"}</td>
@@ -309,7 +421,7 @@ export function InventoryPanel() {
             <p className="inv-note">Sold per day counts only days on sale. Hover it for the days used.</p>
           </section>
 
-          <PromoForm apiKey={key} ready={ready} onSaved={() => load(key)} setError={setError} setNotice={setNotice} />
+          <PromoForm apiKey={key} ready={ready} onSaved={promoSaved} setError={setError} setNotice={say} />
         </>
       ) : undefined}
     </>
@@ -319,7 +431,7 @@ export function InventoryPanel() {
 type PromoProps = {
   apiKey: string | undefined;
   ready: boolean;
-  onSaved: () => Promise<void>;
+  onSaved: (promoId: string) => Promise<void>;
   setError: (message: string | undefined) => void;
   setNotice: (message: string | undefined) => void;
 };
@@ -354,8 +466,7 @@ function PromoForm({ apiKey, ready, onSaved, setError, setNotice }: PromoProps) 
         setError(result.message);
         return;
       }
-      setNotice("Promotion saved. The next plan uses it.");
-      await onSaved();
+      await onSaved(result.promoId);
     } catch {
       setError("Could not reach the server. Try again.");
     } finally {
@@ -367,10 +478,11 @@ function PromoForm({ apiKey, ready, onSaved, setError, setNotice }: PromoProps) 
     <section className="inv-section" aria-labelledby="promo">
       <h2 id="promo">Promotion</h2>
       <p className="sub">A factor of 1.5 means half as much again. Leave the SKU empty for all variants.</p>
+      <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year.</p>
       <form className="inv-form" onSubmit={(e) => void submit(e)} noValidate>
         <label>
           SKU
-          <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="all variants" />
+          <input value={sku} maxLength={80} onChange={(e) => setSku(e.target.value)} placeholder="all variants" />
         </label>
         <label>
           From
@@ -386,7 +498,7 @@ function PromoForm({ apiKey, ready, onSaved, setError, setNotice }: PromoProps) 
         </label>
         <label>
           Note
-          <input value={note} onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
         </label>
         <button type="submit" className="primary" disabled={!ready || busy}>
           {busy ? "Saving" : "Save promotion"}
@@ -432,7 +544,9 @@ function WorkbookForm({ ready, onDownload, setError }: WorkbookProps) {
   return (
     <section className="inv-section" aria-labelledby="workbook">
       <h2 id="workbook">Plan workbook</h2>
-      <p className="sub">Excel with live formulas: change the service level, a supplier lead time or the promotion and the plan moves. Leave the promotion empty to use the one entered.</p>
+      {/* COPY-OK: two short sentences a planner needs before the button */}
+      <p className="sub">Excel with live formulas you can change. Leave the promotion empty to use the one entered.</p>
+      <p className="inv-note">A promotion factor is above 0 and at most 20.</p>
       <form className="inv-form" onSubmit={(e) => void submit(e)} noValidate>
         <label>
           Promotion factor

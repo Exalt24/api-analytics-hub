@@ -1,0 +1,267 @@
+// OBSERVE-OK: a Playwright test; every action is followed by an assertion on what the page shows or what the download holds, and each test ends with a screenshot.
+/**
+ * The dashboard as a person meets it, in a real browser: the first run, a wait, a failure and the way back from it, sorting and
+ * downloading, what a reload keeps, undoing, keyboard use and a phone screen. The dashboard's own figures come from stand-in
+ * answers here, so the FastAPI backend is not needed; the Inventory and Reports steps use the real test database.
+ */
+import { readFileSync } from "node:fs";
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { KEY_A_OPERATOR, KEY_B } from "../tests/fixtures";
+
+const API = "http://127.0.0.1:8000/api";
+
+type Reply = { status?: number; body: unknown };
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,OPTIONS" };
+
+const point = (observed_on: string, metric_key: string, value_numeric: number, currency: string | null) => ({ observed_on, metric_key, value_numeric, currency });
+const POINTS = [
+  point("2026-11-01", "orders", 5, null),
+  point("2026-11-01", "gross_sales", 10_000, "USD"),
+  point("2026-11-02", "orders", 9, null),
+  point("2026-11-02", "gross_sales", 4_000, "USD"),
+];
+const RUN = { connection_id: "c1", trigger: "manual", started_at: "2026-11-02T03:04:05Z", finished_at: null, rows_written: 4, api_calls: 2, throttle_waits: 0 };
+
+const ANSWERS: Record<string, Reply> = {
+  kpis: { body: { window_days: 7, metrics: [], points: POINTS, last_synced_at: "2026-11-02T03:04:05Z" } },
+  connections: { body: { connections: [{ id: "c1", platform: "shopify", external_account: "shop.example", display_name: "Main shop", status: "active", token_expires_at: null }] } },
+  runs: {
+    body: {
+      runs: [
+        { id: "r1", status: "success", error_detail: null, ...RUN },
+        { id: "r2", status: "failed", error_detail: "store said no", ...RUN },
+      ],
+    },
+  },
+  sync: { body: { accepted: true } },
+};
+
+/** Stand in for the backend. `answer` may replace any reply, or hold it. */
+async function backend(page: Page, answer: (name: string, route: Route) => Promise<Reply | undefined> = async () => undefined): Promise<string[]> {
+  const asked: string[] = [];
+  await page.route(`${API}/**`, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const url = new URL(route.request().url());
+    const name = url.pathname.split("/")[2] ?? "";
+    asked.push(`${name}${url.search}`);
+    const reply = (await answer(name, route)) ?? ANSWERS[name] ?? { status: 404, body: { detail: "not found" } };
+    await route.fulfill({ status: reply.status ?? 200, headers: CORS, contentType: "application/json", body: JSON.stringify(reply.body) });
+  });
+  return asked;
+}
+
+async function signIn(page: Page, key = "aah_browser_test_key"): Promise<void> {
+  await page.getByLabel("API key").fill(key);
+  await page.getByLabel("API key").press("Enter");
+  await expect(page.getByText("Signed in with an API key.")).toBeVisible();
+}
+
+const byDay = (page: Page) => page.getByRole("region", { name: "Daily figures, scrollable" });
+const firstDay = (page: Page) => byDay(page).locator("tbody tr").first().locator("td").first();
+
+test.describe("The dashboard, to the standard", () => {
+  test.afterEach(async ({ page }, testInfo) => {
+    await page.screenshot({ path: testInfo.outputPath("final.png"), fullPage: true });
+  });
+
+  test("a first visit says what to do, asks the backend nothing and raises no error", async ({ page }) => {
+    const asked = await backend(page);
+    await page.goto("/");
+    await expect(page.locator(".steps li")).toHaveCount(3);
+    await expect(page.getByText("show here once you add your key above")).toBeVisible();
+    await expect(page.locator(".error")).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    await page.getByLabel("API key").fill("short");
+    await page.getByLabel("API key").press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: "That key is too short." })).toBeVisible();
+    await signIn(page);
+    await expect(byDay(page)).toBeVisible();
+  });
+
+  test("a wait is shown until the figures arrive", async ({ page }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await backend(page, async (name) => {
+      if (name === "kpis") await held;
+      return undefined;
+    });
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.getByText("Loading the stored figures.")).toBeVisible();
+    await expect(page.locator(".card[aria-busy='true']").first()).toContainText("loading");
+    await expect(page.getByText("Still working")).toBeVisible({ timeout: 10_000 });
+    release();
+    await expect(byDay(page)).toBeVisible();
+    await expect(page.getByText("Loading the stored figures.")).toHaveCount(0);
+  });
+
+  test("a server fault is said plainly and Try again recovers", async ({ page }) => {
+    let broken = true;
+    await backend(page, async (name) => (name === "kpis" && broken ? { status: 503, body: { detail: "OperationalError" } } : undefined));
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.locator(".error")).toContainText("The server could not answer (error 503).");
+    await expect(page.locator(".error")).not.toContainText("OperationalError");
+    broken = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(byDay(page)).toBeVisible();
+    await expect(page.locator(".error")).toHaveCount(0);
+  });
+
+  test("a refused key says to sign out and enter it again", async ({ page }) => {
+    await backend(page, async () => ({ status: 401, body: { detail: "invalid credentials" } }));
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.locator(".error")).toContainText("That API key was not accepted (invalid credentials). Sign out, then enter it again.");
+  });
+
+  test("the days sort by column and download as a CSV file", async ({ page }) => {
+    await backend(page);
+    await page.goto("/");
+    await signIn(page);
+    await expect(firstDay(page)).toHaveText("2026-11-02"); // newest first
+    await byDay(page).getByRole("button", { name: "Gross sales" }).click();
+    await expect(firstDay(page)).toHaveText("2026-11-01"); // most sold first
+    await byDay(page).getByRole("button", { name: "Gross sales" }).press("Enter");
+    await expect(firstDay(page)).toHaveText("2026-11-02");
+
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+    expect(download.suggestedFilename()).toBe("analytics-by-day-7-days.csv");
+    const lines = readFileSync(await download.path(), "utf8").trimEnd().split("\r\n");
+    expect(lines[0]).toBe("day,orders,gross_sales,refunds,net_sales,avg_order_value,customers,currency");
+    expect(lines[1]).toContain("2026-11-02,9,40.00,");
+  });
+
+  test("the range and connection are kept over a reload, and only failed syncs can be shown", async ({ page }) => {
+    const asked = await backend(page);
+    await page.goto("/");
+    await signIn(page);
+    await page.getByRole("button", { name: "30 days" }).click();
+    await page.getByLabel("Connection").selectOption("c1");
+    await expect.poll(() => asked).toContain("kpis?days=30&connection_id=c1");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "30 days" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Connection")).toHaveValue("c1");
+
+    const log = page.getByRole("region", { name: "Sync log, scrollable" });
+    await expect(log.locator("tbody tr")).toHaveCount(2);
+    await page.getByLabel("Only the 1 that failed").check();
+    await expect(log.locator("tbody tr")).toHaveCount(1);
+    await expect(log).toContainText("store said no");
+  });
+
+  test("Sync now says what happens next and offers to reload the figures", async ({ page }) => {
+    const asked = await backend(page);
+    await page.goto("/");
+    await signIn(page);
+    await expect(byDay(page)).toBeVisible();
+    await page.getByRole("button", { name: "Sync now" }).click();
+    await expect(page.getByRole("status")).toContainText("Sync queued. Reload the figures in a minute");
+    const before = asked.filter((a) => a.startsWith("kpis")).length;
+    await page.getByRole("button", { name: "Reload figures" }).click();
+    await expect.poll(() => asked.filter((a) => a.startsWith("kpis")).length).toBeGreaterThan(before);
+  });
+
+  test("an empty window offers the widest one", async ({ page }) => {
+    const asked = await backend(page, async (name) => (name === "kpis" ? { body: { window_days: 7, metrics: [], points: [], last_synced_at: null } } : undefined));
+    await page.goto("/");
+    await signIn(page);
+    await page.getByRole("button", { name: "Show 90 days" }).click();
+    await expect.poll(() => asked).toContain("kpis?days=90");
+    await expect(page.getByRole("button", { name: "Show 90 days" })).toHaveCount(0);
+  });
+
+  test("Inventory: search is kept over a reload, a promotion can be undone and cancelling an order asks first", async ({ page }) => {
+    await page.goto("/inventory");
+    await signIn(page, KEY_B);
+    const table = page.getByRole("region", { name: "Planning table" });
+    await page.getByLabel("Find").fill("loaf");
+    await expect(table.getByRole("row", { name: /Bravo Loaf/ })).toBeVisible();
+    await page.getByLabel("Find").fill("zzzz");
+    await expect(page.getByText("No variant matches.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("Find")).toHaveValue("zzzz");
+    await page.getByRole("button", { name: "Show everything" }).click();
+    await expect(table.getByRole("row", { name: /Bravo Loaf/ })).toBeVisible();
+
+    await expect(page.getByText("The factor is above 0 and at most 20.")).toBeVisible();
+    await page.getByLabel("From", { exact: true }).fill("2026-12-10");
+    await page.getByLabel("To", { exact: true }).fill("2026-12-12");
+    await page.getByLabel("Factor", { exact: true }).fill("2");
+    await page.getByRole("button", { name: "Save promotion" }).click();
+    await expect(page.getByRole("status")).toContainText("Promotion saved.");
+    // pressed far down the page, the answer is still on screen
+    await expect(page.locator(".ok-note")).toBeInViewport();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("status")).toContainText("Promotion removed.");
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await signIn(page, KEY_A_OPERATOR);
+    // a shortage is said in a word as well as in red
+    await expect(table.getByRole("row", { name: /Studio Tee/ })).toContainText("5.0 short");
+    // a file being made says so and can be stopped; nothing is saved when it arrives afterwards
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/inventory", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    const saved: string[] = [];
+    page.on("download", (d) => saved.push(d.suggestedFilename()));
+    await page.getByRole("button", { name: "CSV for Acme Goods" }).click();
+    await expect(page.getByText("Making the file.")).toBeVisible();
+    await page.getByRole("button", { name: "Stop" }).click();
+    await expect(page.getByRole("status")).toContainText("Stopped. No file was saved.");
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await page.getByRole("button", { name: "Create order for Acme Goods" }).click();
+    await expect(page.getByRole("status")).toContainText("Draft order made for Acme Goods");
+    const draft = page.locator('.inv-order[data-testid^="order-"]').filter({ hasText: "Draft" });
+    await expect(draft).toHaveCount(1);
+    await draft.getByRole("button", { name: "Cancel order" }).click();
+    await expect(draft.getByRole("alertdialog")).toContainText("It cannot be reopened.");
+    await page.keyboard.press("Escape");
+    await expect(draft.getByRole("alertdialog")).toHaveCount(0);
+    await draft.getByRole("button", { name: "Cancel order" }).click();
+    await draft.getByRole("button", { name: "Yes, cancel order" }).click();
+    await expect(draft).toHaveCount(0);
+    expect(saved, "the stopped file was not saved").toEqual([]);
+  });
+
+  test("a deleted preset comes back with Undo, and two cannot share a name", async ({ page }) => {
+    await page.goto("/reports");
+    await signIn(page, KEY_B);
+    const list = page.getByRole("list", { name: "Saved presets" });
+    await page.getByLabel("Preset name").fill("Month end");
+    await page.getByRole("button", { name: "Save preset" }).click();
+    await expect(list).toContainText("Month end");
+    await page.getByLabel("Preset name").fill("month end");
+    await page.getByRole("button", { name: "Save preset" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "month end already exists." })).toBeVisible();
+
+    await page.getByRole("button", { name: "Delete Month end" }).click();
+    await expect(list).not.toContainText("Month end");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(list).toContainText("Month end");
+    await page.getByRole("button", { name: "Delete Month end" }).click();
+    await expect(page.getByTestId("sync-status")).toHaveText("Everything is synced.", { timeout: 60_000 });
+  });
+
+  test("keyboard focus is drawn, and no page scrolls sideways on a phone", async ({ page }) => {
+    await backend(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.keyboard.press("Tab");
+    await expect(page.locator(":focus-visible")).toHaveCSS("outline-style", "solid");
+    await signIn(page, KEY_A_OPERATOR);
+    for (const path of ["/", "/inventory", "/reports"]) {
+      await page.goto(path);
+      await expect(page.getByText("Signed in with an API key.")).toBeVisible();
+      if (path === "/") await expect(byDay(page)).toBeVisible();
+      if (path === "/inventory") await expect(page.getByTestId("plan-date")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} is wider than the screen`).toBeLessThanOrEqual(390);
+      await page.screenshot({ path: test.info().outputPath(`phone${path.replace("/", "-")}.png`), fullPage: true });
+    }
+  });
+});

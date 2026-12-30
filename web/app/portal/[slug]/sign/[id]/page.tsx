@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
-import { isRequestId, openSigningRequest } from "@/lib/esign";
+import { TYPED_NAME_MAX, isRequestId, openSigningRequest } from "@/lib/esign";
+import { utcStamp } from "@/lib/messages";
 import { getDb } from "@/lib/server/db";
 
 export const metadata: Metadata = { title: "Sign a document" };
@@ -40,6 +41,9 @@ export default async function Page({
       <main>
         <h1>Client portal</h1>
         <p className="sub">Sign in with your viewer key on the portal home page first.</p>
+        <p>
+          <a href="/">Go to sign in</a>
+        </p>
       </main>
     );
   }
@@ -52,7 +56,9 @@ export default async function Page({
     return (
       <main>
         <h1>{access.tenant.name}</h1>
-        <p role="alert">That signing request was not found.</p>
+        <p className="error" role="alert">
+          That signing request was not found.
+        </p>
         <p>
           <a href="/">Back to the portal</a>
         </p>
@@ -67,12 +73,23 @@ export default async function Page({
         <div>
           <h1>{req.document_name}</h1>
           <p className="sub">
-            For {req.signer_name}. Status: {req.status}. Expires {req.expires_at}.
+            For {req.signer_name}. Status: {req.status}. Expires {utcStamp(req.expires_at)}.
           </p>
         </div>
       </header>
-      {done && DONE[done] ? <p role="status">{DONE[done]}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      <p>
+        <a href="/">Back to the portal</a>
+      </p>
+      {done && DONE[done] ? (
+        <p className="ok-note" role="status">
+          {DONE[done]}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
       <p>
         Document fingerprint (SHA-256): <code>{req.document_sha256}</code> ({req.document_bytes} bytes). <a href={`/sign/${id}/document`}>Download the document</a>
       </p>
@@ -80,27 +97,35 @@ export default async function Page({
       <pre style={{ whiteSpace: "pre-wrap" }}>{req.consent_text}</pre>
       {req.signature ? (
         <p>
-          Signed by {req.signature.signer_name_typed} at {req.signature.signed_at}. Signature hash: <code>{req.signature.signature_hash}</code>
+          Signed by {req.signature.signer_name_typed} at {utcStamp(req.signature.signed_at)}. Signature hash: <code>{req.signature.signature_hash}</code>
         </p>
       ) : null}
       {req.status === "pending" ? (
-        <form method="post" action={`/sign/${id}/submit`}>
-          <input type="hidden" name="consent_version" value={req.consent_version} />
-          <input type="hidden" name="document_sha256" value={req.document_sha256} />
-          <label>
-            Type your full name
-            <input name="typed_name" autoComplete="off" required />
-          </label>
-          <label>
-            <input type="checkbox" name="consent" required /> I agree to sign electronically and to use electronic records, as written above.
-          </label>
-          <button type="submit" name="intent" value="sign">
-            Sign
-          </button>
-          <button type="submit" name="intent" value="decline" formNoValidate className="linkish">
-            Decline
-          </button>
-        </form>
+        <div className="keygate">
+          <form method="post" action={`/sign/${id}/submit`}>
+            <input type="hidden" name="consent_version" value={req.consent_version} />
+            <input type="hidden" name="document_sha256" value={req.document_sha256} />
+            <label className="field">
+              Type your full name
+              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} />
+            </label>
+            <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
+            <label className="check">
+              <input type="checkbox" name="consent" required /> I agree to sign electronically and to use electronic records, as written above.
+            </label>
+            <button type="submit" name="intent" value="sign" className="primary">
+              Sign
+            </button>
+            {/* declining cannot be taken back, so it is two presses with the consequence between them; this works with scripts off */}
+            <details className="ask">
+              <summary>Decline</summary>
+              <p>Declining closes this request. It cannot be undone.</p>
+              <button type="submit" name="intent" value="decline" formNoValidate className="linkish">
+                Yes, decline
+              </button>
+            </details>
+          </form>
+        </div>
       ) : null}
     </main>
   );
