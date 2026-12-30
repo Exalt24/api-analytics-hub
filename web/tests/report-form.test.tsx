@@ -155,6 +155,16 @@ describe("attaching the source document", () => {
     expect(host.textContent).not.toContain("The upload failed.");
   });
 
+  it("says so when a second file arrives while one is still going, and does not send it", async () => {
+    await mount();
+    await fire("drop", [csv()]);
+    await fire("drop", [csv("second.csv")]);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Still busy, so that file was not added.");
+    expect(FakeXhr.made).toHaveLength(1);
+    await act(async () => FakeXhr.made[0]?.finish(200));
+    expect(host.textContent).toContain("Attached bank.csv.");
+  });
+
   it("stops an upload, and a late answer attaches nothing", async () => {
     await mount();
     await fire("drop", [csv()]);

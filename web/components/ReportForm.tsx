@@ -131,6 +131,7 @@ export function ReportForm() {
   const receive = useCallback((files: FileList | undefined | null): boolean => {
     if (!files || files.length === 0) return false;
     if (free.current) void take.current([...files]);
+    else setUploadProblem("Still busy, so that file was not added. Add it again when this finishes.");
     return true;
   }, []);
   useEffect(() => {
