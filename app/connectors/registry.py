@@ -86,6 +86,8 @@ class CredentialField:
     secret: bool = True
     #: Shown in a connect form so a human knows where to find the value.
     hint: str = ""
+    #: The platform works without it.
+    optional: bool = False
 
 
 @dataclass(frozen=True)
@@ -217,6 +219,7 @@ def _register_builtin() -> None:
     from .shopmonkey import ShopmonkeyConnector
     from .square import SquareConnector
     from .tiktok import TikTokConnector
+    from .xero import XeroConnector
     from .shopify_scopes import DEFAULT_ORDER_HISTORY_DAYS
 
     registry.register(
@@ -667,6 +670,26 @@ def _register_builtin() -> None:
     )
     registry.register(
         ConnectorSpec(
+            platform="xero",
+            label="Xero",
+            auth_kind=AuthKind.OAUTH_REFRESH,
+            rate_limit_style=RateLimitStyle.REQUEST_COUNT,
+            supported_metrics=XeroConnector.supported_metrics,
+            credential_fields=(
+                CredentialField("tenant_id", "Organisation id", secret=False, hint="the tenantId GUID from the connections endpoint"),
+                CredentialField("access_token", "OAuth 2.0 access token", hint="a token with the accounting read scopes; it lasts 30 minutes"),
+            ),
+            factory=XeroConnector,
+            max_history_days=None,
+            supports_backfill=True,
+            notes=(
+                "Sales invoices per day: count, total and open balance. This build takes an issued access token and does not refresh one. "
+                "Written from Xero's public pages and tested against a stand-in server."
+            ),
+        )
+    )
+    registry.register(
+        ConnectorSpec(
             platform="odoo",
             label="Odoo",
             auth_kind=AuthKind.STATIC_TOKEN,
@@ -674,7 +697,7 @@ def _register_builtin() -> None:
             supported_metrics=OdooConnector.supported_metrics,
             credential_fields=(
                 CredentialField("base_url", "Server address", secret=False, hint="such as https://mycompany.example.com; the External JSON-2 API needs Odoo 19"),
-                CredentialField("database", "Database", secret=False, hint="needed when the server hosts several databases"),
+                CredentialField("database", "Database", secret=False, hint="needed when the server hosts several databases", optional=True),
                 CredentialField("api_key", "API key", hint="Preferences, Account Security, New API Key (or a dedicated bot user's); it lasts three months at most"),
             ),
             factory=OdooConnector,

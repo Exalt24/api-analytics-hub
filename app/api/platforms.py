@@ -1,0 +1,139 @@
+"""Every platform in the registry can be connected: what it needs, and keeping it.
+
+GET says which fields a platform asks for, so a form is drawn from the registry and never typed by hand. POST tries the credential once against the
+platform before keeping it, so a wrong token fails in front of the person who pasted it, then puts the connection on the schedule.
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.auth import Principal, requires
+from app.connectors import stored
+from app.connectors.base import ConnectorError
+from app.connectors.registry import UnknownPlatform, registry
+from app.crypto import CredentialCipher, CryptoError
+from app.sync.clock import restart
+
+log = logging.getLogger("hub")
+router = APIRouter()
+
+ALREADY = "That account is already connected."
+NO_CONNECTION = "no such connection"
+
+
+class NewPlatformConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    credentials: dict[str, str] = Field(max_length=12)
+    name: str | None = Field(default=None, max_length=120)
+
+
+@router.get("/api/platforms")
+async def platforms(principal: Principal = Depends(requires("write:connections"))):
+    """Shopify is connected on its own route, which checks the store address; everything else is connected here."""
+    out = []
+    for platform in registry.platforms():
+        spec = registry.get(platform)
+        out.append({
+            "platform": platform,
+            "label": spec.label,
+            "metrics": sorted(spec.supported_metrics),
+            "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional} for f in spec.credential_fields],
+        })
+    return {"platforms": out}
+
+
+async def _checked(platform: str, typed: dict[str, str]) -> tuple[str, dict[str, str], CredentialCipher]:
+    """The account these fields belong to, the values to keep, and the cipher to keep them with, once the platform has accepted them."""
+    try:
+        values = stored.clean_fields(platform, typed)
+    except UnknownPlatform:
+        raise HTTPException(404, "no such platform") from None
+    except stored.BadCredentials as exc:
+        raise HTTPException(422, str(exc)) from None
+    try:
+        cipher = CredentialCipher()
+    except (CryptoError, ValueError):
+        raise HTTPException(409, "This server has no usable credential key, so it cannot keep a token. Nothing was saved.") from None
+    try:
+        connector = stored.build(platform, "", values)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    try:
+        account = connector.external_account
+        try:
+            await connector.verify()
+        except NotImplementedError:
+            pass  # no cheap call on this platform: the first sync is the check
+        except ConnectorError as exc:
+            raise HTTPException(422, "The platform did not accept that: %s" % exc) from None
+        except Exception:  # noqa: BLE001  a network or parse failure here is the platform not answering, and nothing is kept
+            log.exception("could not check a new connection", extra={"event": "connect_check_failed", "platform": platform})
+            # not a 5xx: this server answered, and it knows that nothing was saved
+            raise HTTPException(424, "The platform could not be reached, so nothing was saved.") from None
+        # a check can renew a single use token, and the one to keep is the newest
+        values.update(getattr(connector, "rotated_credentials", dict)())
+    finally:
+        await connector.aclose()
+    return account, values, cipher
+
+
+async def _schedule(request: Request, tenant_id: str, connection_id: str) -> None:
+    async with request.app.state.worker_db.unscoped() as conn:
+        await restart(conn, connection_id, tenant_id)
+
+
+@router.post("/api/platforms/{platform}/connections", status_code=status.HTTP_201_CREATED)
+async def connect(platform: str, body: NewPlatformConnection, request: Request, principal: Principal = Depends(requires("write:connections"))):
+    if platform == "shopify":
+        raise HTTPException(409, "A Shopify store is connected on the Access page, which checks its address.")
+    account, values, cipher = await _checked(platform, body.credentials)
+    name = (body.name or "").strip() or None
+    try:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            # an account disconnected earlier still holds its figures, so its own row is taken up again
+            earlier = await conn.fetchrow("select id, status from platform_connection where platform = $1 and external_account = $2 for update", platform, account)
+            if earlier is not None and earlier["status"] != "revoked":
+                raise HTTPException(409, ALREADY)
+            connection_id = str(earlier["id"]) if earlier is not None else str(uuid.uuid4())
+            blob = stored.seal(cipher, principal.tenant_id, connection_id, platform, values)
+            if earlier is not None:
+                await conn.execute("update platform_connection set credentials_enc = $2, status = 'active', display_name = coalesce($3, display_name) where id = $1::uuid",
+                                   connection_id, blob, name)
+            else:
+                await conn.execute(
+                    "insert into platform_connection (id, tenant_id, platform, external_account, display_name, credentials_enc, scopes) "
+                    "values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)",
+                    connection_id, principal.tenant_id, platform, account, name, blob, [])
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, ALREADY) from None
+    await _schedule(request, principal.tenant_id, connection_id)
+    return {"id": connection_id, "platform": platform, "account": account}
+
+
+@router.post("/api/platforms/connections/{connection_id}/credentials")
+async def replace_credentials(connection_id: str, body: NewPlatformConnection, request: Request,
+                              principal: Principal = Depends(requires("write:connections"))):
+    """A token that ran out or was rotated, put right. It must belong to the account already connected."""
+    try:
+        connection_id = str(uuid.UUID(connection_id))
+    except ValueError:
+        raise HTTPException(404, NO_CONNECTION) from None
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        found = await conn.fetchrow(
+            "select platform, external_account from platform_connection where id = $1::uuid and platform <> 'shopify' and status <> 'revoked'", connection_id)
+    if found is None:
+        raise HTTPException(404, NO_CONNECTION)
+    account, values, cipher = await _checked(found["platform"], body.credentials)
+    if account != found["external_account"]:
+        raise HTTPException(422, "Those belong to %s. This connection reads %s." % (account, found["external_account"]))
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid and status <> 'revoked'",
+                           connection_id, stored.seal(cipher, principal.tenant_id, connection_id, found["platform"], values))
+    await _schedule(request, principal.tenant_id, connection_id)
+    return {"id": connection_id}

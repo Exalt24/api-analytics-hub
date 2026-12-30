@@ -194,6 +194,10 @@ class Connector(abc.ABC):
         """
         raise NotImplementedError
 
+    def rotated_credentials(self) -> dict[str, str]:
+        """Credential fields the platform replaced while this connector ran, to be stored over the old ones."""
+        return {}
+
     async def verify(self) -> str:
         """Cheapest possible authenticated call, returning a human label.
 

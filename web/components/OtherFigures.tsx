@@ -1,0 +1,128 @@
+"use client";
+
+import { KpiCard } from "@/components/KpiCard";
+import { formatCount, formatMoney, type KpiPoint, type MetricInfo } from "@/lib/api";
+import { METRICS } from "@/lib/kpis";
+import { saveText } from "@/lib/report/download";
+
+const CORE = new Set<string>(METRICS.map((m) => m.key).concat("customers"));
+
+/** The figures the cards above have no place for: whatever a connected platform stores, named and measured as the server says. */
+export function otherPoints(points: readonly KpiPoint[], catalog: Record<string, MetricInfo> | undefined): KpiPoint[] {
+  return points.filter((p) => !CORE.has(p.metric_key) && catalog?.[p.metric_key]);
+}
+
+export function hasCore(points: readonly KpiPoint[]): boolean {
+  return points.some((p) => CORE.has(p.metric_key));
+}
+
+export function shownValue(value: number, unit: MetricInfo["unit"], currency: string | null): string {
+  if (unit === "minor_currency") return formatMoney(value, currency);
+  if (unit === "seconds") return `${(value / 3600).toFixed(1)} h`;
+  // ratios and milli counts are stored in thousandths
+  if (unit === "ratio" || unit === "milli_count") return (value / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 });
+  return formatCount(value);
+}
+
+type Column = { key: string; label: string; info: MetricInfo; currency: string | null; byDay: Map<string, number[]> };
+
+export function columnsOf(points: readonly KpiPoint[], catalog: Record<string, MetricInfo>): Column[] {
+  const found = new Map<string, Column>();
+  const currencies = new Map<string, Set<string>>();
+  for (const p of points) {
+    const id = `${p.metric_key} ${p.currency ?? ""}`;
+    let column = found.get(id);
+    if (!column) {
+      column = { key: id, label: catalog[p.metric_key].label, info: catalog[p.metric_key], currency: p.currency, byDay: new Map() };
+      found.set(id, column);
+    }
+    column.byDay.set(p.observed_on, [...(column.byDay.get(p.observed_on) ?? []), p.value_numeric]);
+    if (p.currency) currencies.set(p.metric_key, (currencies.get(p.metric_key) ?? new Set()).add(p.currency));
+  }
+  return [...found.values()]
+    .map((c) => ({ ...c, label: (currencies.get(c.key.split(" ")[0])?.size ?? 0) > 1 ? `${c.label} (${c.currency})` : c.label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** A count over days is added up. A figure that describes a moment (a balance, a position) is the newest day's, and two accounts' positions are never added. */
+export function headline(column: Column): { value: number | null; day: string | null } {
+  if (column.info.kind === "delta") return { value: [...column.byDay.values()].flat().reduce((a, v) => a + v, 0), day: null };
+  const day = [...column.byDay.keys()].sort().at(-1) ?? null;
+  const values = day ? (column.byDay.get(day) ?? []) : [];
+  if (values.length > 1 && column.info.unit === "ratio") return { value: null, day };
+  return { value: values.reduce((a, v) => a + v, 0), day };
+}
+
+const cell = (column: Column, day: string): number | null => {
+  const values = column.byDay.get(day);
+  if (!values || (values.length > 1 && column.info.unit === "ratio")) return null;
+  return values.reduce((a, v) => a + v, 0);
+};
+
+const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;
+
+export function otherCsv(columns: readonly Column[], days: readonly string[]): string {
+  const head = ["day", ...columns.map((c) => quoted(c.currency ? `${c.label} ${c.currency}` : c.label))].join(",");
+  const rows = days.map((day) => [day, ...columns.map((c) => {
+    const value = cell(c, day);
+    return value === null ? "" : quoted(shownValue(value, c.info.unit, c.currency));
+  })].join(","));
+  return [head, ...rows].join("\n") + "\n";
+}
+
+export function OtherFigures({ points, catalog, fileName }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string }) {
+  const columns = columnsOf(points, catalog);
+  const days = [...new Set(points.map((p) => p.observed_on))].sort().reverse();
+  return (
+    <section aria-labelledby="other-figures">
+      <h2 id="other-figures">Platform figures</h2>
+      <div className="cards">
+        {columns.map((c) => {
+          const { value, day } = headline(c);
+          return (
+            <KpiCard
+              key={c.key}
+              label={c.label}
+              value={value === null ? null : shownValue(value, c.info.unit, c.currency)}
+              hint={value === null ? "choose one connection" : day ? `as of ${day}` : `total of ${days.length} days`}
+            />
+          );
+        })}
+      </div>
+      <p className="table-tools">
+        <button type="button" className="linkish" onClick={() => saveText(otherCsv(columns, days), fileName, "text/csv; charset=utf-8")}>
+          Download platform CSV
+        </button>
+      </p>
+      <div className="table-wrap days" tabIndex={0} role="region" aria-label="Platform figures by day, scrollable">
+        <table>
+          <thead>
+            <tr>
+              <th>Day</th>
+              {columns.map((c) => (
+                <th key={c.key}>{c.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((day) => (
+              <tr key={day}>
+                <th scope="row">{day}</th>
+                {columns.map((c) => {
+                  const value = cell(c, day);
+                  return value === null ? (
+                    <td key={c.key} className="muted">
+                      -
+                    </td>
+                  ) : (
+                    <td key={c.key}>{shownValue(value, c.info.unit, c.currency)}</td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

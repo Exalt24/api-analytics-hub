@@ -88,6 +88,7 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
      single orphan card on a second row, and still wraps cleanly at 390px. */
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
+.cards[hidden] { display: none; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 /* on a phone a figure in the millions is wider than half the screen: its card takes a row of its own, and short ones still sit in pairs */
 @media (max-width: 520px) {

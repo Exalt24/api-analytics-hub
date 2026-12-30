@@ -7,6 +7,7 @@ ANALYTICS_TEST_DSN, so aim it at a scratch database.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import base64
 import json
 import os
@@ -34,6 +35,7 @@ pytestmark = needs_db
 import psycopg  # noqa: E402
 
 from app.api.auth import generate_key, hash_key  # noqa: E402
+from app.connectors.registry import registry  # noqa: E402
 from app.crypto import CredentialCipher  # noqa: E402
 from app.db import Database  # noqa: E402
 from app.esign import certificate, service  # noqa: E402
@@ -484,7 +486,7 @@ def test_a_press_of_sync_now_says_when_it_was_asked_so_its_run_can_be_told_apart
     monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
     tenant, key = account("press")
     cid = connect(client, key, "press.myshopify.com")
-    monkeypatch.setattr(main, "ShopifyConnector", lambda **named: shop_answering([]))
+    monkeypatch.setitem(registry._specs, "shopify", dataclasses.replace(registry.get("shopify"), factory=lambda **named: shop_answering([])))
     asked = call(client, "post", "/api/sync", key, json={"connection_id": cid, "days": 2})
     assert asked.status_code == 202, asked.text
     queued = datetime.fromisoformat(asked.json()["queued_at"])

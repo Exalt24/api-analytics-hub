@@ -162,6 +162,9 @@ class LazadaConnector(Connector):
     def refresh_token_in_use(self) -> str:
         return self._refresh.reveal()
 
+    def rotated_credentials(self) -> dict[str, str]:
+        return {"access_token": self._access.reveal(), "refresh_token": self._refresh.reveal()}
+
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()

@@ -39,9 +39,11 @@ from app.api.jobs import build_jobs_runtime, close_jobs_runtime, router as jobs_
 from app.api.portal import build_portal_runtime, close_portal_runtime, router as portal_router
 from app.api.stripe_webhook import build_stripe_webhook_runtime, close_stripe_webhook_runtime, router as stripe_webhook_router
 from app.api.reports import router as reports_router
+from app.api.platforms import router as platforms_router
 from app.api.shopify_webhook import router as shopify_webhook_router
-from app.connectors.shopify import ShopifyConnector
-from app.crypto import CredentialCipher, CryptoError
+from app.connectors.base import Connector
+from app.connectors.registry import registry
+from app.connectors.stored import Unreadable, keep_rotated, stored_connector
 from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
@@ -74,11 +76,19 @@ class KpiPoint(BaseModel):
     currency: str | None = None
 
 
+class MetricInfo(BaseModel):
+    label: str
+    unit: str
+    kind: str
+
+
 class KpiResponse(BaseModel):
     window_days: int
     #: Explicitly stated so the client never has to infer whether a gap means zero
     #: sales or a metric this connection is not permitted to read.
     metrics: list[str]
+    #: Name, unit and kind of every metric in `points`, so a platform's own figures are drawn without the page knowing them by name.
+    catalog: dict[str, MetricInfo] = {}
     points: list[KpiPoint]
     #: When the figures shown were last synced, so the UI can show how stale they
     #: are instead of implying they are live. With every connection chosen it is
@@ -127,7 +137,7 @@ async def lifespan(app: FastAPI):
     app.state.portal = await build_portal_runtime(db)
     app.state.stripe_webhooks = await build_stripe_webhook_runtime(db)
     # One clock for the webhook, the timer route and the loop, so there is one path to a scheduled sync.
-    app.state.run_due = lambda: run_due(worker_db, _shopify_connector)
+    app.state.run_due = lambda: run_due(worker_db, _connector)
     loop_task = asyncio.create_task(_clock_loop(app.state.run_due)) if os.environ.get("SYNC_CLOCK") == "1" else None
     try:
         yield
@@ -153,6 +163,7 @@ app.include_router(inventory_router)
 app.include_router(portal_router)
 app.include_router(stripe_webhook_router)
 app.include_router(shopify_webhook_router)
+app.include_router(platforms_router)
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.
@@ -286,9 +297,11 @@ async def kpis(
             last = await conn.fetchval(
                 "select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s where c.status <> 'revoked'"
             )
+        known = await conn.fetch("select key, label, unit, kind from metric where key = any($1::text[])", sorted({r["metric_key"] for r in rows}))
     return KpiResponse(
         window_days=days,
         metrics=sorted({r["metric_key"] for r in rows}),
+        catalog={r["key"]: MetricInfo(label=r["label"], unit=r["unit"], kind=r["kind"]) for r in known},
         points=[KpiPoint(**r) for r in rows],
         last_synced_at=last.isoformat() if last else None,
         today=today,
@@ -374,15 +387,15 @@ async def sync_now(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="connection not found"
         )
-    if found["platform"] != "shopify":
-        raise _cannot_sync("This server can only sync Shopify connections, so nothing was started.")
+    if found["platform"] not in registry.platforms():
+        raise _cannot_sync("This server has no connector for %s, so nothing was started." % found["platform"])
     if found["status"] != "active":
         raise _cannot_sync("This connection is not active, so nothing was started.")
     if running:
         raise _cannot_sync("A sync of this connection is already running.")
 
     connection_id = str(found["id"])
-    connector = await _shopify_connector(principal.tenant_id, connection_id)
+    connector = await _connector(principal.tenant_id, connection_id)
     # The end date is the first day NOT pulled, so today's orders are in the window.
     end = date.today() + timedelta(days=1)
     start = end - timedelta(days=max(1, min(body.days, 90)))
@@ -402,26 +415,15 @@ def _cannot_sync(reason: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
 
 
-async def _shopify_connector(tenant_id: str, connection_id: str) -> ShopifyConnector:
+async def _connector(tenant_id: str, connection_id: str) -> Connector:
     """The connector for a stored connection, or 409 when its credential cannot be read. Only the worker role may select the credential."""
-    async with app.state.worker_db.unscoped() as conn:
-        row = await conn.fetchrow(
-            "select external_account, credentials_enc from platform_connection where id = $1::uuid and tenant_id = $2::uuid",
-            connection_id, tenant_id,
-        )
     try:
-        cipher = CredentialCipher()
-    except (CryptoError, ValueError):
-        raise _cannot_sync("This server has no usable credential key, so it cannot sync. Nothing was started.") from None
-    try:
-        secret = cipher.decrypt(bytes(row["credentials_enc"]), CredentialCipher.aad(tenant_id, connection_id, "shopify"))
-        token = json.loads(secret.reveal())["access_token"]
-    except (CryptoError, ValueError, KeyError, TypeError):
-        raise _cannot_sync("The stored credential of this connection could not be read, so nothing was started.") from None
-    return ShopifyConnector(shop_domain=row["external_account"], access_token=token)
+        return await stored_connector(app.state.worker_db, tenant_id, connection_id)
+    except Unreadable as exc:
+        raise _cannot_sync(str(exc)) from None
 
 
-async def _run_manual_sync(tenant_id: str, connection_id: str, connector: ShopifyConnector, start: date, end: date) -> None:
+async def _run_manual_sync(tenant_id: str, connection_id: str, connector: Connector, start: date, end: date) -> None:
     """The run itself, after the answer has gone. The runner records the outcome in sync_run, which the sync log shows."""
     try:
         outcome = await SyncRunner(app.state.worker_db).run_once(
@@ -432,4 +434,5 @@ async def _run_manual_sync(tenant_id: str, connection_id: str, connector: Shopif
     except Exception:  # noqa: BLE001  there is no caller left to answer, and the run is already recorded as failed
         log.exception("manual sync failed", extra={"event": "manual_sync_failed"})
     finally:
+        await keep_rotated(app.state.worker_db, tenant_id, connection_id, connector)
         await connector.aclose()

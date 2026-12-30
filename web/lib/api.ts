@@ -24,9 +24,13 @@ export type KpiPoint = {
   currency: string | null;
 };
 
+export type MetricInfo = { label: string; unit: "minor_currency" | "count" | "ratio" | "seconds" | "milli_count"; kind: "gauge" | "delta" };
+
 export type KpiResponse = {
   window_days: number;
   metrics: string[];
+  /** Name, unit and kind of every metric in `points` (app/api/main.py MetricInfo). */
+  catalog?: Record<string, MetricInfo>;
   points: KpiPoint[];
   /** The chosen connection's newest sync; with all of them, the connection that has waited longest. */
   last_synced_at: string | null;
@@ -80,7 +84,12 @@ export type SigningRow = {
 export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean };
 
 /** What an admin sees of the account's access (app/api/access.py). */
-export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[] };
+export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[] };
+/** A connected account on any platform but Shopify, whose stores are listed on their own. */
+export type PlatformAccount = { id: string; platform: string; account: string; name: string | null };
+/** What one platform asks for, as the server's registry says it (app/api/platforms.py). */
+export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean };
+export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[] };
 export type Store = { id: string; shop: string; name: string | null };
 
 /** The account's monthly report email (app/api/reports.py). */
@@ -195,6 +204,11 @@ export const api = {
   access: () => request<Access>("/api/access"),
   createKey: (label: string, role: string) => request<{ key: string; label: string; role: string }>("/api/access/keys", { method: "POST", body: JSON.stringify({ label, role }) }),
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
+  platforms: () => request<{ platforms: Platform[] }>("/api/platforms"),
+  connectPlatform: (platform: string, credentials: Record<string, string>, name: string) =>
+    request<{ account: string }>(`/api/platforms/${platform}/connections`, { method: "POST", body: JSON.stringify({ credentials, ...(name ? { name } : {}) }) }),
+  replaceCredentials: (id: string, credentials: Record<string, string>) =>
+    request<{ id: string }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials }) }),
   connectStore: (shop: string, access_token: string, name: string) =>
     request<{ shop: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, access_token, ...(name ? { name } : {}) }) }),
   replaceStoreToken: (id: string, access_token: string) => request<{ id: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify({ access_token }) }),

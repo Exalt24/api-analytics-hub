@@ -10,6 +10,8 @@ import logging
 from datetime import date, timedelta
 from typing import Awaitable, Callable
 
+from app.connectors.registry import registry
+from app.connectors.stored import keep_rotated
 from app.sync.runner import RunOutcome, SyncRunner
 
 log = logging.getLogger("hub")
@@ -18,6 +20,8 @@ log = logging.getLogger("hub")
 CADENCE_SECONDS = 3600
 #: Days re-read on each turn, today included, so a late refund or edit still lands.
 WINDOW_DAYS = 3
+#: Days read the first time, so a new connection opens on a month of history rather than three days.
+FIRST_WINDOW_DAYS = 35
 #: After this many failures in a row the schedule stops and says why. A revoked token otherwise retries forever.
 PAUSE_AFTER = 8
 
@@ -25,12 +29,21 @@ ConnectorFor = Callable[[str, str], Awaitable[object]]
 
 
 async def ensure_schedules(conn, cadence: int = CADENCE_SECONDS) -> None:
-    """A schedule row for every active Shopify connection that has none."""
+    """A schedule row for every active Shopify connection that has none. Other platforms get theirs when they are connected."""
     await conn.execute(
         "insert into sync_schedule (connection_id, tenant_id, cadence_seconds) "
         "select id, tenant_id, $1 from platform_connection where platform = 'shopify' and status = 'active' "
         "on conflict (connection_id) do nothing",
         cadence,
+    )
+
+
+async def restart(conn, connection_id: str, tenant_id: str, cadence: int = CADENCE_SECONDS) -> None:
+    """A connection just given a working credential: on the schedule, due now, and no longer paused for the old one's failures."""
+    await conn.execute(
+        "insert into sync_schedule (connection_id, tenant_id, cadence_seconds) values ($1::uuid, $2::uuid, $3) "
+        "on conflict (connection_id) do update set enabled = true, consecutive_failures = 0, paused_reason = null, next_run_at = now()",
+        connection_id, tenant_id, cadence,
     )
 
 
@@ -60,9 +73,9 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
     async with db.unscoped() as conn:
         await ensure_schedules(conn)
         due = await conn.fetch(
-            "select s.connection_id, s.tenant_id from sync_schedule s join platform_connection c on c.id = s.connection_id "
-            "where s.enabled and c.platform = 'shopify' and c.status = 'active' and s.next_run_at <= now() order by s.next_run_at limit $1",
-            limit,
+            "select s.connection_id, s.tenant_id, c.platform, s.last_succeeded_at from sync_schedule s join platform_connection c on c.id = s.connection_id "
+            "where s.enabled and c.platform = any($2::text[]) and c.status = 'active' and s.next_run_at <= now() order by s.next_run_at limit $1",
+            limit, registry.platforms(),
         )
     outcomes: list[RunOutcome] = []
     for row in due:
@@ -80,15 +93,20 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
         try:
             connector = await connector_for(tenant_id, connection_id)
             end = date.today() + timedelta(days=1)  # the first day NOT read, so today's orders are in
+            days = WINDOW_DAYS if row["last_succeeded_at"] else min(FIRST_WINDOW_DAYS, registry.max_backfill_days(row["platform"]) or FIRST_WINDOW_DAYS)
             outcome = await SyncRunner(db).run_once(
                 tenant_id=tenant_id, connection_id=connection_id, connector=connector,
-                window_start=end - timedelta(days=WINDOW_DAYS), window_end=end, trigger="schedule",
+                window_start=end - timedelta(days=days), window_end=end, trigger="schedule",
             )
             outcomes.append(outcome)
         except Exception:  # noqa: BLE001  one broken connection must not stop the others; the failure is recorded below
             log.exception("scheduled sync failed", extra={"event": "scheduled_sync_failed"})
         finally:
             if connector is not None:
+                try:
+                    await keep_rotated(db, tenant_id, connection_id, connector)
+                except Exception:  # noqa: BLE001  the figures are already written; the next run says if the old token is refused
+                    log.exception("a renewed token could not be stored", extra={"event": "token_keep_failed"})
                 await connector.aclose()
         await _after(db, connection_id, outcome)
     return outcomes

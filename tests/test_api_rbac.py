@@ -19,6 +19,7 @@ request succeeding for the role that should have it.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import sys
@@ -55,6 +56,7 @@ pytestmark = pytest.mark.skipif(
 
 from app.api.auth import Role, generate_key, hash_key  # noqa: E402
 from app.connectors.base import CanonicalPoint, FetchResult  # noqa: E402
+from app.connectors.registry import registry  # noqa: E402
 from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # noqa: E402
 
 CREDENTIAL_KEYS = "1:" + generate_crypto_key()
@@ -84,7 +86,7 @@ def fake_shop(monkeypatch):
     import app.api.main as main
 
     FakeShop.made = []
-    monkeypatch.setattr(main, "ShopifyConnector", FakeShop)
+    monkeypatch.setitem(registry._specs, "shopify", dataclasses.replace(registry.get("shopify"), factory=FakeShop))
     monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
     return FakeShop
 
@@ -283,7 +285,7 @@ def _refused(r, fake_shop, words):
 
 
 @pytest.mark.parametrize("change, undo, words", [
-    ("platform = 'xero'", "platform = 'shopify'", "only sync Shopify"),
+    ("platform = 'faxmachine'", "platform = 'shopify'", "no connector for faxmachine"),
     ("status = 'paused'", "status = 'active'", "not active"),
     ("credentials_enc = 'junk'::bytea", "credentials_enc = credentials_enc", "could not be read"),
 ])

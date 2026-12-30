@@ -1,5 +1,7 @@
 # Connectors and what each was tested against
 
+*Every source but Shopify is connected under Access, "Connect another platform", or with `POST /api/platforms/{platform}/connections`: the form is drawn from `app/connectors/registry.py`, the credential is checked against the platform before it is stored encrypted, and the hourly clock reads it. A server address a person types must be https and public; `ALLOW_PRIVATE_CONNECTOR_HOSTS=1` lifts that for a local run.*
+
 *Moved out of the README to keep it short. The table says, for each source, whether it ran against a real account or a stand-in server written from the vendor's documentation.*
 
 | Source | Built and tested against |
@@ -11,11 +13,11 @@
 | Search Console | a stand-in server ([sources](GSC_SOURCES.md)) |
 | Google Ads, TikTok Ads, Google Business Profile, Square, QuickBooks Online, Shopmonkey, Salesforce | a stand-in server each ([sources](AD_AND_BUSINESS_SOURCES.md)) |
 | Harvest (time, budgets), Microsoft Graph (SharePoint, Teams, Excel) | a stand-in server each ([how](harvest-graph.md)) |
-| Shopee Open Platform, Lazada Open Platform, TikTok Shop Partner API (orders per day: orders, cancellations, units, gross sales, refunds) | a stand-in server each, written from the vendors' saved documentation: no partner app or seller account is held and none was used ([sources](MARKETPLACE_SOURCES.md), [field mapping](MARKETPLACE_FIELD_MAPPING.md), [run records](test-runs/)) |
-| Amazon Selling Partner API (orders), Odoo 19 (confirmed sales orders) | Amazon: a stand-in server only, no seller account is held. Odoo: a stand-in and a real Odoo 19 server in Docker ([sources](COMMERCE_ERP_SOURCES.md), [Odoo run](test-runs/2026-12-05-odoo-live.txt)) |
-| Autotask PSA (tickets, technician time) | a stand-in server only: written from the vendor's public documentation and tested against a stand-in server, never a live database ([sources](MSP_SOURCES.md#autotask-psa)) |
-| NinjaOne (RMM: devices, active alerts) | a stand-in server only: written from the vendor's public documentation and tested against a stand-in server, never a live tenant ([sources](MSP_SOURCES.md#ninjaone-rmm)) |
-| ConnectWise Manage (PSA: tickets, technician time) | a stand-in server only: written from third party descriptions of the API (not ConnectWise's own pages: its documentation needs a login that refuses a free email address) and tested against a stand-in server, never a live tenant ([sources](MSP_SOURCES.md#connectwise-manage-psa)) |
+| Shopee Open Platform, Lazada Open Platform, TikTok Shop Partner API (orders per day: orders, cancellations, units, gross sales, refunds) | a stand-in server each, written from the vendors' saved documentation ([sources](MARKETPLACE_SOURCES.md), [field mapping](MARKETPLACE_FIELD_MAPPING.md), [run records](test-runs/)) |
+| Amazon Selling Partner API (orders), Odoo 19 (confirmed sales orders) | Amazon: a stand-in server written from the vendor's documentation. Odoo: a stand-in and a real Odoo 19 server in Docker ([sources](COMMERCE_ERP_SOURCES.md), [Odoo run](test-runs/2026-12-05-odoo-live.txt)) |
+| Autotask PSA (tickets, technician time) | a stand-in server written from the vendor's public documentation ([sources](MSP_SOURCES.md#autotask-psa)) |
+| NinjaOne (RMM: devices, active alerts) | a stand-in server written from the vendor's public documentation ([sources](MSP_SOURCES.md#ninjaone-rmm)) |
+| ConnectWise Manage (PSA: tickets, technician time) | a stand-in server written from third party descriptions of the API (not ConnectWise's own pages: its documentation needs a login that refuses a free email address) ([sources](MSP_SOURCES.md#connectwise-manage-psa)) |
 | A fulfilment partner's order API (outbound) | a stand-in server ([contract](fulfillment.md)) |
 | n8n | a real n8n 2.44.6 container, seven runs read node by node |
 | Asana (tasks, comments, webhooks) | a real free Asana account for the client, the webhook handshake and the failure to ticket flow ([orchestration](orchestration.md)) |
@@ -26,3 +28,4 @@
 | Meta Page comment automation and ad ranking, Shopify customer profiles with disputes and a dispute desk, Dropbox uploads and shared links, Google Docs writes | stand-in servers written from the vendors' saved pages; customers, orders and profiles read from a real Shopify development store (its disputes list came back empty, so a dispute that exists ran on the stand-in only); a real Google Docs and Drive run on a scratch document of mine ([run](test-runs/2026-12-10-google-docs-live.txt)); no Meta or Dropbox account was used ([sources](COMMERCE_TOOLS_SOURCES.md)) |
 
 The dashboard front end is on Vercel (https://analytics-hub-pi.vercel.app).
+| Xero Accounting API (sales invoices per day: count, total, open balance) | a stand-in server written from Xero's public pages |

@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.auth import Principal, generate_key, hash_key, requires
 from app.api.esign import portal_link_base
 from app.crypto import CredentialCipher, CryptoError
+from app.sync.clock import restart
 
 router = APIRouter()
 
@@ -98,8 +99,11 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
             "select id, label, role, created_at, revoked_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
         stores = await conn.fetch(
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
+        others = await conn.fetch(
+            "select id, platform, external_account, display_name from platform_connection where platform <> 'shopify' and status <> 'revoked' order by platform, external_account")
     return {
         "stores": [{"id": str(r["id"]), "shop": r["external_account"], "name": r["display_name"]} for r in stores],
+        "connections": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"]} for r in others],
         "portal_url": _portal(slug),
         "can_connect_store": _cipher() is not None,
         "can_add_client": agency_key() is not None,
@@ -165,6 +169,9 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
                     connection_id, principal.tenant_id, shop, name, blob, ["read_orders"])
     except asyncpg.UniqueViolationError:
         raise _refuse(409, ALREADY) from None
+    if earlier is not None:
+        async with request.app.state.worker_db.unscoped() as conn:
+            await restart(conn, connection_id, principal.tenant_id)
     return {"id": connection_id, "shop": shop}
 
 
@@ -172,13 +179,14 @@ def _sealed(cipher: CredentialCipher, tenant_id: str, connection_id: str, token:
     return cipher.encrypt(json.dumps({"access_token": token.strip()}), CredentialCipher.aad(tenant_id, connection_id, "shopify"))
 
 
-async def _store(conn, connection_id: str):
-    """The caller's own connected store, or 404: row level security shows another account's to no one."""
+async def _store(conn, connection_id: str, *, any_platform: bool = False):
+    """The caller's own connected store (or any connection), or 404: row level security shows another account's to no one."""
     try:
         wanted = str(uuid.UUID(connection_id))
     except ValueError:
         raise _refuse(404, NO_STORE) from None
-    row = await conn.fetchrow("select id from platform_connection where id = $1::uuid and platform = 'shopify' and status <> 'revoked' for update", wanted)
+    row = await conn.fetchrow(
+        "select id from platform_connection where id = $1::uuid and ($2 or platform = 'shopify') and status <> 'revoked' for update", wanted, any_platform)
     if row is None:
         raise _refuse(404, NO_STORE)
     return wanted
@@ -194,14 +202,16 @@ async def replace_token(connection_id: str, body: NewToken, request: Request, pr
         found = await _store(conn, connection_id)
         await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid",
                            found, _sealed(cipher, principal.tenant_id, found, body.access_token))
+    async with request.app.state.worker_db.unscoped() as conn:
+        await restart(conn, found, principal.tenant_id)
     return {"id": found}
 
 
 @router.post("/api/access/connections/{connection_id}/disconnect")
 async def disconnect_store(connection_id: str, request: Request, principal: Principal = Depends(requires("write:connections"))):
-    """Stop reading a store and forget its token. Saved figures are never removed here."""
+    """Stop reading a store or an account and forget its token. Saved figures are never removed here."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        found = await _store(conn, connection_id)
+        found = await _store(conn, connection_id, any_platform=True)
         kept = await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)

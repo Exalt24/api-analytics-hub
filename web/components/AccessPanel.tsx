@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { KeyGate } from "@/components/KeyGate";
 import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
+import { PlatformSection } from "@/components/PlatformSection";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
@@ -448,6 +449,8 @@ export function AccessPanel() {
               <p className="muted">This server cannot keep store tokens. Its owner sets CREDENTIAL_KEYS.</p>
             )}
           </section>
+
+          {data.connections ? <PlatformSection key={apiKey} connections={data.connections} canKeep={data.can_connect_store} onChanged={readAgain} /> : null}
 
           <section data-focus-home aria-labelledby="client-heading">
             <h2 id="client-heading">Add a client</h2>

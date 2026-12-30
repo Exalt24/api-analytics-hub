@@ -5,6 +5,7 @@ import { AccessLink } from "@/components/AccessLink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
+import { hasCore, otherPoints, OtherFigures } from "@/components/OtherFigures";
 import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
@@ -230,6 +231,9 @@ export default function Page() {
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
   const sortBy = (key: string) => setSort((s) => ({ key, descending: s.key === key ? !s.descending : true }));
   const columns = [{ key: "day", label: "Day" }, ...METRICS];
+  // a connection that stores none of the sales figures shows its own, without five empty cards over them
+  const others = data ? otherPoints(data.points, data.catalog) : [];
+  const onlyOthers = others.length > 0 && !hasCore(data?.points ?? []);
 
   return (
     <main>
@@ -322,7 +326,7 @@ export default function Page() {
       ) : null}
       {waiting && signedIn ? <Waiting what="Loading the stored figures" /> : null}
 
-      <section className="cards">
+      <section className="cards" hidden={onlyOthers}>
         {METRICS.map((spec) => {
           const cell = t[spec.key];
           const value =
@@ -363,14 +367,14 @@ export default function Page() {
           );
         })}
       </section>
-      {data && today && rows.length > 0 ? <p className="muted small">{moved ? note : missing}</p> : null}
+      {data && today && rows.length > 0 && !onlyOthers ? <p className="muted small">{moved ? note : missing}</p> : null}
       {part && month && began && rows.length > 0 ? (
         <p className="muted small">
           {monthName(month)} holds {part} only: the stored figures begin on {dayWords(began)}.
         </p>
       ) : null}
 
-      {data && today && rows.length > 0 ? (
+      {data && today && rows.length > 0 && !onlyOthers ? (
         <section aria-labelledby="trend">
           <h2 id="trend">Trend</h2>
           <div className="trends">
@@ -393,7 +397,9 @@ export default function Page() {
         </section>
       ) : null}
 
-      <section>
+      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
+
+      <section hidden={onlyOthers}>
         <h2>By day</h2>
         {!signedIn ? (
           <p className="empty">Your orders and sales for each day show here once you add your key above.</p>
@@ -502,11 +508,11 @@ export default function Page() {
             <thead>
               <tr>
                 <th>Started (UTC)</th>
-                <th>Store</th>
+                <th>Connection</th>
                 <th>Started by</th>
                 <th>Status</th>
                 <th>Rows saved</th>
-                <th>Store requests</th>
+                <th>Requests</th>
                 <th>Rate limit waits</th>
                 <th>Error</th>
               </tr>

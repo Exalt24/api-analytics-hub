@@ -290,6 +290,10 @@ class SalesforceConnector(Connector):
     def refresh_rotated(self) -> bool:
         return bool(self._tokens and self._tokens.rotated_refresh_token)
 
+    def rotated_credentials(self) -> dict[str, str]:
+        token = self._tokens.rotated_refresh_token if self._tokens else None
+        return {"refresh_token": token} if token else {}
+
     def record_url(self, sobject: str, record_id: str) -> str:
         """The link to one record in the org's Lightning UI, for a drill-through from a figure or a queue item to the source record.
 
