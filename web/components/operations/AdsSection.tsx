@@ -80,9 +80,9 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
   const unit = currency || "USD";
 
   /** An amount box, in the account's money. */
-  function amount(typed: FormDataEntryValue | null): number {
+  function amount(typed: FormDataEntryValue | null, box: string): number {
     const minor = minorUnits(String(typed ?? ""), currency || null);
-    if (minor === null || minor <= 0) throw new ApiError(422, `Write an amount of money above zero, like ${amountText(5000, currency || null)}.`);
+    if (minor === null || minor <= 0) throw new ApiError(422, `Write an amount of money above zero, like ${amountText(5000, currency || null)}.`, [box]);
     return minor;
   }
 
@@ -90,7 +90,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
     void change.run("Reading the ad account", async () => {
-      const [min_spend, dead_spend, budget_ceiling] = AMOUNTS.map(([key]) => amount(filled.get(key)));
+      const [min_spend, dead_spend, budget_ceiling] = AMOUNTS.map(([key]) => amount(filled.get(key), key));
       const made = await api.newAdPlan({ min_spend, dead_spend, budget_ceiling }, 14, filled.get("daily") === "on");
       return `Plan ready, changes: ${made.actions.length}. Nothing was changed.`;
     });
@@ -103,7 +103,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
     const name = String(filled.get("name") ?? "").trim();
     void change.run("Creating the campaign", async () => {
       if (!name) throw new ApiError(422, "Give the campaign a name.");
-      const made = await api.createCampaign(name, "OUTCOME_SALES", amount(filled.get("cap")));
+      const made = await api.createCampaign(name, "OUTCOME_SALES", amount(filled.get("cap"), "cap"));
       form.reset();
       return made.created ? `${name} is created, paused.` : `${name} was already there.`;
     });
@@ -218,7 +218,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
                       e.preventDefault();
                       const typed = new FormData(e.currentTarget).get("cap");
                       void change.run("Setting the cap", async () => {
-                        await api.setSpendCap(c.id, amount(typed));
+                        await api.setSpendCap(c.id, amount(typed, "cap"));
                         return `The spend cap of ${c.name} is set.`;
                       });
                     }}

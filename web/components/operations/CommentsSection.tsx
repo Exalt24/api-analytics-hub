@@ -24,7 +24,7 @@ function replyRules(text: string): NonNullable<CommentRules["reply_rules"]> {
     .filter((line) => line.trim())
     .map((line) => {
       const [name, keywords, ...reply] = line.split("|");
-      if (!reply.length || !name.trim() || !reply.join("|").trim()) throw new ApiError(422, "Each reply rule is: name | keywords | reply.");
+      if (!reply.length || !name.trim() || !reply.join("|").trim()) throw new ApiError(422, "Each reply rule is: name | keywords | reply.", ["reply_rules"]);
       return { name: name.trim(), keywords: list(keywords), reply: reply.join("|").trim() };
     });
 }

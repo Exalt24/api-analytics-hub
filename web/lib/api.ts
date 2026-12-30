@@ -262,7 +262,7 @@ export function errorText(err: unknown, otherwise: string): string {
   if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
   // already a whole sentence: wrapping it would double the brackets and full stops, and tell an admin to find a higher role
-  if (err.status === 409 || /^[A-Z].*[.?!]$/s.test(err.message)) return err.message;
+  if (err.status === 409 || /^[A-Z0-9].*[.?!]$/s.test(err.message)) return err.message;
   // the server's words for a role are its own code names, which say nothing to the person
   if (err.status === 403 && /^role \S+ may not /.test(err.message)) return "This key may not do that. Use a key with a higher role.";
   if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;

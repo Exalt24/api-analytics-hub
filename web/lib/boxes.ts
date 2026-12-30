@@ -8,6 +8,7 @@ export function markBox(form: HTMLFormElement, name: string, messageId: string):
   if (!(box instanceof HTMLElement)) return false;
   const described = box.getAttribute("aria-describedby");
   if (described) box.dataset.described = described;
+  box.dataset.marked = "true";
   box.setAttribute("aria-invalid", "true");
   box.setAttribute("aria-describedby", [described, messageId].filter(Boolean).join(" "));
   focusOn(box);
@@ -15,7 +16,9 @@ export function markBox(form: HTMLFormElement, name: string, messageId: string):
 }
 
 export function clearMarks(form: HTMLFormElement): void {
-  for (const box of form.querySelectorAll<HTMLElement>('[aria-invalid="true"]')) {
+  // only the marks made here: a form that marks a box through its own state would not get the mark back
+  for (const box of form.querySelectorAll<HTMLElement>("[data-marked]")) {
+    delete box.dataset.marked;
     box.removeAttribute("aria-invalid");
     if (box.dataset.described) box.setAttribute("aria-describedby", box.dataset.described);
     else box.removeAttribute("aria-describedby");

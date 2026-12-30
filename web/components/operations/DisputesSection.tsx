@@ -32,6 +32,8 @@ function moment(value: string): string {
 /** A held value as it is read and copied. */
 function shown(key: string, value: unknown, currency: string): string {
   if (key === "refunded_total") return formatMoney(Number(value), currency);
+  // a time the carrier or the store sent; a plain date is left as typed, since reading it as a time could move the day
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) return moment(value);
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
 

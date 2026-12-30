@@ -307,10 +307,10 @@ describe("operations", () => {
     expect(described(box(form("17TRACK"), "key"))).toContain("did not accept");
   });
 
-  it("marks the amount that is not a number of cents", async () => {
+  it("marks the amount that is not an amount of money", async () => {
     await mount(<OperationsPanel />);
     const plan = form("Make an ad plan");
-    box(plan, "dead_spend").value = "$50";
+    box(plan, "dead_spend").value = "fifty";
     await press("Make a plan");
     expect(document.activeElement).toBe(box(plan, "dead_spend"));
     expect(box(plan, "min_spend").getAttribute("aria-invalid")).toBeNull();

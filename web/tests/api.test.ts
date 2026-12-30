@@ -40,6 +40,7 @@ describe("a refusal the server wrote as a sentence", () => {
     for (const [status, sentence] of [
       [403, "That agency key was not accepted."],
       [422, "Give the store's myshopify.com address, like example.myshopify.com."],
+      [422, "17TRACK did not accept that. Check what you typed and try again."], // a name that begins with a digit
     ] as const) {
       expect(errorText(new ApiError(status, sentence), "Request failed")).toBe(sentence);
     }

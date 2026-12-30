@@ -161,6 +161,16 @@ describe("page comments", () => {
     });
   });
 
+  it("marks the reply rules, not an empty box beside them, when a rule line is incomplete", async () => {
+    await operations();
+    const rules = form("Comment rules");
+    field(rules, "reply_rules").focus();
+    await submit(rules, { reply_rules: "shipping only" });
+    expect(field(rules, "reply_rules").getAttribute("aria-invalid")).toBe("true");
+    expect(field(rules, "hide_keywords").getAttribute("aria-invalid")).toBeNull();
+    expect(calls.saveCommentRules).not.toHaveBeenCalled();
+  });
+
   it("names every button by the comment's words", async () => {
     await operations();
     for (const name of ["Reply", "Post reply", "Hide or delete", "Hide it", "Delete it for good", "Leave it"]) expect(named(`${name}: ${SHORT}`), name).toBeTruthy();
@@ -227,6 +237,20 @@ describe("the ad plan", () => {
     expect([region.getAttribute("role"), region.getAttribute("tabindex")]).toEqual(["region", "0"]);
   });
 
+  it("marks the one amount box that is wrong in a spend cap and a new campaign", async () => {
+    await operations();
+    const cap = form("Spend cap of Spring caps");
+    field(cap, "cap").focus();
+    await submit(cap, { cap: "lots" });
+    expect(field(cap, "cap").getAttribute("aria-invalid")).toBe("true");
+    const made = form("New campaign");
+    field(made, "name").focus();
+    await submit(made, { name: "Autumn", cap: "lots" });
+    expect(field(made, "cap").getAttribute("aria-invalid")).toBe("true");
+    expect(field(made, "name").getAttribute("aria-invalid")).toBeNull();
+    expect(calls.createCampaign).not.toHaveBeenCalled();
+  });
+
   it("shows each campaign as it is now, with the button that fits", async () => {
     await operations();
     expect(text()).toContain("Spring caps (paused)");
@@ -274,6 +298,14 @@ describe("payment disputes", () => {
     expect(named("Copy Order date for order #1001")).toBeTruthy();
   });
 
+  it("shows a held time as a date and time, and a held plain date as it is", async () => {
+    calls.disputes.mockResolvedValue({ queue: [{ ...ITEM, facts: { ordered_at: "2026-12-01", delivered_at: "2026-12-25T20:28:37.822876+00:00" } }], others: [], stats: STATS, evidence: {}, stores: [] });
+    await operations();
+    expect(text()).toContain("Order date: 2026-12-01");
+    expect(text()).toMatch(/Delivery date: Dec 2[56], 2026/);
+    expect(text()).not.toContain("T20:28:37");
+  });
+
   it("shows the typed facts to change, takes money in dollars, and marks the box that is wrong", async () => {
     await operations();
     const facts = form("Facts for order #1001");
@@ -285,6 +317,11 @@ describe("payment disputes", () => {
     expect(wrong.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(wrong.getAttribute("aria-describedby")!)!.textContent).toBe("Refunded: write an amount like 12.50.");
     expect(calls.saveDisputeFacts).not.toHaveBeenCalled();
+    // pressed again from inside the form, the same wrong box stays marked
+    wrong.focus();
+    await submit(facts);
+    expect(wrong.getAttribute("aria-invalid")).toBe("true");
+    expect(wrong.getAttribute("aria-describedby")).toBeTruthy();
     calls.saveDisputeFacts.mockRejectedValueOnce(new ApiError(422, "Policy link: write a web address that starts with https://."));
     await submit(facts, { refunded_total: "$12", policy_url: "not a link" });
     expect(field(facts, "policy_url").getAttribute("aria-invalid")).toBe("true");
