@@ -142,7 +142,38 @@ async def add_features() -> int:
         await conn.close()
 
 
+async def add_points() -> int:
+    """--points-only: move the invented daily figures up to today in a database that was already seeded, keeping its keys and records.
+
+    A dashboard opens on the last seven days, so figures seeded once run out of that window after a week. Nothing is dropped.
+    """
+    conn = await asyncpg.connect(DSN)
+    try:
+        for row in await conn.fetch("select distinct tenant_id from api_key"):
+            tenant_id = str(row["tenant_id"])
+            await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
+            if await conn.fetchval("select slug from tenant") != "demo":
+                continue
+            shop = await conn.fetchval("select id from platform_connection where platform = 'shopify' and external_account = 'demo-store.invalid'")
+            if shop is None:
+                break
+            end = date.today()
+            points = invented_points(end)
+            payload = [{"tenant_id": tenant_id, "connection_id": str(shop), "raw": "{}", **p} for p in points]
+            written = await conn.fetchval("select upsert_snapshots($1::jsonb)", json.dumps(payload))
+            await conn.execute(
+                """insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, rows_written, api_calls, throttle_waits, finished_at)
+                   values ($1,$2,'manual',$3,$4,'succeeded',$5,0,0, now())""",
+                tenant_id, shop, end - timedelta(days=DAYS - 1), end + timedelta(days=1), written)
+            print("points     :", len(points), "written:", written, "up to", end.isoformat())
+            return 0
+        print("no demo tenant with the invented store here: run this file without arguments first", file=sys.stderr)
+        return 1
+    finally:
+        await conn.close()
+
+
 if __name__ == "__main__":
-    only = {"--inventory-only": add_inventory, "--features-only": add_features}
+    only = {"--inventory-only": add_inventory, "--features-only": add_features, "--points-only": add_points}
     chosen = next((run for flag, run in only.items() if flag in sys.argv[1:]), main)
     raise SystemExit(asyncio.run(chosen()))

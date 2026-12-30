@@ -69,6 +69,16 @@ def test_the_script_seeds_a_tenant_and_prints_two_working_keys():
         for table in ("report_run", "carrier_stage", "query_embedding"):
             assert conn.execute("select to_regclass(%s)", ("public." + table,)).fetchone()[0] is not None, table
 
+    # figures that have fallen behind today are moved up to today again, with the keys kept
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("delete from metric_snapshot where observed_on > current_date - 9")
+        assert conn.execute("select max(observed_on) < current_date from metric_snapshot").fetchone()[0]
+    with redirect_stdout(io.StringIO()):
+        assert asyncio.run(seed_demo.add_points()) == 0
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        assert conn.execute("select max(observed_on), count(distinct observed_on) >= %s from metric_snapshot", (seed_demo.DAYS,)).fetchone() == (date.today(), True)
+        assert {r[0] for r in conn.execute("select key_hash from api_key").fetchall()} == hashes
+
     # the Inventory page has a plan to show: a shortage, something to order, a slow mover, and an order in each of two states
     def inventory():
         with psycopg.connect(DSN, autocommit=True) as conn:
