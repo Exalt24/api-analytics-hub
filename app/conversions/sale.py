@@ -23,7 +23,9 @@ INSERT = """
 
 
 def attributes(order: dict) -> dict[str, str]:
-    return {str(a.get("name")): str(a.get("value") or "") for a in order.get("note_attributes") or [] if isinstance(a, dict)}
+    """What the snippet wrote on the order. "Buy it now" skips the cart and keeps only line item properties, so both are read, the cart's winning."""
+    sets = [line.get("properties") or [] for line in order.get("line_items") or [] if isinstance(line, dict)] + [order.get("note_attributes") or []]
+    return {str(a.get("name")): str(a.get("value") or "") for found in sets for a in found if isinstance(a, dict)}
 
 
 def visitor_of(order: dict) -> str | None:

@@ -36,7 +36,7 @@ def _reachable() -> bool:
 pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
 
 from app.connectors.base import ConnectorError  # noqa: E402
-from app.conversions import meta  # noqa: E402
+from app.conversions import meta, sale  # noqa: E402
 from app.db import Database  # noqa: E402
 from app.events import analysis  # noqa: E402
 from app.sync.clock import PAUSE_AFTER, run_due  # noqa: E402
@@ -188,6 +188,13 @@ def test_a_visitor_who_said_no_is_not_reported_and_a_bad_id_is_not_trusted(clien
     assert rows("select anonymous_id from tracked_event where event_id = 'purchase-00007000002'") == [("order-00007000002",)]
     deliver(client, _paid_order(7000003, "x' or 1=1 --", consent="denied"), topic="orders/paid", delivery="d-bad-id")
     assert rows("select anonymous_id from tracked_event where event_id = 'purchase-00007000003'") == [("order-00007000003",)]
+
+
+def test_a_buy_it_now_order_is_read_from_its_line_properties_and_the_cart_wins():
+    lines = [{"properties": [{"name": "_hub_id", "value": "abuynow0001"}, {"name": "_hub_consent", "value": "granted"}]}]
+    assert sale.visitor_of({"line_items": lines}) == "abuynow0001" and not sale.said_no({"line_items": lines})
+    later_no = {"line_items": lines, "note_attributes": [{"name": "_hub_consent", "value": "denied"}]}
+    assert sale.said_no(later_no)
 
 
 class _Connector:
