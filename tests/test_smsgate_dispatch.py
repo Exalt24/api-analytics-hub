@@ -309,7 +309,7 @@ def test_end_to_end_a_throttled_joined_message_is_continued_not_repeated_and_its
         client.close()
 
 
-def test_end_to_end_a_wrong_password_is_a_temporary_failure_that_names_no_secret():
+def test_end_to_end_a_provider_that_cannot_be_bound_holds_the_message_and_names_no_secret():
     with StandInSmsc(system_id="outbound", password=PASSWORD) as smsc:
         client = smpp.SmppClient("127.0.0.1", smsc.port, "outbound", "not-it", timeout=2.0)
         provider = dispatch.SmppProvider("smsc-1", client, 1, 10, 10)
@@ -319,7 +319,21 @@ def test_end_to_end_a_wrong_password_is_a_temporary_failure_that_names_no_secret
         clock.t += 1000
         d.run_once()
         m = d.messages["k1"]
-        assert m.state == "dead" and "not-it" not in m.detail
+        assert (m.state, m.attempts, m.detail) == ("queued", 0, "provider_unreachable")
+
+
+def test_end_to_end_a_link_that_drops_after_the_submit_is_unknown_and_never_sent_again():
+    with StandInSmsc(system_id="outbound", password=PASSWORD) as smsc:
+        client = smpp.SmppClient("127.0.0.1", smsc.port, "outbound", PASSWORD, timeout=2.0)
+        provider = dispatch.SmppProvider("smsc-1", client, 1, 10, 10)
+        d, clock = make([provider])
+        smsc.drop_on_submit = True
+        d.enqueue(Message("k1", "t1", FROM, TO, "hi"))
+        d.run_once()
+        clock.t += 1000
+        d.run_once()
+        assert d.messages["k1"].state == "unknown" and len(smsc.sequences) == 1
+        client.close()
 
 
 def test_end_to_end_a_silent_smsc_leaves_the_message_unknown_and_sends_it_once():

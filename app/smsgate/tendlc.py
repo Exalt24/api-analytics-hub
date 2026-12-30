@@ -35,6 +35,8 @@ START_WORDS = frozenset({"START", "YES", "UNSTOP"})
 HELP_WORDS = frozenset({"HELP", "INFO"})
 
 QUIET_START_HOUR, QUIET_END_HOUR = 8, 21  # allowed from 08:00 up to, not including, 21:00 local
+#: In place of a sending number: the person asked, by phone or mail, to be texted by none of them.
+EVERY_NUMBER = "*"
 
 
 class BrandType(Enum):
@@ -50,6 +52,7 @@ BRAND_LIMITS: Mapping[BrandType, tuple[int, int | None, int | None]] = {
     BrandType.STANDARD: (5, None, None),
 }
 BRANDS_PER_TAX_ID = 5
+TYPE_WORDS = {BrandType.SOLE_PROPRIETOR: "Sole proprietor", BrandType.LOW_VOLUME_STANDARD: "Low volume", BrandType.STANDARD: "Standard"}
 
 
 class Status(Enum):
@@ -129,7 +132,7 @@ class Registry:
         limit = BRAND_LIMITS[brand.type][0]
         have = sum(1 for c in self.campaigns.values() if c.tenant_id == campaign.tenant_id and c.brand_id == campaign.brand_id)
         if have >= limit:
-            raise ComplianceError("a %s brand may register %d campaign(s)" % (brand.type.value, limit))
+            raise ComplianceError("a %s brand may register %d campaign(s)" % (TYPE_WORDS[brand.type], limit))
         if not campaign.opt_out_reply.strip() or not campaign.help_reply.strip():
             raise ComplianceError("a campaign needs its opt-out and help replies")
         self.campaigns[(campaign.tenant_id, campaign.campaign_id)] = campaign
@@ -140,6 +143,28 @@ class Registry:
         if e164 in self.numbers:
             raise ComplianceError("number %s is already linked to a campaign" % e164)
         self.numbers[e164] = (tenant_id, campaign_id)
+
+    def change_brand(self, brand: Brand) -> None:
+        """A registered brand under new details, held to the rules a new one is, and to its new type's number of campaigns."""
+        key = (brand.tenant_id, brand.brand_id)
+        earlier = self.brands.pop(key)
+        try:
+            self.add_brand(brand)
+            limit = BRAND_LIMITS[brand.type][0]
+            if sum(1 for c in self.campaigns.values() if c.tenant_id == brand.tenant_id and c.brand_id == brand.brand_id) > limit:
+                raise ComplianceError("a %s brand may register %d campaign(s)" % (TYPE_WORDS[brand.type], limit))
+        except ComplianceError:
+            self.brands[key] = earlier
+            raise
+
+    def change_campaign(self, campaign: Campaign) -> None:
+        key = (campaign.tenant_id, campaign.campaign_id)
+        earlier = self.campaigns.pop(key)
+        try:
+            self.add_campaign(campaign)
+        except ComplianceError:
+            self.campaigns[key] = earlier
+            raise
 
     def record_opt_in(self, tenant_id: str, campaign_id: str, recipient: str, when: datetime) -> None:
         self.opt_ins[(tenant_id, campaign_id, recipient)] = when
@@ -159,6 +184,7 @@ class Registry:
             return campaign.opt_out_reply
         if word in START_WORDS:
             self.opt_outs.discard(key)
+            self.opt_outs.discard((tenant_id, EVERY_NUMBER, sender))
             return None
         if word in HELP_WORDS:
             return campaign.help_reply
@@ -174,7 +200,7 @@ class Registry:
         us_destination = to_number.startswith("+1")
         if us_destination and (campaign.status is not Status.APPROVED or brand.status is not Status.VERIFIED):
             return Decision(False, "campaign_not_approved" if campaign.status is not Status.APPROVED else "brand_not_verified")
-        if (tenant_id, from_number, to_number) in self.opt_outs:
+        if (tenant_id, from_number, to_number) in self.opt_outs or (tenant_id, EVERY_NUMBER, to_number) in self.opt_outs:
             return Decision(False, "opted_out")
         if (tenant_id, campaign.campaign_id, to_number) not in self.opt_ins:
             return Decision(False, "no_opt_in")

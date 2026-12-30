@@ -22,7 +22,7 @@ import select
 import socket
 import struct
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from . import segments
@@ -247,6 +247,9 @@ class Receipt:
     stat: str
     err: str
     text: str
+    #: which deliver_sm carried it, and on which connection, so it can be acknowledged later
+    sequence: int = field(default=0, compare=False)
+    session: int = field(default=0, compare=False)
 
 
 _RECEIPT = re.compile(
@@ -280,6 +283,8 @@ class Inbound:
     source: str
     destination: str
     text: str
+    sequence: int = field(default=0, compare=False)
+    session: int = field(default=0, compare=False)
 
 
 def build_submit_pdus(source: str, destination: str, text: str, *, first_sequence: int, sar_reference: int, registered_delivery: int = 1,
@@ -327,6 +332,9 @@ class SmppClient:
         self.bound = False
         self.last_activity = clock()
         self.events: list[Receipt | Inbound] = []
+        #: False when the caller acknowledges each deliver_sm itself, after storing it: what was never acknowledged, the SMSC still holds.
+        self.ack_on_receive = True
+        self._session = 0
         self._answers: dict[int, Pdu] = {}
 
     def __repr__(self) -> str:
@@ -371,11 +379,13 @@ class SmppClient:
         if pdu.command_id == DELIVER_SM:
             req = parse_submit(pdu.body)
             if req.esm_class & 0x3C == ESM_CLASS_DELIVERY_RECEIPT:
-                self.events.append(parse_receipt(req.short_message.decode("ascii", "replace")))
+                event = parse_receipt(req.short_message.decode("ascii", "replace"))
             else:
                 text = req.short_message.decode("utf-16-be") if req.data_coding == DATA_CODING_UCS2 else segments.decode_gsm7(req.short_message)
-                self.events.append(Inbound(req.source, req.destination, text))
-            self._send(encode(DELIVER_SM | RESPONSE_BIT, pdu.sequence, b"\x00", ESME_ROK))
+                event = Inbound(req.source, req.destination, text)
+            self.events.append(replace(event, sequence=pdu.sequence, session=self._session))
+            if self.ack_on_receive:
+                self._send(encode(DELIVER_SM | RESPONSE_BIT, pdu.sequence, b"\x00", ESME_ROK))
         elif pdu.command_id == ENQUIRE_LINK:
             self._send(encode(ENQUIRE_LINK | RESPONSE_BIT, pdu.sequence))
         elif pdu.command_id == UNBIND:
@@ -395,6 +405,7 @@ class SmppClient:
     def connect(self) -> None:
         self._sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
         self._sock.settimeout(self.timeout)
+        self._session += 1
 
     def bind(self) -> None:
         if self._sock is None:
@@ -434,6 +445,17 @@ class SmppClient:
                 self._sock.close()
             finally:
                 self._sock = None
+
+    def acknowledge(self, event: Receipt | Inbound) -> bool:
+        """Answer the deliver_sm that carried this event. False when that connection is gone: the SMSC then delivers it again."""
+        if self._sock is None or event.session != self._session:
+            return False
+        try:
+            self._send(encode(DELIVER_SM | RESPONSE_BIT, event.sequence, b"\x00", ESME_ROK))
+        except OSError:
+            self.close()
+            return False
+        return True
 
     # -- traffic
     def submit(self, source: str, destination: str, text: str, *, register_delivery: bool = True, sar_reference: int | None = None,

@@ -28,6 +28,10 @@ The dashboard's Texting page and `app/api/sms.py` are the way in; `app/smsgate/s
 | A refusal that retrying cannot fix (bad destination, bad message length) | The message is dead at once. |
 | A timeout or dropped link after the PDU was written | `unknown`. Nothing is resent, because the SMSC may have taken it and a second send is a second text to a person. |
 | A temporary failure | Retried with a doubling delay and jitter on the cheapest provider that is up, a dead letter after the fifth attempt, and three failures in a row open the breaker for that provider for half a minute. |
+| No provider can be connected to or bound | Nothing was submitted, so the text keeps its attempts and waits, for up to twelve hours. After that it is given up as `held_too_long` and its charge paid back. |
+| A text that waited | Before it goes it is checked again: a STOP, a recorded request or a removed agreement ends it, and a marketing text whose recipient is now in quiet hours waits for the morning. |
+| The database cannot take an inbound text or a receipt | The `deliver_sm` is not acknowledged and is kept in order; nothing is sent while a reply is unstored, since it may be a STOP. If the process stops, the SMSC delivers it again. |
+| A request to stop by phone or mail | Staff record it (`POST /api/sms/opt-outs`); it covers every number of the account, and staff can take it back if it was a mistake. The person's own STOP is lifted only by their START. |
 | The same request key twice | One message. |
 | A receipt for a joined message | Delivered only when all its segments are, undelivered on the first final failure, and a repeat of a receipt changes nothing. |
 | A STOP | Recorded against the tenant, the sending number and the person, so another tenant's number is not affected and the next send is refused with its reason. |
@@ -42,7 +46,7 @@ Ten million messages in a 30 day month is about 3.9 a second on average. Two thi
 - Receipts come back on the bind and are matched to the segment ids the submits returned. A message with a missing receipt after a set time is reported as unknown, never as delivered.
 - The segment count is written on the row, and billing reads that count, so what a tenant pays for is what was sent.
 
-All of this is built: `migrations/050_sms.sql` holds the tables with row level security, and `tests/test_sms_db.py` runs the whole path from the request to the SMSC and back.
+All of this is built: `migrations/050_sms.sql` and `060_sms_consent.sql` hold the tables with row level security, and `tests/test_sms_db.py` runs the whole path from the request to the SMSC and back.
 
 ## Tests
 
@@ -66,5 +70,5 @@ python tests/mutation_check_smsgate.py
 - No TLS. A real bind usually runs over a VPN or TLS wrapper that the caller supplies.
 - The 10DLC numbers are the vendor's published limits at the time they were read. Trust scores, vetting and carrier fees change and are not modelled. Registering a brand and campaign with The Campaign Registry through a vendor API is not done.
 - A text is claimed before it is sent. If the server stops in between, the row is marked `unknown` after ten minutes and never sent again by itself.
-- A brand is marked verified and a campaign approved by whoever holds the server's agency key, after the registry has ruled on them.
+- A brand is marked verified and a campaign approved by whoever holds the server's agency key, after the registry has ruled on them. Changing a brand's type or tax id, or a campaign's use or marketing mark, puts it back to pending.
 - The wallet charge is per segment at the tenant's own `sms_segment` price; a tenant with no such price is not charged.
