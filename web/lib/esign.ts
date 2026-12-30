@@ -77,6 +77,9 @@ export function refusalMessage(status: number, detail: string | undefined): stri
 }
 
 type Status = SigningRequest["status"];
+
+/** The state of a request in words for the client: the stored code word is never shown. */
+export const SIGN_STATUS_TEXT: Record<Status, string> = { pending: "Waiting for your signature", signed: "Signed", declined: "Declined", expired: "Expired", withdrawn: "Withdrawn" };
 type Code = "name_missing" | "name_long" | "consent_missing" | "name_mismatch" | "stale" | "incomplete" | "changed" | "unreachable" | "key" | "signed" | "expired" | "withdrawn";
 
 /**

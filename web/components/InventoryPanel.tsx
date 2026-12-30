@@ -54,7 +54,8 @@ function found(line: LineView, query: string): boolean {
 
 /** What is on the way to a short variant, and whether the stock is gone before it lands. */
 function OnTheWay({ line }: { line: LineView }) {
-  if (line.incoming <= 0 && line.openSince <= 0 && line.receivedSince <= 0) return "-";
+  const cancelled = line.inboundCancelled ?? 0;
+  if (line.incoming <= 0 && line.openSince <= 0 && line.receivedSince <= 0 && cancelled <= 0) return "-";
   const expected = line.inboundLate ? null : line.inboundExpectedOn;
   // stock already gone, with goods coming later, is as much a gap as stock that will not last until they land; with nothing left to come there is no gap to date
   const coming = line.incoming > 0 || line.openSince > 0;
@@ -63,6 +64,7 @@ function OnTheWay({ line }: { line: LineView }) {
   return (
     <>
       {inboundText(line)}
+      {cancelled > 0 ? <div>{cancelled} cancelled since the plan</div> : undefined}
       {line.openSince > 0 ? <div>{line.receivedSince > 0 ? `+${line.openSince} still on order` : `+${line.openSince} ordered since the plan`}</div> : undefined}
       {line.receivedSince > 0 ? <div>{line.receivedSince} received since the plan</div> : undefined}
       {line.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
@@ -73,8 +75,14 @@ function OnTheWay({ line }: { line: LineView }) {
   );
 }
 
+/** True when goods the plan counted on were cancelled and as many have not been ordered again, so the plan's quantity is too low. */
+function outdated(line: LineView): boolean {
+  return (line.inboundCancelled ?? 0) > line.orderedSince;
+}
+
 /** The suggested order cell: the quantity, or why there is none. */
 function suggestedText(line: LineView): string {
+  if (outdated(line)) return line.suggestedQty > 0 ? `${line.suggestedQty}, recalculate the plan` : "Recalculate the plan";
   if (line.suggestedQty > 0) return String(line.suggestedQty);
   if (line.orderedSince > 0 && line.receivedSince > 0) {
     // part of it may be in: the two amounts are said apart, as the On the way column says them
@@ -190,6 +198,9 @@ export function InventoryPanel() {
   // the notice sits at the top of the window, far from the promotion form by the keyboard, so it is given the focus: its Undo is one Tab on
   const noticeBox = useRef<HTMLDivElement>(null);
   const toNotice = useRef(false);
+  // The pinned answers, and where the person was before they stepped into them, which is where Dismiss puts them back.
+  const answers = useRef<HTMLDivElement>(null);
+  const cameFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!toNotice.current || !notice) return;
     toNotice.current = false;
@@ -494,6 +505,28 @@ export function InventoryPanel() {
     await load(key);
   }
 
+  /** Take an answer pinned at the top of the window away: it can cover much of a short or zoomed screen. */
+  function dismiss(which: "error" | "notice" | "both") {
+    const inside = answers.current?.contains(document.activeElement);
+    if (which !== "notice") setError(undefined);
+    if (which !== "error") say(undefined);
+    // without scrolling: the person may have read far down the page since
+    if (inside) focusOn(cameFrom.current?.isConnected ? cameFrom.current : noticeBox.current, false, true);
+  }
+  const latestDismiss = useRef(dismiss);
+  latestDismiss.current = dismiss;
+  const answered = error !== undefined || notice !== undefined;
+  useEffect(() => {
+    if (!answered) return;
+    const escape = (e: globalThis.KeyboardEvent) => {
+      // Escape in a question or a box belongs to that: it puts the question away or empties the box
+      if (e.key !== "Escape" || (e.target instanceof Element && e.target.closest('[role="alertdialog"], input, select, textarea'))) return;
+      latestDismiss.current("both");
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [answered]);
+
   const lines = plan ? plan.lines.filter((l) => matchesFilter(l, filter) && found(l, query)) : [];
   const shortages = plan ? plan.lines.filter((l) => l.shortage) : [];
 
@@ -507,7 +540,14 @@ export function InventoryPanel() {
       />
 
       {/* stays at the top of the window while the page scrolls, so the answer to a button far down is still seen */}
-      <div className="answers">
+      <div
+        className="answers"
+        ref={answers}
+        onFocus={(e) => {
+          const from = e.relatedTarget;
+          if (from instanceof HTMLElement && !e.currentTarget.contains(from)) cameFrom.current = from;
+        }}
+      >
         {error ? (
           <div className="error">
             <span role="alert">{withFix(error.message)}</span>
@@ -516,6 +556,9 @@ export function InventoryPanel() {
                 Try again
               </button>
             ) : null}
+            <button type="button" className="linkish" onClick={() => dismiss("error")}>
+              Dismiss
+            </button>
           </div>
         ) : undefined}
         {/* the words live in a region that is always there, so a screen reader hears them arrive */}
@@ -524,6 +567,11 @@ export function InventoryPanel() {
           {notice && undo.run ? (
             <button type="button" className="linkish" onClick={() => void undo.run?.()}>
               Undo
+            </button>
+          ) : null}
+          {notice ? (
+            <button type="button" className="linkish" onClick={() => dismiss("notice")}>
+              Dismiss
             </button>
           ) : null}
         </div>
@@ -544,6 +592,12 @@ export function InventoryPanel() {
           <p className="sub" data-testid="plan-date">
             Plan for {plan.asOf}, {plan.tenantName}. {plan.alerts.length === 0 ? "No alerts raised so far." : null}
           </p>
+          {plan.lines.some(outdated) ? (
+            <p className="inv-note bad">
+              An order this plan counted on was cancelled, so some suggested quantities are too low or missing.{" "}
+              {writer ? "Press Recalculate plan to get them." : "They are right again once the plan is recalculated."}
+            </p>
+          ) : null}
           {writer ? (
             <div className="inv-actions">
               <button type="button" disabled={!ready} aria-disabled={recalculating || undefined} onClick={() => void recalculate()}>
@@ -756,7 +810,7 @@ export function InventoryPanel() {
                         {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
                         {STATUS_TEXT[l.status] ? <div className="muted">{STATUS_TEXT[l.status]}</div> : undefined}
                       </th>
-                      <td>{l.suggestedQty > 0 ? l.suggestedQty : "-"}</td>
+                      <td>{outdated(l) || l.suggestedQty > 0 ? suggestedText(l) : "-"}</td>
                       <td>{l.abcClass}</td>
                       <td>
                         <span className={`inv-tag ${l.label}`}>{LABEL_TEXT[l.label]}</span>
@@ -765,6 +819,7 @@ export function InventoryPanel() {
                         {l.available}
                         {l.incoming > 0 ? <span className="muted"> {inboundText(l)}</span> : undefined}
                         {l.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
+                        {l.inboundCancelled ? <span className="muted"> {l.inboundCancelled} cancelled since the plan</span> : undefined}
                         {l.openSince > 0 ? <span className="muted"> +{l.openSince} ordered since the plan</span> : undefined}
                         {l.receivedSince > 0 ? <span className="muted"> {l.receivedSince} received since the plan</span> : undefined}
                       </td>

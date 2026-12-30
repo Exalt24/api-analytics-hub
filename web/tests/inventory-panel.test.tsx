@@ -146,7 +146,7 @@ describe("what the planner reads", () => {
     await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
     expect(server.removePromoAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", promoId: "p1" });
     // on the notice, with Undo one Tab on: the top of the page is dozens of Shift+Tab presses from here
-    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["DIV", "Promotion removed.Undo"]);
+    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["DIV", "Promotion removed.UndoDismiss"]);
   });
 });
 
@@ -210,10 +210,10 @@ describe("a press that cannot be taken back asks first", () => {
   it("keeps what was typed when the server refuses the receipt", async () => {
     server.receiveOrderAction.mockResolvedValue({ ok: false, code: "conflict", message: "more than was ordered" });
     await mount();
-    await fill(qty, "400");
+    await fill(qty, "40");
     await press("Record receipt");
     await press("Yes, record receipt");
-    expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("400");
+    expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("40");
     expect(button("Try again")).toBeUndefined();
   });
 });
@@ -483,7 +483,7 @@ describe("a saved draft, typed quantities and what backing out leaves", () => {
     await fill('input[name="endsOn"]', "2026-12-12");
     await fill('input[name="factor"]', "2");
     await press("Save promotion");
-    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["DIV", "Promotion saved. Press Recalculate plan to use it.Undo"]);
+    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["DIV", "Promotion saved. Press Recalculate plan to use it.UndoDismiss"]);
     // the plan on screen never listed it, and it can still be put back after Undo
     server.removePromoAction.mockResolvedValue({ ok: true });
     await press("Undo");
@@ -515,5 +515,86 @@ describe("goods that have arrived", () => {
     expect(cells[6]).toBe("none, 408 received since the plan");
     expect(host.textContent).not.toContain("until it arrives");
     expect(host.textContent).not.toContain("on the way");
+  });
+});
+
+describe("more than was ordered", () => {
+  it("is refused on its own box, naming the tick that lets it through, before anything is asked or sent", async () => {
+    await mount();
+    await fill(qty, "400");
+    await press("Record receipt");
+    const box = host.querySelector<HTMLInputElement>(qty) as HTMLInputElement;
+    expect(dialog()).toBeNull();
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(box);
+    expect(host.querySelector(`#${box.getAttribute("aria-describedby")}`)?.textContent).toBe(
+      'SOCK has 100 still to come, so 400 is too many. To record it anyway, tick "Accept more than ordered" and press Record receipt again.',
+    );
+    expect(server.receiveOrderAction).not.toHaveBeenCalled();
+    // ticking it takes the sentence away, and the press then asks
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    expect(box.getAttribute("aria-invalid")).toBeNull();
+    await press("Record receipt");
+    expect(dialog()?.textContent).toContain("Record 400 units as received?");
+  });
+});
+
+describe("goods on an order cancelled since the plan", () => {
+  const gone = line({ name: "Black Tee", incoming: 0, inboundSource: "orders", inboundCancelled: 408, suggestedQty: 0, needsReorder: false, available: 0, shortage: "out_of_stock" });
+
+  it("asks for the plan to be recalculated where the suggestion would have read as nothing to do", async () => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...PLAN, lines: [gone] } });
+    await mount();
+    const [short, all] = [...host.querySelectorAll("table")].filter((t) => t.textContent?.includes("Black Tee"));
+    expect(short.querySelector("tbody tr")?.textContent).toContain("408 cancelled since the plan");
+    expect(short.querySelector("tbody tr td:nth-child(7)")?.textContent).toBe("Recalculate the plan");
+    expect(all.querySelector("tbody tr td:nth-child(2)")?.textContent).toBe("Recalculate the plan");
+    expect(host.textContent).toContain("An order this plan counted on was cancelled, so some suggested quantities are too low or missing. Press Recalculate plan to get them.");
+  });
+
+  it("says nothing once as much has been ordered again", async () => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...PLAN, lines: [{ ...gone, orderedSince: 408, openSince: 408 }] } });
+    await mount();
+    expect(host.textContent).not.toContain("Recalculate the plan");
+    expect(host.textContent).not.toContain("An order this plan counted on was cancelled");
+  });
+
+  it("says in the answer to a cancel of a placed order that the plan needs recalculating", async () => {
+    server.moveOrderAction.mockResolvedValue({ ok: true, orders: [order({ status: "cancelled", nextStatuses: [], canReceive: false })] });
+    await mount();
+    await press("Cancel order for Borealis");
+    await press("Yes, cancel order");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Borealis: cancelled. Press Recalculate plan to update the suggested quantities.");
+  });
+});
+
+describe("the answer pinned over the page", () => {
+  const paste = async () => {
+    server.exportPurchaseOrdersAction.mockResolvedValue({ ok: false, code: "failed", message: "The export failed. Try again." });
+    await mount();
+    await press("Sheets paste for Acme Goods");
+    expect(host.querySelector(".answers")?.textContent).toContain("The export failed.");
+  };
+  const escape = async (from: Element) => act(async () => void from.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+
+  it("is closed by Escape", async () => {
+    await paste();
+    await escape(document.activeElement ?? document.body);
+    expect(host.querySelector(".answers")?.textContent).toBe("");
+  });
+
+  it("is closed by its Dismiss button, which puts the person back where they were", async () => {
+    await paste();
+    const came = host.querySelector<HTMLInputElement>('input[type="search"]') as HTMLInputElement;
+    await act(async () => came.focus());
+    await press("Dismiss");
+    expect(host.querySelector(".answers")?.textContent).toBe("");
+    expect(document.activeElement).toBe(came);
+  });
+
+  it("leaves Escape to a question or a box that has it", async () => {
+    await paste();
+    await escape(host.querySelector('input[type="search"]') as Element);
+    expect(host.querySelector(".answers")?.textContent).toContain("The export failed.");
   });
 });

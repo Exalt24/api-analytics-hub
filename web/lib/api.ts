@@ -110,17 +110,17 @@ export function typable(key: string): boolean {
 }
 
 /**
- * What the page shows for a failed call: one sentence with the way forward. A refusal keeps the server's own reason, which names the missing permission;
- * a server fault does not, because its detail is the name of an exception and no use to the person reading.
+ * What the page shows for a failed call: one sentence with the way forward. A refusal the server wrote as a sentence is shown as it is; a short technical
+ * reason ("role viewer may not write:sync") is wrapped in words. A server fault is never shown, because its detail is the name of an exception.
  */
 export function errorText(err: unknown, otherwise: string): string {
   if (!(err instanceof ApiError)) return otherwise;
   // COPY-OK: the dashboard already calls it an API key
   if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
-  if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
-  // a 409 from Sync Now is already a whole sentence saying why nothing was started
-  if (err.status === 409) return err.message;
+  // already a whole sentence: wrapping it would double the brackets and full stops, and tell an admin to find a higher role
+  if (err.status === 409 || /^[A-Z].*[.?!]$/s.test(err.message)) return err.message;
+  if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;
   return err.status ? `The request was refused (${err.message}).` : err.message;
 }
 

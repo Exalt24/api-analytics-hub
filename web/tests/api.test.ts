@@ -35,6 +35,18 @@ describe("the time limit on a dashboard call", () => {
   });
 });
 
+describe("a refusal the server wrote as a sentence", () => {
+  it("is shown as it is, with no brackets round it and no higher role to look for", () => {
+    for (const [status, sentence] of [
+      [403, "That agency key was not accepted."],
+      [422, "Give the store's myshopify.com address, like example.myshopify.com."],
+    ] as const) {
+      expect(errorText(new ApiError(status, sentence), "Request failed")).toBe(sentence);
+    }
+    expect(errorText(new ApiError(404, "no such key"), "Request failed")).toBe("The request was refused (no such key).");
+  });
+});
+
 describe("a saved key with a character no key has", () => {
   it("is said to be refused, and nothing is sent", async () => {
     const sent = vi.fn();

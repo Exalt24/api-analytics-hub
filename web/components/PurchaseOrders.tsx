@@ -222,8 +222,11 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   const [localError, setLocalError] = useState<{ box: number | "date"; text: string } | undefined>(undefined);
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!localError) return;
     // COPY-OK: a selector in code, not screen text
-    if (localError) focusOn(card.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]'));
+    focusOn(card.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]'));
+    // COPY-OK: a selector in code, not screen text
+    card.current?.querySelector<HTMLElement>('[id^="refused-"]')?.scrollIntoView?.({ block: "nearest" });
   }, [localError]);
   const marks = (box: number | "date") => (localError?.box === box ? { "aria-invalid": true, "aria-describedby": `refused-${order.id}` } : {});
   const key = apiKey ?? "";
@@ -344,6 +347,16 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
         setLocalError({ box: wrong?.lineId ?? (order.lines.find((l) => l.open > 0) ?? order.lines[0]).id, text: "Enter a whole quantity above 0 on at least one line." });
         return;
       }
+      // the database refuses this too: said here, the box it is about can be marked and the way through named
+      for (const { lineId, quantity } of allowOver ? [] : lines) {
+        const line = order.lines.find((l) => l.id === lineId);
+        if (!line || line.received + quantity <= line.ordered) continue;
+        setLocalError({
+          box: lineId,
+          text: `${line.sku ?? line.description} has ${line.open} still to come, so ${quantity} is too many. To record it anyway, tick "Accept more than ordered" and press Record receipt again.`,
+        });
+        return;
+      }
     }
     setDropping(undefined);
     setAsking(step);
@@ -384,9 +397,11 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       // cleared after a lost or an out of date answer too: quantities left in the boxes are one press from counting the same stock twice
       if (outcome !== "refused") setQuantities({});
     } else {
+      // a placed order may be one the plan counts on, so its suggestions can be short until it is worked out again
+      const next = step === "cancelled" && order.status !== "draft" ? " Press Recalculate plan to update the suggested quantities." : "";
       await apply(
         () => moveOrderAction({ apiKey: key, orderId: order.id, to: step, seen: orderSeen(order) }),
-        `${label}: ${ORDER_STATUS_TEXT[step].toLowerCase()}.`,
+        `${label}: ${ORDER_STATUS_TEXT[step].toLowerCase()}.${next}`,
         "No answer came back. Check the order's status before pressing again.",
       );
     }
@@ -568,7 +583,15 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
                 </button>
               )}
               <label className="inv-check">
-                <input type="checkbox" checked={allowOver} onChange={(e) => setAllowOver(e.target.checked)} /> Accept more than ordered
+                <input
+                  type="checkbox"
+                  checked={allowOver}
+                  onChange={(e) => {
+                    setAllowOver(e.target.checked);
+                    setLocalError(undefined);
+                  }}
+                />{" "}
+                Accept more than ordered
               </label>
             </>
           ) : undefined}

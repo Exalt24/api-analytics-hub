@@ -10,7 +10,8 @@ import { announce } from "@/lib/announce";
 import { Waiting } from "@/components/Waiting";
 import { withFix } from "@/lib/messages";
 import { ACCEPTED_TEXT, pickFile, putFile, sentText, type Picked } from "@/lib/report/attach";
-import { FORMATS, UPLOAD_TYPES, exportFormSchema, type ExportForm, type Format } from "@/lib/report/input";
+import { focusOn } from "@/lib/focus";
+import { FORMATS, MONTH, UPLOAD_TYPES, exportFormSchema, monthNotInFuture, type ExportForm, type Format } from "@/lib/report/input";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +21,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 
 const FORMAT_LABELS: Record<Format, string> = { csv: "CSV", xlsx: "Excel (.xlsx)", pdf: "PDF" };
+
+/** Why this month cannot take a file, or "" when it can. */
+function monthProblem(month: string): string {
+  if (!month) return "Choose the month first.";
+  if (!MONTH.test(month)) return "Use a month like 2026-10";
+  return monthNotInFuture(month, new Date()) ? "" : "That month has not started.";
+}
 
 /**
  * The export form. What the visitor picks (month, format, summary switch, attachment) lives in the
@@ -44,6 +52,13 @@ export function ReportForm() {
   // The button stays off until the page is interactive, so an early click cannot submit the form as a plain page load.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
+  // Firefox and Safari on a computer have no month picker: the box is plain text there, so its form is written beside it
+  const [typed, setTyped] = useState(false);
+  useEffect(() => {
+    const probe = document.createElement("input");
+    probe.setAttribute("type", "month");
+    setTyped(probe.type !== "month");
+  }, []);
   // another key, or a sign out: a file still on its way belongs to the old account
   const uploadedAs = useRef(state.tenantKey);
   useEffect(() => {
@@ -84,6 +99,17 @@ export function ReportForm() {
       setUploadProblem("Add your key above first.");
       return;
     }
+    // a file is kept under its month, so a missing or mistyped one is said on the Month box and not as a bad file
+    const wrongMonth = monthProblem(state.month);
+    if (wrongMonth) {
+      form.setError("month", { type: "manual", message: wrongMonth });
+      focusOn(document.getElementById("month"));
+      setSent("");
+      setUnsent(picked);
+      setUploadProblem(`${file.name} is not attached yet.`);
+      return;
+    }
+    form.clearErrors("month");
     const controller = new AbortController();
     upload.current?.abort();
     upload.current = controller;
@@ -241,12 +267,13 @@ export function ReportForm() {
                   onChange={(e) => {
                     field.onChange(e);
                     setMonth(e.target.value);
+                    if (!monthProblem(e.target.value)) form.clearErrors("month");
                   }}
                 />
               )}
             />
             <p className="text-muted-foreground text-sm" id="month-limit">
-              Any month up to this one.
+              {typed ? "Type the year and month, like 2026-10. " : ""}Any month up to this one.
             </p>
             {formState.errors.month ? (
               <p className="text-destructive text-sm" role="alert">

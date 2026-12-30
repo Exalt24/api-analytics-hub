@@ -282,6 +282,62 @@ describe("clients and access", () => {
   });
 });
 
+describe("a change the server refuses", () => {
+  const refused = (status: number, message: string) => new ApiError(status, message);
+  const said = (box: string) => {
+    const field = host.querySelector<HTMLInputElement>(`input[name="${box}"]`) as HTMLInputElement;
+    expect(field.getAttribute("aria-invalid"), box).toBe("true");
+    expect(document.activeElement, box).toBe(field);
+    return host.querySelector(`#${field.getAttribute("aria-describedby")}`)?.textContent;
+  };
+  const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
+
+  it("is said under the box it is about, once, with no Try again", async () => {
+    server.access.mockResolvedValue(ACCESS);
+    server.connectStore.mockRejectedValueOnce(refused(409, "That store is already connected to this account."));
+    server.connectStore.mockRejectedValueOnce(refused(422, "Give the store's myshopify.com address, like example.myshopify.com."));
+    server.addClient.mockRejectedValueOnce(refused(403, "That agency key was not accepted."));
+    server.addClient.mockRejectedValueOnce(refused(409, "That short name is already taken."));
+    await mount(<AccessPanel />);
+    await put('input[name="shop"]', "my-bike-shop");
+    await put('input[name="token"]', "shpat_token_123");
+    await press("Connect store");
+    expect(said("shop")).toBe("That store is already connected to this account.");
+    await press("Connect store");
+    expect(said("shop")).toBe("Give the store's myshopify.com address, like example.myshopify.com.");
+    expect(alerts()).toHaveLength(1);
+    await put('input[name="client"]', "Bravo");
+    await put('input[name="slug"]', "bravo");
+    await put('input[name="agency"]', "the-wrong-secret");
+    await press("Add client");
+    expect(said("agency")).toBe("That agency key was not accepted.");
+    await press("Add client");
+    expect(said("slug")).toBe("That short name is already taken.");
+    expect(named("Try again")).toBeUndefined();
+  });
+
+  it("that is about no box is said beside its own form and brought into view", async () => {
+    server.access.mockResolvedValue(ACCESS);
+    server.connectStore.mockRejectedValue(refused(409, "This server has no usable credential key, so it cannot keep a store's token. Nothing was saved."));
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function () {
+      shown.push(this);
+    };
+    try {
+      await mount(<AccessPanel />);
+      await put('input[name="shop"]', "ana.myshopify.com");
+      await put('input[name="token"]', "shpat_token_123");
+      await press("Connect store");
+      const box = host.querySelector(".error") as HTMLElement;
+      expect(box.closest("section")?.getAttribute("aria-labelledby")).toBe("store-heading");
+      expect(box.textContent).toBe("This server has no usable credential key, so it cannot keep a store's token. Nothing was saved.");
+      expect(shown).toContain(box);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+});
+
 describe("a key that is shown once", () => {
   const key = (id: string, revoked_at: string | null) => ({ id, label: "Ben", role: "viewer", created_at: "2026-12-30T00:00:00Z", revoked_at, current: false });
   const listed = (...keys: ReturnType<typeof key>[]) => ({ ...ACCESS, keys: [ACCESS.keys[0], key("k0", "2026-12-01T00:00:00Z"), ...keys] });

@@ -293,3 +293,49 @@ describe("a sign out while something is on its way", () => {
     expect(host.textContent).not.toContain("Uploading.");
   });
 });
+
+describe("a file added while the month is missing or mistyped", () => {
+  const month = () => host.querySelector<HTMLInputElement>("#month") as HTMLInputElement;
+  const setMonth = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(month(), value);
+      month().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("is told to choose the month, on the Month box, and goes once the month is there", async () => {
+    await mount();
+    await setMonth("");
+    await fire("drop", [csv()]);
+    expect(actionMocks.createUploadUrlAction).not.toHaveBeenCalled();
+    expect(month().getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(month());
+    expect(host.textContent).toContain("Choose the month first.");
+    expect(host.textContent).toContain("bank.csv is not attached yet.");
+    expect(host.textContent).not.toContain("not valid");
+    await setMonth("2026-10");
+    expect(host.textContent).not.toContain("Choose the month first.");
+    expect(month().getAttribute("aria-invalid")).toBe("false");
+    await press("Try the upload again");
+    await act(async () => FakeXhr.made[0]?.finish(200));
+    expect(host.textContent).toContain("Attached bank.csv.");
+  });
+
+  it("writes the form of a month beside the box where the browser has no month picker", async () => {
+    await mount();
+    expect(host.querySelector("#month-limit")?.textContent).toBe("Any month up to this one.");
+    act(() => root.unmount());
+    root = createRoot(host);
+    const kind = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "type") as PropertyDescriptor;
+    // Firefox and Safari on a computer answer "text" for a month box
+    Object.defineProperty(HTMLInputElement.prototype, "type", { ...kind, get() {
+      const real = kind.get?.call(this) as string;
+      return real === "month" ? "text" : real;
+    } });
+    try {
+      await mount();
+      expect(host.querySelector("#month-limit")?.textContent).toBe("Type the year and month, like 2026-10. Any month up to this one.");
+    } finally {
+      Object.defineProperty(HTMLInputElement.prototype, "type", kind);
+    }
+  });
+});
