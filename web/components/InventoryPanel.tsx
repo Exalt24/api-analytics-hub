@@ -54,9 +54,10 @@ function found(line: LineView, query: string): boolean {
 function OnTheWay({ line }: { line: LineView }) {
   if (line.incoming <= 0 && line.openSince <= 0 && line.receivedSince <= 0) return "-";
   const expected = line.inboundLate ? null : line.inboundExpectedOn;
-  // stock already gone, with goods coming later, is as much a gap as stock that will not last until they land
-  const out = line.available <= 0;
-  const gap = !out && line.stockoutDate !== null && expected !== null && line.stockoutDate < expected;
+  // stock already gone, with goods coming later, is as much a gap as stock that will not last until they land; with nothing left to come there is no gap to date
+  const coming = line.incoming > 0 || line.openSince > 0;
+  const out = coming && line.available <= 0;
+  const gap = coming && !out && line.stockoutDate !== null && expected !== null && line.stockoutDate < expected;
   return (
     <>
       {inboundText(line)}
@@ -78,7 +79,8 @@ function suggestedText(line: LineView): string {
     return line.openSince > 0 ? `none, ${line.openSince} on order and ${line.receivedSince} received` : `none, ${line.receivedSince} received since the plan`;
   }
   if (line.orderedSince > 0) return `none, ${line.orderedSince} ordered since the plan`;
-  return line.incoming > 0 ? `none, ${line.incoming} on the way` : "-";
+  if (line.incoming > 0) return `none, ${line.incoming} on the way`;
+  return line.receivedSince > 0 ? `none, ${line.receivedSince} received since the plan` : "-";
 }
 
 type SortKey = "name" | "available" | "velocity" | "coverDays" | "suggestedQty" | "revenueValue";

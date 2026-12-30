@@ -355,7 +355,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
     if (step === "receipt") {
       const outcome = await apply(
         () => receiveOrderAction({ apiKey: key, orderId: order.id, lines: received().map((l) => ({ ...l, received: order.lines.find((x) => x.id === l.lineId)?.received ?? 0 })), allowOver }),
-        `${label}: receipt recorded.`,
+        `${label}: receipt recorded. Press Recalculate plan to update the run-out dates and suggested quantities.`,
         "No answer came back. Check the Received column before entering the receipt again.",
       );
       // cleared after a lost or an out of date answer too: quantities left in the boxes are one press from counting the same stock twice
@@ -389,6 +389,9 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   }
 
   // COPY-OK: code, not screen text
+  const cancelled = order.status === "cancelled";
+  // once an order has ended, the day it did stands where the expected date stood
+  const ended = cancelled || order.status === "received" ? `${ORDER_STATUS_TEXT[order.status]}${order.closedOn ? ` ${order.closedOn}` : ""}` : "";
   const steps = order.nextStatuses.filter((to): to is "ordered" | "confirmed" | "shipped" | "cancelled" => to !== "draft" && to !== "partly_received" && to !== "received");
   const units = received().reduce((sum, l) => sum + l.quantity, 0);
 
@@ -400,8 +403,8 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       </h3>
       <div className="muted">
         {/* the name the owner and the supplier both use, on the card and in the files */}
-        Order {orderRef(order.id)}. {order.orderedOn ? `Ordered ${order.orderedOn}` : "Not placed yet"}
-        {order.expectedOn ? `, expected ${order.expectedOn}` : ""}
+        Order {orderRef(order.id)}. {order.orderedOn ? `Ordered ${order.orderedOn}` : cancelled ? "Never placed" : "Not placed yet"}
+        {ended ? `. ${ended}` : order.expectedOn ? `, expected ${order.expectedOn}` : ""}
         {order.total ? `, ${order.total}` : ""}
       </div>
       <div className="table-wrap" tabIndex={0} role="region" aria-label={`Lines ordered from ${label}, scrollable`}>
@@ -411,7 +414,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
               <th>Line</th>
               <th>{order.status === "draft" ? "To order" : "Ordered"}</th>
               <th>Received</th>
-              <th>Open</th>
+              <th>{cancelled ? "Not coming" : "Open"}</th>
               {writer && order.canReceive ? <th>Receive</th> : undefined}
             </tr>
           </thead>
@@ -449,7 +452,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
                   {l.received}
                   {l.overReceived ? <span className="muted"> accepted over</span> : undefined}
                 </td>
-                <td data-label="Open">{l.open}</td>
+                <td data-label={cancelled ? "Not coming" : "Open"}>{l.open}</td>
                 {writer && order.canReceive ? (
                   <td data-label="Receive">
                     <input

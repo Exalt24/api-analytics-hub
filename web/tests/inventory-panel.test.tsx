@@ -496,3 +496,18 @@ describe("a saved draft, typed quantities and what backing out leaves", () => {
     expect(host.querySelector(".answers [role=status]")?.textContent).toContain("Press Recalculate plan to update the run-out dates and suggested quantities.");
   });
 });
+
+describe("goods that have arrived", () => {
+  it("are not said to be on the way, or waited for", async () => {
+    server.loadPlanAction.mockResolvedValue({
+      ok: true,
+      plan: { ...PLAN, lines: [line({ available: 0, incoming: 0, suggestedQty: 0, receivedSince: 408, inboundSource: "orders", inboundExpectedOn: null, shortage: "out_of_stock" })], orders: [] },
+    });
+    await mount();
+    const cells = [...host.querySelectorAll("section[aria-labelledby=exceptions] tbody :is(th, td)")].map((td) => td.textContent);
+    expect(cells[2]).toBe("408 received since the plan");
+    expect(cells[6]).toBe("none, 408 received since the plan");
+    expect(host.textContent).not.toContain("until it arrives");
+    expect(host.textContent).not.toContain("on the way");
+  });
+});

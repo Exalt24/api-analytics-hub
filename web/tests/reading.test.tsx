@@ -213,6 +213,17 @@ describe("a draft order", () => {
     expect(actions.editOrderAction).toHaveBeenLastCalledWith({ apiKey: "aah_admin_key_1", orderId: DRAFT.id, lines: [{ lineId: 7, quantity: 250, seen: 204 }] });
   });
 
+  it("says when a finished order ended, and that nothing on a cancelled one is still coming", async () => {
+    const ended = (status: string, orderedOn: string | null) => ({ ...DRAFT, id: status === "received" ? DRAFT.id : "7b000000-0000-4000-8000-000000000002", status, orderedOn, expectedOn: "2027-01-29", closedOn: "2026-12-30", nextStatuses: [] });
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [ended("received", "2026-12-26"), ended("cancelled", "2026-12-30")] });
+    await show();
+    const cards = [...host.querySelectorAll('[data-testid^="order-"]')].map((c) => c.textContent ?? "");
+    expect(cards[0]).toContain("Ordered 2026-12-26. Received 2026-12-30");
+    expect(cards[1]).toContain("Ordered 2026-12-30. Cancelled 2026-12-30");
+    expect(cards.join(" ")).not.toContain("expected");
+    expect([...host.querySelectorAll('[data-testid^="order-7b"] th')].map((th) => th.textContent)).toContain("Not coming");
+  });
+
   it("is reached by the server under its own name", async () => {
     const answer = await POST(new Request("http://hub.test/api/calls/editOrder", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), { params: Promise.resolve({ name: "editOrder" }) });
     expect(answer.status).toBe(200);

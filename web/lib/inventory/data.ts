@@ -130,56 +130,65 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
      where r.id = ${run.id}::uuid
      group by l.variant_id`.execute(trx);
   const came = new Map(arrived.rows.map((a) => [a.variant_id, a]));
-  // when the orders the plan counted as inbound are expected now: a supplier's new date is true before the plan is worked out again
-  const expected = await sql<{ variant_id: string; due: string | null }>`
-    select l.variant_id::text as variant_id, to_char(min(o.expected_on), 'YYYY-MM-DD') as due
+  // what the orders the plan counted as inbound still have open, and when they are expected now: goods that have arrived, an order cancelled and a supplier's new
+  // date are all true before the plan is worked out again. Counted means placed before the plan ran and, at that time, not yet finished.
+  const expected = await sql<{ variant_id: string; due: string | null; open: number }>`
+    select l.variant_id::text as variant_id,
+           to_char(min(o.expected_on) filter (where o.status not in ('received', 'cancelled') and l.quantity_ordered > l.quantity_received), 'YYYY-MM-DD') as due,
+           coalesce(sum(greatest(l.quantity_ordered - l.quantity_received, 0)) filter (where o.status not in ('received', 'cancelled')), 0)::integer as open
       from inventory_plan_run r
-      join inventory_purchase_order o on o.tenant_id = r.tenant_id and o.status in ('ordered', 'confirmed', 'shipped', 'partly_received')
-      join inventory_purchase_order_line l on l.order_id = o.id and l.variant_id is not null and l.quantity_ordered > l.quantity_received
+      join inventory_purchase_order o on o.tenant_id = r.tenant_id and o.status <> 'draft' and o.ordered_on is not null
+      join inventory_purchase_order_line l on l.order_id = o.id and l.variant_id is not null
      where r.id = ${run.id}::uuid
        and not exists (select 1 from inventory_po_event e where e.order_id = o.id and e.kind = 'status' and e.to_status = 'ordered' and e.created_at > r.created_at)
+       and (o.status not in ('received', 'cancelled') or exists (select 1 from inventory_po_event e where e.order_id = o.id and e.created_at > r.created_at))
      group by l.variant_id`.execute(trx);
-  const due = new Map(expected.rows.map((e) => [e.variant_id, e.due]));
-
-  const lines: PlanLine[] = rows.map((r) => ({
-    variantId: r.variant_id,
-    product: r.product_title,
-    variant: r.variant_title,
-    sku: r.sku,
-    supplier: r.supplier_name,
-    status: r.status,
-    stockReadOn: r.stockReadOn,
-    available: Number(r.available),
-    incoming: Number(r.incoming),
-    velocity: r.velocity,
-    velocitySd: r.velocity_sd,
-    countedDays: r.counted_days,
-    outDays: r.out_days,
-    unknownDays: r.unknown_days,
-    windowDays: r.window_days,
-    unitsRecent: r.units_recent,
-    unitsPrior: r.units_prior,
-    trendRatio: r.trend_ratio,
-    revenueMinor: BigInt(r.revenue_minor),
-    currency: r.currency === null ? null : r.currency.trim(),
-    coverDays: r.cover_days,
-    forecastCoverDays: r.forecast_cover_days,
-    stockoutDate: r.stockoutDate,
-    leadTimeDays: r.lead_time_days,
-    safetyStock: r.safety_stock,
-    reorderPoint: r.reorder_point,
-    needsReorder: r.needs_reorder,
-    suggestedQty: left.get(String(r.id))?.still_to_order ?? r.suggested_qty,
-    orderedSince: left.get(String(r.id))?.ordered_since ?? 0,
-    receivedSince: came.get(String(r.variant_id))?.units ?? 0,
-    openSince: Math.max((left.get(String(r.id))?.ordered_since ?? 0) - (came.get(String(r.variant_id))?.of_new_orders ?? 0), 0),
-    unitCostMinor: r.unit_cost_minor === null ? null : BigInt(r.unit_cost_minor),
-    abcClass: r.abc_class,
-    label: r.label,
-    shortage: r.shortage,
-    inboundSource: r.inbound_source,
-    ...datedNow(r.inbound_source === "orders" ? due.get(String(r.variant_id)) : null, r.inboundExpectedOn, r.inbound_late, run.asOf),
-  }));
+  const due = new Map(expected.rows.map((e) => [e.variant_id, e]));
+  const lines: PlanLine[] = rows.map((r) => {
+    const variant = String(r.variant_id);
+    const counted = r.inbound_source === "orders" ? due.get(variant) : undefined;
+    const incoming = counted ? Math.min(Number(r.incoming), counted.open) : Number(r.incoming);
+    const nothing = counted?.open === 0;
+    return {
+      variantId: r.variant_id,
+      product: r.product_title,
+      variant: r.variant_title,
+      sku: r.sku,
+      supplier: r.supplier_name,
+      status: r.status,
+      stockReadOn: r.stockReadOn,
+      available: Number(r.available),
+      incoming,
+      velocity: r.velocity,
+      velocitySd: r.velocity_sd,
+      countedDays: r.counted_days,
+      outDays: r.out_days,
+      unknownDays: r.unknown_days,
+      windowDays: r.window_days,
+      unitsRecent: r.units_recent,
+      unitsPrior: r.units_prior,
+      trendRatio: r.trend_ratio,
+      revenueMinor: BigInt(r.revenue_minor),
+      currency: r.currency === null ? null : r.currency.trim(),
+      coverDays: r.cover_days,
+      forecastCoverDays: r.forecast_cover_days,
+      stockoutDate: r.stockoutDate,
+      leadTimeDays: r.lead_time_days,
+      safetyStock: r.safety_stock,
+      reorderPoint: r.reorder_point,
+      needsReorder: r.needs_reorder,
+      suggestedQty: left.get(String(r.id))?.still_to_order ?? r.suggested_qty,
+      orderedSince: left.get(String(r.id))?.ordered_since ?? 0,
+      receivedSince: came.get(String(r.variant_id))?.units ?? 0,
+      openSince: Math.max((left.get(String(r.id))?.ordered_since ?? 0) - (came.get(String(r.variant_id))?.of_new_orders ?? 0), 0),
+      unitCostMinor: r.unit_cost_minor === null ? null : BigInt(r.unit_cost_minor),
+      abcClass: r.abc_class,
+      label: r.label,
+      shortage: r.shortage,
+      inboundSource: r.inbound_source,
+      ...(nothing ? { inboundExpectedOn: null, inboundLate: false } : datedNow(counted?.due, r.inboundExpectedOn, r.inbound_late, run.asOf)),
+    };
+  });
   lines.sort(compareLines);
 
   const alertRows = await trx

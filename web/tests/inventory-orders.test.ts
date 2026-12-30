@@ -302,7 +302,7 @@ run("purchase orders against Postgres, as the request role", () => {
 
     // the order can still be handed to its supplier: as a file, with the quantities as ordered
     const file = await runOrderExport({ db }, { apiKey: KEY_A, orderId: draft.id, format: "csv" });
-    expect(file.ok && file.filename).toMatch(/^purchase-order-\d{4}-\d{2}-\d{2}-acme-goods\.csv$/);
+    expect(file.ok && file.filename).toMatch(/^purchase-order-\d{4}-\d{2}-\d{2}-acme-goods-PO-[0-9A-F]{8}\.csv$/);
     const rows = readCsv(Buffer.from(file.ok ? file.base64 : "", "base64"));
     expect(rows[1]).toEqual(["Acme Goods", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "", "", "PO-" + draft.id.slice(0, 8).toUpperCase()]);
     // the files name the order by the number on its card
@@ -338,6 +338,8 @@ run("purchase orders against Postgres, as the request role", () => {
       expect(own.map((r) => [r[3], r[4]])).toContainEqual([first.description, "250"]);
       expect(own.map((r) => r.at(-1))).toContain("PO-" + draft.id.slice(0, 8).toUpperCase());
       expect(rows[0]?.at(-1)).toBe("order_number");
+      // one supplier's file of a saved draft is named by that order
+      if (supplier) expect(file.ok && file.filename).toContain("-PO-" + draft.id.slice(0, 8).toUpperCase() + ".csv");
     }
     expect(await change([{ lineId: extra.id, quantity: 0, seen: 5 }])).toMatchObject({ ok: true });
     expect((await lines()).map((l) => l.id)).toEqual([first.id]);
@@ -367,6 +369,42 @@ run("purchase orders against Postgres, as the request role", () => {
     } finally {
       await admin.query("update inventory_plan_line set inbound_source = 'none', inbound_expected_on = null, inbound_late = false where variant_id = $1::uuid", [variant]);
       await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+    }
+  });
+
+  it("takes what has arrived, or was cancelled, off what the plan counted as on the way", async () => {
+    // only the orders made here are on the way
+    for (const { id } of (await admin.query("select id from inventory_purchase_order where supplier_name = 'Borealis Textiles' and status in ('ordered', 'confirmed', 'shipped')")).rows) {
+      await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: id as string, to: "cancelled" });
+    }
+    for (const end of ["received", "cancelled"] as const) {
+      // the plan has run again, so the supplier can be ordered from
+      await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+      const made = await createOrder(deps(), { apiKey: KEY_A_OPERATOR, supplier: "Borealis Textiles" });
+      const draft = (made.ok ? made.orders.find((o) => o.supplier === "Borealis Textiles" && o.status === "draft") : undefined) as OrderView;
+      await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" });
+      const units = draft.lines.reduce((sum, l) => sum + l.ordered, 0);
+      const variant = (await admin.query("select variant_id::text as id from inventory_purchase_order_line where order_id = $1 and variant_id is not null limit 1", [draft.id])).rows[0].id as string;
+      // the plan run after that order was placed, and counted it as inbound
+      await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+      await admin.query("update inventory_plan_line set inbound_source = 'orders', incoming = $2, inbound_expected_on = '2026-12-01' where variant_id = $1::uuid", [variant, units]);
+      const read = async () => (await withTenant(db, TENANT_A, (trx) => readPlan(trx))).lines.find((l) => l.variantId === variant);
+      try {
+        expect((await read())?.incoming, end).toBe(units);
+        if (end === "received") await receiveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: draft.lines.map((l) => ({ lineId: l.id, quantity: l.ordered, received: 0 })) });
+        else await moveOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+        expect(await read(), end).toMatchObject({ incoming: 0, inboundExpectedOn: null, inboundLate: false });
+      } finally {
+        await admin.query("update inventory_plan_line set inbound_source = 'none', incoming = 0, inbound_expected_on = null where variant_id = $1::uuid", [variant]);
+      }
+      if (end !== "cancelled") continue;
+      // its file is a record that cannot be taken for one to send
+      const file = await runOrderExport({ db }, { apiKey: KEY_A, orderId: draft.id, format: "csv" });
+      expect(file.ok && file.filename).toContain(`-PO-${draft.id.slice(0, 8).toUpperCase()}-cancelled.csv`);
+      const rows = readCsv(Buffer.from(file.ok ? file.base64 : "", "base64"));
+      expect(rows[0]?.at(-1)).toBe("status");
+      expect(rows[1]?.at(-1)).toBe(`CANCELLED, do not supply (0 of ${draft.lines[0]?.ordered} received)`);
+      expect(rows[1]?.[1]).toBe("");
     }
   });
 

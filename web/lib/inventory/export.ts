@@ -157,9 +157,9 @@ export async function buildPoXlsx(rows: readonly string[][]): Promise<Buffer> {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-export function poFilename(asOf: string, format: PoFormat, supplier?: string): string {
+export function poFilename(asOf: string, format: PoFormat, supplier?: string, order?: string): string {
   const who = supplier ? `-${supplier.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}` : "";
-  return `purchase-orders-${asOf}${who}.${PO_EXTENSION[format]}`;
+  return `purchase-orders-${asOf}${who}${order ? `-${order}` : ""}.${PO_EXTENSION[format]}`;
 }
 
 /** The rows as the file asked for. */
@@ -217,7 +217,7 @@ export async function runOrderExport(deps: InventoryDeps, raw: unknown): Promise
     const found = await withTenant(deps.db, principal.tenantId, async (trx) => {
       const order = await trx
         .selectFrom("inventory_purchase_order as o")
-        .select(["o.supplier_name", "o.currency"])
+        .select(["o.supplier_name", "o.currency", "o.status"])
         .select([sql<string | null>`to_char(o.expected_on, 'YYYY-MM-DD')`.as("expectedOn"), sql<string | null>`to_char(o.ordered_on, 'YYYY-MM-DD')`.as("orderedOn")])
         .where("o.id", "=", req.orderId)
         .executeTakeFirst();
@@ -227,9 +227,13 @@ export async function runOrderExport(deps: InventoryDeps, raw: unknown): Promise
     });
     if (!found) return { ok: false, code: "no_data", message: "That order was not found." };
     const { order, lines } = found;
-    const rows = [[...PO_HEADER, "order_number"], ...storedRows(order, lines, req.orderId, order.expectedOn ?? "")];
+    // a cancelled order keeps its file, as a record, and it cannot be taken for one to send: no date is expected, and each line says what became of it
+    const cancelled = order.status === "cancelled";
+    let rows = [[...PO_HEADER, "order_number"], ...storedRows(order, lines, req.orderId, cancelled ? "" : (order.expectedOn ?? ""))];
+    if (cancelled) rows = rows.map((row, i) => [...row, i === 0 ? "status" : `CANCELLED, do not supply (${lines[i - 1].quantity_received} of ${lines[i - 1].quantity_ordered} received)`]);
     const date = order.orderedOn ?? new Date().toISOString().slice(0, 10);
-    return await fileOf(rows, req.format, poFilename(date, req.format, order.supplier_name).replace(/^purchase-orders-/, "purchase-order-"));
+    const name = poFilename(date, req.format, order.supplier_name, `${orderRef(req.orderId)}${cancelled ? "-cancelled" : ""}`);
+    return await fileOf(rows, req.format, name.replace(/^purchase-orders-/, "purchase-order-"));
   } catch (err) {
     if (err instanceof AuthError) return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
     return { ok: false, code: "failed", message: "The export failed. Try again." };
@@ -251,7 +255,9 @@ export async function runPoExport(deps: InventoryDeps, raw: unknown): Promise<Ex
     if (orders.length === 0) {
       return { ok: false, code: "no_data", message: req.supplier ? `Nothing to order from ${req.supplier}.` : "Nothing needs ordering from a supplier on this plan." };
     }
-    return await fileOf(rows, req.format, poFilename(plan.asOf, req.format, req.supplier));
+    // one supplier's file of a saved draft is that order's file, so it carries the number too
+    const saved = req.supplier && rows[0].at(-1) === "order_number" ? rows[1]?.at(-1) : undefined;
+    return await fileOf(rows, req.format, poFilename(plan.asOf, req.format, req.supplier, saved));
   } catch (err) {
     if (err instanceof AuthError) return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
     if (err instanceof NoPlanError) return { ok: false, code: "no_data", message: "No inventory plan is stored yet. Run a sync, then the plan." };
