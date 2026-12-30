@@ -5,10 +5,13 @@
  * means overriding the tokens, not rewriting components.
  */
 :root {
+  /* the browser draws its own controls (date and month pickers, checkboxes, scrollbars) to match the scheme */
+  color-scheme: light dark;
   --bg: #ffffff;
   --fg: #14161a;
   --muted: #667085;
   --line: #e4e7ec;
+  --control: #7d8595;
   --card: #f9fafb;
   --accent: #1a63d6;
   --on-accent: #ffffff;
@@ -24,6 +27,7 @@
     --fg: #e6e8eb;
     --muted: #98a2b3;
     --line: #242830;
+    --control: #6b7383;
     --card: #161a21;
     --accent: #4c8dff;
     --on-accent: #0b0d11;
@@ -57,7 +61,7 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .field select {
   padding: 7px 10px; border-radius: var(--radius);
-  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px;
+  border: 1px solid var(--control); background: var(--bg); color: var(--fg); font-size: 14px;
 }
 
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -66,15 +70,17 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
   font-size: 14px; cursor: pointer;
 }
 .seg.active { background: var(--accent); color: var(--on-accent); }
-.seg:disabled { opacity: .6; cursor: default; }
+.seg[aria-disabled="true"] { opacity: .6; cursor: default; }
 
 .primary {
   padding: 9px 16px; border-radius: var(--radius); border: 0;
   background: var(--accent); color: var(--on-accent); font-size: 14px; cursor: pointer;
 }
-.primary:disabled { opacity: .55; cursor: default; }
+.primary:disabled, .primary[aria-disabled="true"] { opacity: .55; cursor: default; }
 .sync { display: flex; align-items: center; gap: 10px; }
 .sync-msg { font-size: 12px; color: var(--muted); max-width: 240px; }
+/* out of the layout while empty, but never hidden: a region that appears together with its words is often not read out */
+.sync-msg:empty { position: absolute; }
 
 .cards {
   display: grid; gap: 12px;
@@ -116,7 +122,7 @@ td { font-variant-numeric: tabular-nums; }
 .keygate-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .keygate-row input {
   flex: 1 1 240px; padding: 8px 10px; font-size: 14px;
-  border: 1px solid var(--line); border-radius: var(--radius);
+  border: 1px solid var(--control); border-radius: var(--radius);
   background: var(--bg); color: var(--fg);
 }
 .keybar { display: flex; gap: 10px; align-items: center; font-size: 12px; margin-bottom: 14px; }
@@ -153,7 +159,7 @@ a { color: var(--accent); }
 .keygate form:not(.keygate-row) { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .keygate form input:not([type="checkbox"]) {
   width: 100%; padding: 8px 10px; font-size: 14px;
-  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--fg);
+  border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg);
 }
 /* long hashes and names wrap instead of pushing the page sideways on a phone */
 code { overflow-wrap: anywhere; }

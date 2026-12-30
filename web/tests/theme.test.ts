@@ -68,3 +68,29 @@ describe("the stylesheets", () => {
     expect(globals).not.toMatch(/outline:\s*(none|0)\b/);
   });
 });
+
+describe.each([
+  ["light", light],
+  ["dark", { ...light, ...dark }],
+])("the %s control outlines", (_scheme, set) => {
+  // an input border, a select border and the track of a switch that is off are how a control is found: 3 to 1 against what is around it
+  it.each(["bg", "card"])("stand out from %s at 3 to 1 or better", (surface) => {
+    expect(contrast(set.control as string, set[surface] as string)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("stand out from the switch's white thumb at 3 to 1 or better", () => {
+    expect(contrast(set.control as string, "#ffffff")).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("the controls the browser and the kit draw", () => {
+  it("tells the browser both schemes are handled, so its date and month pickers are not dark on dark", () => {
+    expect(globals).toMatch(/color-scheme:\s*light dark;/);
+  });
+
+  it("draws the off switch and the fields in the control colour, not the hairline one", () => {
+    expect(read("components/ui/switch.tsx")).toContain("data-[state=unchecked]:bg-control");
+    for (const file of ["components/ui/input.tsx", "components/ui/select.tsx"]) expect(read(file), file).toContain("border-control");
+    for (const sheet of ["app/globals.css", "app/inventory/inventory.css"]) expect(read(sheet), sheet).toContain("border: 1px solid var(--control)");
+  });
+});

@@ -9,6 +9,7 @@ const buttonVariants = cva(
     "text-sm font-medium whitespace-nowrap transition-colors outline-none",
     "focus-visible:ring-[3px] focus-visible:ring-primary/50",
     "disabled:pointer-events-none disabled:opacity-50",
+    "aria-disabled:cursor-default aria-disabled:opacity-50",
   ],
   {
     variants: {

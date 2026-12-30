@@ -12,10 +12,11 @@
 .inv-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .inv-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .inv-form input, .inv-toolbar select, .inv-toolbar input {
-  padding: 7px 10px; border-radius: var(--radius); border: 1px solid var(--line);
+  padding: 7px 10px; border-radius: var(--radius); border: 1px solid var(--control);
   background: var(--bg); color: var(--fg); font-size: 14px; min-width: 120px;
 }
-.inv-form input:disabled, .inv-form button:disabled { opacity: .55; }
+.inv-form input[aria-invalid="true"] { border-color: var(--bad); }
+.inv-form input:disabled, .inv-form button:disabled, .inv-form button[aria-disabled="true"] { opacity: .55; }
 .inv-orders { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 /* a placed order holds a table: two share a row only when both have room for it */
 .inv-orders.inv-placed { grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr)); }
@@ -28,18 +29,30 @@
   padding: 7px 12px; border-radius: var(--radius); border: 1px solid var(--line);
   background: var(--bg); color: var(--fg); font-size: 13px; cursor: pointer;
 }
-.inv-actions button:disabled { opacity: .55; cursor: default; }
+.inv-actions button:disabled, .inv-actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .inv-note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
 /* the answer to a press anywhere on the page stays at the top of the window */
 .answers { position: sticky; top: 8px; z-index: 10; }
+/* a control reached by the keyboard is scrolled clear of the notice stuck to the top, not under it */
+html:has(.answers :is(.ok-note, .error, .waiting)) { scroll-padding-top: 150px; }
+/* the name column stays put while a wide table is scrolled sideways */
+.inv-wide th:first-child, .inv-wide td:first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--bg); white-space: normal; min-width: 130px; max-width: 240px; border-right: 1px solid var(--line);
+}
+/* a phone cuts the table after two columns, so it says there is more */
+.inv-cue { display: none; }
+@media (max-width: 720px) { .inv-cue { display: block; } }
+.inv-basis { font-size: 11px; color: var(--muted); }
+.inv-promos { list-style: none; padding: 0; margin: 12px 0 0; font-size: 14px; }
+.inv-promos li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
 .answers .waiting { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
 .inv-ask { border: 1px solid var(--bad); border-radius: var(--radius); padding: 10px 12px; margin-top: 10px; font-size: 14px; }
 .inv-ask p { margin: 0; }
 .inv-order .table-wrap { margin-top: 6px; }
 .inv-order table { width: 100%; font-size: 13px; }
-.inv-qty { width: 64px; padding: 4px 6px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 13px; }
+.inv-qty { width: 64px; padding: 4px 6px; border-radius: var(--radius); border: 1px solid var(--control); background: var(--bg); color: var(--fg); font-size: 13px; }
 .inv-check { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
-.inv-check input[type="date"] { padding: 5px 8px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 13px; }
+.inv-check input[type="date"] { padding: 5px 8px; border-radius: var(--radius); border: 1px solid var(--control); background: var(--bg); color: var(--fg); font-size: 13px; }
 .inv-tag.po-ordered, .inv-tag.po-confirmed, .inv-tag.po-shipped { border-color: var(--accent); color: var(--accent); }
 .inv-tag.po-partly_received { border-color: var(--warn); color: var(--warn); }
 .inv-tag.po-received { border-color: var(--good); color: var(--good); }

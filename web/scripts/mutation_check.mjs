@@ -50,7 +50,7 @@ const e = (file, find, replace) => ({ file, find, replace });
 const MUTANTS = [
   // ---- the bounds on what public endpoints read, and the export form
   { name: "limits.sync_body_unbounded", tests: [T.limits], edits: [e("lib/replicache/route.ts", "    if (text.length > MAX_SYNC_BYTES) return tooLarge();\n", "")] },
-  { name: "limits.long_portal_key_looked_up", tests: [T.limits], edits: [e("app/portal/[slug]/actions.ts", "key.length <= PORTAL_KEY_MAX && ", "")] },
+  { name: "limits.long_portal_key_looked_up", tests: [T.limits], edits: [e("app/portal/[slug]/actions.ts", "if (key.length <= PORTAL_KEY_MAX) {", "if (true) {")] },
   { name: "limits.typed_name_unbounded", tests: [T.limits], edits: [e("lib/esign.ts", "if (typedName.length > TYPED_NAME_MAX) return", "if (false) return")] },
   { name: "limits.sign_form_unbounded", tests: [T.limits], edits: [e("app/portal/[slug]/sign/[id]/submit/route.ts", "> SIGN_FORM_MAX_BYTES) return", "> Infinity) return")] },
   { name: "attach.several_files_taken", tests: [T.attach], edits: [e("lib/report/attach.ts", "if (files.length > 1) return", "if (false) return")] },
@@ -76,8 +76,8 @@ const MUTANTS = [
   { name: "esign.empty_name_allowed", tests: [T.esign], edits: [e("lib/esign.ts", 'if (!typedName) return { ok: false, message: "Type your full name to sign." };', "")] },
   { name: "esign.key_in_the_url", tests: [T.esign], edits: [e("lib/esign.ts", "`${esignBase()}/api/esign/requests/${id}/sign`,", "`${esignBase()}/api/esign/requests/${id}/sign?key=${key}`,")] },
   { name: "esign.tenant_in_the_body", tests: [T.esign], edits: [e("lib/esign.ts", "    consent: form.consent,\n", "    consent: form.consent,\n    tenant_id: \"x\",\n")] },
-  { name: "esign.refusal_status_ignored", tests: [T.esign], edits: [e("lib/esign.ts", "  if (!res.ok) return { ok: false, status: res.status, message: refusalMessage(res.status, await detailOf(res)) };", "")] },
-  { name: "esign.network_error_thrown", tests: [T.esign], edits: [e("lib/esign.ts", "    return { ok: false, status: 0, message: refusalMessage(0, undefined) };\n  }\n  if (!res.ok)", "    throw new Error(\"down\");\n  }\n  if (!res.ok)")] },
+  { name: "esign.refusal_status_ignored", tests: [T.esign], edits: [e("lib/esign.ts", "if (res.ok) return { ok: true, value: parse(await res.json()) };", "return { ok: true, value: parse(await res.json()) };")] },
+  { name: "esign.network_error_thrown", tests: [T.esign], edits: [e("lib/esign.ts", "    return { ok: false, status: 0, message: refusalMessage(0, undefined) };\n  }\n  return", "    throw new Error(\"down\");\n  }\n  return")] },
   { name: "esign.expired_message_lost", tests: [T.esign], edits: [e("lib/esign.ts", 'return "This request has expired.";', 'return "Something went wrong.";')] },
   { name: "esign.redirect_to_another_site", tests: [T.esign], edits: [e("lib/esign.ts", 'path.startsWith("/") && !path.startsWith("//") ? path : "/"', "path")] },
   { name: "esign.post_from_any_origin", tests: [T.esign], edits: [e("lib/esign.ts", "return new URL(origin).host.toLowerCase() === host.toLowerCase();", "return true;")] },

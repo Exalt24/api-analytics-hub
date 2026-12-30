@@ -169,8 +169,11 @@ describe("the three formats hold the same data", () => {
 
   it("every format names the attached source document", async () => {
     const withDoc: ReportData = { ...data, attachment: { filename: "shopify-export.pdf", objectKey: "tenants/t/reports/2026-10/id-shopify-export.pdf" } };
-    expect(readCsv(buildCsv(withDoc))).toContainEqual(["source_document", "tenants/t/reports/2026-10/id-shopify-export.pdf", "shopify-export.pdf", "", ""]);
-    expect((await readXlsx(await buildXlsx(withDoc))).sheets.Summary).toContainEqual(["Source document", "shopify-export.pdf"]);
+    expect(readCsv(buildCsv(withDoc))).toContainEqual(["source_document", "shopify-export.pdf", "", "", ""]);
+    expect(readCsv(buildCsv(withDoc)).flat().join("\n")).not.toContain("tenants/");
+    const summary = (await readXlsx(await buildXlsx(withDoc))).sheets.Summary;
+    expect(summary).toContainEqual(["Source document", "shopify-export.pdf"]);
+    expect(summary.flat().join("\n")).not.toContain("tenants/");
     expect((await readPdf(await buildPdf(withDoc))).lines.join("\n")).toContain("shopify-export.pdf");
   });
 });

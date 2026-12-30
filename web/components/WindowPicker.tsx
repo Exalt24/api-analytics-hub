@@ -23,9 +23,10 @@ export function WindowPicker({ value, options, onChange, disabled }: Props) {
           key={days}
           type="button"
           aria-pressed={days === value}
-          disabled={disabled}
+          // aria-disabled, not disabled: the pressed button keeps focus while the figures load
+          aria-disabled={disabled || undefined}
           className={days === value ? "seg active" : "seg"}
-          onClick={() => onChange(days)}
+          onClick={() => (disabled ? undefined : onChange(days))}
         >
           {days} days
         </button>

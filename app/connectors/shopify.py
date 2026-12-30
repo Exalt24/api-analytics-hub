@@ -154,6 +154,10 @@ class ShopifyConnector(Connector):
         """
         return frozenset(self.supported_metrics) - self.degraded_metrics
 
+    async def aclose(self) -> None:
+        """Close the HTTP client, so a caller that syncs once leaves no socket open."""
+        await self._client.aclose()
+
     # ------------------------------------------------------------------ transport
 
     @property

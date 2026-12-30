@@ -36,7 +36,8 @@ export function buildCsv(data: ReportData, summary?: ReportSummary): string {
     lines.push(row(["summary_source", summary.source, summary.fallbackReason ?? "", "", ""]));
   }
   if (data.attachment) {
-    lines.push(row(["source_document", data.attachment.objectKey, data.attachment.filename, "", ""]));
+    // the name only: the storage path holds the tenant id and means nothing to a reader
+    lines.push(row(["source_document", data.attachment.filename, "", "", ""]));
   }
   return lines.join("\r\n") + "\r\n";
 }

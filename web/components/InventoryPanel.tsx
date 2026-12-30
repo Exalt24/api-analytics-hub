@@ -1,18 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { accountAction } from "@/app/account-actions";
 import { addPromoAction, createOrderAction, downloadWorkbookAction, exportPurchaseOrdersAction, loadPlanAction, removePromoAction } from "@/app/inventory/actions";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { Waiting } from "@/components/Waiting";
+import { mayWrite, useAccount, type Account } from "@/lib/account";
 import { FILTERS, LABEL_TEXT, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
-import { promoFormSchema, workbookRequestSchema, type PoFormat } from "@/lib/inventory/input";
+import { promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
+import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
 import { plural, withFix } from "@/lib/messages";
 import { keep, recall } from "@/lib/remember";
 import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
+import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 
 function storedKey(): string | undefined {
   try {
@@ -24,6 +28,12 @@ function storedKey(): string | undefined {
 
 const VIEW = "inventory-view";
 const NO_ANSWER = "Could not reach the server. Try again.";
+const TOO_LONG = "The server took too long to answer. Try again.";
+
+const checkKey = (apiKey: string): Promise<Account> => accountAction({ apiKey });
+
+/** `retry` offers Try again, which reads the page's figures once more. It is off for a refusal, where that changes nothing. */
+export type SetError = (message: string | undefined, retry?: boolean) => void;
 
 type View = { filter: LabelFilter; query: string };
 
@@ -38,11 +48,25 @@ function found(line: LineView, query: string): boolean {
   return words === "" || `${line.name} ${line.sku ?? ""}`.toLowerCase().includes(words);
 }
 
+/** What is on the way to a short variant, and whether the stock is gone before it lands. */
+function OnTheWay({ line }: { line: LineView }) {
+  if (line.incoming <= 0) return "-";
+  // out of stock already has its own tag, so the warning is for stock that is still there and will not last
+  const gap = line.stockoutDate !== null && line.inboundExpectedOn !== null && !line.inboundLate && line.stockoutDate < line.inboundExpectedOn && line.available > 0;
+  return (
+    <>
+      {inboundText(line)}
+      {line.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
+      {gap ? <div className="bad">Runs out before it arrives</div> : undefined}
+    </>
+  );
+}
+
 /** The key bar, the exceptions, the planning table, the purchase order drafts and the promotion form, all over the stored plan. */
 export function InventoryPanel() {
   const [key, setKey] = useState<string | undefined>(undefined);
   const [plan, setPlan] = useState<PlanView | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [error, setErrorState] = useState<{ message: string; retry: boolean } | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [view, setView] = useState({ filter: "all", query: "" } as View);
@@ -52,42 +76,59 @@ export function InventoryPanel() {
   // What the Undo button beside the notice takes back, while there is something to take back.
   const [undo, setUndo] = useState({} as { run?: () => Promise<void> });
   const [working, setWorking] = useState("");
+  // The supplier whose draft order is being made, and the suppliers that already have a draft.
+  const [creating, setCreating] = useState("");
+  // COPY-OK: code, not screen text
+  const [drafts, setDrafts] = useState<ReadonlySet<string>>(new Set());
   // Which download is current. A stopped one that answers late saves nothing.
   const job = useRef(0);
+  // The supplier whose button was just replaced by its "has a draft" line, which takes the focus.
+  const made = useRef("");
+  // COPY-OK: code, not screen text
+  const promoHeading = useRef<HTMLHeadingElement>(null);
   const { filter, query } = view;
+  const account = useAccount(key, checkKey);
+  const writer = mayWrite(account);
+
+  // COPY-OK: code, not screen text
+  const setError = useCallback<SetError>((message, retry = false) => setErrorState(message === undefined ? undefined : { message, retry }), []);
 
   const say = useCallback((message: string | undefined, takeBack?: () => Promise<void>) => {
     setNotice(message);
     setUndo({ run: takeBack });
   }, []);
 
+  const takeOrders = useCallback((orders: OrderView[]) => setDrafts(new Set(orders.filter((o) => o.status === "draft").map((o) => o.supplier))), []);
+
   function show(next: View) {
     setView(next);
     keep(VIEW, next);
   }
 
-  const load = useCallback(async (apiKey: string | undefined) => {
-    setError(undefined);
-    setNoPlan(false);
-    if (!apiKey) {
-      setPlan(undefined);
-      return;
-    }
-    setLoading(true);
-    try {
-      const result = await loadPlanAction({ apiKey });
-      if (result.ok) setPlan(result.plan);
-      else {
+  const load = useCallback(
+    async (apiKey: string | undefined) => {
+      setNoPlan(false);
+      if (!apiKey) {
         setPlan(undefined);
-        if (result.code === "no_plan") setNoPlan(true);
-        else setError(result.message);
+        return;
       }
-    } catch {
-      setError(NO_ANSWER);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      setLoading(true);
+      try {
+        const result = await withTimeLimit(() => loadPlanAction({ apiKey }));
+        if (result.ok) setPlan(result.plan);
+        else {
+          setPlan(undefined);
+          if (result.code === "no_plan") setNoPlan(true);
+          else setError(result.message, result.code === "failed");
+        }
+      } catch (err) {
+        setError(err instanceof TookTooLong ? TOO_LONG : NO_ANSWER, true);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [setError],
+  );
 
   useEffect(() => {
     const k = storedKey();
@@ -100,12 +141,15 @@ export function InventoryPanel() {
 
   function onKey(next: string | undefined) {
     setKey(next);
+    setDrafts(new Set());
+    setError(undefined);
     say(undefined);
     void load(next);
   }
 
   /** Read everything again with the same key: the retry after a failure. */
   function again() {
+    setError(undefined);
     setOrdersToken((n) => n + 1);
     void load(key);
   }
@@ -117,16 +161,16 @@ export function InventoryPanel() {
     const mine = ++job.current;
     setWorking(what);
     try {
-      const result = await make();
+      const result = await withTimeLimit(make);
       if (mine !== job.current) return;
       if (!result.ok) {
-        setError(result.message);
+        setError(result.message, result.code === "failed");
         return;
       }
       saveFile(result.base64, result.filename, result.mimeType);
       say(`Saved ${result.filename}`);
-    } catch {
-      if (mine === job.current) setError(NO_ANSWER);
+    } catch (err) {
+      if (mine === job.current) setError(err instanceof TookTooLong ? TOO_LONG : NO_ANSWER, true);
     } finally {
       if (mine === job.current) setWorking("");
     }
@@ -144,19 +188,27 @@ export function InventoryPanel() {
   }
 
   async function createOrder(supplier: string) {
-    if (!key) return;
+    if (!key || creating) return;
     setError(undefined);
     say(undefined);
+    setCreating(supplier);
     try {
-      const result = await createOrderAction({ apiKey: key, supplier });
+      const result = await withTimeLimit(() => createOrderAction({ apiKey: key, supplier }));
       if (!result.ok) {
-        setError(result.message);
+        setError(result.message, result.code === "failed");
+        setOrdersToken((n) => n + 1);
         return;
       }
+      made.current = supplier;
+      takeOrders(result.orders);
       setOrdersToken((n) => n + 1);
       say(`Draft order made for ${supplier}. Place it below when it is sent.`);
     } catch {
-      setError(NO_ANSWER);
+      // the order may have been made: the list is read again, so the person sees which it is before pressing again
+      setError("No answer came back. Check Purchase orders before making the order again.");
+      setOrdersToken((n) => n + 1);
+    } finally {
+      setCreating("");
     }
   }
 
@@ -165,25 +217,33 @@ export function InventoryPanel() {
     await fetchFile("Making the workbook", () => downloadWorkbookAction({ apiKey: key, ...settings }));
   }
 
-  /** A promotion was saved: offer to take it back, and read the plan again. */
-  async function promoSaved(promoId: string) {
+  async function removePromo(promoId: string) {
     const apiKey = key;
     if (!apiKey) return;
-    say("Promotion saved. The next plan uses it.", async () => {
-      setError(undefined);
-      try {
-        const result = await removePromoAction({ apiKey, promoId });
-        if (!result.ok) {
-          setError(result.message);
-          return;
-        }
-        say("Promotion removed.");
-        await load(apiKey);
-      } catch {
-        setError(NO_ANSWER);
-      }
-    });
+    setError(undefined);
+    say(undefined);
+    try {
+      const result = await withTimeLimit(() => removePromoAction({ apiKey, promoId }));
+      if (!result.ok) setError(result.message, result.code === "failed");
+      else say("Promotion removed.");
+    } catch {
+      setError("No answer came back. Check the list of promotions.");
+    }
+    // the button that was pressed is gone, or about to be
+    promoHeading.current?.focus();
     await load(apiKey);
+  }
+
+  /** A promotion was saved: offer to take it back, and read the plan again. */
+  async function promoSaved(promoId: string) {
+    say("Promotion saved. The next plan uses it.", () => removePromo(promoId));
+    await load(key);
+  }
+
+  /** The save got no answer: read the list, so the person sees whether it is there. */
+  async function promoUnknown() {
+    setError("No answer came back. Check the list before saving the promotion again.");
+    await load(key);
   }
 
   const lines = plan ? plan.lines.filter((l) => matchesFilter(l, filter) && found(l, query)) : [];
@@ -191,28 +251,34 @@ export function InventoryPanel() {
 
   return (
     <>
-      <KeyGate onSet={(k) => onKey(k ?? undefined)} next="Read the exceptions first, then make orders from the drafts." />
+      <KeyGate
+        onSet={(k) => onKey(k ?? undefined)}
+        next="Read the exceptions first, then make orders from the drafts."
+        account={account}
+        readOnly="A viewer key reads and downloads only; an operator or admin key makes orders and promotions."
+      />
 
       {/* stays at the top of the window while the page scrolls, so the answer to a button far down is still seen */}
       <div className="answers">
         {error ? (
           <div className="error">
-            <span role="alert">{withFix(error)}</span>
-            <button type="button" className="linkish" onClick={again}>
-              Try again
-            </button>
-          </div>
-        ) : undefined}
-        {notice ? (
-          <div className="ok-note">
-            <span role="status">{notice}</span>
-            {undo.run ? (
-              <button type="button" className="linkish" onClick={() => void undo.run?.()}>
-                Undo
+            <span role="alert">{withFix(error.message)}</span>
+            {error.retry ? (
+              <button type="button" className="linkish" onClick={again}>
+                Try again
               </button>
             ) : null}
           </div>
         ) : undefined}
+        {/* the words live in a region that is always there, so a screen reader hears them arrive */}
+        <div className={notice ? "ok-note" : undefined}>
+          <span role="status">{notice}</span>
+          {notice && undo.run ? (
+            <button type="button" className="linkish" onClick={() => void undo.run?.()}>
+              Undo
+            </button>
+          ) : null}
+        </div>
         {working ? <Waiting what={working} onStop={stopFile} /> : undefined}
       </div>
       {loading && !plan ? <Waiting what="Loading the stored plan" /> : undefined}
@@ -244,36 +310,43 @@ export function InventoryPanel() {
             {shortages.length === 0 ? (
               <p className="empty">Nothing is short against its lead time.</p>
             ) : (
-              <div className="table-wrap" tabIndex={0} role="region" aria-label="Short variants, scrollable">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Variant</th>
-                      <th>Problem</th>
-                      <th>Cover (days)</th>
-                      <th>Lead time</th>
-                      <th>Runs out</th>
-                      <th>Suggested order</th>
-                      <th>Supplier</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shortages.map((l) => (
-                      <tr key={l.variantId}>
-                        <td>{l.name}</td>
-                        <td>
-                          <span className="inv-tag short">{l.shortage ? SHORTAGE_TEXT[l.shortage] : ""}</span>
-                        </td>
-                        <td>{coverText(l.coverDays)}</td>
-                        <td>{l.leadTimeDays === null ? "-" : `${l.leadTimeDays} days`}</td>
-                        <td>{l.stockoutDate ?? "-"}</td>
-                        <td>{l.suggestedQty > 0 ? l.suggestedQty : "-"}</td>
-                        <td>{l.supplier ?? "-"}</td>
+              <>
+                <p className="inv-note inv-cue">Scroll the table sideways for more columns.</p>
+                <div className="table-wrap inv-wide" tabIndex={0} role="region" aria-label="Short variants, scrollable">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Variant</th>
+                        <th>Problem</th>
+                        <th>On the way</th>
+                        <th>Cover (days)</th>
+                        <th>Lead time</th>
+                        <th>Runs out</th>
+                        <th>Suggested order</th>
+                        <th>Supplier</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {shortages.map((l) => (
+                        <tr key={l.variantId}>
+                          <td>{l.name}</td>
+                          <td>
+                            <span className="inv-tag short">{l.shortage ? SHORTAGE_TEXT[l.shortage] : ""}</span>
+                          </td>
+                          <td>
+                            <OnTheWay line={l} />
+                          </td>
+                          <td>{coverText(l.coverDays)}</td>
+                          <td>{l.leadTimeDays === null ? "-" : `${l.leadTimeDays} days`}</td>
+                          <td>{l.stockoutDate ?? "-"}</td>
+                          <td>{l.suggestedQty > 0 ? l.suggestedQty : l.incoming > 0 ? `none, ${l.incoming} on the way` : "-"}</td>
+                          <td>{l.supplier ?? "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
 
@@ -300,10 +373,26 @@ export function InventoryPanel() {
                         ))}
                       </ul>
                       {o.linesWithoutCost > 0 ? <p className="inv-note">{plural(o.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
+                      {writer && drafts.has(o.supplier) ? (
+                        <p
+                          className="inv-note"
+                          tabIndex={-1}
+                          ref={(el) => {
+                            if (el && made.current === o.supplier) {
+                              made.current = "";
+                              el.focus();
+                            }
+                          }}
+                        >
+                          {o.supplier} has a draft order under Purchase orders. Place or cancel it before making another.
+                        </p>
+                      ) : undefined}
                       <div className="inv-actions">
-                        <button type="button" disabled={!ready} onClick={() => void createOrder(o.supplier)}>
-                          Create order for {o.supplier}
-                        </button>
+                        {writer && !drafts.has(o.supplier) ? (
+                          <button type="button" disabled={!ready} aria-disabled={creating !== "" || undefined} onClick={() => void createOrder(o.supplier)}>
+                            {creating === o.supplier ? `Creating order for ${o.supplier}` : `Create order for ${o.supplier}`}
+                          </button>
+                        ) : undefined}
                         <button type="button" disabled={!ready} onClick={() => void download("csv", o.supplier)}>
                           CSV for {o.supplier}
                         </button>
@@ -333,9 +422,9 @@ export function InventoryPanel() {
             )}
           </section>
 
-          <PurchaseOrders apiKey={key} ready={ready} reloadToken={ordersToken} setError={setError} setNotice={say} />
+          <PurchaseOrders apiKey={key} ready={ready} writer={writer} reloadToken={ordersToken} setError={setError} setNotice={say} onOrders={takeOrders} />
 
-          <WorkbookForm ready={ready} onDownload={downloadWorkbook} setError={setError} />
+          <WorkbookForm ready={ready} onDownload={downloadWorkbook} />
 
           <section className="inv-section" aria-labelledby="planning">
             <h2 id="planning">Planning table</h2>
@@ -366,7 +455,8 @@ export function InventoryPanel() {
                 </button>
               </p>
             ) : undefined}
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="All variants, scrollable">
+            <p className="inv-note inv-cue">Scroll the table sideways for more columns.</p>
+            <div className="table-wrap inv-wide" tabIndex={0} role="region" aria-label="All variants, scrollable">
               <table>
                 <thead>
                   <tr>
@@ -401,7 +491,10 @@ export function InventoryPanel() {
                         {l.incoming > 0 ? <span className="muted"> {inboundText(l)}</span> : undefined}
                         {l.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
                       </td>
-                      <td title={basisText(l.countedDays, l.windowDays, l.outDays, l.unknownDays)}>{velocityText(l.velocity)}</td>
+                      <td>
+                        {velocityText(l.velocity)}
+                        <div className="inv-basis">{basisText(l.countedDays, l.windowDays, l.outDays, l.unknownDays)}</div>
+                      </td>
                       <td>{trendText(l.trendRatio, l.label)}</td>
                       <td className={l.shortage ? "bad" : undefined}>
                         {coverText(l.coverDays)}
@@ -418,41 +511,103 @@ export function InventoryPanel() {
                 </tbody>
               </table>
             </div>
-            <p className="inv-note">Sold per day counts only days on sale. Hover it for the days used.</p>
+            <p className="inv-note">Sold per day counts only days on sale. The days used are written under each figure.</p>
           </section>
 
-          <PromoForm apiKey={key} ready={ready} onSaved={promoSaved} setError={setError} setNotice={say} />
+          <section className="inv-section" aria-labelledby="promo">
+            <h2 id="promo" ref={promoHeading} tabIndex={-1}>
+              Promotion
+            </h2>
+            {writer ? <PromoForm apiKey={key} ready={ready} onSaved={promoSaved} onUnknown={promoUnknown} setError={setError} setNotice={say} /> : undefined}
+            <PromoList promos={plan.promos} onRemove={writer ? removePromo : undefined} />
+          </section>
         </>
       ) : undefined}
     </>
   );
 }
 
+/** Every promotion that was entered, so a wrong one can be taken out after the Undo beside the notice is gone. */
+function PromoList({ promos, onRemove }: { promos: PlanView["promos"]; onRemove?: (promoId: string) => Promise<void> }) {
+  if (promos.length === 0) return <p className="inv-note">No promotion is entered.</p>;
+  return (
+    <ul className="inv-promos" aria-label="Entered promotions">
+      {promos.map((p) => {
+        const what = `${p.name ?? "All variants"}${p.sku ? ` (${p.sku})` : ""}, factor ${p.factor}, ${p.startsOn} to ${p.endsOn}`;
+        return (
+          <li key={p.id}>
+            <span>
+              {what}
+              {p.note ? <span className="muted"> {p.note}</span> : undefined}
+            </span>
+            {onRemove ? (
+              <button type="button" className="linkish" aria-label={`Remove promotion: ${what}`} onClick={() => void onRemove(p.id)}>
+                Remove
+              </button>
+            ) : undefined}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type Problem = { field: string; text: string };
+
+/** The message of a refused field, tied to it, and focus on it. */
+function useProblem(form: RefObject<HTMLFormElement | null>, id: string) {
+  // COPY-OK: code, not screen text
+  const [problem, setProblem] = useState<Problem | undefined>(undefined);
+  useEffect(() => {
+    // COPY-OK: a selector in code, not screen text
+    if (problem) form.current?.querySelector<HTMLInputElement>(`[name="${problem.field}"]`)?.focus();
+  }, [form, problem]);
+  const marks = (field: string) => (problem?.field === field ? { "aria-invalid": true, "aria-describedby": id } : {});
+  const message = problem ? (
+    <p className="inv-note bad" role="alert" id={id}>
+      {problem.text}
+    </p>
+  ) : undefined;
+  return { setProblem, marks, message };
+}
+
 type PromoProps = {
   apiKey: string | undefined;
   ready: boolean;
   onSaved: (promoId: string) => Promise<void>;
-  setError: (message: string | undefined) => void;
+  onUnknown: () => Promise<void>;
+  setError: SetError;
   setNotice: (message: string | undefined) => void;
 };
 
+// COPY-OK: the field labels, as code
+const PROMO_FIELDS: Record<string, string> = { sku: "SKU", startsOn: "From", endsOn: "To", factor: "Factor", note: "Note" };
+
 /** A dated promotion factor, entered by a person; the next plan run multiplies the forecast by it. */
-function PromoForm({ apiKey, ready, onSaved, setError, setNotice }: PromoProps) {
+function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: PromoProps) {
   const [sku, setSku] = useState("");
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
   const [factor, setFactor] = useState("1.5");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // COPY-OK: code, not screen text
+  const form = useRef<HTMLFormElement>(null);
+  const { setProblem, marks, message } = useProblem(form, "promo-problem");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setError(undefined);
     setNotice(undefined);
+    setProblem(undefined);
     const draft = { sku: sku || undefined, startsOn, endsOn, factor: Number(factor), note: note || undefined };
     const checked = promoFormSchema.safeParse(draft);
     if (!checked.success) {
-      setError(checked.error.issues[0]?.message ?? "Check the promotion.");
+      const issue = checked.error.issues[0];
+      const field = String(issue?.path[0] ?? "startsOn");
+      // COPY-OK: the field's label and one reason, joined in code
+      setProblem({ field, text: `${PROMO_FIELDS[field] ?? "Promotion"}: ${issue?.message ?? "Check this field."}` });
       return;
     }
     if (!apiKey) {
@@ -461,76 +616,82 @@ function PromoForm({ apiKey, ready, onSaved, setError, setNotice }: PromoProps) 
     }
     setBusy(true);
     try {
-      const result = await addPromoAction({ ...checked.data, apiKey });
+      const result = await withTimeLimit(() => addPromoAction({ ...checked.data, apiKey }));
       if (!result.ok) {
-        setError(result.message);
+        const field = Object.keys(result.fieldErrors ?? {})[0];
+        if (field && PROMO_FIELDS[field]) setProblem({ field, text: `${PROMO_FIELDS[field]}: ${result.message}` });
+        else setError(result.message, result.code === "failed");
         return;
       }
       await onSaved(result.promoId);
     } catch {
-      setError("Could not reach the server. Try again.");
+      await onUnknown();
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="inv-section" aria-labelledby="promo">
-      <h2 id="promo">Promotion</h2>
+    <>
       <p className="sub">A factor of 1.5 means half as much again. Leave the SKU empty for all variants.</p>
       <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year.</p>
-      <form className="inv-form" onSubmit={(e) => void submit(e)} noValidate>
+      <form className="inv-form" ref={form} onSubmit={(e) => void submit(e)} noValidate>
         <label>
           SKU
-          <input value={sku} maxLength={80} onChange={(e) => setSku(e.target.value)} placeholder="all variants" />
+          <input name="sku" value={sku} maxLength={80} onChange={(e) => setSku(e.target.value)} placeholder="all variants" {...marks("sku")} />
         </label>
         <label>
           From
-          <input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
+          <input name="startsOn" type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} {...marks("startsOn")} />
         </label>
         <label>
           To
-          <input type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
+          <input name="endsOn" type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} {...marks("endsOn")} />
         </label>
         <label>
           Factor
-          <input inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} />
+          <input name="factor" inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} {...marks("factor")} />
         </label>
         <label>
           Note
-          <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+          <input name="note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} {...marks("note")} />
         </label>
-        <button type="submit" className="primary" disabled={!ready || busy}>
+        <button type="submit" className="primary" disabled={!ready} aria-disabled={busy || undefined}>
           {busy ? "Saving" : "Save promotion"}
         </button>
       </form>
-    </section>
+      {message}
+    </>
   );
 }
 
 type WorkbookProps = {
   ready: boolean;
   onDownload: (settings: { promoFactor?: number; promoFrom?: string; promoTo?: string }) => Promise<void>;
-  setError: (message: string | undefined) => void;
 };
 
 /** The plan as an Excel workbook with live formulas. The promotion is optional: left empty it starts from the one entered for all variants, if any. */
-function WorkbookForm({ ready, onDownload, setError }: WorkbookProps) {
+function WorkbookForm({ ready, onDownload }: WorkbookProps) {
   const [factor, setFactor] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
+  // COPY-OK: code, not screen text
+  const form = useRef<HTMLFormElement>(null);
+  const { setProblem, marks, message } = useProblem(form, "workbook-problem");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setError(undefined);
-    const checked = workbookRequestSchema.omit({ apiKey: true }).safeParse({
+    if (busy) return;
+    setProblem(undefined);
+    const checked = workbookSettingsSchema.safeParse({
       promoFactor: factor === "" ? undefined : Number(factor),
       promoFrom: from === "" ? undefined : from,
       promoTo: to === "" ? undefined : to,
     });
     if (!checked.success) {
-      setError(checked.error.issues[0]?.message ?? "Check the workbook settings.");
+      const issue = checked.error.issues[0];
+      setProblem({ field: String(issue?.path[0] ?? "promoFactor"), text: issue?.message ?? "Check the workbook settings." });
       return;
     }
     setBusy(true);
@@ -545,25 +706,26 @@ function WorkbookForm({ ready, onDownload, setError }: WorkbookProps) {
     <section className="inv-section" aria-labelledby="workbook">
       <h2 id="workbook">Plan workbook</h2>
       {/* COPY-OK: two short sentences a planner needs before the button */}
-      <p className="sub">Excel with live formulas you can change. Leave the promotion empty to use the one entered.</p>
-      <p className="inv-note">A promotion factor is above 0 and at most 20.</p>
-      <form className="inv-form" onSubmit={(e) => void submit(e)} noValidate>
+      <p className="sub">Excel with live formulas you can change. Leave all three promotion fields empty to use the one entered.</p>
+      <p className="inv-note">A promotion needs a factor above 0 and at most 20, a start date and an end date.</p>
+      <form className="inv-form" ref={form} onSubmit={(e) => void submit(e)} noValidate>
         <label>
           Promotion factor
-          <input inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} placeholder="as entered" />
+          <input name="promoFactor" inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} placeholder="as entered" {...marks("promoFactor")} />
         </label>
         <label>
           Promotion from
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <input name="promoFrom" type="date" value={from} onChange={(e) => setFrom(e.target.value)} {...marks("promoFrom")} />
         </label>
         <label>
           Promotion to
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <input name="promoTo" type="date" value={to} onChange={(e) => setTo(e.target.value)} {...marks("promoTo")} />
         </label>
-        <button type="submit" className="primary" disabled={!ready || busy}>
+        <button type="submit" className="primary" disabled={!ready} aria-disabled={busy || undefined}>
           {busy ? "Preparing" : "Download workbook"}
         </button>
       </form>
+      {message}
     </section>
   );
 }

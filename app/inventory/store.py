@@ -226,11 +226,16 @@ async def workbook_inputs(conn: asyncpg.Connection, as_of: date | None = None, *
     stored = json.loads(run["params"]) if isinstance(run["params"], str) else dict(run["params"])
     plan_day = run["as_of"]
     notes: list[str] = []
+    given = {"a factor": promo_factor, "a start date": promo_from, "an end date": promo_to}
+    missing = [name for name, value in given.items() if value is None]
+    if missing and len(missing) < len(given):
+        # a date or a factor given alone would otherwise be dropped or guessed at, without a word to the person who gave it
+        raise ValueError("A promotion needs %s as well, or leave all three empty." % " and ".join(missing))
+    if not missing and promo_to < promo_from:
+        raise ValueError("The promotion cannot end before it starts.")
     if promo_factor is None:
         entered = await conn.fetchrow("select factor, starts_on, ends_on from inventory_promo where variant_id is null and ends_on >= $1 order by factor desc, starts_on limit 1", plan_day)
         promo_factor, promo_from, promo_to = (entered["factor"], entered["starts_on"], entered["ends_on"]) if entered else (1.0, plan_day, plan_day)
-    else:
-        promo_from, promo_to = promo_from or plan_day, promo_to or plan_day
     if await conn.fetchval("select count(*) from inventory_promo where variant_id is not null and ends_on >= $1", plan_day):
         notes.append("A promotion entered in the hub for a single variant is not in this file: the promotion on this sheet applies to every variant.")
     lines = await conn.fetch(

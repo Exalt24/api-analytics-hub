@@ -19,9 +19,11 @@ request succeeding for the role that should have it.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 import uuid
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -52,13 +54,46 @@ pytestmark = pytest.mark.skipif(
 )
 
 from app.api.auth import Role, generate_key, hash_key  # noqa: E402
+from app.connectors.base import CanonicalPoint, FetchResult  # noqa: E402
+from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # noqa: E402
+
+CREDENTIAL_KEYS = "1:" + generate_crypto_key()
+
+
+class FakeShop:
+    """Stands where ShopifyConnector does, so no request leaves the machine. Records what it was built with and asked for."""
+
+    made: list["FakeShop"] = []
+
+    def __init__(self, *, shop_domain, access_token):
+        self.shop_domain, self.access_token = shop_domain, access_token
+        self.window = None
+        self.closed = False
+        FakeShop.made.append(self)
+
+    async def fetch(self, *, window_start, window_end, cursor=None):
+        self.window = (window_start, window_end)
+        yield FetchResult(points=[CanonicalPoint("orders", date.today(), 41)], api_calls=1)
+
+    async def aclose(self):
+        self.closed = True
+
+
+@pytest.fixture(autouse=True)
+def fake_shop(monkeypatch):
+    import app.api.main as main
+
+    FakeShop.made = []
+    monkeypatch.setattr(main, "ShopifyConnector", FakeShop)
+    monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
+    return FakeShop
 
 
 @pytest.fixture(scope="module")
 def seeded():
     """Two tenants, one connection and one snapshot each, and four API keys.
 
-    Applies all three migrations to a scratch public schema, so this suite never
+    Applies the four migrations the API needs to a scratch public schema, so this suite never
     depends on the order pytest happens to run files in.
     """
     keys = {
@@ -74,7 +109,8 @@ def seeded():
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade")
         cur.execute("create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql"):
+        # 004 gives sync_worker the schema, which Sync Now needs to read the credential and record the run
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
 
         for tid, slug in ((a, "tenant-a"), (b, "tenant-b")):
@@ -89,6 +125,9 @@ def seeded():
             )
             cid = cur.fetchone()[0]
             conn_ids[slug] = str(cid)
+            cipher = CredentialCipher({1: __import__("base64").urlsafe_b64decode(CREDENTIAL_KEYS[2:] + "=")})
+            blob = cipher.encrypt(json.dumps({"access_token": "token-of-" + slug}), CredentialCipher.aad(str(tid), str(cid), "shopify"))
+            cur.execute("update platform_connection set credentials_enc = %s where id = %s", (blob, cid))
             cur.execute(
                 """insert into metric_snapshot
                        (tenant_id, connection_id, metric_key, observed_on,
@@ -183,6 +222,15 @@ def test_a_valid_viewer_can_read(client, seeded):
 
 # ------------------------------------------------------------------------ RBAC
 
+@pytest.mark.parametrize("key, role", [("a_viewer", "viewer"), ("a_operator", "operator"), ("a_admin", "admin")])
+def test_me_names_the_role_of_the_key(client, seeded, key, role):
+    r = call(client, "get", "/api/me", key=seeded["keys"][key])
+    assert r.status_code == 200 and r.json() == {"role": role}
+
+
+def test_me_refuses_a_key_that_is_not_accepted(client, seeded):
+    assert call(client, "get", "/api/me", key=seeded["keys"]["revoked"]).status_code == 401
+
 def test_viewer_may_not_trigger_a_sync(client, seeded):
     r = call(client, "post", "/api/sync",
              key=seeded["keys"]["a_viewer"],
@@ -198,6 +246,78 @@ def test_operator_may_trigger_a_sync(client, seeded):
              json={"connection_id": seeded["connections"]["tenant-a"], "days": 7})
     assert r.status_code == 202, r.text
     assert r.json()["accepted"] is True
+
+
+# -------------------------------------------- Sync Now really starts the job
+
+def _rows(sql, *args, tenant):
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
+        cur.execute(sql, args)
+        return cur.fetchall() if cur.description else []
+
+
+def _sync(client, seeded, days=7, slug="tenant-a", key="a_operator"):
+    return call(client, "post", "/api/sync", key=seeded["keys"][key], json={"connection_id": seeded["connections"][slug], "days": days})
+
+
+def test_sync_now_runs_the_job_with_the_stored_credential(client, seeded, fake_shop):
+    tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    _rows("delete from sync_run where connection_id = %s", cid, tenant=tenant)
+    r = _sync(client, seeded)
+    assert r.status_code == 202, r.text
+    shop = fake_shop.made[-1]
+    assert (shop.shop_domain, shop.access_token) == ("tenant-a.myshopify.com", "token-of-tenant-a")
+    # the end date is the first day not pulled, so today is inside the window
+    assert shop.window == (date.today() - timedelta(days=6), date.today() + timedelta(days=1))
+    assert shop.closed
+    assert _rows("select trigger, status, rows_written from sync_run where connection_id = %s", cid, tenant=tenant) == [("manual", "succeeded", 1)]
+    assert _rows("select value_numeric from metric_snapshot where connection_id = %s and metric_key = 'orders'", cid, tenant=tenant) == [(41,)]
+
+
+def _refused(r, fake_shop, words):
+    assert r.status_code == 409, r.text
+    assert words in r.json()["detail"]
+    assert fake_shop.made == [], "a refused sync must not start anything"
+
+
+@pytest.mark.parametrize("change, undo, words", [
+    ("platform = 'xero'", "platform = 'shopify'", "only sync Shopify"),
+    ("status = 'paused'", "status = 'active'", "not active"),
+    ("credentials_enc = 'junk'::bytea", "credentials_enc = credentials_enc", "could not be read"),
+])
+def test_a_connection_this_server_cannot_sync_is_409(client, seeded, fake_shop, change, undo, words):
+    tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    before = _rows("select platform, status, credentials_enc from platform_connection where id = %s", cid, tenant=tenant)[0]
+    _rows("update platform_connection set " + change + " where id = %s", cid, tenant=tenant)
+    try:
+        _refused(_sync(client, seeded), fake_shop, words)
+    finally:
+        _rows("update platform_connection set platform = %s, status = %s, credentials_enc = %s where id = %s", *before, cid, tenant=tenant)
+
+
+def test_the_real_connector_can_be_closed():
+    from app.connectors.shopify import ShopifyConnector
+
+    shop = ShopifyConnector(shop_domain="tenant-a.myshopify.com", access_token="t")
+    asyncio.run(shop.aclose())
+    assert shop._client.is_closed
+
+
+def test_without_a_credential_key_sync_is_409(client, seeded, fake_shop, monkeypatch):
+    monkeypatch.delenv("CREDENTIAL_KEYS")
+    _refused(_sync(client, seeded), fake_shop, "no usable credential key")
+
+
+def test_a_second_sync_while_one_is_running_is_409(client, seeded, fake_shop):
+    tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    _rows("delete from sync_run where connection_id = %s", cid, tenant=tenant)
+    _rows("""insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, lease_expires_at)
+             values (%s, %s, 'schedule', current_date - 7, current_date, 'running', now() + interval '1 minute')""", tenant, cid, tenant=tenant)
+    try:
+        _refused(_sync(client, seeded), fake_shop, "already running")
+    finally:
+        _rows("delete from sync_run where connection_id = %s", cid, tenant=tenant)
 
 
 # -------------------------------------------------- the manual-modification case

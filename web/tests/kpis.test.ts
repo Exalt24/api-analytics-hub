@@ -103,3 +103,10 @@ describe("byDay", () => {
     expect(byDay([])).toEqual([]);
   });
 });
+
+describe("average order value with none stored", () => {
+  it("is still worked out from the gross sales and orders that are shown", () => {
+    const t = totals([pt("2026-01-01", "gross_sales", 3000, "USD"), pt("2026-01-01", "orders", 4)]);
+    expect(t.avg_order_value).toEqual({ value: 750, currency: "USD" });
+  });
+});

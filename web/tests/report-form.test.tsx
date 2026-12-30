@@ -238,3 +238,26 @@ describe("the form after a reload", () => {
     expect(monthValue()).toBe("2026-10");
   });
 });
+
+describe("the export button on the keyboard", () => {
+  it("keeps the focus while the export runs and turns a second press away", async () => {
+    let done: (r: ExportActionResult) => void = () => undefined;
+    call.mockImplementation(() => new Promise((resolve) => (done = resolve)));
+    await mount();
+    const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]');
+    await act(async () => {
+      submit?.focus();
+      submit?.click();
+    });
+    expect([submit?.textContent, submit?.disabled, submit?.getAttribute("aria-disabled"), document.activeElement === submit]).toEqual(["Exporting", false, "true", true]);
+    await act(async () => submit?.click());
+    expect(call).toHaveBeenCalledTimes(1);
+    await act(async () => done(OK));
+    expect(submit?.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("says what attaching a source document does", async () => {
+    await mount();
+    expect(host.textContent).toContain("The export names this file; what is inside it is not read or copied in.");
+  });
+});

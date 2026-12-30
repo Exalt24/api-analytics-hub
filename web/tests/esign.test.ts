@@ -244,3 +244,20 @@ describe("the form post and its redirect", () => {
     expect(isSameOrigin("https://alpha.portal.example.com", null)).toBe(false);
   });
 });
+
+describe("a signing service that never answers", () => {
+  const silent = ((_url: string | URL | Request, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))) as Fetch;
+
+  it("is given up on, for the list, the signature and the document", { timeout: 3000 }, async () => {
+    vi.stubEnv("ESIGN_TIMEOUT_MS", "30");
+    try {
+      const none = { ok: false, status: 0, message: refusalMessage(0, undefined) };
+      expect(await listSigningRequests(KEY, silent)).toEqual(none);
+      expect(await signRequest(KEY, ID, FORM, CALLER, silent)).toEqual(none);
+      expect(await fetchDocument(KEY, ID, silent)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

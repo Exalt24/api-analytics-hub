@@ -14,13 +14,14 @@ level security, so a forgotten WHERE clause in this file cannot leak anything.
 from __future__ import annotations
 
 import hmac
+import json
 import logging
 import os
 import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -32,9 +33,12 @@ from app.api.jobs import build_jobs_runtime, close_jobs_runtime, router as jobs_
 from app.api.portal import build_portal_runtime, close_portal_runtime, router as portal_router
 from app.api.stripe_webhook import build_stripe_webhook_runtime, close_stripe_webhook_runtime, router as stripe_webhook_router
 from app.api.reports import router as reports_router
+from app.connectors.shopify import ShopifyConnector
+from app.crypto import CredentialCipher, CryptoError
 from app.db import Database, fetch_kpis, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
+from app.sync.runner import SyncRunner
 
 log = logging.getLogger("hub")
 
@@ -183,6 +187,12 @@ async def ready():
     return {"status": "ready"}
 
 
+@app.get("/api/me")
+async def me(principal: Principal = Depends(requires("read:kpis"))):
+    """The role of the key, so the dashboard can offer only what it may do."""
+    return {"role": principal.role.value}
+
+
 @app.get("/api/kpis", response_model=KpiResponse)
 async def kpis(
     days: int = Query(7),
@@ -252,36 +262,91 @@ async def connections(principal: Principal = Depends(requires("read:kpis"))):
 @app.post("/api/sync", status_code=status.HTTP_202_ACCEPTED)
 async def sync_now(
     body: SyncRequest,
+    background: BackgroundTasks,
     principal: Principal = Depends(requires("write:sync")),
 ):
-    """Trigger the SAME job the scheduler runs, for one connection.
+    """Start the SAME job the scheduler runs, for one connection, in the background.
 
     202 rather than 200 because the work is not done when this returns. The
     important detail is the ownership check below: the connection id arrives from
     the client, so it is verified against the tenant-scoped session before
-    anything is claimed. Without that, a valid viewer token for tenant A could
-    kick off a sync on tenant B's connection, which is a write reaching across the
+    anything is claimed. Without that, a valid token for tenant A could kick off
+    a sync on tenant B's connection, which is a write reaching across the
     boundary even though no data comes back.
+
+    A connection this server cannot sync answers 409 with the reason, so nothing
+    is ever reported as queued when nothing was started.
     """
     async with app.state.db.tenant(principal.tenant_id) as conn:
-        owned = await conn.fetchval(
-            "select exists (select 1 from platform_connection where id = $1::uuid)",
+        found = await conn.fetchrow(
+            "select id, platform, status from platform_connection where id = $1::uuid",
             body.connection_id,
         )
-    if not owned:
+        running = found is not None and await conn.fetchval(
+            "select exists (select 1 from sync_run where connection_id = $1::uuid and status = 'running' and lease_expires_at > now())",
+            body.connection_id,
+        )
+    if found is None:
         # 404, not 403. Confirming the row exists but belongs to someone else is a
         # tenant-enumeration oracle.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="connection not found"
         )
+    if found["platform"] != "shopify":
+        raise _cannot_sync("This server can only sync Shopify connections, so nothing was started.")
+    if found["status"] != "active":
+        raise _cannot_sync("This connection is not active, so nothing was started.")
+    if running:
+        raise _cannot_sync("A sync of this connection is already running.")
 
-    end = date.today()
+    connection_id = str(found["id"])
+    connector = await _shopify_connector(principal.tenant_id, connection_id)
+    # The end date is the first day NOT pulled, so today's orders are in the window.
+    end = date.today() + timedelta(days=1)
     start = end - timedelta(days=max(1, min(body.days, 90)))
+    background.add_task(_run_manual_sync, principal.tenant_id, connection_id, connector, start, end)
     return {
         "accepted": True,
-        "connection_id": body.connection_id,
+        "connection_id": connection_id,
         "window_start": start.isoformat(),
         "window_end": end.isoformat(),
-        "note": "queued through the same claim path as the scheduler, so a manual "
-                "click cannot run concurrently with a scheduled sync",
+        "note": "started in the background through the same claim path as the scheduler, "
+                "so it cannot run concurrently with a scheduled sync",
     }
+
+
+def _cannot_sync(reason: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
+
+
+async def _shopify_connector(tenant_id: str, connection_id: str) -> ShopifyConnector:
+    """The connector for a stored connection, or 409 when its credential cannot be read. Only the worker role may select the credential."""
+    async with app.state.worker_db.unscoped() as conn:
+        row = await conn.fetchrow(
+            "select external_account, credentials_enc from platform_connection where id = $1::uuid and tenant_id = $2::uuid",
+            connection_id, tenant_id,
+        )
+    try:
+        cipher = CredentialCipher()
+    except (CryptoError, ValueError):
+        raise _cannot_sync("This server has no usable credential key, so it cannot sync. Nothing was started.") from None
+    try:
+        secret = cipher.decrypt(bytes(row["credentials_enc"]), CredentialCipher.aad(tenant_id, connection_id, "shopify"))
+        token = json.loads(secret.reveal())["access_token"]
+    except (CryptoError, ValueError, KeyError, TypeError):
+        raise _cannot_sync("The stored credential of this connection could not be read, so nothing was started.") from None
+    return ShopifyConnector(shop_domain=row["external_account"], access_token=token)
+
+
+async def _run_manual_sync(tenant_id: str, connection_id: str, connector: ShopifyConnector, start: date, end: date) -> None:
+    """The run itself, after the answer has gone. The runner records the outcome in sync_run, which the sync log shows."""
+    try:
+        outcome = await SyncRunner(app.state.worker_db).run_once(
+            tenant_id=tenant_id, connection_id=connection_id, connector=connector,
+            window_start=start, window_end=end, trigger="manual",
+        )
+        log.info("manual sync finished", extra={"event": "manual_sync", "status": outcome.status, "claimed": outcome.claimed})
+    except Exception:  # noqa: BLE001  there is no caller left to answer, and the run is already recorded as failed
+        log.exception("manual sync failed", extra={"event": "manual_sync_failed"})
+    finally:
+        await connector.aclose()

@@ -34,6 +34,7 @@ const ANSWERS: Record<string, Reply> = {
     },
   },
   sync: { body: { accepted: true } },
+  me: { body: { role: "admin" } },
 };
 
 /** Stand in for the backend. `answer` may replace any reply, or hold it. */
@@ -112,7 +113,11 @@ test.describe("The dashboard, to the standard", () => {
   test("a refused key says to sign out and enter it again", async ({ page }) => {
     await backend(page, async () => ({ status: 401, body: { detail: "invalid credentials" } }));
     await page.goto("/");
-    await signIn(page);
+    await page.getByLabel("API key").fill("aah_browser_test_key");
+    await page.getByLabel("API key").press("Enter");
+    await expect(page.getByText("The saved API key was not accepted.")).toBeVisible();
+    await expect(page.getByText("Signed in")).toHaveCount(0);
+    await expect(page.getByText("No syncs recorded yet.")).toHaveCount(0);
     await expect(page.locator(".error")).toContainText("That API key was not accepted (invalid credentials). Sign out, then enter it again.");
   });
 
@@ -156,8 +161,10 @@ test.describe("The dashboard, to the standard", () => {
     await page.goto("/");
     await signIn(page);
     await expect(byDay(page)).toBeVisible();
-    await page.getByRole("button", { name: "Sync now" }).click();
+    await expect(page.getByText("Your role: admin.")).toBeVisible();
+    await page.getByRole("button", { name: "Sync now" }).press("Enter");
     await expect(page.getByRole("status")).toContainText("Sync queued. Reload the figures in a minute");
+    await expect(page.getByRole("button", { name: "Sync now" })).toBeFocused();
     const before = asked.filter((a) => a.startsWith("kpis")).length;
     await page.getByRole("button", { name: "Reload figures" }).click();
     await expect.poll(() => asked.filter((a) => a.startsWith("kpis")).length).toBeGreaterThan(before);
@@ -223,6 +230,7 @@ test.describe("The dashboard, to the standard", () => {
     await expect(draft.getByRole("alertdialog")).toContainText("It cannot be reopened.");
     await page.keyboard.press("Escape");
     await expect(draft.getByRole("alertdialog")).toHaveCount(0);
+    await expect(draft.getByRole("button", { name: "Cancel order for Acme Goods" })).toBeFocused();
     await draft.getByRole("button", { name: "Cancel order" }).click();
     await draft.getByRole("button", { name: "Yes, cancel order" }).click();
     await expect(draft).toHaveCount(0);
@@ -240,12 +248,61 @@ test.describe("The dashboard, to the standard", () => {
     await page.getByRole("button", { name: "Save preset" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "month end already exists." })).toBeVisible();
 
-    await page.getByRole("button", { name: "Delete Month end" }).click();
+    await page.getByRole("button", { name: "Delete Month end" }).press("Enter");
     await expect(list).not.toContainText("Month end");
-    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(list).toContainText("Month end");
+    await expect(list.locator(":focus")).toBeVisible();
     await page.getByRole("button", { name: "Delete Month end" }).click();
     await expect(page.getByTestId("sync-status")).toHaveText("Everything is synced.", { timeout: 60_000 });
+  });
+
+  test("on a phone the variant names stay while a wide table is scrolled, and it says there is more", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/inventory");
+    await signIn(page, KEY_A_OPERATOR);
+    for (const name of ["Short variants, scrollable", "All variants, scrollable"]) {
+      const holder = page.getByRole("region", { name });
+      const first = holder.locator("tbody td:first-child").first();
+      await expect(first).toBeVisible();
+      const before = (await first.boundingBox())?.x;
+      await holder.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+      expect((await first.boundingBox())?.x, name).toBeCloseTo(before ?? 0, 0);
+    }
+    await expect(page.getByText("Scroll the table sideways for more columns.").first()).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.getByText("Scroll the table sideways for more columns.").first()).toBeHidden();
+  });
+
+  test("a notice stuck to the top never covers the control the keyboard moves back to", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto("/inventory");
+    await signIn(page, KEY_A_OPERATOR);
+    await page.getByRole("button", { name: "Download workbook" }).click();
+    await expect(page.getByRole("status")).toContainText("Saved inventory-plan");
+    await page.getByRole("button", { name: "Save promotion" }).focus();
+    for (let step = 0; step < 14; step += 1) {
+      await page.keyboard.press("Shift+Tab");
+      const covered = await page.evaluate(() => {
+        const at = document.activeElement?.getBoundingClientRect();
+        const notice = document.querySelector(".answers .ok-note")?.getBoundingClientRect();
+        if (!at || !notice) return "nothing to measure";
+        // a whole table taking the focus is taller than any notice, so it cannot be hidden by one
+        if (at.height > window.innerHeight / 2) return "";
+        return at.top < notice.bottom && at.bottom > notice.top && at.left < notice.right && at.right > notice.left ? (document.activeElement?.outerHTML.slice(0, 120) ?? "") : "";
+      });
+      expect(covered, `step ${step}`).toBe("");
+    }
+  });
+
+  test("a wrong address offers a way back, and the Reports page links to Inventory", async ({ page }) => {
+    const answer = await page.goto("/no-such-page");
+    expect(answer?.status()).toBe(404);
+    for (const name of ["Dashboard", "Inventory", "Reports"]) await expect(page.getByRole("link", { name })).toBeVisible();
+    await page.goto("/reports");
+    await page.getByRole("link", { name: "Inventory" }).click();
+    await expect(page.getByRole("heading", { name: "Inventory", level: 1 })).toBeVisible();
   });
 
   test("keyboard focus is drawn, and no page scrolls sideways on a phone", async ({ page }) => {

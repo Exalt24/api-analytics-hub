@@ -1,7 +1,7 @@
 // OBSERVE-OK: a Playwright test; every action is followed by an assertion on what the page shows or what the download holds, and each test ends with a screenshot.
 /**
  * Drives the built dashboard in Chromium: open Inventory, sign in with a key, read the exceptions and the planning table, filter it, download a purchase order draft
- * and read it back, and meet the refusal a viewer key gets when it tries to enter a promotion. The expected figures are literals from tests/fixtures.ts (the stored plan).
+ * and read it back, and see that a viewer key is offered nothing it would be refused. The expected figures are literals from tests/fixtures.ts (the stored plan).
  */
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -42,7 +42,8 @@ test.describe("Inventory page on the built dashboard", () => {
     const tee = table.getByRole("row", { name: /Studio Tee/ });
     await expect(tee).toContainText("Best seller");
     await expect(tee).toContainText("$1,000.00");
-    await expect(tee.getByTitle("20 of 28 days counted; 8 out of stock, 0 assumed on sale")).toHaveText("2.00");
+    await expect(tee).toContainText("2.00");
+    await expect(tee.getByText("20 of 28 days counted; 8 out of stock, 0 assumed on sale")).toBeVisible();
     await expect(table.getByRole("row", { name: /Enamel Mug/ })).toContainText("No supplier set");
     await expect(page.getByText("Bravo Loaf")).toHaveCount(0); // another tenant's variant never appears
   });
@@ -81,16 +82,39 @@ test.describe("Inventory page on the built dashboard", () => {
     expect(readFileSync(await paste.path(), "utf8").trimEnd().split("\r\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD\t0.0\tsteady");
   });
 
-  test("a viewer key is refused a promotion with its reason, and a bad factor is caught before it is sent", async ({ page }) => {
+  test("a viewer key sees its role and no button that would be refused", async ({ page }) => {
     await openInventory(page, KEY_A);
+    await expect(page.getByText("Your role: viewer.")).toBeVisible();
+    await expect(page.getByText("A viewer key reads and downloads only")).toBeVisible();
+    await expect(page.getByRole("button", { name: "CSV for Acme Goods" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Create order|Save promotion|Place order|Record receipt|Cancel order|Save date|Remove)/ })).toHaveCount(0);
+  });
+
+  test("a refused promotion field is named and focused, and an entered promotion can be removed later", async ({ page }) => {
+    await openInventory(page, KEY_A_OPERATOR);
+    await page.getByRole("button", { name: "Save promotion" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "From: Use a date like 2026-12-01" })).toBeVisible();
+    await expect(page.getByLabel("From", { exact: true })).toBeFocused();
+    await expect(page.getByLabel("From", { exact: true })).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+
     await page.getByLabel("From", { exact: true }).fill("2026-12-10");
     await page.getByLabel("To", { exact: true }).fill("2026-12-12");
     await page.getByLabel("Factor", { exact: true }).fill("0");
     await page.getByRole("button", { name: "Save promotion" }).click();
-    await expect(page.locator('.error')).toContainText("The factor must be above 0");
+    await expect(page.getByRole("alert").filter({ hasText: "Factor: The factor must be above 0" })).toBeVisible();
     await page.getByLabel("Factor", { exact: true }).fill("2");
     await page.getByRole("button", { name: "Save promotion" }).click();
-    await expect(page.locator('.error')).toContainText("A viewer key cannot enter a promotion.");
+    await expect(page.getByRole("status")).toContainText("Promotion saved.");
+
+    // Undo is gone after a reload: the list is where the wrong one is taken out
+    await page.reload();
+    const entered = page.getByRole("button", { name: /Remove promotion: .*2026-12-10 to 2026-12-12/ });
+    await expect(entered).toHaveCount(1);
+    await entered.click();
+    await expect(page.getByRole("status")).toContainText("Promotion removed.");
+    await expect(entered).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Promotion", level: 2 })).toBeFocused();
   });
 
   test("a key with nothing to order says so, and another tenant's page shows only its own plan", async ({ page }) => {
@@ -117,6 +141,9 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(order.getByRole("button", { name: "Record receipt" })).toHaveCount(0); // nothing is received on a draft
 
     await order.getByRole("button", { name: "Place order" }).click();
+    await expect(order.getByRole("alertdialog")).toContainText("Place this order with Acme Goods?");
+    await order.getByRole("button", { name: "Yes, place order" }).click();
+    await expect(order.getByRole("heading")).toBeFocused();
     await expect(order).toContainText(/Ordered \d{4}-\d{2}-\d{2}, expected \d{4}-\d{2}-\d{2}/);
     await expect(order.getByRole("button", { name: "Place order" })).toHaveCount(0);
     await expect(order.getByRole("button", { name: "Mark shipped" })).toBeVisible();
@@ -128,27 +155,26 @@ test.describe("Inventory page on the built dashboard", () => {
 
     await order.getByLabel("Received for TEE-1").fill("25");
     await order.getByRole("button", { name: "Record receipt" }).click();
+    await expect(order.getByRole("alertdialog")).toContainText("Record 25 units as received?");
+    await order.getByRole("button", { name: "Yes, record receipt" }).click();
     await expect(order).toContainText("Partly received");
     await expect(order.getByRole("row", { name: /Studio Tee/ })).toContainText("25");
     await expect(order.getByRole("row", { name: /Studio Tee/ })).toContainText("35"); // still open
 
     await order.getByLabel("Received for TEE-1").fill("36");
     await order.getByRole("button", { name: "Record receipt" }).click();
+    await order.getByRole("button", { name: "Yes, record receipt" }).click();
     await expect(page.locator(".error")).toContainText("more than was ordered");
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expect(order.getByRole("row", { name: /Studio Tee/ })).toContainText("35"); // the refusal recorded nothing
 
     await order.getByLabel("Accept more than ordered").check();
     await order.getByRole("button", { name: "Record receipt" }).click();
+    await order.getByRole("button", { name: "Yes, record receipt" }).click();
     await expect(order).toContainText("accepted over");
     await expect(order.locator(".inv-tag.po-received")).toHaveText("Received");
     await expect(order.getByRole("button", { name: "Record receipt" })).toHaveCount(0); // a received order takes no more
     await expect(order.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
-  });
-
-  test("a viewer key is refused an order with its reason", async ({ page }) => {
-    await openInventory(page, KEY_A);
-    await page.getByTestId("po-Borealis Textiles").getByRole("button", { name: "Create order for Borealis Textiles" }).click();
-    await expect(page.locator(".error")).toContainText("A viewer key cannot change a purchase order.");
   });
 
   test("a placed order's table stays inside its card: whole at 1280 wide, scrolling inside the card at 390", async ({ page }) => {
@@ -162,6 +188,7 @@ test.describe("Inventory page on the built dashboard", () => {
       await expect(draft).toHaveCount(1);
       const card = page.getByTestId((await draft.getAttribute("data-testid")) ?? "");
       await card.getByRole("button", { name: "Place order" }).click();
+      await card.getByRole("button", { name: "Yes, place order" }).click();
       await expect(card.getByRole("button", { name: "Record receipt" })).toBeVisible();
     }
     await expect(live).toHaveCount(2);
@@ -222,6 +249,6 @@ test.describe("Inventory page on the built dashboard", () => {
 
     await page.getByLabel("Promotion factor").fill("0");
     await page.getByRole("button", { name: "Download workbook" }).click();
-    await expect(page.locator(".error")).toContainText("The promotion factor must be above 0");
+    await expect(page.getByRole("alert").filter({ hasText: "The promotion factor must be above 0" })).toBeVisible();
   });
 });

@@ -254,6 +254,12 @@ export function apiBase(deps: WorkbookDeps): string {
   return (deps.apiBase ?? process.env.INVENTORY_API_BASE ?? process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
 }
 
+/** The backend's own sentence about a setting it refused; its validation lists for a malformed value are not sentences, so they are left out. */
+async function refusalOf(response: Response): Promise<string | undefined> {
+  const body: unknown = await response.json().catch(() => undefined);
+  return body && typeof body === "object" && "detail" in body && typeof body.detail === "string" ? body.detail : undefined;
+}
+
 function filenameOf(header: string | null): string {
   const found = header?.match(/filename="([^"\\/]+\.xlsx)"/);
   return found?.[1] ?? "inventory-plan.xlsx";
@@ -281,7 +287,7 @@ export async function downloadWorkbook(deps: WorkbookDeps, raw: unknown): Promis
   if (response.status === 401) return { ok: false, code: "unauthorized", message: "The API key was not accepted." };
   if (response.status === 403) return { ok: false, code: "forbidden", message: "This key cannot read inventory." };
   if (response.status === 404) return { ok: false, code: "no_data", message: "No inventory plan is stored yet. Run a sync, then the plan." };
-  if (response.status === 422) return { ok: false, code: "invalid_input", message: "The workbook settings were not accepted." };
+  if (response.status === 422) return { ok: false, code: "invalid_input", message: (await refusalOf(response)) ?? "The workbook settings were not accepted." };
   if (!response.ok) return { ok: false, code: "failed", message: "The workbook could not be made. Try again." };
   const bytes = Buffer.from(await response.arrayBuffer());
   return { ok: true, filename: filenameOf(response.headers.get("content-disposition")), mimeType: WORKBOOK_MIME, base64: bytes.toString("base64") };

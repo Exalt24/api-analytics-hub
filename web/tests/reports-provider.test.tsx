@@ -19,6 +19,7 @@ const actionMocks = vi.hoisted(() => {
   return { exportCsvAction: vi.fn(async (_raw: unknown) => saved), exportXlsxAction: vi.fn(), exportPdfAction: vi.fn(), createUploadUrlAction: vi.fn() };
 });
 vi.mock("@/app/reports/actions", () => actionMocks);
+vi.mock("@/app/account-actions", () => ({ accountAction: async () => ({ state: "ok", role: "admin" }) }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no ResizeObserver, which the Radix Select and Switch read on mount.
@@ -372,6 +373,7 @@ describe("the real ReportsPanel: the key bar and the form share one provider", (
     });
     await act(async () => host.querySelector<HTMLButtonElement>("button.primary")?.click());
     expect(host.textContent).toContain("Signed in with an API key.");
+    expect(host.textContent).toContain("Your role: admin.");
     await act(async () => {
       host.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
     });

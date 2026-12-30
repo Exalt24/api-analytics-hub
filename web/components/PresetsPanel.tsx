@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useReports } from "@/components/ReportsProvider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { Account } from "@/lib/account";
 import { createPresetStore, listPresets, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
 
@@ -21,7 +22,7 @@ const settingsText = (p: Pick<Preset, "format" | "includeSummary">): string => `
  * /api/replicache/push when the network is back. The same key on another device receives them by pull.
  * It reads the key and the current format and summary switch from the Reports context.
  */
-export function PresetsPanel() {
+export function PresetsPanel({ account }: { account?: Account }) {
   const { state, setFormat, setIncludeSummary } = useReports();
   const key = state.tenantKey;
   const [store, setStore] = useState(null as PresetStore | null);
@@ -35,6 +36,9 @@ export function PresetsPanel() {
   // The preset just deleted, kept so one press brings it back.
   const [removed, setRemoved] = useState(undefined as Preset | undefined);
   const [supported, setSupported] = useState(true);
+  // Delete and Undo remove the button that was pressed, so the focus is handed to what took its place.
+  const focusUndo = useRef(false);
+  const focusUse = useRef("");
 
   // One Replicache instance per key; it is closed when the key changes or the page goes away.
   useEffect(() => {
@@ -101,6 +105,7 @@ export function PresetsPanel() {
   async function onDelete(preset: Preset): Promise<void> {
     if (!store) return;
     setDone("");
+    focusUndo.current = true;
     await store.mutate.deletePreset({ id: preset.id });
     setRemoved(preset);
     syncSoon(store);
@@ -108,6 +113,7 @@ export function PresetsPanel() {
 
   async function onUndo(): Promise<void> {
     if (!store || !removed) return;
+    focusUse.current = removed.id;
     await store.mutate.savePreset(removed);
     setDone(`Restored ${removed.name}.`);
     setRemoved(undefined);
@@ -121,7 +127,10 @@ export function PresetsPanel() {
     setDone(`Using ${preset.name}: ${settingsText(preset)}.`);
   }
 
-  const status = !online
+  // nothing is synced with a key the server turned away, whatever the queue says
+  const status = account?.state === "refused"
+    ? "Presets cannot sync until the key is accepted."
+    : !online
     ? "Offline. Changes stay on this device."
     : pending > 0
       ? `${pending} ${pending === 1 ? "change" : "changes"} waiting to sync.`
@@ -181,7 +190,18 @@ export function PresetsPanel() {
                     </span>
                   </span>
                   <span className="flex gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => onUse(p)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      ref={(el) => {
+                        if (el && focusUse.current === p.id) {
+                          focusUse.current = "";
+                          el.focus();
+                        }
+                      }}
+                      onClick={() => onUse(p)}
+                    >
                       Use {p.name}
                     </Button>
                     <Button type="button" variant="outline" size="sm" onClick={() => void onDelete(p)}>
@@ -195,7 +215,17 @@ export function PresetsPanel() {
               {removed ? (
                 <p>
                   Deleted {removed.name}.{" "}
-                  <button type="button" className="linkish" onClick={() => void onUndo()}>
+                  <button
+                    type="button"
+                    className="linkish"
+                    ref={(el) => {
+                      if (el && focusUndo.current) {
+                        focusUndo.current = false;
+                        el.focus();
+                      }
+                    }}
+                    onClick={() => void onUndo()}
+                  >
                     Undo
                   </button>
                 </p>

@@ -8,6 +8,11 @@ import { portalSignIn, portalSignOut } from "./actions";
 export const metadata: Metadata = { title: "Client portal" };
 export const dynamic = "force-dynamic";
 
+const WRONG_KEY = "That key does not open this portal. Paste the whole key your agency sent.";
+// COPY-OK: two short sentences, so that nobody throws away a good key
+const NOT_CHECKED = "The key could not be checked just now. Try again in a moment.";
+const SIGN_IN_ERRORS: Record<string, string> = { "1": WRONG_KEY, "2": NOT_CHECKED };
+
 /**
  * One client's portal. The slug is the one the proxy took from the Host header; the page
  * reaches this route only through that rewrite. Without a key for THIS tenant it shows the
@@ -39,6 +44,8 @@ export default async function Page({
   const access = key ? await authorizePortal(db, slug, key) : null;
 
   if (!access || !access.ok) {
+    // what is wrong with the key held now comes first; the address only ever picks one of the fixed sentences
+    const problem = access && !access.ok ? (access.status === 503 ? NOT_CHECKED : WRONG_KEY) : (SIGN_IN_ERRORS[error ?? ""] ?? undefined);
     return (
       <main>
         <header className="top">
@@ -47,9 +54,9 @@ export default async function Page({
             <p className="sub">Sign in with your viewer key.</p>
           </div>
         </header>
-        {error || (access && !access.ok) ? (
+        {problem ? (
           <p className="error" role="alert">
-            That key does not open this portal. Paste the whole key your agency sent.
+            {problem}
           </p>
         ) : null}
         <div className="keygate">

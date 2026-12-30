@@ -58,7 +58,7 @@ No test calls a real model. The browser test calls `web/e2e/stand-ins/anthropic.
 
 ## Attached source document
 
-`web/lib/s3/presign.ts` signs a PUT URL with `@aws-sdk/s3-request-presigner`. The key is built on the server under `tenants/<tenant>/reports/<month>/<uuid>-<clean file name>`; the browser never picks it. The URL is for one key, one content type and one length (all three signed), and lasts 300 seconds. The export refuses a document key that is not under the caller's own tenant prefix.
+`web/lib/s3/presign.ts` signs a PUT URL with `@aws-sdk/s3-request-presigner`. The key is built on the server under `tenants/<tenant>/reports/<month>/<uuid>-<clean file name>`; the browser never picks it. The URL is for one key, one content type and one length (all three signed), and lasts 300 seconds. The export refuses a document key that is not under the caller's own tenant prefix. An exported file names the document and never its storage path, and what is inside the document is not read.
 
 Finding from the stand-in: the SDK's default adds a CRC32 of the request body to a presigned URL, and at signing time the body is empty, so the URL carries the checksum of nothing and the real upload is refused as a bad digest. The client sets `requestChecksumCalculation: "WHEN_REQUIRED"`, and a test fails without it.
 

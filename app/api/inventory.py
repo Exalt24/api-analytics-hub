@@ -157,6 +157,8 @@ async def plan_workbook(request: Request, as_of: date | None = None, service_lev
             data = await store.workbook_inputs(conn, as_of, service_level=service_level, review_days=review_days, promo_factor=promo_factor, promo_from=promo_from, promo_to=promo_to)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     try:
         content = workbook.build_workbook(data)
     except ValueError as exc:

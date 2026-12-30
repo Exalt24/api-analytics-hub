@@ -81,7 +81,8 @@ export function totals(points: KpiPoint[]): Totals {
 
   const out: Totals = {};
   for (const spec of METRICS) {
-    const rows = byMetric.get(spec.key);
+    // the window's order value needs gross sales and orders, not stored daily averages, which some connections do not keep
+    const rows = byMetric.get(spec.aggregation === "derived_aov" ? "gross_sales" : spec.key);
     if (!rows || rows.length === 0) {
       // null, never zero. A metric the connection is not permitted to read must
       // not render as a real figure of zero, which is indistinguishable from a
@@ -108,10 +109,7 @@ export function totals(points: KpiPoint[]): Totals {
       )[0];
       out[spec.key] = { value: newest.value_numeric, currency };
     } else {
-      const gross = (byMetric.get("gross_sales") ?? []).reduce(
-        (a, r) => a + r.value_numeric,
-        0,
-      );
+      const gross = rows.reduce((a, r) => a + r.value_numeric, 0);
       const orders = (byMetric.get("orders") ?? []).reduce(
         (a, r) => a + r.value_numeric,
         0,
@@ -121,7 +119,7 @@ export function totals(points: KpiPoint[]): Totals {
         // still minor units, and carrying a fraction of a cent into the UI would
         // disagree with the stored figure for no benefit.
         value: orders > 0 ? Math.floor(gross / orders) : null,
-        currency: currency ?? (byMetric.get("gross_sales") ?? [])[0]?.currency ?? null,
+        currency,
       };
     }
   }

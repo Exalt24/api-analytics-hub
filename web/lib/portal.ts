@@ -10,7 +10,7 @@
  * WHERE clause.
  */
 import { sql } from "kysely";
-import { resolvePrincipal, type Principal } from "@/lib/server/auth";
+import { AuthError, resolvePrincipal, type Principal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
 
 /** The sign-in cookie. Host only, so one portal's key is never sent to another subdomain. */
@@ -64,7 +64,7 @@ export type PortalTenant = { id: string; name: string };
 
 export type PortalAccess =
   | { ok: true; tenant: PortalTenant; principal: Principal }
-  | { ok: false; status: 401 | 403; message: string };
+  | { ok: false; status: 401 | 403 | 503; message: string };
 
 /**
  * Open the portal for `slug` with a key. The key is resolved first (api_key is the one table
@@ -72,22 +72,22 @@ export type PortalAccess =
  * the `tenant` table's forced row level security shows it only its own row. The slug on that row
  * must equal the host's slug. So a bad key is 401, and a valid key at another tenant's portal, or
  * at a subdomain no tenant owns, is the same 403: the portal never says which subdomains exist.
+ * A database that fails says nothing about the key, so that is 503 and never a refusal.
  */
 export async function authorizePortal(db: Db, slug: string, rawKey: string): Promise<PortalAccess> {
-  let principal: Principal;
   try {
-    principal = await resolvePrincipal(db, rawKey);
+    const principal: Principal = await resolvePrincipal(db, rawKey);
+    const tenant = await withTenant(db, principal.tenantId, (trx) =>
+      trx.selectFrom("tenant").select(["id", "name", "slug"]).executeTakeFirst(),
+    );
+    if (!tenant || tenant.slug !== slug) {
+      return { ok: false, status: 403, message: "this key does not open this portal" };
+    }
+    return { ok: true, tenant: { id: tenant.id, name: tenant.name }, principal };
   } catch (err) {
-    const status = (err as { status?: number }).status === 403 ? 403 : 401;
-    return { ok: false, status, message: err instanceof Error ? err.message : "not signed in" };
+    if (!(err instanceof AuthError)) return { ok: false, status: 503, message: "the key could not be checked" };
+    return { ok: false, status: err.status === 403 ? 403 : 401, message: err.message };
   }
-  const tenant = await withTenant(db, principal.tenantId, (trx) =>
-    trx.selectFrom("tenant").select(["id", "name", "slug"]).executeTakeFirst(),
-  );
-  if (!tenant || tenant.slug !== slug) {
-    return { ok: false, status: 403, message: "this key does not open this portal" };
-  }
-  return { ok: true, tenant: { id: tenant.id, name: tenant.name }, principal };
 }
 
 export type PortalSummary = { snapshots: number; latestDay: string | null };

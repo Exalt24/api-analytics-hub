@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
-import { TYPED_NAME_MAX, isRequestId, openSigningRequest } from "@/lib/esign";
+import { SIGN_DRAFT_COOKIE, TYPED_NAME_MAX, isRequestId, openSigningRequest, readSignDraft, signDoneText, signErrorText } from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
 import { getDb } from "@/lib/server/db";
 
 export const metadata: Metadata = { title: "Sign a document" };
 export const dynamic = "force-dynamic";
-
-const DONE: Record<string, string> = {
-  signed: "Signed. Your signature is recorded against the document fingerprint below.",
-  again: "This request was already signed with those details. Nothing was added.",
-  declined: "You declined this request.",
-};
 
 /**
  * One signing request in one client's portal. The key is checked against the host's tenant first; the request is then read from the backend with that key, which writes a
@@ -30,19 +24,22 @@ export default async function Page({
   const { error, done } = await searchParams;
 
   let access: Awaited<ReturnType<typeof authorizePortal>> | null = null;
-  const key = (await cookies()).get(PORTAL_COOKIE)?.value ?? "";
+  const jar = await cookies();
+  const key = jar.get(PORTAL_COOKIE)?.value ?? "";
+  let unchecked = false;
   try {
     access = key ? await authorizePortal(await getDb(), slug, key) : null;
+    unchecked = access !== null && !access.ok && access.status === 503;
   } catch {
-    access = null;
+    unchecked = true;
   }
   if (!access || !access.ok) {
     return (
       <main>
         <h1>Client portal</h1>
-        <p className="sub">Sign in with your viewer key on the portal home page first.</p>
+        <p className="sub">{unchecked ? "The key could not be checked just now. Try again in a moment." : "Sign in with your viewer key on the portal home page first."}</p>
         <p>
-          <a href="/">Go to sign in</a>
+          <a href={unchecked ? `/sign/${encodeURIComponent(id)}` : "/"}>{unchecked ? "Try again" : "Go to sign in"}</a>
         </p>
       </main>
     );
@@ -67,6 +64,9 @@ export default async function Page({
   }
 
   const req = found.value;
+  const problem = signErrorText(error, req.status);
+  const said = signDoneText(done, req.status);
+  const draft = problem ? readSignDraft(jar.get(SIGN_DRAFT_COOKIE)?.value) : undefined;
   return (
     <main>
       <header className="top">
@@ -80,14 +80,14 @@ export default async function Page({
       <p>
         <a href="/">Back to the portal</a>
       </p>
-      {done && DONE[done] ? (
+      {said ? (
         <p className="ok-note" role="status">
-          {DONE[done]}
+          {said}
         </p>
       ) : null}
-      {error ? (
+      {problem ? (
         <p className="error" role="alert">
-          {error}
+          {problem}
         </p>
       ) : null}
       <p>
@@ -107,11 +107,11 @@ export default async function Page({
             <input type="hidden" name="document_sha256" value={req.document_sha256} />
             <label className="field">
               Type your full name
-              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} />
+              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} />
             </label>
             <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
             <label className="check">
-              <input type="checkbox" name="consent" required /> I agree to sign electronically and to use electronic records, as written above.
+              <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} /> I agree to sign electronically and to use electronic records, as written above.
             </label>
             <button type="submit" name="intent" value="sign" className="primary">
               Sign

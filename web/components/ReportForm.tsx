@@ -56,6 +56,8 @@ export function ReportForm() {
   }, [state.format, state.month, state.includeSummary, state.attachment, getValues, setValue, formState.isSubmitted]);
 
   async function onSubmit(): Promise<void> {
+    // the button stays focusable while busy, so a press then is turned away here
+    if (uploading) return;
     await exportReport();
   }
 
@@ -263,6 +265,7 @@ export function ReportForm() {
             <p className="text-muted-foreground text-sm" id="source-limits">
               Optional. One {ACCEPTED_TEXT} file, up to 10 MB.
             </p>
+            <p className="text-muted-foreground text-sm">The export names this file; what is inside it is not read or copied in.</p>
             <Input
               id="source"
               type="file"
@@ -306,7 +309,8 @@ export function ReportForm() {
           <ExportResult />
 
           <div>
-            <Button type="submit" disabled={!ready || busy || uploading}>
+            {/* aria-disabled while it works, so a person on the keyboard keeps their place */}
+            <Button type="submit" disabled={!ready} aria-disabled={busy || uploading || undefined}>
               {busy ? "Exporting" : "Export report"}
             </Button>
             {busy ? <Waiting what="Making the file" onStop={stopExport} /> : null}

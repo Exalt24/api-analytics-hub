@@ -81,8 +81,8 @@ export const receiptSchema = z.object({
   on: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
 });
 
-/** The plan workbook: every field optional, because the backend defaults them from the stored plan and the promotions entered. */
-export const workbookRequestSchema = z.object({
+/** The plan workbook. The promotion is all or nothing: a factor with both dates, or none of the three, so that no date or factor is quietly left unused. */
+export const workbookFormSchema = z.object({
   apiKey: KEY,
   promoFactor: z.number({ error: "Enter the promotion factor as a number, such as 1.5" }).gt(0, "The promotion factor must be above 0").max(20, "The promotion factor can be at most 20").optional(),
   promoFrom: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
@@ -90,6 +90,21 @@ export const workbookRequestSchema = z.object({
   serviceLevel: z.number().min(0.5, "At least 0.5").lt(1, "Under 1").optional(),
   reviewDays: z.number().int().min(0).max(365).optional(),
 });
+function wholePromotion(v: { promoFactor?: number; promoFrom?: string; promoTo?: string }, ctx: z.RefinementCtx): void {
+  const parts = [
+    { path: "promoFactor", value: v.promoFactor, name: "a factor" },
+    { path: "promoFrom", value: v.promoFrom, name: "a start date" },
+    { path: "promoTo", value: v.promoTo, name: "an end date" },
+  ];
+  const missing = parts.filter((p) => p.value === undefined);
+  if (missing.length > 0 && missing.length < parts.length) {
+    ctx.addIssue({ code: "custom", path: [missing[0].path], message: `Add ${missing.map((p) => p.name).join(" and ")} for the promotion, or leave all three empty.` });
+  } else if (v.promoFrom !== undefined && v.promoTo !== undefined && v.promoTo < v.promoFrom) {
+    ctx.addIssue({ code: "custom", path: ["promoTo"], message: "The promotion cannot end before it starts" });
+  }
+}
+export const workbookSettingsSchema = workbookFormSchema.omit({ apiKey: true }).superRefine(wholePromotion);
+export const workbookRequestSchema = workbookFormSchema.superRefine(wholePromotion);
 export type WorkbookRequest = z.infer<typeof workbookRequestSchema>;
 
 export const WORKBOOK_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

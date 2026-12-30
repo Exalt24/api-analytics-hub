@@ -12,15 +12,18 @@ import { getDb } from "@/lib/server/db";
 
 export async function portalSignIn(slug: string, formData: FormData): Promise<void> {
   const key = String(formData.get("key") ?? "").trim();
-  const back = `/?${new URLSearchParams({ error: "1" })}`;
-  let ok = false;
+  // 1: the key does not open this portal. 2: the key could not be checked, which says nothing about it.
+  let error: "" | "1" | "2" = "1";
   try {
     // an over long value is refused before it is hashed or looked up
-    ok = key.length <= PORTAL_KEY_MAX && (await authorizePortal(await getDb(), String(slug), key)).ok;
+    if (key.length <= PORTAL_KEY_MAX) {
+      const access = await authorizePortal(await getDb(), String(slug), key);
+      error = access.ok ? "" : access.status === 503 ? "2" : "1";
+    }
   } catch {
-    ok = false;
+    error = "2";
   }
-  if (!ok) redirect(back);
+  if (error) redirect(`/?${new URLSearchParams({ error })}`);
   (await cookies()).set(PORTAL_COOKIE, key, {
     httpOnly: true,
     sameSite: "lax",

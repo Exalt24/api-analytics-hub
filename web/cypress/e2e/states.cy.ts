@@ -24,6 +24,7 @@ function stub(body: object = kpis) {
   cy.intercept("GET", "**/api/kpis*", { body }).as("kpis");
   cy.intercept("GET", "**/api/connections", { body: connections });
   cy.intercept("GET", "**/api/runs", { body: { runs: [] } });
+  cy.intercept("GET", "**/api/me", { body: { role: "admin" } });
 }
 
 /** Sets `window.lateAnswerRead` once the page has read a successful kpis body and had a turn to use it, so a test can look at the screen after that and not before. */
@@ -49,7 +50,7 @@ describe("the dashboard's states", () => {
       const schemas = body.components.schemas;
       expect(Object.keys(kpis).sort()).to.deep.eq(Object.keys(schemas.KpiResponse.properties).sort());
       expect(Object.keys(kpis.points[0]).sort()).to.deep.eq(Object.keys(schemas.KpiPoint.properties).sort());
-      expect(Object.keys(body.paths)).to.include.members(["/api/kpis", "/api/connections", "/api/runs", "/api/sync"]);
+      expect(Object.keys(body.paths)).to.include.members(["/api/kpis", "/api/connections", "/api/runs", "/api/sync", "/api/me"]);
     });
   });
 
@@ -59,11 +60,11 @@ describe("the dashboard's states", () => {
     signedIn();
     card("Orders").should("have.text", "loading");
     cy.contains("Loading the stored figures.");
-    cy.contains("button", "30 days").should("be.disabled");
+    cy.contains("button", "30 days").should("have.attr", "aria-disabled", "true");
     cy.contains("No stored data for this window").should("not.exist");
     cy.wait("@held");
     card("Orders").should("have.text", "5");
-    cy.contains("button", "30 days").should("be.enabled");
+    cy.contains("button", "30 days").should("not.have.attr", "aria-disabled");
   });
 
   it("with no rows, says so and what to do, and shows no invented zeros", () => {

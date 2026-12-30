@@ -67,6 +67,76 @@ export function refusalMessage(status: number, detail: string | undefined): stri
   }
 }
 
+type Status = SigningRequest["status"];
+type Code = "name_missing" | "name_long" | "consent_missing" | "name_mismatch" | "stale" | "incomplete" | "changed" | "unreachable" | "key" | "signed" | "expired";
+
+/**
+ * The sign page takes a code in its address and never words: the sentence is chosen here, and only for a request whose status it can be true of. So a link somebody
+ * made cannot put its own text on a client's portal, or say "signed" over a request that is still waiting.
+ */
+const SIGN_ERRORS: Record<Code, { text: string; on: Status[] }> = {
+  name_missing: { text: "Type your full name to sign.", on: ["pending"] },
+  name_long: { text: "Type your name only, up to 200 characters.", on: ["pending"] },
+  consent_missing: { text: "Tick the box to agree before you sign.", on: ["pending"] },
+  name_mismatch: { text: "The typed name is not the signer's name.", on: ["pending"] },
+  stale: { text: "The page is out of date. Reload it and try again.", on: ["pending"] },
+  incomplete: { text: "The form is not complete.", on: ["pending"] },
+  changed: { text: refusalMessage(409, undefined), on: ["pending", "declined"] },
+  unreachable: { text: refusalMessage(0, undefined), on: ["pending"] },
+  key: { text: refusalMessage(401, undefined), on: ["pending"] },
+  signed: { text: "This request is already signed.", on: ["signed"] },
+  expired: { text: refusalMessage(410, undefined), on: ["expired"] },
+};
+
+const SIGN_DONE: Record<string, { text: string; on: Status[] }> = {
+  signed: { text: "Signed. Your signature is recorded against the document fingerprint below.", on: ["signed"] },
+  again: { text: "This request was already signed with those details. Nothing was added.", on: ["signed"] },
+  declined: { text: "You declined this request.", on: ["declined"] },
+};
+
+/** What the backend says for the form's own rules (app/esign/service.py), and the words of this file, each to its code. */
+const BACKEND_WORDS: Record<string, Code> = {
+  "tick the consent box to sign": "consent_missing",
+  "type your full name to sign": "name_missing",
+  "the typed name is not the signer's name": "name_mismatch",
+};
+
+export function signErrorCode(status: number, message: string): Code {
+  const byBackend = Object.hasOwn(BACKEND_WORDS, message) ? BACKEND_WORDS[message] : undefined;
+  if (byBackend) return byBackend;
+  const same = (Object.keys(SIGN_ERRORS) as Code[]).find((code) => SIGN_ERRORS[code].text === message);
+  return same ?? (status === 422 ? "incomplete" : "unreachable");
+}
+
+function pick(table: Record<string, { text: string; on: Status[] }>, code: unknown, status: Status): string | undefined {
+  if (typeof code !== "string" || !Object.hasOwn(table, code)) return undefined;
+  return table[code].on.includes(status) ? table[code].text : undefined;
+}
+
+export const signErrorText = (code: unknown, status: Status) => pick(SIGN_ERRORS, code, status);
+export const signDoneText = (code: unknown, status: Status) => pick(SIGN_DONE, code, status);
+
+/** A refused signature keeps what was typed, so the person corrects it instead of starting over. It lasts two minutes and only this request's pages are sent it. */
+export const SIGN_DRAFT_COOKIE = "sign_draft";
+
+export function signDraftCookie(id: string, draft: { name: string; agreed: boolean } | null): string {
+  const value = draft ? encodeURIComponent(JSON.stringify({ name: draft.name.slice(0, TYPED_NAME_MAX), agreed: draft.agreed })) : "";
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${SIGN_DRAFT_COOKIE}=${value}; Path=/sign/${id}; Max-Age=${draft ? 120 : 0}; HttpOnly; SameSite=Lax${secure}`;
+}
+
+export function readSignDraft(value: string | undefined): { name: string; agreed: boolean } | undefined {
+  try {
+    const draft: unknown = JSON.parse(value ?? "");
+    if (draft && typeof draft === "object" && "name" in draft && typeof draft.name === "string") {
+      return { name: draft.name.slice(0, TYPED_NAME_MAX), agreed: "agreed" in draft && draft.agreed === true };
+    }
+  } catch {
+    /* no draft, or a cookie somebody wrote by hand */
+  }
+  return undefined;
+}
+
 /** The longest typed name and the largest sign form the portal reads. */
 export const TYPED_NAME_MAX = 200;
 export const SIGN_FORM_MAX_BYTES = 10_000;
@@ -100,15 +170,19 @@ async function detailOf(res: Response): Promise<string | undefined> {
   return undefined;
 }
 
+/** How long the signing service has to answer before a page stops waiting for it. */
+const timeLimit = () => Number(process.env.ESIGN_TIMEOUT_MS) || 20_000;
+
 async function send<T>(fetchImpl: Fetch, url: string, init: RequestInit, parse: (body: unknown) => T): Promise<Result<T>> {
   let res: Response;
   try {
-    res = await fetchImpl(url, { ...init, cache: "no-store" });
+    // the limit covers the body too: an answer that starts and then stops is also no answer
+    res = await fetchImpl(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(timeLimit()) });
+    if (res.ok) return { ok: true, value: parse(await res.json()) };
   } catch {
     return { ok: false, status: 0, message: refusalMessage(0, undefined) };
   }
-  if (!res.ok) return { ok: false, status: res.status, message: refusalMessage(res.status, await detailOf(res)) };
-  return { ok: true, value: parse(await res.json()) };
+  return { ok: false, status: res.status, message: refusalMessage(res.status, await detailOf(res)) };
 }
 
 export function listSigningRequests(key: string, fetchImpl: Fetch = fetch): Promise<Result<SigningSummary[]>> {
@@ -148,11 +222,16 @@ export function declineRequest(key: string, id: string, caller: Caller, fetchImp
 /** The document, streamed back to the browser by the portal's route so the key never leaves the server. */
 export async function fetchDocument(key: string, id: string, fetchImpl: Fetch = fetch): Promise<Response | null> {
   if (!isRequestId(id)) return null;
+  // the limit is on the answer starting; a large document then streams at the browser's own pace
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), timeLimit());
   try {
-    const res = await fetchImpl(`${esignBase()}/api/esign/requests/${id}/document`, { headers: headers(key), cache: "no-store" });
+    const res = await fetchImpl(`${esignBase()}/api/esign/requests/${id}/document`, { headers: headers(key), cache: "no-store", signal: stop.signal });
     return res.ok ? res : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

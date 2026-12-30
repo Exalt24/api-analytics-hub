@@ -52,11 +52,15 @@ export type PlanLine = {
 
 export type PlanAlert = { kind: Shortage; eventRef: string; asOf: string; sku: string | null; product: string; raisedAt: string };
 
+/** A promotion a person entered. `name` is null for one that covers every variant. */
+export type PlanPromo = { id: string; name: string | null; sku: string | null; startsOn: string; endsOn: string; factor: number; note: string | null };
+
 export type PlanData = {
   tenantName: string;
   asOf: string;
   lines: PlanLine[];
   alerts: PlanAlert[];
+  promos: PlanPromo[];
 };
 
 export class NoPlanError extends Error {
@@ -149,7 +153,18 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
     .limit(50)
     .execute();
 
-  return { tenantName: tenant.name, asOf: run.asOf, lines, alerts: alertRows };
+  const promoRows = await trx
+    .selectFrom("inventory_promo as p")
+    .leftJoin("inventory_variant as v", "v.id", "p.variant_id")
+    .select(["p.id as id", "p.factor as factor", "p.note as note", "v.sku as sku", "v.product_title as name"])
+    .select([sql<string>`to_char(p.starts_on, 'YYYY-MM-DD')`.as("startsOn"), sql<string>`to_char(p.ends_on, 'YYYY-MM-DD')`.as("endsOn")])
+    .orderBy("p.starts_on", "desc")
+    .orderBy("p.id")
+    .limit(100)
+    .execute();
+  const promos: PlanPromo[] = promoRows.map((r) => ({ ...r, factor: Number(r.factor) }));
+
+  return { tenantName: tenant.name, asOf: run.asOf, lines, alerts: alertRows, promos };
 }
 
 const SHORTAGE_RANK: Record<Shortage, number> = { out_of_stock: 0, cover_below_lead_time: 1, stockout_projected: 2 };

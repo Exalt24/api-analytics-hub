@@ -163,7 +163,9 @@ run("exporting a tenant's month through the real database layer", () => {
   it("accepts a document under the tenant's own prefix and refuses one under another's", async () => {
     const own = `tenants/${TENANT_A}/reports/2026-10/11111111-1111-4111-8111-111111111111-source.pdf`;
     const file = ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "csv", attachment: { objectKey: own, filename: "source.pdf" } }));
-    expect(readCsv(file.bytes)).toContainEqual(["source_document", own, "source.pdf", "", ""]);
+    expect(readCsv(file.bytes)).toContainEqual(["source_document", "source.pdf", "", "", ""]);
+    // the storage path holds the tenant id, so it is in no cell of the file
+    expect(readCsv(file.bytes).flat().filter((cell) => cell.includes("tenants/"))).toEqual([]);
     const theirs = `tenants/${TENANT_B}/reports/2026-10/11111111-1111-4111-8111-111111111111-source.pdf`;
     const r = fail(await runExport(deps(), { ...base, apiKey: KEY_A, format: "csv", attachment: { objectKey: theirs, filename: "source.pdf" } }));
     expect(r.code).toBe("forbidden");

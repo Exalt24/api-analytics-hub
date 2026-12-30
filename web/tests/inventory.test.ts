@@ -316,3 +316,21 @@ run("the Inventory page's data layer on the real database", () => {
     expect((await admin.query("select count(*)::int as n from inventory_promo")).rows[0].n).toBe(before);
   });
 });
+
+run("the promotions entered", () => {
+  let db: Db;
+  beforeAll(() => {
+    db = createDb(pgDialect(adminDsn, 2));
+  });
+  afterAll(async () => {
+    await db.destroy();
+  });
+
+  it("are read with the plan, each with its product, and only the tenant's own", async () => {
+    const read = (tenant: string) => withTenant(db, tenant, (trx) => readPlan(trx));
+    const plan = await read(TENANT_A);
+    expect(toView(plan).promos).toEqual(plan.promos);
+    expect(plan.promos).toContainEqual({ id: expect.any(String), name: "Studio Tee", sku: "TEE-1", startsOn: "2026-12-01", endsOn: "2026-12-07", factor: 1.5, note: null });
+    expect((await read(TENANT_B)).promos).toEqual([]);
+  });
+});

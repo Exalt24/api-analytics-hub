@@ -126,6 +126,13 @@ describe("the proxy", () => {
 const adminDsn = inject("adminDsn");
 const run = describe.skipIf(!adminDsn);
 
+describe("a database that fails at sign-in", () => {
+  it("is not answered as a wrong key", async () => {
+    const down = new Proxy({}, { get: () => () => { throw new Error("connection refused"); } }) as unknown as Db;
+    expect(await authorizePortal(down, "alpha", KEY_A)).toMatchObject({ ok: false, status: 503 });
+  });
+});
+
 run("a key opens only its own tenant's portal", () => {
   let db: Db;
   beforeAll(() => {

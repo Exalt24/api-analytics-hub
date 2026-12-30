@@ -79,6 +79,8 @@ export function errorText(err: unknown, otherwise: string): string {
   if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
   if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
+  // a 409 from Sync Now is already a whole sentence saying why nothing was started
+  if (err.status === 409) return err.message;
   return err.status ? `The request was refused (${err.message}).` : err.message;
 }
 
@@ -120,6 +122,7 @@ async function send<T>(path: string, signal: AbortSignal, init?: RequestInit): P
 }
 
 export const api = {
+  me: () => request<{ role: string }>("/api/me"),
   kpis: (days: number, connectionId?: string) =>
     request<KpiResponse>(
       `/api/kpis?days=${days}${connectionId ? `&connection_id=${connectionId}` : ""}`,

@@ -6,9 +6,11 @@ import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
+import { isViewer, useAccount, type Account } from "@/lib/account";
 import { WindowPicker } from "@/components/WindowPicker";
 import {
   api,
+  ApiError,
   errorText,
   formatCount,
   formatMoney,
@@ -37,6 +39,14 @@ function isView(v: unknown): v is View {
   return typeof x === "object" && x !== null && WINDOWS.includes(x.days) && (x.selected === null || typeof x.selected === "string");
 }
 
+async function checkKey(): Promise<Account> {
+  try {
+    return { state: "ok", role: (await api.me()).role };
+  } catch (err) {
+    return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
+  }
+}
+
 export default function Page() {
   const [days, setDays] = useState(7);
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -48,6 +58,7 @@ export default function Page() {
   // False until the remembered window is read, so the first call already asks for it.
   const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [apiKey, setApiKey] = useState<string | null>(null);
   const [keyNumber, setKeyNumber] = useState(0);
   const [sort, setSort] = useState<DaySort>({ key: "day", descending: true });
   const [failedOnly, setFailedOnly] = useState(false);
@@ -70,8 +81,10 @@ export default function Page() {
   const load = useCallback(async () => {
     const mine = ++latest.current;
     setError(null);
-    const hasKey = Boolean(window.localStorage.getItem("apiKey"));
+    const stored = window.localStorage.getItem("apiKey");
+    const hasKey = Boolean(stored);
     setSignedIn(hasKey);
+    setApiKey(stored);
     if (!hasKey) {
       // Nothing to ask for yet: the key box says what is needed, so no error is raised over it.
       setData(null);
@@ -118,7 +131,9 @@ export default function Page() {
     void load();
   }
 
+  const account = useAccount(apiKey, checkKey);
   const t = data ? totals(data.points) : {};
+  const syncTargets = connections.filter((c) => !selected || c.id === selected).map((c) => ({ id: c.id, name: c.display_name ?? c.external_account }));
   const rows = data ? sortDays(byDay(data.points), sort) : [];
   const failed = runs.filter((r) => r.status === "failed");
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
@@ -164,16 +179,16 @@ export default function Page() {
             onChange={setDays}
             disabled={loading}
           />
-          <SyncButton
-            key={keyNumber}
-            connectionId={selected ?? connections[0]?.id ?? null}
-            days={days}
-            onAccepted={() => void load()}
-          />
+          {isViewer(account) ? null : <SyncButton key={keyNumber} targets={syncTargets} days={days} onAccepted={() => void load()} />}
         </div>
       </header>
 
-      <KeyGate onSet={keyChanged} next="Pick a date range. An admin or operator key can also press Sync now." />
+      <KeyGate
+        onSet={keyChanged}
+        next="Pick a date range. An admin or operator key can also press Sync now."
+        account={account}
+        readOnly="A viewer key cannot start a sync; an admin or operator key can."
+      />
 
       {error ? (
         <div className="error">
@@ -203,9 +218,11 @@ export default function Page() {
               hint={
                 spec.key === "avg_order_value"
                   ? "gross sales divided by orders"
-                  : spec.key === "customers"
-                    ? "an average day; days cannot be added up"
-                    : undefined
+                  : spec.key !== "customers"
+                    ? undefined
+                    : data && value === null
+                      ? "no buyer counts are stored for this window"
+                      : "an average day; days cannot be added up"
               }
             />
           );
@@ -305,7 +322,7 @@ export default function Page() {
               {shownRuns.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="muted">
-                    {loading && signedIn ? "Loading." : "No syncs recorded yet."}
+                    {loading && signedIn ? "Loading." : error ? "The sync log could not be loaded." : "No syncs recorded yet."}
                   </td>
                 </tr>
               ) : (

@@ -14,9 +14,13 @@ export function Waiting({ what, onStop }: { what: string; onStop?: () => void })
     return () => clearInterval(timer);
   }, []);
   return (
-    <p className="waiting" aria-live="polite">
+    <p className="waiting">
+      {/* the words change once, after two seconds; the count beside them is for the eye and is not read out every second */}
       <span>
-        {what}.{seconds >= 2 ? ` Still working, ${seconds} s.` : ""}
+        <span aria-live="polite">
+          {what}.{seconds >= 2 ? " Still working" : ""}
+        </span>
+        <span aria-hidden="true">{seconds >= 2 ? `, ${seconds} s.` : ""}</span>
       </span>
       {onStop ? (
         <button type="button" className="linkish" onClick={onStop}>

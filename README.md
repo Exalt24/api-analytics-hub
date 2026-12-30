@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Exalt24/api-analytics-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/Exalt24/api-analytics-hub/actions/workflows/ci.yml)
 
-![The dashboard against a local stack: an API key unlocks it, 90 days of orders and sales read from stored Shopify data, an admin queues a sync, and a viewer key is refused with its reason](docs/demo.gif)
+![The dashboard against a local stack: an API key unlocks it, 90 days of orders and sales read from stored Shopify data, an admin queues a sync, and a viewer key is shown its role and offered no sync](docs/demo.gif)
 
 *Recorded against the local stack: docker Postgres, `seed_local.py` with real figures from a Shopify development store, the API and the built dashboard. [Full video](docs/demo.mp4).*
 
@@ -86,7 +86,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[Field service clients and receipt reading](docs/features.md#field-service-clients-and-receipt-reading-servicem8-servicetitan-and-aws-textract).** ServiceM8, ServiceTitan and AWS Textract clients written from the vendors' documentation: token renewal, a SigV4 signer and a receipt check that flags a discount counted twice; 128 tests, 21 of 21 breakages caught, run only against stand-in servers.
 - **[Monthly report](docs/features.md#monthly-report).** One month of stored snapshots as a PowerPoint deck, built per tenant by an n8n workflow.
 - **[Report export from the dashboard](docs/features.md#report-export-from-the-dashboard).** CSV, Excel and PDF export from the Next.js Reports page: 156 tests, 12 browser tests, 76 breakages caught.
-- **[Cypress tests of the main dashboard](web/cypress/e2e).** 15 end-to-end tests of the built dashboard: sign in, the 90 day figures added up against what the API returned, the viewer and admin sync, and the loading, empty, error and permission states. CI runs them against the real FastAPI app and Postgres.
+- **[Cypress tests of the main dashboard](web/cypress/e2e).** 15 end-to-end tests of the built dashboard: sign in, the 90 day figures added up against what the API returned, an admin's sync and what a viewer is offered, and the loading, empty, error and permission states. CI runs them against the real FastAPI app and Postgres.
 - **[Inventory planning](docs/features.md#inventory-planning).** Stockout-adjusted forecasts, reorder points, purchase order tracking and an Excel model with live formulas, run against a Shopify development store.
 - **[Local SEO audit and competitor page teardown](docs/features.md#local-seo-audit-and-competitor-page-teardown).** Two standard library tools that audit a local business and tear down a landing page from files.
 - **[Weekly product shortlist](docs/product-shortlist.md).** A sheet of candidate products in, a shortlist with margin per unit out: supplier price, shipping, GST and card fees taken off, the cheapest competitor compared, and every product left out says why (16 tests, 14 of 14 breakages caught, sample data). [One run on a real product](docs/product-research-heated-back-belt.md), a heated back belt for Australia: supplier prices read from AliExpress listings. Demand was checked in Google Trends.

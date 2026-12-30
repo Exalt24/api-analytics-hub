@@ -13,6 +13,7 @@
   --color-foreground: var(--fg);
   --color-card: var(--card);
   --color-border: var(--line);
+  --color-control: var(--control);
   --color-muted-foreground: var(--muted);
   --color-primary: var(--accent);
   --color-on-primary: var(--on-accent);

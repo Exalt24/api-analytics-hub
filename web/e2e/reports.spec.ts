@@ -6,7 +6,7 @@
  * from tests/fixtures.ts, so the test does not ask the code to say what the answer is.
  */
 import { readFileSync } from "node:fs";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { makeS3Client } from "../lib/s3/presign";
 import { KEY_A, KEY_B } from "../tests/fixtures";
@@ -14,14 +14,14 @@ import { readCsv, readPdf, readXlsx } from "../tests/readback";
 
 const MODEL = "http://127.0.0.1:4010";
 
-async function openReports(page: Page, key: string | undefined): Promise<void> {
+async function openReports(page: Page, key: string | undefined, said = "Signed in with an API key."): Promise<void> {
   await page.goto("/");
   await page.getByRole("link", { name: "Reports" }).click();
   await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
   if (key !== undefined) {
     await page.getByLabel("API key").fill(key);
     await page.getByRole("button", { name: "Use key" }).click();
-    await expect(page.getByText("Signed in with an API key.")).toBeVisible();
+    await expect(page.getByText(said)).toBeVisible();
   }
   await expect(page.getByRole("button", { name: "Export report" })).toBeEnabled();
 }
@@ -162,7 +162,7 @@ test.describe("Reports page on the built dashboard", () => {
   });
 
   test("an unknown key, and a month with no data, each show an error and no download", async ({ page }) => {
-    await openReports(page, "aah_not_a_real_key_000000");
+    await openReports(page, "aah_not_a_real_key_000000", "The saved API key was not accepted.");
     await page.getByLabel("Month").fill("2026-10");
     await page.getByRole("button", { name: "Export report" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "invalid API key" })).toBeVisible();
@@ -204,10 +204,9 @@ test.describe("Reports page on the built dashboard", () => {
     await page.getByLabel("Source document").setInputFiles({ name: "bank statement.csv", mimeType: "text/csv", buffer: content });
     await expect(page.getByText("Attached bank statement.csv.")).toBeVisible();
     const { bytes } = await exportAndRead(page);
-    const row = readCsv(bytes).find((r) => r[0] === "source_document");
-    expect(row?.[2]).toBe("bank statement.csv");
-    const key = row?.[1] ?? "";
-    expect(key).toMatch(/^tenants\/aaaaaaaa-0000-4000-8000-00000000000a\/reports\/2026-10\/[0-9a-f-]{36}-bank_statement\.csv$/);
+    const rows = readCsv(bytes);
+    expect(rows.find((r) => r[0] === "source_document")?.[1]).toBe("bank statement.csv");
+    expect(rows.flat().filter((cell) => cell.includes("tenants/")), "the storage path is in no cell").toEqual([]);
     const client = makeS3Client({
       bucket: "report-documents",
       region: "us-east-1",
@@ -215,7 +214,11 @@ test.describe("Reports page on the built dashboard", () => {
       accessKeyId: "webtestaccesskey",
       secretAccessKey: "webtest-secret-key-not-real",
     });
-    const stored = await client.send(new GetObjectCommand({ Bucket: "report-documents", Key: key }));
+    // the file does not name the object, so it is found where the tenant's uploads go; the newest is this run's
+    const listed = await client.send(new ListObjectsV2Command({ Bucket: "report-documents", Prefix: "tenants/aaaaaaaa-0000-4000-8000-00000000000a/reports/2026-10/" }));
+    const newest = (listed.Contents ?? []).filter((o) => o.Key?.endsWith("-bank_statement.csv")).sort((a, b) => Number(b.LastModified) - Number(a.LastModified))[0];
+    expect(newest?.Key).toMatch(/\/[0-9a-f-]{36}-bank_statement\.csv$/);
+    const stored = await client.send(new GetObjectCommand({ Bucket: "report-documents", Key: newest?.Key }));
     expect(Buffer.from(await stored.Body!.transformToByteArray()).equals(content)).toBe(true);
   });
 });

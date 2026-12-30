@@ -68,10 +68,10 @@ async function until(page, fn, arg, tries = 32) {
   await page.getByRole("button", { name: "90 days" }).click();
   if (!(await until(page, () => !/ORDERS\s*(not available|loading)/i.test(document.body.innerText)))) throw new Error("the viewer saw no numbers for 90 days");
   await page.waitForTimeout(2200);
-  await page.getByRole("button", { name: "Sync now" }).click();
-  const refused = await until(page, () => /may not write:sync/i.test(document.body.innerText), null, 32);
-  if (!refused) throw new Error("the viewer's Sync now was not refused with the role message");
-  await caption("A viewer can read but cannot sync: the server refuses, and says why");
+  const readOnly = await until(page, () => /Your role: viewer/i.test(document.body.innerText) && /A viewer key cannot start a sync/i.test(document.body.innerText), null, 32);
+  if (!readOnly) throw new Error("the viewer's role and what it cannot do were not shown");
+  if (await page.getByRole("button", { name: "Sync now" }).count()) throw new Error("the viewer was offered Sync now");
+  await caption("A viewer can read but cannot sync: the page shows the role and offers no Sync now");
   await page.waitForTimeout(4200);
 
   const video = page.video();

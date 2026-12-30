@@ -249,4 +249,8 @@ def test_the_workbook_takes_a_promotion_and_refuses_a_bad_one_and_a_tenant_with_
     assert (inputs["B4"].value, inputs["B5"].value, inputs["B6"].value) == (0.9, 21, 1.5) and inputs["B7"].value.date().isoformat() == "2026-12-01"
     for bad in ("service_level=1.5", "promo_factor=0", "review_days=-1", "promo_factor=abc"):
         assert call(client, "get", "/api/inventory/workbook?" + bad, seeded.keys["a_viewer"]).status_code == 422, bad
+    for part, named in (("promo_factor=1.5", "a start date and an end date"), ("promo_from=2026-12-01&promo_to=2026-12-07", "a factor"),
+                        ("promo_factor=1.5&promo_from=2026-12-01", "an end date"), ("promo_factor=1.5&promo_from=2026-12-07&promo_to=2026-12-01", "cannot end before it starts")):
+        refused = call(client, "get", "/api/inventory/workbook?" + part, seeded.keys["a_viewer"])
+        assert refused.status_code == 422 and named in refused.json()["detail"], part
     assert call(client, "get", "/api/inventory/workbook", seeded.keys["b_viewer"]).status_code == 404

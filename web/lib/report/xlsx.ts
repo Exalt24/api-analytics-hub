@@ -30,7 +30,6 @@ export async function buildXlsx(data: ReportData, summary?: ReportSummary): Prom
   }
   if (data.attachment) {
     info.addRow({ field: "Source document", value: data.attachment.filename });
-    info.addRow({ field: "Source document key", value: data.attachment.objectKey });
   }
   info.getRow(1).font = { bold: true };
 

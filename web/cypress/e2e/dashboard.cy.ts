@@ -56,20 +56,20 @@ describe("the dashboard against the real API", () => {
       card("Gross sales").should("have.text", money(sum(points, "gross_sales")));
       card("Refunds").should("have.text", money(sum(points, "refunds")));
       card("Net sales").should("have.text", money(sum(points, "net_sales")));
-      // The seeded figures hold no buyer counts and no daily order value, so those two cards say so.
+      // The seeded figures hold no buyer counts, so that card says so. No daily order value is stored either, and the card works it out from the two figures beside it.
       card("Buyers per day").should("have.text", "not available");
-      card("Avg order value").should("have.text", "not available");
+      card("Avg order value").should("have.text", money(Math.floor(sum(points, "gross_sales") / sum(points, "orders"))));
     });
     cy.contains("button", "90 days").should("have.attr", "aria-pressed", "true");
     cy.get('[role="alert"]').should("not.exist");
   });
 
-  it("refuses a viewer's sync with the role's own reason", () => {
+  it("shows a viewer the role and offers no sync it would be refused", () => {
     signIn("VIEWER_KEY");
     cy.get("select option").should("have.length", 2);
-    cy.contains("button", "Sync now").click();
-    cy.wait("@sync").its("response.statusCode").should("eq", 403);
-    cy.get('[role="status"]').should("have.text", "This key may not do that (role viewer may not write:sync). Use a key with a higher role.");
+    cy.contains("Your role: viewer.");
+    cy.contains("A viewer key cannot start a sync; an admin or operator key can.");
+    cy.contains("button", "Sync").should("not.exist");
   });
 
   it("queues a sync for an admin and says queued, not done", () => {

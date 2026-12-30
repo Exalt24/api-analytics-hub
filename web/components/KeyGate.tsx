@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isViewer, type Account } from "@/lib/account";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -17,8 +18,8 @@ import { useEffect, useState, type FormEvent } from "react";
  * key is also revocable in one UPDATE, since revocation is a timestamp on the
  * row rather than a deletion.
  *
- * Clicking "use the viewer key" and then Sync now is the fastest way to SEE the
- * role split, because the refusal comes back from the server with its reason.
+ * Signing in with the viewer key shows the role split: the page names the role and
+ * offers no button the server would refuse.
  */
 
 // A deployment that wants a one-click viewer sign-in sets NEXT_PUBLIC_DEMO_VIEWER_KEY to a viewer key of its own; with it unset (the default) the button is not shown.
@@ -32,12 +33,43 @@ const KEY_MAX = 200;
 // COPY-OK: a type in code, not screen text
 type Stored = boolean | null;
 
-/** `onSet` gets the key that is now stored, or null after a sign out. `next` is the third step: what to do on this page once signed in. */
-export function KeyGate({ onSet, next }: { onSet: (key: string | null) => void; next: string }) {
+/** What the key bar says of a saved key. It claims "signed in" only for a key the server accepted. */
+const KEY_LINE: Record<Account["state"], string> = {
+  none: "Checking your key.",
+  checking: "Checking your key.",
+  // COPY-OK: the dashboard already calls it an API key
+  ok: "Signed in with an API key.",
+  // COPY-OK: the dashboard already calls it an API key
+  refused: "The saved API key was not accepted.",
+  unchecked: "A key is saved. It could not be checked yet.",
+};
+
+type Props = {
+  /** Gets the key that is now stored, or null after a sign out. */
+  onSet: (key: string | null) => void;
+  /** The third step: what to do on this page once signed in. */
+  next: string;
+  /** What the server said of the key. */
+  account: Account;
+  /** The one line a viewer reads: what this page does not offer them, and which key would. */
+  readOnly?: string;
+};
+
+export function KeyGate({ onSet, next, account, readOnly }: Props) {
   const [value, setValue] = useState("");
   // COPY-OK: a type argument in code, not screen text
   const [hasKey, setHasKey] = useState<Stored>(null);
   const [problem, setProblem] = useState("");
+  // A press here removes the control that was pressed, so focus is put on what took its place. Never on a page load.
+  const pressed = useRef(false);
+  const signOut = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    (hasKey ? signOut : input).current?.focus();
+  }, [hasKey]);
 
   useEffect(() => {
     // Read in an effect, never during render: localStorage does not exist on the
@@ -52,6 +84,7 @@ export function KeyGate({ onSet, next }: { onSet: (key: string | null) => void; 
       return;
     }
     setProblem("");
+    pressed.current = true;
     window.localStorage.setItem("apiKey", trimmed);
     setValue("");
     setHasKey(true);
@@ -64,6 +97,7 @@ export function KeyGate({ onSet, next }: { onSet: (key: string | null) => void; 
   }
 
   function clear() {
+    pressed.current = true;
     window.localStorage.removeItem("apiKey");
     setHasKey(false);
     onSet(null);
@@ -73,13 +107,16 @@ export function KeyGate({ onSet, next }: { onSet: (key: string | null) => void; 
 
   if (hasKey) {
     return (
-      <div className="keybar">
-        {/* COPY-OK: the dashboard already calls it an API key */}
-        <span className="muted">Signed in with an API key.</span>
-        <button type="button" className="linkish" onClick={clear}>
-          Sign out
-        </button>
-      </div>
+      <>
+        <div className="keybar">
+          <span className={account.state === "refused" ? "bad" : "muted"}>{KEY_LINE[account.state]}</span>
+          {account.state === "ok" ? <span className="muted">Your role: {account.role}.</span> : null}
+          <button ref={signOut} type="button" className="linkish" onClick={clear}>
+            Sign out
+          </button>
+        </div>
+        {readOnly && isViewer(account) ? <p className="muted small">{readOnly}</p> : null}
+      </>
     );
   }
 
@@ -95,6 +132,7 @@ export function KeyGate({ onSet, next }: { onSet: (key: string | null) => void; 
       </ol>
       <form className="keygate-row" onSubmit={submit} noValidate>
         <input
+          ref={input}
           type="password"
           placeholder="aah_..."
           value={value}

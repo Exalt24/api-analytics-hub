@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+/**
+ * The key bar and the buttons as a person on the keyboard or with a viewer key meets them: what is claimed of a saved key, where the focus goes when the control
+ * that was pressed is gone, a busy button that keeps its place, what Sync now says for one connection or several, the waiting line, and the page for a wrong address.
+ * The server is a stand-in.
+ */
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import NotFound from "@/app/not-found";
+import { KeyGate } from "@/components/KeyGate";
+import { SyncButton } from "@/components/SyncButton";
+import { Waiting } from "@/components/Waiting";
+import { WindowPicker } from "@/components/WindowPicker";
+import { mayWrite, useAccount, type Account } from "@/lib/account";
+import { ApiError } from "@/lib/api";
+
+const sync = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", async (original) => {
+  const real = await original<typeof import("@/lib/api")>();
+  return { ...real, api: { ...real.api, syncNow: sync } };
+});
+const request = vi.hoisted(() => ({ host: "localhost" }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: request.host }) }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  sync.mockReset();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+const mount = async (node: React.ReactNode) => act(async () => root.render(node));
+const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name);
+const press = async (name: string) =>
+  act(async () => {
+    button(name)?.focus();
+    button(name)?.click();
+  });
+const typeKey = async (value: string) =>
+  act(async () => {
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="API key"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+/** The key bar the way a page uses it: the key it hands over is checked, and the answer is shown. */
+function Bar({ check }: { check: (key: string) => Promise<Account> }) {
+  const [key, setKey] = useState<string | null>(window.localStorage.getItem("apiKey"));
+  const account = useAccount(key, check);
+  return (
+    <>
+      <KeyGate onSet={setKey} next="Read." account={account} readOnly="A viewer key cannot start a sync." />
+      <p data-testid="write">{mayWrite(account) ? "write" : "read"}</p>
+    </>
+  );
+}
+
+describe("the key bar says what the server said of the key", () => {
+  const cases: [string, () => Promise<Account>, string, string][] = [
+    ["an accepted key", async () => ({ state: "ok", role: "operator" }), "Signed in with an API key.Your role: operator.", "write"],
+    ["a viewer key", async () => ({ state: "ok", role: "viewer" }), "Your role: viewer.", "read"],
+    ["a refused key", async () => ({ state: "refused" }), "The saved API key was not accepted.", "read"],
+    [
+      "a server that cannot be asked",
+      async () => {
+        throw new Error("down");
+      },
+      "It could not be checked yet.",
+      "write",
+    ],
+  ];
+  it.each(cases)("%s", async (_name, check, words, write) => {
+    window.localStorage.setItem("apiKey", "aah_stored_key_1");
+    await mount(<Bar check={check} />);
+    expect(host.textContent).toContain(words);
+    if (!words.startsWith("Signed in") && !words.startsWith("Your role")) expect(host.textContent).not.toContain("Signed in");
+    expect(host.querySelector('[data-testid="write"]')?.textContent).toBe(write);
+    expect(host.textContent?.includes("A viewer key cannot start a sync.")).toBe(_name === "a viewer key");
+  });
+
+  it("moves the focus to what replaced the control that was pressed, and leaves it alone on load", async () => {
+    await mount(<Bar check={async () => ({ state: "ok", role: "admin" })} />);
+    expect(document.activeElement).toBe(document.body);
+    await typeKey("aah_typed_key_1");
+    await press("Use key");
+    expect(document.activeElement).toBe(button("Sign out"));
+    await press("Sign out");
+    expect(document.activeElement).toBe(host.querySelector('input[aria-label="API key"]'));
+  });
+});
+
+describe("Sync now", () => {
+  const two = [
+    { id: "c1", name: "north.example" },
+    { id: "c2", name: "south.example" },
+  ];
+
+  it("syncs every connection when all are chosen, and says so", async () => {
+    sync.mockResolvedValue({ status: "queued" });
+    await mount(<SyncButton targets={two} days={30} onAccepted={() => undefined} />);
+    await press("Sync all now");
+    expect(sync.mock.calls).toEqual([
+      ["c1", 30],
+      ["c2", 30],
+    ]);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Sync queued for all 2 connections. Reload the figures in a minute to see the new numbers.");
+  });
+
+  it("names the connection it could not start, with the server's reason", async () => {
+    sync.mockImplementation(async (id: string) => {
+      if (id === "c2") throw new ApiError(409, "This connection is not active, so nothing was started.");
+      return { status: "queued" };
+    });
+    await mount(<SyncButton targets={two} days={30} onAccepted={() => undefined} />);
+    await press("Sync all now");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Sync queued for north.example. Not queued. south.example: This connection is not active, so nothing was started.");
+  });
+
+  it("keeps the focus while it works, turns a second press away, and announces into a region that was already there", async () => {
+    let done: (v: unknown) => void = () => undefined;
+    sync.mockImplementation(() => new Promise((resolve) => (done = resolve)));
+    await mount(<SyncButton targets={two.slice(0, 1)} days={7} onAccepted={() => undefined} />);
+    const region = host.querySelector('[role="status"]');
+    expect(region?.textContent).toBe("");
+    await press("Sync now");
+    const busy = button("Syncing...");
+    expect([busy?.disabled, busy?.getAttribute("aria-disabled"), document.activeElement === busy]).toEqual([false, "true", true]);
+    await press("Syncing...");
+    expect(sync).toHaveBeenCalledTimes(1);
+    await act(async () => done({ status: "queued" }));
+    expect(host.querySelector('[role="status"]')).toBe(region);
+    expect(region?.textContent).toContain("Sync queued.");
+  });
+});
+
+describe("the date range and the waiting line", () => {
+  it("keeps the pressed range button focusable while the figures load, and ignores presses", async () => {
+    const change = vi.fn();
+    await mount(<WindowPicker value={7} options={[7, 30]} onChange={change} disabled />);
+    await press("30 days");
+    expect([button("30 days")?.disabled, button("30 days")?.getAttribute("aria-disabled"), document.activeElement === button("30 days"), change.mock.calls.length]).toEqual([false, "true", true, 0]);
+  });
+
+  it("announces that it is still working once, and keeps the running count out of the announcement", async () => {
+    vi.useFakeTimers();
+    await mount(<Waiting what="Making the file" />);
+    const live = () => host.querySelector("[aria-live]")?.textContent;
+    await act(async () => vi.advanceTimersByTime(2100));
+    const first = live();
+    await act(async () => vi.advanceTimersByTime(5000));
+    expect(first).toBe("Making the file. Still working");
+    expect(live()).toBe(first);
+    expect(host.textContent).toContain("7 s.");
+  });
+});
+
+describe("a wrong address", () => {
+  it("offers the three pages", async () => {
+    request.host = "localhost:3000";
+    const html = renderToStaticMarkup(await NotFound());
+    expect(html).toContain('href="/"');
+    expect(html).toContain('href="/inventory"');
+    expect(html).toContain('href="/reports"');
+  });
+
+  it("on a client portal's host offers that portal and nothing of the agency's", async () => {
+    vi.stubEnv("PORTAL_BASE_DOMAIN", "portal.example.com");
+    request.host = "alpha.portal.example.com";
+    const html = renderToStaticMarkup(await NotFound());
+    vi.unstubAllEnvs();
+    expect(html).toContain('href="/"');
+    expect(html).not.toContain("/inventory");
+    expect(html).not.toContain("/reports");
+  });
+});

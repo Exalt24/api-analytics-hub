@@ -12,9 +12,14 @@ export default function Page() {
           <h1>Reports</h1>
           <p className="sub">Export a month of stored figures.</p>
         </div>
-        <Link href="/" className="linkish">
-          Back to the dashboard
-        </Link>
+        <div className="controls">
+          <Link href="/inventory" className="linkish">
+            Inventory
+          </Link>
+          <Link href="/" className="linkish">
+            Back to the dashboard
+          </Link>
+        </div>
       </header>
       <ReportsPanel />
     </main>

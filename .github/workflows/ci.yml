@@ -238,6 +238,8 @@ jobs:
           DATABASE_URL: postgresql://analytics:analytics@127.0.0.1:5433/analytics
           DASHBOARD_ORIGIN: http://localhost:3100
         run: |
+          # one key for the seed and the API, so Sync Now can read the credential the seed stored
+          export CREDENTIAL_KEYS="1:$(python -c 'from app.crypto import generate_key; print(generate_key())')"
           python seed_demo.py > "$RUNNER_TEMP/seed.txt"
           ADMIN=$(sed -n 's/^ADMIN KEY *: *//p' "$RUNNER_TEMP/seed.txt")
           VIEWER=$(sed -n 's/^VIEWER KEY *: *//p' "$RUNNER_TEMP/seed.txt")
@@ -245,7 +247,6 @@ jobs:
           echo "::add-mask::$VIEWER"
           echo "CYPRESS_ADMIN_KEY=$ADMIN" >> "$GITHUB_ENV"
           echo "CYPRESS_VIEWER_KEY=$VIEWER" >> "$GITHUB_ENV"
-          export CREDENTIAL_KEYS="1:$(python -c 'from app.crypto import generate_key; print(generate_key())')"
           nohup python -m uvicorn app.api.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
           curl --silent --output /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/ready
       - name: Build and start the dashboard

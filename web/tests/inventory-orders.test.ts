@@ -37,6 +37,26 @@ describe("the order request schemas", () => {
   });
 });
 
+describe("the workbook promotion is all or nothing", () => {
+  const ask = (over: object) => workbookRequestSchema.safeParse({ apiKey: KEY_A, ...over });
+  const said = (over: object) => ask(over).error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+
+  it("names what is missing rather than dropping what was given", () => {
+    expect(said({ promoFrom: "2026-12-01", promoTo: "2026-12-07" })).toEqual(["promoFactor: Add a factor for the promotion, or leave all three empty."]);
+    expect(said({ promoFactor: 1.5 })).toEqual(["promoFrom: Add a start date and an end date for the promotion, or leave all three empty."]);
+    expect(said({ promoFactor: 1.5, promoFrom: "2026-12-07", promoTo: "2026-12-01" })).toEqual(["promoTo: The promotion cannot end before it starts"]);
+    expect(ask({ promoFactor: 1.5, promoFrom: "2026-12-01", promoTo: "2026-12-01" }).success).toBe(true);
+    expect(ask({}).success).toBe(true);
+  });
+
+  it("passes on the sentence the backend refuses a setting with", async () => {
+    const refuse = (body: string) => (async () => new Response(body, { status: 422 })) as typeof fetch;
+    const call = (body: string) => downloadWorkbook({ fetchImpl: refuse(body), apiBase: "http://b.test" }, { apiKey: KEY_A });
+    expect(await call('{"detail": "The promotion cannot end before it starts."}')).toMatchObject({ code: "invalid_input", message: "The promotion cannot end before it starts." });
+    expect(await call('{"detail": [{"loc": ["query"]}]}')).toMatchObject({ code: "invalid_input", message: "The workbook settings were not accepted." });
+  });
+});
+
 describe("the words and the inbound text", () => {
   it("names every status and gives the buttons a person can press and no more", () => {
     expect(Object.keys(ORDER_STATUS_TEXT).sort()).toEqual([...ORDER_STATUSES].sort());
