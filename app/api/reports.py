@@ -32,6 +32,7 @@ from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
 from app.report.monthly import ReportError
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
+from app.report.service import EXTRA_PLATFORMS
 
 log = logging.getLogger("hub")
 router = APIRouter()
@@ -153,9 +154,15 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             row = await conn.fetchrow("select email, day_of_month, enabled from report_schedule")
             last = await conn.fetchval("select max(month) from report_run where delivered_at is not null")
+            stores = await conn.fetchval("select count(*) from platform_connection where status = 'active' and platform <> all($1::text[])", list(EXTRA_PLATFORMS))
     except asyncpg.UndefinedTableError:
-        return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None}
-    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last}
+        return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None, "stores": 0, "problem": None}
+    try:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            problem = await conn.fetchval("select problem from report_schedule where enabled")
+    except asyncpg.UndefinedColumnError:
+        problem = None
+    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": stores, "problem": problem}
 
 
 @router.post("/api/reports/schedule")

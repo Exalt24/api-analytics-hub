@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NotFound from "@/app/not-found";
 import { FocusKeeper } from "@/components/FocusKeeper";
 import { KeyGate } from "@/components/KeyGate";
-import { SyncButton } from "@/components/SyncButton";
+import { POLL_LIMIT, POLL_MS, SyncButton } from "@/components/SyncButton";
 import { Waiting } from "@/components/Waiting";
 import { WindowPicker } from "@/components/WindowPicker";
 import { mayWrite, useAccount, type Account } from "@/lib/account";
@@ -20,9 +20,10 @@ import { call } from "@/lib/call";
 import { KEY_REFUSED } from "@/lib/key-refused";
 
 const sync = vi.hoisted(() => vi.fn());
+const runs = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
-  return { ...real, api: { ...real.api, syncNow: sync } };
+  return { ...real, api: { ...real.api, syncNow: sync, runs } };
 });
 const request = vi.hoisted(() => ({ host: "localhost" }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: request.host }) }));
@@ -239,32 +240,110 @@ describe("Sync now", () => {
     { id: "c1", name: "north.example" },
     { id: "c2", name: "south.example" },
   ];
+  const asked = "2026-12-30T10:00:00+00:00";
+  const queued = { accepted: true, queued_at: asked };
+  const run = (status: string, over: object = {}) => ({ id: "r1", started_at: "2026-12-30T10:00:01+00:00", status, error_code: null, error_detail: null, ...over });
+  const said = () => host.querySelector('[role="status"]')?.textContent;
+  const look = async (times = 1) => {
+    for (let i = 0; i < times; i += 1) await act(async () => vi.advanceTimersByTimeAsync(POLL_MS));
+  };
+  const button_ = (targets: typeof two, finished = vi.fn(), scope = "") => <SyncButton targets={targets} days={30} scope={scope} onFinished={finished} />;
 
-  it("syncs every connection when all are chosen, and says so", async () => {
-    sync.mockResolvedValue({ status: "queued" });
-    await mount(<SyncButton targets={two} days={30} onAccepted={() => undefined} />);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    runs.mockReset();
+  });
+
+  it("stays busy while the run goes, then loads the figures and says it is done", async () => {
+    sync.mockResolvedValue(queued);
+    runs.mockResolvedValueOnce({ runs: [] }).mockResolvedValueOnce({ runs: [run("running")] }).mockResolvedValue({ runs: [run("succeeded")] });
+    const finished = vi.fn();
+    await mount(button_(two.slice(0, 1), finished));
+    await press("Sync now");
+    await look(2);
+    expect([said(), button("Syncing...")?.getAttribute("aria-disabled"), finished.mock.calls.length]).toEqual(["Syncing. The figures update here when it is done.", "true", 0]);
+    await look();
+    expect([said(), finished.mock.calls.length, button("Sync now")?.getAttribute("aria-disabled") ?? null]).toEqual(["Updated just now.", 1, null]);
+  });
+
+  it("says that it failed and why, in words a person can act on, and never takes an earlier run for this one", async () => {
+    sync.mockResolvedValue(queued);
+    const earlier = run("succeeded", { id: "r0", started_at: "2026-12-30T09:00:00+00:00" });
+    runs
+      .mockResolvedValueOnce({ runs: [earlier] })
+      .mockResolvedValue({ runs: [run("failed", { error_code: "rate_limited", error_detail: "transport failure: ConnectError" }), earlier] });
+    await mount(button_(two.slice(0, 1)));
+    await press("Sync now");
+    await look();
+    expect(said()).toContain("Syncing.");
+    await look();
+    expect(said()).toBe("The sync of north.example failed. The store could not be reached. Check the store address on the Access page, or try again in a few minutes.");
+  });
+
+  it("syncs every connection when all are chosen, and names the one that failed beside the one that did not", async () => {
+    sync.mockResolvedValue(queued);
+    runs.mockImplementation(async (id: string) => ({ runs: [id === "c1" ? run("succeeded") : run("failed", { error_code: "auth_expired", error_detail: "access token rejected" })] }));
+    await mount(button_(two));
     await press("Sync all now");
+    await look();
     expect(sync.mock.calls).toEqual([
       ["c1", 30],
       ["c2", 30],
     ]);
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("Sync queued for all 2 connections. Reload the figures in a minute to see the new numbers.");
+    expect(said()).toBe("The sync of south.example failed. The store did not accept the access token. An admin can replace the token on the Access page. The rest is updated.");
   });
 
   it("names the connection it could not start, with the server's reason", async () => {
     sync.mockImplementation(async (id: string) => {
       if (id === "c2") throw new ApiError(409, "This connection is not active, so nothing was started.");
-      return { status: "queued" };
+      return queued;
     });
-    await mount(<SyncButton targets={two} days={30} onAccepted={() => undefined} />);
+    runs.mockResolvedValue({ runs: [run("succeeded")] });
+    await mount(button_(two));
     await press("Sync all now");
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("Sync queued for north.example. Not queued. south.example: This connection is not active, so nothing was started.");
+    await look();
+    expect(said()).toBe("Updated just now. Not started. south.example: This connection is not active, so nothing was started.");
+  });
+
+  it("waits for a sync that was already going", async () => {
+    sync.mockRejectedValue(new ApiError(409, "A sync of this connection is already running."));
+    const going = run("running", { id: "other", started_at: "2026-12-30T09:59:00+00:00" });
+    runs.mockResolvedValueOnce({ runs: [going] }).mockResolvedValue({ runs: [{ ...going, status: "succeeded" }] });
+    const finished = vi.fn();
+    await mount(button_(two.slice(0, 1), finished));
+    await press("Sync now");
+    await look(2);
+    expect([said(), finished.mock.calls.length]).toEqual(["Updated just now.", 1]);
+  });
+
+  it("stops waiting in the end and offers to load the figures later", async () => {
+    sync.mockResolvedValue(queued);
+    runs.mockResolvedValue({ runs: [run("running")] });
+    const finished = vi.fn();
+    await mount(button_(two.slice(0, 1), finished));
+    await press("Sync now");
+    await look(POLL_LIMIT);
+    expect(said()).toBe("Still syncing. Press Reload figures in a few minutes.");
+    await press("Reload figures");
+    expect(finished).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes its answer down when another connection is chosen", async () => {
+    sync.mockResolvedValue(queued);
+    runs.mockResolvedValue({ runs: [run("succeeded")] });
+    await mount(button_(two.slice(0, 1), vi.fn(), "c1"));
+    await press("Sync now");
+    await look();
+    expect(said()).toBe("Updated just now.");
+    await mount(button_(two.slice(1), vi.fn(), "c2"));
+    expect(said()).toBe("");
   });
 
   it("keeps the focus while it works, turns a second press away, and announces into a region that was already there", async () => {
     let done: (v: unknown) => void = () => undefined;
     sync.mockImplementation(() => new Promise((resolve) => (done = resolve)));
-    await mount(<SyncButton targets={two.slice(0, 1)} days={7} onAccepted={() => undefined} />);
+    runs.mockResolvedValue({ runs: [run("succeeded")] });
+    await mount(button_(two.slice(0, 1)));
     const region = host.querySelector('[role="status"]');
     expect(region?.textContent).toBe("");
     await press("Sync now");
@@ -272,9 +351,9 @@ describe("Sync now", () => {
     expect([busy?.disabled, busy?.getAttribute("aria-disabled"), document.activeElement === busy]).toEqual([false, "true", true]);
     await press("Syncing...");
     expect(sync).toHaveBeenCalledTimes(1);
-    await act(async () => done({ status: "queued" }));
+    await act(async () => done(queued));
     expect(host.querySelector('[role="status"]')).toBe(region);
-    expect(region?.textContent).toContain("Sync queued.");
+    expect(region?.textContent).toContain("Syncing.");
   });
 });
 

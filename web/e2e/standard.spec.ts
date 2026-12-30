@@ -34,7 +34,7 @@ const ANSWERS: Record<string, Reply> = {
       ],
     },
   },
-  sync: { body: { accepted: true } },
+  sync: { body: { accepted: true, queued_at: "2026-11-03T00:00:00Z" } },
   me: { body: { role: "admin" } },
 };
 
@@ -188,17 +188,21 @@ test.describe("The dashboard, to the standard", () => {
     await expect(log).toContainText("store said no");
   });
 
-  test("Sync now says what happens next and offers to reload the figures", async ({ page }) => {
-    const asked = await backend(page);
+  test("Sync now waits for the run, loads the figures itself and says it is done", async ({ page }) => {
+    const done = { id: "r3", status: "succeeded", error_detail: null, ...RUN, started_at: "2026-11-03T00:00:01Z" };
+    let synced = false;
+    const asked = await backend(page, async (name) => {
+      if (name === "sync") synced = true;
+      return name === "runs" && synced ? { body: { runs: [done] } } : undefined;
+    });
     await page.goto("/");
     await signIn(page);
     await expect(byDay(page)).toBeVisible();
     await expect(page.getByText("Your role: admin.")).toBeVisible();
     await page.getByRole("button", { name: "Sync now" }).press("Enter");
-    await expect(page.getByRole("status")).toContainText("Sync queued. Reload the figures in a minute");
-    await expect(page.getByRole("button", { name: "Sync now" })).toBeFocused();
     const before = asked.filter((a) => a.startsWith("kpis")).length;
-    await page.getByRole("button", { name: "Reload figures" }).click();
+    await expect(page.getByRole("status")).toContainText("Updated just now.");
+    await expect(page.getByRole("button", { name: "Sync now" })).toBeFocused();
     await expect.poll(() => asked.filter((a) => a.startsWith("kpis")).length).toBeGreaterThan(before);
   });
 

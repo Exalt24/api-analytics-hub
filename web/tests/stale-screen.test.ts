@@ -45,6 +45,8 @@ const BACKEND: Record<string, string> = {
   createKey: NEW,
   revokeKey: ONE,
   connectStore: NEW,
+  replaceStoreToken: "the screen shows no token to be out of date, and the backend refuses a store that is no longer connected",
+  disconnectStore: ONE,
   addClient: NEW,
   syncNow: "works from what is stored, not from what was shown",
 };

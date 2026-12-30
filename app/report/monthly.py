@@ -5,13 +5,14 @@ as a number is computed here, in integers and Decimal, and the text and the deck
 only format what this module returned. A model never sees a raw row and never does a
 sum.
 
-THE HARD PART IS THE DAYS, NOT THE SUMS. The Shopify connector writes a row only for
-a day that had orders, so "no row" is either a quiet day (a sync ran and found
+THE HARD PART IS THE DAYS, NOT THE SUMS. The Shopify connector writes rows of zero
+for a day with no orders, but days synced before it did so have no row, and other
+sources leave such a day out. So "no row" is either a quiet day (a sync ran and found
 nothing) or a hole (no sync covered it). Reading both as zero hides a missed sync
 inside a plausible total, so a day is one of three things:
 
-  data     the day has at least one snapshot row
-  quiet    no row, and a succeeded or partial sync run's window covers the day
+  data     the day has at least one snapshot row, and it is not a day of zero orders
+  quiet    zero orders stored, or no row and a succeeded or partial sync run's window covers the day
   missing  no row and no run covers it
 
 Totals use the days that have data (a quiet day adds zero). A month with a missing
@@ -248,9 +249,9 @@ def month_stats(
     stats.daily = dict(sorted(by_day.items()))
 
     for day in expected:
-        if day in by_day:
+        if day in by_day and by_day[day].get("orders") != 0:
             stats.data_days.append(day)
-        elif _covered(day, covered):
+        elif day in by_day or _covered(day, covered):
             stats.quiet_days.append(day)
         else:
             stats.missing_days.append(day)
@@ -258,7 +259,7 @@ def month_stats(
     for key in SUM_METRICS:
         stats.totals[key] = sum(d.get(key, 0) for d in by_day.values())
 
-    buyers = [d["customers"] for d in by_day.values() if "customers" in d]
+    buyers = [d["customers"] for d in by_day.values() if "customers" in d and d.get("orders") != 0]
     if buyers:
         stats.buyers_exact = Decimal(sum(buyers)) / len(buyers)
         stats.buyers_per_active_day = stats.buyers_exact.quantize(ONE_PLACE, rounding=ROUND_HALF_UP)
@@ -462,7 +463,7 @@ def build_report(
         raise ReportError("%s is in %s and %s in %s, so they cannot be compared"
                           % (cur.name, cur.currency, prev.name, prev.currency))
     currency = cur.currency or (prev.currency if prev else None)
-    top = sorted(((d, v["net_sales"]) for d, v in cur.daily.items() if "net_sales" in v),
+    top = sorted(((d, v["net_sales"]) for d, v in cur.daily.items() if "net_sales" in v and v.get("orders") != 0),
                  key=lambda item: (-item[1], item[0]))[:3]
     return MonthlyReport(label, cur, prev, _kpi_rows(cur, prev, currency), top)
 

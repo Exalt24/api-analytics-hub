@@ -24,10 +24,11 @@ import {
 import { announce } from "@/lib/announce";
 import { dayWords, firstDayStored, daysIn, spanWords, syncReach } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
-import { byDay, changeText, compare, compareMonth, daysCsv, METRICS, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { keep, recall } from "@/lib/remember";
 import { saveText } from "@/lib/report/download";
+import { runProblem } from "@/lib/sync-words";
 
 /**
  * The dashboard.
@@ -130,7 +131,7 @@ export default function Page() {
       const [k, c, r] = await Promise.all([
         api.kpis(days, selected ?? undefined, month ?? undefined),
         api.connections().catch(() => null),
-        api.runs().catch(() => null),
+        api.runs(selected ?? undefined).catch(() => null),
       ]);
       if (mine !== latest.current) return;
       setData({ view: `${days} ${selected ?? ""} ${month ?? ""}`, figures: k });
@@ -170,7 +171,11 @@ export default function Page() {
   }
 
   const t = data ? totals(data.points) : {};
-  const syncTargets = connections.filter((c) => !selected || c.id === selected).map((c) => ({ id: c.id, name: c.display_name ?? c.external_account }));
+  const nameOf = (c: Connection) => c.display_name ?? c.external_account;
+  // a disconnected store stays in the list for its saved figures, and is not synced
+  const connected = connections.filter((c) => c.status !== "revoked");
+  const syncTargets = connected.filter((c) => !selected || c.id === selected).map((c) => ({ id: c.id, name: nameOf(c) }));
+  const storeNames = new Map(connections.map((c) => [c.id, nameOf(c)]));
   const rows = data ? sortDays(byDay(data.points), sort) : [];
   const today = data?.today ?? null;
   const all = data ? [...(data.earlier_points ?? []), ...data.points] : [];
@@ -205,7 +210,18 @@ export default function Page() {
   const chartDays = data && today ? (month ? monthDays(month, today) : Array.from({ length: data.window_days }, (_, i) => shiftDay(today, i - data.window_days + 1))) : [];
   const figures = new Map(byDay(all).map((r) => [r.day, r.values]));
   const earlierDay = (day: string) => (month ? `${monthBefore(month)}${day.slice(7)}` : shiftDay(day, -(data?.window_days ?? 0)));
-  const series = (metric: string, earlier = false) => chartDays.map((day) => figures.get(earlier ? earlierDay(day) : day)?.[metric]?.value_numeric);
+  const series = (from: typeof figures, metric: string, earlier = false) => chartDays.map((day) => from.get(earlier ? earlierDay(day) : day)?.[metric]?.value_numeric);
+  // one chart for orders, and one of sales for each currency, since two currencies share no scale
+  const charts = METRICS.filter((m) => m.key === "gross_sales" || m.key === "orders").flatMap((m) => {
+    const held = m.kind === "money" ? heldCurrencies((data?.points ?? []).filter((p) => p.metric_key === m.key)) : [];
+    if (held.length === 0) return [{ metric: m, currency: null as string | null, title: m.label, from: figures }];
+    return held.map((currency) => ({
+      metric: m,
+      currency: currency as string | null,
+      title: held.length > 1 ? `${m.label} (${currency})` : m.label,
+      from: new Map(byDay(all.filter((p) => p.metric_key === m.key && p.currency === currency)).map((r) => [r.day, r.values])),
+    }));
+  });
   const behind = chartDays.some((day) => figures.has(earlierDay(day)));
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
   const account = useAccount(apiKey, checkKey, answer);
@@ -224,7 +240,7 @@ export default function Page() {
               and pretending otherwise is the failure this design prevents. */}
           <p className="sub">
             Orders and sales as stored.
-            {data ? ` ${!selected && connections.length > 1 ? "Oldest last sync" : "Last sync"} ${relativeAge(data.last_synced_at)}.` : ""}
+            {!data ? "" : !data.last_synced_at ? " Not synced yet." : ` ${!selected && connected.length > 1 ? "Oldest last sync" : "Last sync"} ${relativeAge(data.last_synced_at)}.`}
           </p>
         </div>
         <div className="controls">
@@ -249,7 +265,7 @@ export default function Page() {
               {selected && !connections.some((c) => c.id === selected) ? <option value={selected}>One connection (name not loaded)</option> : null}
               {connections.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.display_name ?? c.external_account} ({c.platform})
+                  {nameOf(c)} ({c.status === "revoked" ? `${c.platform}, disconnected` : c.platform})
                 </option>
               ))}
             </select>
@@ -285,7 +301,7 @@ export default function Page() {
                 : null}
             </select>
           </label>
-          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} onAccepted={() => void load()} />}
+          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} onFinished={() => void load()} />}
         </div>
       </header>
 
@@ -358,20 +374,17 @@ export default function Page() {
         <section aria-labelledby="trend">
           <h2 id="trend">Trend</h2>
           <div className="trends">
-            {METRICS.filter((m) => m.key === "gross_sales" || m.key === "orders").map((m) => {
-              const currency = data.points.find((p) => p.metric_key === m.key && p.currency)?.currency ?? null;
-              return (
-                <TrendChart
-                  key={m.key}
-                  title={m.label}
-                  days={chartDays}
-                  values={series(m.key)}
-                  before={series(m.key, true)}
-                  format={(v) => (m.kind === "money" ? formatMoney(v, currency) : formatCount(v))}
-                  today={today}
-                />
-              );
-            })}
+            {charts.map(({ metric, currency, title, from }) => (
+              <TrendChart
+                key={title}
+                title={title}
+                days={chartDays}
+                values={series(from, metric.key)}
+                before={series(from, metric.key, true)}
+                format={(v) => (metric.kind === "money" ? formatMoney(v, currency) : formatCount(v))}
+                today={today}
+              />
+            ))}
           </div>
           <p className="muted small">
             {behind ? "The pale bars are the same days one period earlier." : "No earlier figures are stored to show behind these."}
@@ -419,7 +432,7 @@ export default function Page() {
           <>
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
-              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
+              <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
                 Download CSV
               </button>
             </p>
@@ -489,6 +502,7 @@ export default function Page() {
             <thead>
               <tr>
                 <th>Started (UTC)</th>
+                <th>Store</th>
                 <th>Started by</th>
                 <th>Status</th>
                 <th>Rows saved</th>
@@ -500,7 +514,7 @@ export default function Page() {
             <tbody>
               {shownRuns.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="muted">
+                  <td colSpan={8} className="muted">
                     {waiting && signedIn ? "Loading." : error || runsUnread ? "The sync log could not be loaded." : "No syncs recorded yet."}
                   </td>
                 </tr>
@@ -508,12 +522,13 @@ export default function Page() {
                 shownRuns.map((r) => (
                   <tr key={r.id}>
                     <th scope="row">{r.started_at?.replace("T", " ").slice(0, 16) ?? "-"}</th>
+                    <td>{storeNames.get(r.connection_id) ?? "-"}</td>
                     <td>{r.trigger}</td>
                     <td className={r.status === "failed" ? "bad" : ""}>{r.status}</td>
                     <td>{r.rows_written}</td>
                     <td>{r.api_calls}</td>
                     <td>{r.throttle_waits}</td>
-                    <td className="muted">{r.error_detail ?? ""}</td>
+                    <td className="muted">{runProblem(r)}</td>
                   </tr>
                 ))
               )}

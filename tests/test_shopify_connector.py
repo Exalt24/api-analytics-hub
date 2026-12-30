@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -32,6 +32,7 @@ def envelope(nodes, *, has_next=False, cursor="cur1", available=1000.0, actual=N
     """A response shaped exactly like Shopify's, including the extensions block."""
     return {
         "data": {
+            "shop": {"currencyCode": "USD"},
             "orders": {
                 "pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
                 "nodes": nodes,
@@ -247,7 +248,7 @@ def test_orders_are_bucketed_by_utc_date_not_local_offset():
         ]))
     )
     pages = asyncio.run(collect(conn))
-    points = [p for page in pages for p in page.points if p.metric_key == "orders"]
+    points = [p for page in pages for p in page.points if p.metric_key == "orders" and p.value_numeric]
     assert [p.observed_on for p in points] == [date(2026, 8, 1)]
 
 
@@ -258,7 +259,7 @@ def test_net_sales_is_gross_minus_refunds_in_minor_units():
         ]))
     )
     pages = asyncio.run(collect(conn))
-    by_key = {p.metric_key: p for page in pages for p in page.points}
+    by_key = {p.metric_key: p for page in pages for p in page.points if p.observed_on == date(2026, 8, 1)}
     assert by_key["gross_sales"].value_numeric == 10000
     assert by_key["refunds"].value_numeric == 2550
     assert by_key["net_sales"].value_numeric == 7450
@@ -373,3 +374,47 @@ def test_verify_refuses_a_shop_with_no_name_rather_than_reporting_success():
     conn = connector_with(lambda req: httpx.Response(200, json={"data": {"shop": {}}}))
     with pytest.raises(UpstreamBroken):
         asyncio.run(conn.verify())
+
+
+# ---------------------------------------------------------------- days with no orders
+
+def figures(pages, metric):
+    return {p.observed_on.day: (p.value_numeric, p.currency) for page in pages for p in page.points if p.metric_key == metric}
+
+
+def test_every_day_of_the_window_is_written_and_a_day_with_no_order_is_zero():
+    # Without the zero rows a quiet day reads like a day nobody synced, an average skips it, and a day emptied since the last sync keeps its old sales.
+    conn = connector_with(lambda req: httpx.Response(200, json=envelope([order("2026-08-02T10:00:00Z", "10.00", currency="EUR")])))
+    pages = asyncio.run(collect(conn, date(2026, 8, 1), date(2026, 8, 4)))
+    assert figures(pages, "orders") == {1: (0, None), 2: (1, None), 3: (0, None)}
+    assert figures(pages, "gross_sales") == {1: (0, "EUR"), 2: (1000, "EUR"), 3: (0, "EUR")}
+    assert figures(pages, "net_sales")[3] == (0, "EUR") and figures(pages, "refunds")[3] == (0, "EUR")
+    assert figures(pages, "customers") == {1: (0, None), 2: (1, None), 3: (0, None)}
+    assert set(figures(pages, "avg_order_value")) == {2}, "no order, no order value"
+
+
+def test_a_window_with_no_order_at_all_takes_the_currency_from_the_shop():
+    conn = connector_with(lambda req: httpx.Response(200, json=envelope([])))
+    pages = asyncio.run(collect(conn))
+    assert figures(pages, "gross_sales") == {1: (0, "USD"), 2: (0, "USD")}
+    assert sum(p.api_calls for p in pages) == 2
+
+
+def test_a_day_that_is_not_here_yet_is_not_written():
+    today = datetime.now(timezone.utc).date()
+    conn = connector_with(lambda req: httpx.Response(200, json=envelope([])))
+    pages = asyncio.run(collect(conn, today - timedelta(days=1), today + timedelta(days=3)))
+    assert sorted({p.observed_on for page in pages for p in page.points}) == [today - timedelta(days=1), today]
+
+
+def test_only_whole_utc_days_of_the_window_are_kept():
+    # Shopify reads a bare date in the shop's time zone, so a day more is asked for on each side: the edge days would otherwise be read in part and written over whole ones.
+    asked = []
+
+    def handler(req):
+        asked.append(json.loads(req.content)["variables"]["q"])
+        return httpx.Response(200, json=envelope([order("2026-07-31T23:00:00Z", "5.00"), order("2026-08-01T01:00:00Z", "7.00"), order("2026-08-03T01:00:00Z", "9.00")]))
+
+    pages = asyncio.run(collect(connector_with(handler), date(2026, 8, 1), date(2026, 8, 3)))
+    assert asked == ["processed_at:>=2026-07-31 processed_at:<=2026-08-03"]
+    assert figures(pages, "gross_sales") == {1: (700, "USD"), 2: (0, "USD")}

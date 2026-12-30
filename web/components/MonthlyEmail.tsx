@@ -62,7 +62,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       </section>
     );
   if (!apiKey || !state?.available) return null;
-  const { schedule, mail_set: mailSet, last_sent: lastSent } = state;
+  const { schedule, mail_set: mailSet, last_sent: lastSent, stores = 0, problem } = state;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,7 +103,9 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   return (
     <section aria-labelledby="email-heading">
       <h2 id="email-heading">Monthly email</h2>
-      <p className="muted small">Last month&apos;s report as a slide deck, sent once a month.</p>
+      <p className="muted small">
+        Last month&apos;s report as a slide deck, sent once a month.{stores > 1 ? ` The message holds one deck for each of the ${stores} stores.` : ""}
+      </p>
       {!mailSet ? <p className="muted small">This server cannot send mail yet.</p> : null}
       {writer ? (
         <form key={reread} className="signing-form" onSubmit={(e) => void save(e)} noValidate>
@@ -133,6 +135,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       )}
       {busy ? <Waiting what="Saving" /> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
+      {problem ? <p className="bad small">{problem}</p> : null}
       {error ? (
         <p className="bad small" role="alert" id="email-refused">
           {error}

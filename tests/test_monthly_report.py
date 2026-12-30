@@ -539,3 +539,16 @@ def test_a_synced_month_with_no_orders_prints_zero_totals_not_n_a():
     assert [r.kpi(k).current_display for k in ("orders", "gross_sales", "refunds", "net_sales")] == ["0", "0", "0", "0"]
     assert r.kpi("avg_order_value").current_display == "n/a"
     assert r.kpi("buyers_per_day").current_display == "n/a"
+
+
+def test_a_day_stored_as_zero_orders_counts_as_a_day_with_no_orders():
+    # the Shopify connector writes zeros for a quiet day; it must not be a day of trade, lower the buyers of an active day, or rank among the best days
+    day = date(2026, 10, 3)
+    zero = day_rows(day, 0, 0, 0, 0)
+    report = build_report(both_months() + zero, 2026, 10, covered=COVERED, as_of=AS_OF)
+    plain = build_report(both_months(), 2026, 10, covered=COVERED, as_of=AS_OF)
+    assert day in report.current.quiet_days and day not in report.current.data_days
+    assert (report.current.data_days, report.current.quiet_days) == (plain.current.data_days, plain.current.quiet_days)
+    assert report.current.buyers_per_active_day == plain.current.buyers_per_active_day
+    assert report.top_days == plain.top_days
+    assert dict(daily_series(report.current, "orders"))[day] == 0

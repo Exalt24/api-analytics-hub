@@ -9,6 +9,7 @@ import ExcelJS from "exceljs";
 import { AuthError, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db, type TenantTx } from "@/lib/server/db";
 import { NoPlanError, readPlan } from "@/lib/inventory/data";
+import { NO_PLAN } from "@/lib/inventory/format";
 import { PO_EXTENSION, PO_MIME, orderRef, orderExportSchema, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
 import { PO_HEADER, buildPurchaseOrders, poRows, type PurchaseOrder } from "@/lib/inventory/po";
 import { toView, type PlanView } from "@/lib/inventory/view";
@@ -35,7 +36,7 @@ function invalid(issues: readonly { path: readonly PropertyKey[]; message: strin
 
 function failureOf(err: unknown): InventoryFailure {
   if (err instanceof AuthError) return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
-  if (err instanceof NoPlanError) return { ok: false, code: "no_plan", message: "No inventory plan is stored yet. Run a sync, then the plan." };
+  if (err instanceof NoPlanError) return { ok: false, code: "no_plan", message: NO_PLAN };
   return { ok: false, code: "failed", message: "The request failed. Try again." };
 }
 
@@ -260,7 +261,7 @@ export async function runPoExport(deps: InventoryDeps, raw: unknown): Promise<Ex
     return await fileOf(rows, req.format, poFilename(plan.asOf, req.format, req.supplier, saved));
   } catch (err) {
     if (err instanceof AuthError) return { ok: false, code: err.status === 403 ? "forbidden" : "unauthorized", message: err.message };
-    if (err instanceof NoPlanError) return { ok: false, code: "no_data", message: "No inventory plan is stored yet. Run a sync, then the plan." };
+    if (err instanceof NoPlanError) return { ok: false, code: "no_data", message: NO_PLAN };
     return { ok: false, code: "failed", message: "The export failed. Try again." };
   }
 }

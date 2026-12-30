@@ -966,8 +966,8 @@ MUTATIONS = [
     (
         "report",
         "a day nothing covered is counted as a quiet day",
-        "        elif _covered(day, covered):\n            stats.quiet_days.append(day)\n        else:\n            stats.missing_days.append(day)",
-        "        elif _covered(day, covered):\n            stats.quiet_days.append(day)\n        else:\n            stats.quiet_days.append(day)",
+        "        elif day in by_day or _covered(day, covered):\n            stats.quiet_days.append(day)\n        else:\n            stats.missing_days.append(day)",
+        "        elif day in by_day or _covered(day, covered):\n            stats.quiet_days.append(day)\n        else:\n            stats.quiet_days.append(day)",
         "a day with no snapshot and no sync must read as missing, never as zero orders",
     ),
     (

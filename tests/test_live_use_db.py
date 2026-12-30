@@ -46,7 +46,7 @@ from test_report_service_db import _seed  # noqa: E402
 
 MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "006_ga4_metrics.sql", "007_meta_metrics.sql", "008_search_metrics.sql",
               "009_report_runs.sql", "016_esign.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql", "035_esign_withdraw.sql",
-              "036_report_schedule.sql")
+              "036_report_schedule.sql", "039_report_schedule_problem.sql")
 CREDENTIAL_KEYS = "1:" + base64.urlsafe_b64encode(b"k" * 32).decode().rstrip("=")
 AGENCY = "agency-secret-for-tests-only"
 DOCUMENT = b"%PDF-1.4\nService agreement.\n%%EOF\n"
@@ -355,3 +355,199 @@ def test_mail_settings_are_checked_before_anything_is_sent():
         with pytest.raises(schedule.MailNotSet):
             schedule.smtp_sender(env)
     assert callable(schedule.smtp_sender({"SMTP_HOST": "127.0.0.1", "SMTP_FROM": "a@example.com", "SMTP_SECURITY": "none"}))
+
+
+# ------------------------------------------------------------------------------------------------ a store that needs putting right
+
+def account(name: str) -> tuple[str, str]:
+    tenant = str(uuid.uuid4())
+    admin_rows("insert into tenant (id, slug, name) values (%s, %s, %s)", (tenant, "%s-%s" % (name, tenant[:6]), name))
+    return tenant, add_key(tenant, "admin")
+
+
+def connect(client, key, shop, token="shpat_first_token_value", name=None) -> str:
+    made = call(client, "post", "/api/access/connections", key, json={"shop": shop, "access_token": token, **({"name": name} if name else {})})
+    assert made.status_code == 201, made.text
+    return made.json()["id"]
+
+
+def token_of(tenant, connection) -> str:
+    blob = admin_rows("select credentials_enc from platform_connection where id = %s", (connection,))[0][0]
+    return json.loads(CredentialCipher().decrypt(bytes(blob), CredentialCipher.aad(tenant, connection, "shopify")).reveal())["access_token"]
+
+
+def stores(client, key):
+    return [(s["shop"], s["id"]) for s in call(client, "get", "/api/access", key).json()["stores"]]
+
+
+def test_a_mistyped_token_is_replaced_and_a_store_with_no_figures_is_removed_altogether(client, world, monkeypatch):
+    monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
+    tenant, key = account("fix")
+    cid = connect(client, key, "fix-one.myshopify.com")
+    assert stores(client, key) == [("fix-one.myshopify.com", cid)]
+    again = call(client, "post", "/api/access/connections", key, json={"shop": "fix-one.myshopify.com", "access_token": "shpat_other_value"})
+    assert again.status_code == 409 and "Replace token" in again.json()["detail"]
+    url = "/api/access/connections/%s/" % cid
+    for who, status in ((add_key(tenant, "operator"), 403), (world.keys["b_admin"], 404)):
+        assert call(client, "post", url + "token", who, json={"access_token": "shpat_new_token_value"}).status_code == status
+        assert call(client, "post", url + "disconnect", who).status_code == status
+    assert token_of(tenant, cid) == "shpat_first_token_value"
+    assert call(client, "post", url + "token", key, json={"access_token": " shpat_new_token_value "}).status_code == 200
+    assert token_of(tenant, cid) == "shpat_new_token_value"
+    assert call(client, "post", url + "disconnect", key).json() == {"id": cid, "figures_kept": False}
+    assert stores(client, key) == [] and admin_rows("select count(*) from platform_connection where id = %s", (cid,))[0][0] == 0
+    assert call(client, "post", url + "disconnect", key).status_code == 404
+    assert call(client, "post", "/api/access/connections/nonsense/disconnect", key).status_code == 404
+
+
+def test_disconnecting_a_store_with_figures_keeps_them_forgets_the_token_and_it_can_come_back(client, world, monkeypatch):
+    monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
+    tenant, key = account("keep")
+    old, live = connect(client, key, "keep-old.myshopify.com"), connect(client, key, "keep-live.myshopify.com")
+    for cid, age in ((old, 30), (live, 1)):
+        admin_rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, synced_at) "
+                   "values (%s, %s, 'orders', current_date, 3, now() - make_interval(days => %s))", (tenant, cid, age))
+    assert call(client, "post", "/api/access/connections/%s/disconnect" % old, key).json() == {"id": old, "figures_kept": True}
+    status, blob = admin_rows("select status, credentials_enc from platform_connection where id = %s", (old,))[0]
+    assert (status, bytes(blob)) == ("revoked", b"")
+    assert stores(client, key) == [("keep-live.myshopify.com", live)]
+    body = call(client, "get", "/api/kpis?days=7", key).json()
+    assert sum(p["value_numeric"] for p in body["points"]) == 6, "the saved figures still show"
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(body["last_synced_at"])
+    assert age < timedelta(days=2), "a disconnected store does not make the page read as stale"
+    assert call(client, "post", "/api/sync", key, json={"connection_id": old, "days": 7}).status_code == 409
+    assert connect(client, key, "keep-old.myshopify.com", "shpat_back_again_value") == old
+    assert (token_of(tenant, old), admin_rows("select status from platform_connection where id = %s", (old,))[0][0]) == ("shpat_back_again_value", "active")
+
+
+# ------------------------------------------------------------------------------------------------ the sync log and a second sync
+
+def shop_answering(orders):
+    from app.connectors.shopify import ShopifyConnector
+
+    def handler(request):
+        return httpx.Response(200, json={"data": {"shop": {"currencyCode": "USD"}, "orders": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": orders}}})
+
+    return ShopifyConnector(shop_domain="quiet.myshopify.com", access_token="t", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+
+def test_a_day_whose_orders_are_gone_at_the_next_sync_reads_zero(client, world, monkeypatch):
+    monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
+    tenant, key = account("quiet")
+    cid = connect(client, key, "quiet.myshopify.com")
+    today = datetime.now(timezone.utc).date()
+    day = today - timedelta(days=2)
+    order = {"processedAt": "%sT12:00:00Z" % day, "currentTotalPriceSet": {"shopMoney": {"amount": "100.00", "currencyCode": "USD"}}, "totalRefundedSet": {}, "customer": {"id": "c1"}}
+
+    def sync(orders):
+        from app.sync.runner import SyncRunner
+
+        async def go(db):
+            worker = Database(DSN, role="sync_worker", min_size=1, max_size=2)
+            await worker.connect()
+            connector = shop_answering(orders)
+            try:
+                return await SyncRunner(worker).run_once(tenant_id=tenant, connection_id=cid, connector=connector, window_start=today - timedelta(days=6), window_end=today + timedelta(days=1))
+            finally:
+                await connector.aclose()
+                await worker.close()
+
+        assert with_db(go).status == "succeeded"
+        points = call(client, "get", "/api/kpis?days=7", key).json()["points"]
+        return {(p["observed_on"], p["metric_key"]): p["value_numeric"] for p in points}
+
+    first = sync([order])
+    assert (first[(day.isoformat(), "orders")], first[(day.isoformat(), "gross_sales")]) == (1, 10000)
+    assert len({d for d, _ in first}) == 7, "every synced day is there"
+    second = sync([])
+    assert (second[(day.isoformat(), "orders")], second[(day.isoformat(), "gross_sales")], second[(day.isoformat(), "customers")]) == (0, 0, 0)
+
+
+def test_the_sync_log_is_narrowed_to_one_connection_and_says_what_kind_of_failure(client, world, monkeypatch):
+    monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
+    tenant, key = account("log")
+    one, two = connect(client, key, "log-one.myshopify.com"), connect(client, key, "log-two.myshopify.com")
+    for cid, status, code, detail in ((one, "failed", "auth_expired", "access token rejected"), (two, "succeeded", None, None)):
+        admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, error_code, error_detail) "
+                   "values (%s, %s, 'manual', current_date - 7, current_date, %s, %s, %s)", (tenant, cid, status, code, detail))
+    every = call(client, "get", "/api/runs", key).json()["runs"]
+    assert sorted(r["connection_id"] for r in every) == sorted([one, two])
+    only = call(client, "get", "/api/runs?connection_id=%s" % one, key).json()["runs"]
+    assert [(r["connection_id"], r["status"], r["error_code"]) for r in only] == [(one, "failed", "auth_expired")]
+    assert call(client, "get", "/api/runs?connection_id=nonsense", key).status_code == 422
+    assert call(client, "get", "/api/runs?connection_id=%s" % one, world.keys["b_admin"]).json()["runs"] == []
+
+
+def test_a_press_of_sync_now_says_when_it_was_asked_so_its_run_can_be_told_apart(client, world, monkeypatch):
+    import app.api.main as main
+
+    monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
+    tenant, key = account("press")
+    cid = connect(client, key, "press.myshopify.com")
+    monkeypatch.setattr(main, "ShopifyConnector", lambda **named: shop_answering([]))
+    asked = call(client, "post", "/api/sync", key, json={"connection_id": cid, "days": 2})
+    assert asked.status_code == 202, asked.text
+    queued = datetime.fromisoformat(asked.json()["queued_at"])
+    runs = call(client, "get", "/api/runs?connection_id=%s" % cid, key).json()["runs"]
+    assert [r["status"] for r in runs] == ["succeeded"] and datetime.fromisoformat(runs[0]["started_at"]) >= queued
+
+
+# ------------------------------------------------------------------------------------------------ the monthly email with more than one store
+
+def add_store(tenant, shop, name, month_rows=True):
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("insert into platform_connection (tenant_id, platform, external_account, display_name, credentials_enc) values (%s, 'shopify', %s, %s, %s) returning id",
+                    (tenant, shop, name, b"ciphertext"))
+        cid = cur.fetchone()[0]
+        if month_rows:
+            cur.execute("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) "
+                        "values (%s, %s, 'orders', '2026-10-05', 2, null), (%s, %s, 'gross_sales', '2026-10-05', 500, 'EUR'), "
+                        "(%s, %s, 'refunds', '2026-10-05', 0, 'EUR'), (%s, %s, 'net_sales', '2026-10-05', 500, 'EUR')", (tenant, cid) * 4)
+    return str(cid)
+
+
+def mail_job(send, today):
+    async def go(db):
+        worker = Database(DSN, role="sync_worker", min_size=1, max_size=1)
+        await worker.connect()
+        try:
+            return {o.tenant_id: o for o in await schedule.send_due(db, worker, send, today=today)}
+        finally:
+            await worker.close()
+    return with_db(go)
+
+
+def test_two_stores_get_a_deck_each_and_one_with_nothing_is_named(client, world):
+    admin_rows("delete from report_schedule")
+    tenant, key = account("pair")
+    add_store(tenant, "pair-dollars.myshopify.com", "Dollar shop")
+    add_store(tenant, "pair-euros.myshopify.com", "Euro shop")
+    add_store(tenant, "pair-new.myshopify.com", "New shop", month_rows=False)
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month) values (%s, 'pair@example.com', 1)", (tenant,))
+    sent: list = []
+    outcome = mail_job(sent.append, date(2026, 11, 2))[tenant]
+    assert outcome.state == "sent", outcome.detail
+    assert [a.get_filename() for a in sent[0].iter_attachments()] == ["monthly_report_2026-10_Dollar_shop.pptx", "monthly_report_2026-10_Euro_shop.pptx"]
+    words = sent[0].get_body().get_content()
+    assert "one slide deck for each store (Dollar shop, Euro shop)" in words and "No report for New shop: nothing was synced for October 2026." in words
+    read = call(client, "get", "/api/reports/schedule", key).json()
+    assert read["stores"] == 3 and read["last_sent"] == "2026-10"
+    assert read["problem"] == "The October 2026 report went out. No report for New shop: nothing was synced for October 2026."
+    assert mail_job(sent.append, date(2026, 11, 3))[tenant].state == "already_sent" and len(sent) == 1
+    assert admin_rows("select count(*) from report_run where tenant_id = %s and delivered_at is null and status = 'done'", (tenant,))[0][0] == 0
+
+
+def test_a_send_that_fails_is_said_on_the_page_in_plain_words_until_one_succeeds(client, world):
+    admin_rows("delete from report_schedule")
+    tenant, key = account("broken")
+    add_store(tenant, "broken.myshopify.com", None)
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month) values (%s, 'broken@example.com', 1)", (tenant,))
+
+    def refuse(message):
+        raise smtplib.SMTPServerDisconnected("gone")
+
+    assert mail_job(refuse, date(2026, 11, 2))[tenant].state == "failed"
+    assert call(client, "get", "/api/reports/schedule", key).json()["problem"] == (
+        "The October 2026 report did not go out on 2026-11-02: the mail server could not be reached or did not accept the message. The server tries again every day.")
+    assert mail_job(lambda message: None, date(2026, 11, 3))[tenant].state == "sent"
+    assert call(client, "get", "/api/reports/schedule", key).json()["problem"] is None

@@ -211,7 +211,7 @@ class ShopifyConnector(Connector):
                 content=json.dumps({"query": query, "variables": dict(variables or {})}),
             )
         except httpx.HTTPError as exc:
-            raise RateLimited(detail=f"transport failure: {exc}") from exc
+            raise RateLimited(detail=f"transport failure: {type(exc).__name__}") from exc
 
         # 401 vs 402 vs 403 mean genuinely different things here and conflating
         # them makes a billing problem look like a bug in our auth code.
@@ -272,6 +272,14 @@ class ShopifyConnector(Connector):
             raise UpstreamBroken("response carried no data block")
         return data, waits
 
+    async def _shop_currency(self) -> str:
+        """The currency the shop's money is in, for a window that holds no order to read it from."""
+        data, _ = await self._graphql(SHOP_QUERY)
+        currency = (data.get("shop") or {}).get("currencyCode")
+        if not currency:
+            raise UpstreamBroken("shop query returned no currency")
+        return currency
+
     # ------------------------------------------------------------------ public
 
     async def graphql(self, query: str, variables: Mapping[str, Any] | None = None) -> dict:
@@ -301,16 +309,18 @@ class ShopifyConnector(Connector):
         platform would mean a different table shape per vendor. The raw payload
         is still attached so a mapping mistake is recoverable.
         """
-        # Shopify's search syntax is inclusive on both ends of created_at when
-        # given dates, and the window is half-open everywhere else in this
-        # system, so the end is decremented to keep one meaning of "window".
+        # The window is half-open and its days are UTC days, while Shopify reads a
+        # bare date in the shop's own time zone. So one day more is asked for on
+        # each side and only the orders of the window's UTC days are kept. Without
+        # that the first day would be read in part, and a part (or nothing) would
+        # be written over its whole figures.
         # Filter on the SAME field we bucket on. Filtering on created_at while
         # bucketing on processed_at silently drops backdated orders: they fall
         # outside the created_at window, so the day they belong to reads as zero
         # rather than as missing.
         q = (
-            f"processed_at:>={window_start.isoformat()} "
-            f"processed_at:<={(window_end - timedelta(days=1)).isoformat()}"
+            f"processed_at:>={(window_start - timedelta(days=1)).isoformat()} "
+            f"processed_at:<={window_end.isoformat()}"
         )
 
         daily: dict[date, dict[str, Any]] = {}
@@ -356,6 +366,8 @@ class ShopifyConnector(Connector):
                 day = datetime.fromisoformat(created.replace("Z", "+00:00")).astimezone(
                     timezone.utc
                 ).date()
+                if not window_start <= day < window_end:
+                    continue
 
                 bucket = daily.setdefault(
                     day,
@@ -391,6 +403,21 @@ class ShopifyConnector(Connector):
             yield FetchResult(points=[], cursor=after, api_calls=calls, throttle_waits=waits_total)
             calls = 0
             waits_total = 0
+
+        # A day with no orders is a figure too: without its row it cannot be told
+        # from a day nobody looked at, an average skips it, and a day whose orders
+        # were all removed since the last sync keeps its old sales. Only a fetch
+        # from the start has seen every order, so only that one may say "none".
+        if cursor is None:
+            last = min(window_end, datetime.now(timezone.utc).date() + timedelta(days=1))
+            quiet = [d for d in (window_start + timedelta(days=i) for i in range((last - window_start).days)) if d not in daily]
+            if quiet:
+                currency = next((b["currency"] for b in daily.values() if b["currency"]), None)
+                if currency is None:
+                    currency = await self._shop_currency()
+                    calls += 1
+                for day in quiet:
+                    daily[day] = {"orders": 0, "gross": 0, "refunds": 0, "currency": currency, "customers": set()}
 
         points: list[CanonicalPoint] = []
         for day, b in sorted(daily.items()):

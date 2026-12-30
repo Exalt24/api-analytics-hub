@@ -80,7 +80,8 @@ def run(nodes, capture=None):
 
 
 def days_of(points, metric="orders"):
-    return sorted(p.observed_on for p in points if p.metric_key == metric)
+    # the days that had an order; every other day of the window is written too, as zero
+    return sorted(p.observed_on for p in points if p.metric_key == metric and p.value_numeric)
 
 
 def test_a_backdated_order_lands_on_the_day_it_was_processed():

@@ -8,7 +8,7 @@ import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { Waiting } from "@/components/Waiting";
 import { mayWrite, useAccount, type Account } from "@/lib/account";
-import { FILTERS, LABEL_TEXT, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
+import { FILTERS, LABEL_TEXT, NO_PLAN, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
 import { focusOn } from "@/lib/focus";
 import { draftSeen } from "@/lib/inventory/seen";
 import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
@@ -532,7 +532,7 @@ export function InventoryPanel() {
       {loading && !plan ? <Waiting what="Loading the stored plan" /> : undefined}
       {noPlan ? (
         <div className="empty">
-          <p>No inventory plan is stored yet. Run a sync, then the plan.</p>
+          <p>{NO_PLAN} Press Check again once they have.</p>
           <button type="button" className="primary" onClick={again}>
             Check again
           </button>
