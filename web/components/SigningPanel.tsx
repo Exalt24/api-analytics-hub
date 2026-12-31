@@ -8,6 +8,7 @@ import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
+import { newKey } from "@/lib/send-key";
 import { signingDates } from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
 import { focusOn } from "@/lib/focus";
@@ -88,6 +89,8 @@ export function SigningPanel() {
   const session = useRef(0);
   // the downloads on their way, so that a second press asks for nothing and the row says it is waiting
   const asked = useRef(new Set<string>());
+  // the key of the request still waiting for an answer, and the request it was made for
+  const pending = useRef({ text: "", key: "" });
   const [getting, setGetting] = useState<readonly string[]>([]);
 
   const load = useCallback(async () => {
@@ -172,7 +175,10 @@ export function SigningPanel() {
     if (mine !== session.current) return;
     const empty = emptier(target);
     try {
-      const row = await api.createSigning({ document_b64, document_name: file.name.slice(-NAME_MAX), signer_name: name, signer_email: email, expires_in_hours: days * 24 });
+      const what = JSON.stringify([file.name, file.size, file.lastModified, name, email, days]);
+      if (pending.current.text !== what) pending.current = { text: what, key: newKey() };
+      const row = await api.createSigning({ document_b64, document_name: file.name.slice(-NAME_MAX), signer_name: name, signer_email: email, expires_in_hours: days * 24, key: pending.current.key });
+      pending.current = { text: "", key: "" };
       if (mine !== session.current) return;
       setMade(row);
       empty();
@@ -184,7 +190,7 @@ export function SigningPanel() {
         // the request may exist: the list is read again before anyone presses a second time
         const answer = await api.signing().catch(() => null);
         if (answer) setRows(answer.requests);
-        setUnsent("No answer came back, so the request may have been made. Check Requests below before creating it again.");
+        setUnsent("No answer came back, so the request may have been made. Pressing the button again with the same boxes will not make it twice.");
       } else setUnsent(errorText(err, UNREACHED));
     } finally {
       if (mine === session.current) setBusy(false);

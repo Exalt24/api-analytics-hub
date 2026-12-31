@@ -47,7 +47,7 @@ export type SocialPost = {
   url?: string | null; detail: string; network: string; account: string;
 };
 
-export type NewPost = { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string };
+export type NewPost = { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string; key?: string };
 
 /** Texting as the server holds it (app/api/sms.py). */
 export type Texting = {
@@ -246,7 +246,7 @@ export type MailSchedule = { email: string; day_of_month: number; enabled: boole
 /** `stores`: how many the email covers. `problem`: what stopped the last send, or what it left out. */
 export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; problem?: string | null };
 
-export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number };
+export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number; key?: string };
 
 export class ApiError extends Error {
   constructor(
@@ -423,7 +423,7 @@ export const api = {
   changePost: (id: string, body: NewPost & { seen?: NewPost }) => request<{ id: string }>(`/api/social/posts/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
   connectSocial: (body: { network: string; fields: Record<string, string> }) => request<{ account: string }>("/api/social/accounts", { method: "POST", body: JSON.stringify(body) }),
   removeSocial: (id: string) => request<{ removed: boolean }>(`/api/social/accounts/${encodeURIComponent(id)}/remove`, { method: "POST" }),
-  queuePost: (body: NewPost) => request<{ id: string }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
+  queuePost: (body: NewPost) => request<{ id: string; already?: boolean }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
   cancelPost: (id: string) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   texting: (find?: string, texts?: number, replies?: number) => {
     const asked = new URLSearchParams({ ...(find ? { find } : {}), ...(texts ? { texts: String(texts) } : {}), ...(replies ? { replies: String(replies) } : {}) }).toString();

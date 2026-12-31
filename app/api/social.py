@@ -38,6 +38,8 @@ class NewPost(Strict):
     image_url: str = Field(default="", max_length=2000)
     link: str = Field(default="", max_length=2000)
     publish_at: datetime | None = None
+    #: Send the same post under the same key again and nothing is queued twice.
+    key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,80}$")
 
 
 class ChangedPost(NewPost):
@@ -166,13 +168,26 @@ def _wake(request: Request, background: BackgroundTasks, when: datetime, now: da
 
 @router.post("/posts", status_code=status.HTTP_202_ACCEPTED)
 async def queue(body: NewPost, request: Request, background: BackgroundTasks, principal: Principal = Depends(requires("write:sync"))):
+    async def held():
+        if body.key is None:
+            return None
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            return await conn.fetchrow("select id, state from social_post where tenant_id = $1::uuid and send_key = $2", principal.tenant_id, body.key)
+
+    # asked before anything else is judged: a second press is answered even when its time has since gone by
+    if before := await held():
+        return {"id": str(before["id"]), "state": before["state"], "already": True}
     now = datetime.now(timezone.utc)
     when = _when(body.publish_at, now)
     await _sendable(request, principal.tenant_id, body)
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         post_id = await conn.fetchval(
-            "insert into social_post (tenant_id, account_id, text, title, image_url, link, publish_at) values ($1::uuid, $2, $3, $4, $5, $6, $7) returning id",
-            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when)
+            "insert into social_post (tenant_id, account_id, text, title, image_url, link, publish_at, send_key) values ($1::uuid, $2, $3, $4, $5, $6, $7, $8) "
+            "on conflict (tenant_id, send_key) where send_key is not null do nothing returning id",
+            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when, body.key)
+    if post_id is None:
+        before = await held()
+        return {"id": str(before["id"]), "state": before["state"], "already": True}
     _wake(request, background, when, now)
     return {"id": str(post_id), "state": "queued"}
 

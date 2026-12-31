@@ -34,6 +34,10 @@ create table if not exists social_post (
 
 create index if not exists idx_social_post_due on social_post (publish_at) where state = 'queued';
 
+-- a press that went unanswered can be pressed again: the same key queues no second post
+alter table social_post add column if not exists send_key text;
+create unique index if not exists idx_social_post_send_key on social_post (tenant_id, send_key) where send_key is not null;
+
 do $$
 declare t text;
 begin

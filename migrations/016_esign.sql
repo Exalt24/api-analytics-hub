@@ -92,6 +92,10 @@ drop trigger if exists esign_signature_append_only on esign_signature;
 create trigger esign_signature_append_only before update or delete on esign_signature for each row execute function esign_append_only();
 drop trigger if exists esign_event_append_only on esign_event;
 create trigger esign_event_append_only before update or delete on esign_event for each row execute function esign_append_only();
+-- a create that went unanswered can be sent again: the same key makes no second request
+alter table esign_request add column if not exists send_key text;
+create unique index if not exists idx_esign_request_send_key on esign_request (tenant_id, send_key) where send_key is not null;
+
 drop trigger if exists esign_request_no_delete on esign_request;
 create trigger esign_request_no_delete before delete on esign_request for each row execute function esign_append_only();
 

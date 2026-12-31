@@ -126,3 +126,14 @@ def test_a_test_email_goes_to_the_saved_address_and_not_twice_in_a_minute(call, 
     assert [m["To"] for m in sent] == ["owner@example.com"]
     assert call("post", "/api/reports/schedule/test").status_code == 429
     assert len(sent) == 1
+
+
+def test_a_test_that_did_not_leave_is_not_called_sent_on_the_next_press(call, monkeypatch):
+    reports._TESTED.clear()
+
+    def down(_message):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(reports, "smtp_sender", lambda: down)
+    assert call("post", "/api/reports/schedule/test").status_code == 424
+    assert call("post", "/api/reports/schedule/test").status_code == 424

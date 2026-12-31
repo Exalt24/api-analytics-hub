@@ -174,7 +174,7 @@ describe("a reply that never arrives", () => {
     await put('input[name="email"]', "ana@example.com");
     await press("Create signing request");
     await settle();
-    expect(host.textContent).toContain("the request may have been made. Check Requests below before creating it again.");
+    expect(host.textContent).toContain("the request may have been made. Pressing the button again with the same boxes will not make it twice.");
     expect(host.querySelector(".signing-list")?.textContent).toContain("Agreement.pdf");
   });
 

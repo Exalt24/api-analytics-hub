@@ -11,6 +11,7 @@ import { ApiError, api, errorText, type NewPost, type Social, type SocialPost } 
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { shortWords, UNFINISHED_TIME } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
+import { newKey } from "@/lib/send-key";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
@@ -310,11 +311,18 @@ export function PublishPanel() {
     return found ? `${NAMES[found.network] ?? found.network}: ${found.account}` : "the account";
   };
 
+  // the key of the post still waiting for an answer, and the post it was made for
+  const pending = useRef({ text: "", key: "" });
+
   /** Queue what a form holds, and say where it went. */
   async function queue(form: HTMLFormElement) {
     const post = postFrom(form, {});
     const to = named(post.account_id);
-    await api.queuePost(post);
+    const text = JSON.stringify(post);
+    if (pending.current.text !== text) pending.current = { text, key: newKey() };
+    const answer = await api.queuePost({ ...post, key: pending.current.key });
+    pending.current = { text: "", key: "" };
+    if (answer.already) return `That post was already queued for ${to}, so it was not queued twice.`;
     return post.publish_at ? `The post is scheduled for ${to}.` : `The post is on its way to ${to}.`;
   }
 
@@ -405,17 +413,15 @@ export function PublishPanel() {
       {unread ? (
         <div className="error">
           <span role="alert">{unread}</span>
-          {data ? null : (
-            <button
-              type="button"
-              className="linkish"
-              onClick={() => {
-                void load();
-              }}
-            >
-              Try again
-            </button>
-          )}
+          <button
+            type="button"
+            className="linkish"
+            onClick={() => {
+              void load();
+            }}
+          >
+            Try again
+          </button>
         </div>
       ) : null}
       {apiKey && !data && !unread ? <Waiting what="Loading" /> : null}

@@ -216,8 +216,11 @@ async def test_schedule(request: Request, principal: Principal = Depends(require
         _TESTED[principal.tenant_id] = time.monotonic()
         await asyncio.to_thread(send, message)
     except MailNotSet:
+        _TESTED.pop(principal.tenant_id, None)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This server cannot send mail yet.") from None
     except (OSError, smtplib.SMTPException):
+        # nothing left, so the next press tries again and is not told that a test was sent
+        _TESTED.pop(principal.tenant_id, None)
         raise HTTPException(status_code=status.HTTP_424_FAILED_DEPENDENCY, detail="The mail server could not be reached or did not accept the message.") from None
     return {"sent_to": email}
 

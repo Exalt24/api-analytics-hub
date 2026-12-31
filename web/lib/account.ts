@@ -15,6 +15,9 @@ export type Account =
   /** The server could not be asked. Nothing is claimed either way, and each action still answers for itself. */
   | { state: "unchecked" };
 
+/** How often a key that could not be checked is asked about again. */
+export const RECHECK_MS = 5000;
+
 export function useAccount(key: string | null | undefined, check: (key: string) => Promise<Account>, heard?: unknown): Account {
   const [answer, setAnswer] = useState<{ key: string; account: Account } | undefined>(undefined);
   // `heard` is whatever the page last got from the server. A key that could not be checked is checked once more for each such answer,
@@ -27,6 +30,12 @@ export function useAccount(key: string | null | undefined, check: (key: string) 
     tried.current = heard;
     setAttempt((n) => n + 1);
   }, [unchecked, heard]);
+  // and again every few seconds, so a page opened during an outage stops offering what the key may not do once the server is back
+  useEffect(() => {
+    if (!unchecked) return;
+    const timer = setInterval(() => setAttempt((n) => n + 1), RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [unchecked]);
   // a key can be revoked while the page is open: a request refused for it asks about it again
   useEffect(() => {
     const again = () => setAttempt((n) => n + 1);

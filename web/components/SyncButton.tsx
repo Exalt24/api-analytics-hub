@@ -26,6 +26,8 @@ type Props = {
 export const POLL_MS = 2000;
 /** About three minutes of looking. */
 export const POLL_LIMIT = 90;
+/** Looks in a row at which nothing could be read before the server is said to have stopped answering. */
+export const UNHEARD_LIMIT = 5;
 
 /** A run being waited for. `since` is when it was asked for, null for one that was already going. */
 type Watched = SyncTarget & { since: number | null; runId?: string };
@@ -72,23 +74,28 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
     setLate(false);
   }, [scope]);
 
-  /** Read the log until every run has ended. False when the wait ran out first. */
-  async function watch(waiting: Watched[], ended: Ended[]): Promise<boolean> {
+  /** Read the log until every run has ended, the wait runs out, or the server stops answering. */
+  async function watch(waiting: Watched[], ended: Ended[]): Promise<"ended" | "late" | "unheard"> {
     let left = waiting;
+    let unheard = 0;
     for (let look = 0; look < POLL_LIMIT && left.length > 0; look += 1) {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      if (!shown.current) return false;
+      if (!shown.current) return "late";
       const still: Watched[] = [];
+      let heard = false;
       for (const one of left) {
         // a log that cannot be read this time is read again at the next look
         const read = await api.runs(one.id).catch(() => null);
+        if (read) heard = true;
         const run = read ? runOf(one, read.runs) : undefined;
         if (run && run.status !== "running") ended.push({ name: one.name, run });
         else still.push({ ...one, runId: run?.id ?? one.runId });
       }
       left = still;
+      unheard = heard ? 0 : unheard + 1;
+      if (unheard >= UNHEARD_LIMIT) return "unheard";
     }
-    return left.length === 0;
+    return left.length === 0 ? "ended" : "late";
   }
 
   async function click() {
@@ -114,11 +121,18 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
       setMessage(targets.length === 1 ? refused[0].reason : `Nothing was started. ${why}`);
     } else {
       setMessage(`Syncing. The figures update here when it is done.${notStarted}`);
-      const all = await watch(waiting, ended);
+      const came = await watch(waiting, ended);
       if (!shown.current) return;
-      finished.current();
-      setLate(!all);
-      setMessage(all ? `${outcome(ended)}${notStarted}` : `Still syncing. Press Reload figures in a few minutes.${notStarted}`);
+      // figures that are on the screen are kept when the server cannot be asked for new ones
+      if (came !== "unheard") finished.current();
+      setLate(came !== "ended");
+      setMessage(
+        came === "ended"
+          ? `${outcome(ended)}${notStarted}`
+          : came === "late"
+            ? `Still syncing. Press Reload figures in a few minutes.${notStarted}`
+            : `The server stopped answering, so how the sync went is not known. Press Reload figures when it is back.${notStarted}`,
+      );
     }
     working.current = false;
     setBusy(false);

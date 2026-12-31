@@ -207,7 +207,7 @@ describe("publish", () => {
     await mount(<PublishPanel />);
     const again = form(/^Correct and post again: /);
     await send(again, { image: "https://cdn.example.com/other.jpg" });
-    expect(calls.queuePost).toHaveBeenCalledWith({ account_id: "a1", text: "Open late on Friday", title: "The shop front", image_url: "https://cdn.example.com/other.jpg", link: "https://example.com/friday" });
+    expect(calls.queuePost).toHaveBeenCalledWith({ account_id: "a1", text: "Open late on Friday", title: "The shop front", image_url: "https://cdn.example.com/other.jpg", link: "https://example.com/friday", key: expect.stringMatching(/^web-/) });
   });
 
   it("does not offer an account that cannot post", async () => {

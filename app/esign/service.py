@@ -146,7 +146,7 @@ def _result(sig: asyncpg.Record, replayed: bool) -> SignResult:
 # ---------------------------------------------------------------------------------------------------------------------------- the commands
 
 async def create_request(db, tenant_id: str, *, actor: str, document: bytes, document_name: str, signer_name: str, signer_email: str, expires_at: datetime,
-                         now: datetime | None = None) -> dict:
+                         now: datetime | None = None, send_key: str | None = None) -> dict:
     """Store the document bytes and their SHA-256, name the signer, set the expiry, and write the 'created' row that pins all of it."""
     now = _now(now)
     if not document:
@@ -166,10 +166,17 @@ async def create_request(db, tenant_id: str, *, actor: str, document: bytes, doc
     digest = sha256_hex(document)
     rid = str(uuid.uuid4())
     async with db.tenant(tenant_id) as conn:
-        await conn.execute(
-            """insert into esign_request (id, tenant_id, document_name, document, document_sha256, signer_name, signer_email, consent_version, created_by, created_at, expires_at)
-               values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)""",
-            rid, tenant_id, document_name, document, digest, signer_name, signer_email, CURRENT_VERSION, actor, now, expires_at)
+        made = await conn.fetchval(
+            """insert into esign_request (id, tenant_id, document_name, document, document_sha256, signer_name, signer_email, consent_version, created_by, created_at, expires_at, send_key)
+               values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (tenant_id, send_key) where send_key is not null do nothing returning id""",
+            rid, tenant_id, document_name, document, digest, signer_name, signer_email, CURRENT_VERSION, actor, now, expires_at, send_key)
+        if made is None:
+            # the same press again: the request it made the first time is the answer, and nothing new is written
+            held = await conn.fetchval("select id from esign_request where tenant_id = $1::uuid and send_key = $2", tenant_id, send_key)
+            req = await _load(conn, str(held))
+            if (req["document_sha256"], req["signer_name"], req["signer_email"]) != (digest, signer_name, signer_email):
+                raise InvalidRequest("that send key was used for another request")
+            return _view(req, req["status"], None)
         await _append(conn, tenant_id, rid, "created", actor,
                       {"document_sha256": digest, "document_bytes": len(document), "signer_name_sha256": sha256_hex(signer_name.encode("utf-8")),
                        "signer_email_sha256": sha256_hex(signer_email.encode("utf-8")), "consent_version": CURRENT_VERSION, "expires_at": fmt_time(expires_at)}, now)

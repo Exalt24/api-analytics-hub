@@ -342,3 +342,13 @@ def test_a_key_with_downloads_off_cannot_sign_what_it_cannot_open(client, seeded
         with psycopg.connect(DSN, autocommit=True) as conn:
             conn.execute("update api_key set downloads = true where key_hash = %s", (hash_key(seeded["keys"]["a_viewer"]),))
     assert sign(client, seeded, view, who="a_viewer").status_code == 200
+
+
+def test_the_same_key_makes_one_signing_request(client, seeded):
+    first, again = create(client, seeded, key="web-twice-1"), create(client, seeded, key="web-twice-1")
+    assert first.status_code == 201 and again.status_code == 201
+    assert again.json()["id"] == first.json()["id"]
+    listed = call(client, "get", "/api/esign/requests", seeded["keys"]["a_viewer"]).json()["requests"]
+    assert [r["id"] for r in listed].count(first.json()["id"]) == 1
+    other = create(client, seeded, key="web-twice-1", signer="Someone Else")
+    assert other.status_code == 422 and "another request" in other.json()["detail"]

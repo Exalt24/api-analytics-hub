@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
+import { newKey } from "@/lib/send-key";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
@@ -27,8 +28,6 @@ async function checkKey(): Promise<Account> {
 }
 
 const read = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? "").trim();
-/** A key stands for one text: pressed again it queues nothing twice, and other words or numbers get a key of their own. */
-const newKey = () => `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** What became of a text the server had taken before, where its answer was lost. `retry`: it did not arrive, and the next press is a new send. */
 function taken(state: string): { said: string; retry: boolean } {

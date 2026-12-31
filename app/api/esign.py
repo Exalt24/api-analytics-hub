@@ -114,6 +114,8 @@ class CreateRequest(BaseModel):
     signer_name: str = Field(max_length=200)
     signer_email: str = Field(max_length=254)
     expires_in_hours: int = Field(default=72, ge=1, le=24 * 365)
+    #: Send the same request under the same key again and it is made once.
+    key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,80}$")
 
 
 class SignBody(BaseModel):
@@ -132,7 +134,7 @@ async def create_request(body: CreateRequest, request: Request, principal: Princ
     try:
         made = await service.create_request(request.app.state.db, principal.tenant_id, actor=principal.key_id, document=document, document_name=body.document_name,
                                             signer_name=body.signer_name, signer_email=body.signer_email,
-                                            expires_at=datetime.now(timezone.utc) + timedelta(hours=body.expires_in_hours))
+                                            expires_at=datetime.now(timezone.utc) + timedelta(hours=body.expires_in_hours), send_key=body.key)
     except EsignError as exc:
         raise refuse(exc) from None
     return (await with_client_links(request.app.state.db, principal.tenant_id, [made]))[0]

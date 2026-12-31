@@ -137,9 +137,9 @@ describe("the access page", () => {
     calls.access.mockResolvedValue(access);
     calls.newClientKey.mockResolvedValue({ name: "Bravo", slug: "bravo", key: "aah_bravo_again", portal_url: null });
     await mount(<AccessPanel />);
-    await send(form("Make a new admin key for a client"), { slug: "bravo" });
+    await send(form("Make a new admin key for a client"), { lost_slug: "bravo" });
     expect(calls.newClientKey).not.toHaveBeenCalled();
-    await send(form("Make a new admin key for a client"), { slug: "bravo", agency: "the-agency-key" });
+    await send(form("Make a new admin key for a client"), { lost_slug: "bravo", lost_agency: "the-agency-key" });
     expect(calls.newClientKey).toHaveBeenCalledWith("bravo", "the-agency-key");
     expect(text()).toContain("A new admin key for Bravo.");
     expect(text()).toContain("aah_bravo_again");

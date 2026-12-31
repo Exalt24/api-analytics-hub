@@ -395,3 +395,15 @@ def test_an_account_with_nothing_to_sign_in_with_is_said_so_and_takes_no_post(cl
     refused = queue(client, account_id=account_id, text="hello")
     assert (refused.status_code, refused.json()["detail"]) == (409, "Connect that account again before posting to it.")
     assert not any(p["account"] == "sample.invalid" for p in listed(client)["posts"])
+
+
+def test_the_same_key_queues_a_post_once(client, networks):
+    """The answer to Post was lost: pressed again it says the post is already there, and only one goes out."""
+    assert connect(client, "bluesky", handle="shop.bsky.social", app_password="app-pass").status_code == 201
+    body = {"account_id": account(client, "bluesky"), "text": "pressed twice", "key": "web-twice-1"}
+    first, again = client("post", "/api/social/posts", json=body), client("post", "/api/social/posts", json=body)
+    assert first.status_code == 202 and again.status_code == 202
+    assert again.json()["id"] == first.json()["id"] and again.json()["already"] is True and "already" not in first.json()
+    client.turn()
+    assert [p["text"] for p in posts(client)].count("pressed twice") == 1
+    assert [r["text"] for r in networks.bluesky_records].count("pressed twice") == 1
