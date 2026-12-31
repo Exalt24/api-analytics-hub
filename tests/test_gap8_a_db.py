@@ -147,15 +147,18 @@ def told(world, email: str) -> list[str]:
 def test_a_corrected_tracking_number_reaches_the_customer_or_the_row_says_it_did_not(world, connected):
     email = "three@example.test"
     assert follow(world, "3001", "RR111111111CN", email=email).json()["status"] == "tracking"
-    assert follow(world, "3001", "RR111111112CN").status_code == 200
+    # typed again as a new order, a different number is refused: it would wipe the first one's record
+    again = follow(world, "3001", "RR111111112CN")
+    assert again.status_code == 409 and "already followed with number RR111111111CN" in again.json()["detail"], again.text
+    assert follow(world, "3001", "RR111111112CN", was="RR111111111CN").status_code == 200
     assert told(world, email) == ["RR111111111CN", "RR111111112CN"]
     row = rows(world)["3001"]
     assert row["customer_told"] and row["told_number"] == "RR111111112CN"
     # corrected back: the customer last heard the other number, so is told again
-    assert follow(world, "3001", "RR111111111CN").status_code == 200
+    assert follow(world, "3001", "RR111111111CN", was="RR111111112CN").status_code == 200
     assert told(world, email)[-1] == "RR111111111CN" and len(told(world, email)) == 3
     # corrected to a number 17TRACK refuses: nothing is sent, and the row does not claim the customer has it
-    assert follow(world, "3001", "ZZ99999999").json()["status"] == "needs_fix"
+    assert follow(world, "3001", "ZZ99999999", was="RR111111111CN").json()["status"] == "needs_fix"
     row = rows(world)["3001"]
     assert len(told(world, email)) == 3 and not row["customer_told"] and row["told_number"] == "RR111111111CN"
 

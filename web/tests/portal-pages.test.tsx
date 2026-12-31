@@ -563,7 +563,7 @@ describe("a portal key with limits of its own", () => {
     const page = await sign();
     expect(page).toContain("Downloads are off for this key.");
     expect(page).not.toContain(`href="/sign/${ID}/document`);
-    expect(page).toContain(`href="/sign/${ID}/certificate"`);
+    expect(page).not.toContain(`href="/sign/${ID}/certificate`);
     expect(seen.document).not.toHaveBeenCalled();
     const answer = await document(new Request(`http://alpha.portal.test/sign/${ID}/document`), { params: Promise.resolve({ slug: "alpha", id: ID }) });
     expect(answer.status).toBe(403);

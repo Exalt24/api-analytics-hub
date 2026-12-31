@@ -70,6 +70,16 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
       <td>{s.note ?? ""}</td>
       {canRun ? (
         <td>
+          {s.status === "failed" ? (
+            <button
+              type="button"
+              className="linkish"
+              aria-label={`Try again: order ${s.order_id}`}
+              onClick={() => void change.run("Trying the order again", () => follow({ order_id: s.order_id, tracking_number: s.tracking_number, was: s.tracking_number }, reload))}
+            >
+              Try again
+            </button>
+          ) : null}
           <details className="ask" open={s.needs !== null && s.needs !== undefined}>
             <summary aria-label={`Edit order ${s.order_id}`}>Edit</summary>
             <form className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>

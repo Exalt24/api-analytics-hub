@@ -47,7 +47,10 @@ export async function loadPlan(deps: InventoryDeps, raw: unknown): Promise<PlanR
   try {
     const principal = await resolvePrincipal(deps.db, parsed.data.apiKey);
     const plan = await withTenant(deps.db, principal.tenantId, (trx) => readPlan(trx));
-    return { ok: true, plan: toView(plan) };
+    const view = toView(plan);
+    // revenue here is every stored month added together, which a key limited to reports from one month must not be handed
+    if (principal.reportsFrom) return { ok: true, plan: { ...view, lines: view.lines.map((l) => ({ ...l, revenue: "Not shown for this key", revenueValue: 0 })) } };
+    return { ok: true, plan: view };
   } catch (err) {
     return failureOf(err);
   }

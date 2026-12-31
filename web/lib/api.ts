@@ -285,6 +285,8 @@ export function errorText(err: unknown, otherwise: string): string {
   // the server's words for a role are its own code names, which say nothing to the person
   if (err.status === 403 && /^role \S+ may not /.test(err.message)) return "This key may not do that. Use a key with a higher role.";
   if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;
+  // "Order 1005 is saved. ClickUp answered: ..." is our own sentences with a vendor's words last: only the full stop is missing
+  if (err.status === 424 && /^[A-Z].*?\. /s.test(err.message)) return `${err.message}.`;
   return err.status ? `The request was refused (${err.message}).` : err.message;
 }
 

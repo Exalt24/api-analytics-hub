@@ -106,6 +106,9 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
         row, order_id = await _existing(conn, order)
         if order.get("was") and row is not None and row["tracking_number"] != order["was"]:
             raise Stale("Order %s was changed since you saw it. Check it and save again." % order_id)
+        # typed into "Follow an order" for an order already on the list: a mistyped order number or a second parcel would wipe the first one's record
+        if typed and not order.get("was") and row is not None and row["removed_at"] is None and row["tracking_number"] != number:
+            raise Stale("Order %s is already followed with number %s. To change it, use Edit on its row." % (order_id, row["tracking_number"]))
         if row is not None:
             if not typed:
                 # Shopify repeats the number it holds with every update: only a number it has not given before replaces what a person corrected

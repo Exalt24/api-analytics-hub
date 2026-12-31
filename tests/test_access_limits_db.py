@@ -103,6 +103,7 @@ def test_a_key_without_downloads_reads_but_takes_no_file(call):
     assert refused.status_code == 403 and refused.json()["detail"] == "Downloads are off for this key."
     assert call("get", "/api/inventory/workbook", screen).status_code == 403
     assert call("get", "/api/esign/requests/%s/document" % uuid.uuid4(), screen).status_code == 403
+    assert call("get", "/api/esign/requests/%s/certificate" % uuid.uuid4(), screen).status_code == 403  # it names the signer, so it is a file too
     assert call("get", "/api/inventory/workbook", make(call, "with downloads")).status_code != 403
 
 

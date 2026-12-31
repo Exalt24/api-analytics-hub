@@ -8,7 +8,7 @@ import { useAccount, type Account } from "@/lib/account";
 import { focusOn, shut } from "@/lib/focus";
 import { ApiError, api, errorText, type NewPost, type Social, type SocialPost } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
-import { shortWords, UNFINISHED_TIME, utcStamp } from "@/lib/messages";
+import { shortWords, UNFINISHED_TIME } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -53,6 +53,14 @@ function localTime(iso: string): string {
   return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+/** A post's time on this computer's clock, with the zone, so that it reads the same as the box that sets it. */
+function hereStamp(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value;
+  return `${localTime(iso).replace("T", " ")} ${zone}`;
+}
+
 type Accounts = Social["accounts"];
 type Start = Partial<NewPost>;
 
@@ -74,6 +82,10 @@ function postFrom(form: HTMLFormElement, start: Start): NewPost {
 function PostForm({ label, button, accounts, start = {}, send }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void }) {
   const [unfinished, setUnfinished] = useState(false);
   const problem = useId();
+  // the post's own account is no longer connected: nothing is picked for them, or a Pin would go out on another network
+  const lost = start.account_id !== undefined && !accounts.some((a) => a.id === start.account_id);
+  const [unpicked, setUnpicked] = useState(false);
+  const which = useId();
   return (
     <form
       className="signing-form"
@@ -87,13 +99,27 @@ function PostForm({ label, button, accounts, start = {}, send }: { label: string
           focusOn(when);
           return;
         }
+        const account = e.currentTarget.elements.namedItem("account") as HTMLSelectElement;
+        setUnpicked(account.value === "");
+        if (account.value === "") {
+          e.preventDefault();
+          focusOn(account);
+          return;
+        }
         send(e);
       }}
       noValidate
     >
       <label className="field">
         Account
-        <select name="account" defaultValue={accounts.some((a) => a.id === start.account_id) ? start.account_id : accounts[0]?.id}>
+        <select
+          name="account"
+          defaultValue={lost ? "" : (start.account_id ?? accounts[0]?.id)}
+          onChange={() => setUnpicked(false)}
+          {...(lost ? { "aria-describedby": which } : {})}
+          {...(unpicked ? { "aria-invalid": true } : {})}
+        >
+          {lost ? <option value="">Choose an account</option> : null}
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>
               {NAMES[a.network] ?? a.network}: {a.account}
@@ -101,6 +127,11 @@ function PostForm({ label, button, accounts, start = {}, send }: { label: string
           ))}
         </select>
       </label>
+      {lost ? (
+        <p id={which} className={unpicked ? "bad small" : "muted small"} role={unpicked ? "alert" : undefined}>
+          The account this post was for is not connected. Connect it again, or choose another one before posting.
+        </p>
+      ) : null}
       <label className="field">
         Text
         <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} />
@@ -275,7 +306,7 @@ export function PublishPanel() {
   function row(p: SocialPost, list: string, index: number) {
     const at = `post:${p.id}`;
     const place = { list, place: index };
-    const what = `${shortWords(p.text || p.title, "the post with no text")}, ${utcStamp(p.publish_at)}`;
+    const what = `${shortWords(p.text || p.title, "the post with no text")}, ${hereStamp(p.publish_at)}`;
     const unusable = p.state === "queued" && !usable.some((one) => { return one.id === p.account_id; });
     const again = AGAIN[p.state];
     return (
@@ -291,7 +322,7 @@ export function PublishPanel() {
         {p.image_url ? <Address label="Image" url={p.image_url} /> : null}
         {p.link ? <Address label="Link" url={p.link} /> : null}
         <div className="muted small">
-          {p.account}, {utcStamp(p.publish_at)}
+          {p.account}, {hereStamp(p.publish_at)}
         </div>
         {unusable ? <div className="bad small">This account is not connected, so this post will fail. Connect it again below.</div> : null}
         {p.url ? (

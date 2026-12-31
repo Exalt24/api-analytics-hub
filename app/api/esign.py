@@ -214,6 +214,8 @@ async def verify(request_id: str, request: Request, principal: Principal = Depen
 async def certificate(request_id: str, request: Request, response: Response, format: str = "json", principal: Principal = Depends(requires("read:esign"))):
     if format not in ("json", "text"):
         raise HTTPException(status_code=400, detail="format must be json or text")
+    # a certificate is a file with the signer's name and email in it, so a key with downloads off gets none
+    access_rules.require(principal, access_rules.DOWNLOAD_FILE)
     try:
         cert = await service.issue_certificate(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id)
     except EsignError as exc:

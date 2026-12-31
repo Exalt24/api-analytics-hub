@@ -123,9 +123,9 @@ describe("a key without downloads", () => {
     expect(host.textContent).toContain("Downloads are off for this key.");
   });
 
-  it("is offered no document download, and still the certificate the server gives it", async () => {
+  it("is offered no document download and no certificate", async () => {
     await mount(<SigningPanel />);
     expect(buttons()).not.toContain("Download document");
-    expect(buttons()).toContain("Download certificate");
+    expect(buttons()).not.toContain("Download certificate");
   });
 });

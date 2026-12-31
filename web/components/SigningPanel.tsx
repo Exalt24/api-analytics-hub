@@ -343,7 +343,7 @@ export function SigningPanel() {
                       </button>{" "}
                     </>
                   ) : null}
-                  {row.status === "signed" ? (
+                  {row.status === "signed" && mayDownload(account) ? (
                     <button type="button" className="linkish" aria-label={`Download certificate for ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void certificate(row)}>
                       Download certificate
                     </button>

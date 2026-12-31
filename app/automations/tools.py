@@ -95,7 +95,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
           _field("webhook_secret", "Webhook secret", "only if you made the webhook yourself", optional=True)),
          lambda v: ClickUpClient(v["token"], **_addresses("clickup")),
          lambda v: "list %s" % v["list_id"],
-         lambda c, v: c.me(), "clickup"),
+         lambda c, v: (c.me(), c.closed_status(v["list_id"])), "clickup"),
     Tool("dropbox", "Dropbox", "reads receipts dropped in a folder and files the ones read",
          (_field("access_token", "Access token"), _field("app_secret", "App secret", "signs the change notices"),
           _field("inbox_folder", "Folder to read", "such as /receipts/inbox", secret=False),

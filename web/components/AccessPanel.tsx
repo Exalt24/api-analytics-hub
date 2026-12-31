@@ -433,6 +433,7 @@ export function AccessPanel() {
               <label className="check">
                 <input type="checkbox" name="no_downloads" /> No file downloads
               </label>
+              <p className="muted small">A key with no file downloads cannot sign a document, since the signer has to be able to open it.</p>
               <button type="submit" className="primary" aria-disabled={busy || undefined}>
                 Make key
               </button>

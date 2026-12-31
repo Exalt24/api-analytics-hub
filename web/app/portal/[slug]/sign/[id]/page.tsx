@@ -181,8 +181,8 @@ export default async function Page({
       ) : null}
       {req.signature ? (
         <p>
-          Keep your copy: {noFiles ? null : <><a href={`/sign/${id}/document`}>the signed document</a>, </>}<a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
-          <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a>
+          {noFiles ? "Downloads are off for this key, so there is no copy to take here. " : <>Keep your copy: <a href={`/sign/${id}/document`}>the signed document</a>, <a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
+          <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a></>}
         </p>
       ) : null}
       {req.status === "pending" ? (

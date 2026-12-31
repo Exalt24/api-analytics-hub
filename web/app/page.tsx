@@ -573,7 +573,7 @@ export default function Page() {
                     <td>{r.rows_written}</td>
                     <td>{r.api_calls}</td>
                     <td>{r.throttle_waits}</td>
-                    <td className="muted">{runProblem(r)}</td>
+                    <td className="muted wrap">{runProblem(r)}</td>
                   </tr>
                 ))
               )}
