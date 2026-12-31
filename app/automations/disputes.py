@@ -95,7 +95,7 @@ def _facts(typed: dict[str, Any], shipments) -> OrderFacts:
         values["tracking_numbers"] = tuple(dict.fromkeys(s["tracking_number"] for s in shipments))
         # one parcel of two delivered is not proof that the order arrived
         if all(s["delivered_at"] is not None for s in shipments):
-            values.setdefault("delivered_at", max(s["delivered_at"] for s in shipments).isoformat())
+            values["delivery_reported"] = max(s["delivered_at"] for s in shipments).isoformat()
     return OrderFacts(**values)
 
 
@@ -137,8 +137,9 @@ async def desk(app_db, tenant_id: str) -> dict[str, Any]:
         packet = evidence_packet(d, facts)
         queue.append({"connection_id": str(row["connection_id"]), "store": row["store"], "dispute_id": d.id, "order_id": order, "order_name": d.order_name,
                       "reason": packet.reason, "amount": d.amount, "currency": d.currency, "evidence_due_by": d.evidence_due_by, "bucket": item.bucket,
-                      "hours_left": item.hours_left, "ready": packet.ready, "contact_customer_first": packet.contact_customer_first, "have": list(packet.have),
-                      "missing": list(packet.missing), "typed": typed, "facts": {k: v for k, v in dataclasses.asdict(facts).items() if v not in (None, "", 0, ())}})
+                      "hours_left": item.hours_left, "contact_customer_first": packet.contact_customer_first, "have": list(packet.have),
+                      "missing": list(packet.missing), "noted": list(packet.noted), "typed": typed,
+                      "facts": {k: v for k, v in dataclasses.asdict(facts).items() if v not in (None, "", 0, ())}})
     waiting = {item.dispute.id for item in built.queue}
     rest = sorted((d for d in disputes if d.id not in waiting), key=lambda d: d.finalized_on or "", reverse=True)
     others = [{"connection_id": str(by_id[d.id]["connection_id"]), "store": by_id[d.id]["store"], "dispute_id": d.id, "order_id": str(d.order_id or "").rsplit("/", 1)[-1],

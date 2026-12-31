@@ -272,7 +272,7 @@ describe("the ad plan", () => {
 
 const ITEM = {
   connection_id: "s", store: "shop.example", dispute_id: "d1", order_id: "9000000000002", order_name: "#1001", reason: "PRODUCT_NOT_RECEIVED", amount: 8000, currency: "USD",
-  evidence_due_by: "2027-01-03T12:00:00Z", bucket: "ON_TRACK", hours_left: 78, ready: false, contact_customer_first: false, have: ["order_confirmation"], missing: ["policy_url"],
+  evidence_due_by: "2027-01-03T12:00:00Z", bucket: "ON_TRACK", hours_left: 78, contact_customer_first: false, have: ["order_confirmation"], missing: ["policy_url"],
   typed: { ordered_at: "2026-12-01", refunded_total: 1250 }, facts: { ordered_at: "2026-12-01", refunded_total: 1250, tracking_numbers: ["RR9"] },
 };
 
@@ -296,6 +296,22 @@ describe("payment disputes", () => {
     expect(shown).toContain("#1002");
     expect(shown).toContain("RR9");
     expect(named("Copy Order date for order #1001")).toBeTruthy();
+  });
+
+  it("says a typed date or count as noted, with the document still to attach, and never calls the list complete", async () => {
+    const documents = ["order_confirmation", "delivery_proof", "refund_record", "customer_messages"];
+    calls.disputes.mockResolvedValue({
+      queue: [{ ...ITEM, have: ["avs_cvv"], missing: documents, noted: documents }], others: [], stats: STATS,
+      evidence: { order_confirmation: "the order confirmation with the date, items and amount", avs_cvv: "the card checks" }, stores: [],
+    });
+    await operations();
+    expect(text()).toContain("Still needed: the order confirmation with the date, items and amount");
+    expect(text()).toContain("Noted: the order date. Still attach the order confirmation from the Shopify admin.");
+    expect(text()).toContain("Noted: a delivery date. Still attach the carrier's proof of delivery from the Shopify admin.");
+    expect(text()).toContain("Noted: the amount refunded. Still attach the refund record from the Shopify admin.");
+    expect(text()).toContain("Noted: the number of messages. Still attach the messages themselves from the Shopify admin.");
+    expect(text()).toContain("Held: the card checks.");
+    expect(text()).not.toContain("complete");
   });
 
   it("shows a held time as a date and time, and a held plain date as it is", async () => {

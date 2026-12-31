@@ -19,7 +19,14 @@ const TYPED = [
   ["refunded_total", "Refunded", "money"],
   ["customer_messages", "Number of messages with the customer", "count"],
 ] as const;
-const HELD_AS: Record<string, string> = { tracking_numbers: "Tracking numbers", ...Object.fromEntries(TYPED.map(([key, label]) => [key, label])) };
+const HELD_AS: Record<string, string> = { tracking_numbers: "Tracking numbers", delivery_reported: "Delivery reported by the carrier", ...Object.fromEntries(TYPED.map(([key, label]) => [key, label])) };
+/** For an item a fact was typed about: what was noted, and the thing that is still to be attached. */
+const NOTED: Record<string, readonly [string, string]> = {
+  order_confirmation: ["the order date", "the order confirmation"],
+  delivery_proof: ["a delivery date", "the carrier's proof of delivery"],
+  refund_record: ["the amount refunded", "the refund record"],
+  customer_messages: ["the number of messages", "the messages themselves"],
+};
 
 const orderName = (d: { order_name: string | null; order_id: string }) => d.order_name ?? (d.order_id || "unknown");
 
@@ -139,8 +146,14 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       <div className="muted small">
         {item.store}. {item.reason.replaceAll("_", " ").toLowerCase()}.{item.contact_customer_first ? " Ask the customer why before anything else." : ""}
       </div>
-      {item.ready ? <div className="small">The evidence list is complete.</div> : null}
       {item.missing.length ? <div className="bad small">Still needed: {item.missing.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
+      {item.noted?.map((k) =>
+        NOTED[k] ? (
+          <div key={k} className="small">
+            Noted: {NOTED[k][0]}. Still attach {NOTED[k][1]} from the Shopify admin.
+          </div>
+        ) : null,
+      )}
       {item.missing.includes("tracking") ? <div className="small">A tracking number is given under Shipments above: follow order {name} with it.</div> : null}
       {item.have.length ? <div className="muted small">Held: {item.have.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
       <Held item={item} name={name} change={change} />
