@@ -164,6 +164,10 @@ class _FakeConn:
     async def fetchrow(self, *_a, **_k):
         return self._row
 
+    async def execute(self, *_a, **_k):
+        # the note of when a key was last used
+        return "UPDATE 1"
+
 
 class _FakeDb:
     """Minimal stand-in so an impossible database state can be exercised.
