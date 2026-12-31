@@ -155,6 +155,7 @@ export function AccessPanel() {
       setMade(null);
       setClient(null);
       setConnected("");
+      setGone("");
       setReplaced("");
       setError(null);
       setProblem(null);
@@ -287,6 +288,7 @@ export function AccessPanel() {
       if (!here()) return;
       empty();
       setConnected(answer.shop);
+      setGone("");
       announce(`${answer.shop} is connected.`);
     }, "No answer came back, so the store may be connected. Check the connections on the dashboard before trying again.", {
       at: "store",
@@ -324,6 +326,7 @@ export function AccessPanel() {
       const answer = await (remove ? api.removeStore : api.disconnectStore)(store.id);
       if (!here()) return;
       setConnected("");
+      setGone("");
       setReplaced("");
       const off = answer.draft_lines_removed ? ` Its products were taken off your draft orders (lines: ${answer.draft_lines_removed}).` : "";
       const done = (answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`) + off;

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -254,6 +255,9 @@ class SupplierBody(Strict):
     pack_size: int | None = Field(default=None, ge=1, le=1_000_000)
     unit_cost_minor: int | None = Field(default=None, ge=0, le=10**12)
     currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
+    #: what a person took away from the supplier's record as the form showed it: products unticked, and figures whose box was emptied
+    remove_products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
+    clear: list[Literal["moq", "pack_size", "unit_cost"]] = Field(default_factory=list, max_length=3)
 
 
 @router.post("/api/inventory/suppliers")
@@ -271,6 +275,10 @@ async def save_supplier(body: SupplierBody, request: Request, principal: Princip
         supplier_id = await store.upsert_supplier(conn, principal.tenant_id, name=name, lead_time_days=body.lead_time_days)
         named = await store.assign_many(conn, supplier_id, [str(p) for p in body.products], moq=body.moq, pack_size=body.pack_size,
                                         unit_cost_minor=body.unit_cost_minor, currency=body.currency) if body.products else 0
+        if body.remove_products:
+            await store.unassign(conn, supplier_id, [str(p) for p in body.remove_products])
+        if body.clear and body.products:
+            await store.clear_figures(conn, supplier_id, [str(p) for p in body.products], body.clear)
         if await conn.fetchval("select exists (select 1 from inventory_variant)"):
             await _plan(conn, principal.tenant_id)
     return {"name": name, "lead_time_days": body.lead_time_days, "products": named}

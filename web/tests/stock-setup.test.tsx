@@ -170,6 +170,21 @@ describe("finding, skipping and clearing products", () => {
   });
 });
 
+describe("changing a supplier from its record", () => {
+  it("saves an unticked product as taken off, and leaves a new name alone", async () => {
+    calls.saveSupplier.mockResolvedValue({ name: "Acme Goods", lead_time_days: 9, products: 0 });
+    const change = () => act(async () => box.querySelector<HTMLButtonElement>('button[aria-label="Change Acme Goods"]')!.click());
+    await change();
+    box.querySelector<HTMLInputElement>('input[name="product"]')!.checked = false;
+    await press("Save supplier");
+    expect(calls.saveSupplier).toHaveBeenLastCalledWith({ name: "Acme Goods", lead_time_days: 9, products: [], remove_products: ["v1"] });
+    await change();
+    type("name", "Another");
+    await press("Save supplier");
+    expect(calls.saveSupplier.mock.calls.at(-1)![0]).not.toHaveProperty("remove_products");
+  });
+});
+
 describe("taking the last product off its supplier", () => {
   it("leaves the keyboard on Save supplier, since the take-off button goes", async () => {
     calls.clearSupplier.mockResolvedValue({ products: 1 });

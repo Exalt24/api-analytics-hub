@@ -236,5 +236,13 @@ def test_a_supplier_is_added_and_named_for_products_from_the_app(world, client):
     view = client("get", "/api/inventory/suppliers").json()
     assert [s["name"] for s in view["suppliers"]] == ["Acme Goods"] and view["products"][0]["supplier"] is None
     assert client("post", "/api/inventory/suppliers/remove", json={"name": "Flor Co"}).status_code == 404
+    # what "Change" takes away is taken away: an emptied minimum is forgotten, and an unticked product leaves the supplier
+    named = {"name": "Acme Goods", "lead_time_days": 9, "products": [pid]}
+    assert client("post", "/api/inventory/suppliers", json={**named, "moq": 40, "pack_size": 6}).status_code == 200
+    assert client("post", "/api/inventory/suppliers", json={**named, "clear": ["moq"]}).status_code == 200
+    held = client("get", "/api/inventory/suppliers").json()["products"][0]
+    assert (held["supplier"], held["moq"], held["pack_size"]) == ("Acme Goods", 1, 6)
+    assert client("post", "/api/inventory/suppliers", json={**named, "products": [], "remove_products": [pid]}).status_code == 200
+    assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] is None
     refused = client("post", "/api/inventory/stock")
     assert refused.status_code == 409 and "No Shopify store" in refused.json()["detail"]

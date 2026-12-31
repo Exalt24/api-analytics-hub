@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
-import { useAccount, type Account } from "@/lib/account";
+import { mayDownload, useAccount, type Account } from "@/lib/account";
 import { ApiError, api } from "@/lib/api";
 import { AdsSection } from "./AdsSection";
 import { CommentsSection } from "./CommentsSection";
@@ -46,7 +46,7 @@ export function OperationsPanel() {
           <div key={toolsChanged}>
             <ShipmentsSection canRun={canRun} />
             <DisputesSection canRun={canRun} />
-            <ReceiptsSection canRun={canRun} />
+            <ReceiptsSection canRun={canRun} files={mayDownload(account)} />
             <AdsSection canRun={canRun} canWrite={admin} />
             <CommentsSection canRun={canRun} canSetUp={admin} />
           </div>

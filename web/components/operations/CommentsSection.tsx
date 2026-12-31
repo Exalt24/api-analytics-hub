@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { api, ApiError, type CommentOutcome, type CommentRules, type DoneComment, type QueuedComment } from "@/lib/api";
 import { shortWords } from "@/lib/messages";
 import { takeNewer } from "@/lib/boxes";
@@ -48,9 +48,17 @@ function about(comment: QueuedComment): string {
   return [comment.author, when, comment.post_message ? `on the post "${shortWords(comment.post_message, "")}"` : ""].filter(Boolean).join(", ");
 }
 
-function Queued({ comment, change, canRun, reload }: { comment: QueuedComment; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
-  const [problem, setProblem] = useState("");
+/** The words a comment's controls are named by: with its number, writer and post when another waiting one says the same. */
+function calledBy(comment: QueuedComment, queue: QueuedComment[]): string {
   const words = short(comment.message);
+  const same = queue.filter((other) => short(other.message) === words);
+  if (same.length < 2) return words;
+  const told = about(comment);
+  return `${words} (${same.indexOf(comment) + 1} of ${same.length}${told ? `, ${told}` : ""})`;
+}
+
+function Queued({ comment, words, change, canRun, reload }: { comment: QueuedComment; words: string; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
+  const [problem, setProblem] = useState("");
   const answer = (action: "reply" | "hide" | "delete" | "leave", text: string | null) =>
     void change.run("Sending to the Page", async () => {
       if (action === "reply" && !text?.trim()) throw new ApiError(422, "Write the reply first.");
@@ -228,7 +236,9 @@ function RulesForm({ rules, auto, change }: { rules: CommentRules; auto: boolean
 }
 
 export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetUp: boolean }) {
-  const { data, error, reload } = useLoaded(api.comments);
+  // all the waiting ones once they are asked for, and at every reading after that
+  const all = useRef(false);
+  const { data, error, reload } = useLoaded(() => (all.current ? api.comments(true) : api.comments()));
   const change = useChange(reload);
 
   const rules = data?.rules ?? {};
@@ -251,7 +261,8 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
               const { outcomes } = await api.sweepComments();
               const acted = [outcomes.REPLIED ? `replied to ${outcomes.REPLIED}` : "", outcomes.HIDDEN ? `hidden ${outcomes.HIDDEN}` : ""].filter(Boolean).join(", ");
               // counted after the read: the rules may have just answered some of those that were waiting
-              const held = (await api.comments()).queue.length;
+              const now = await api.comments();
+              const held = now.waiting ?? now.queue.length;
               const found = outcomes.QUEUED ?? 0;
               const said = found || !held ? `Comments waiting for you: ${found} new.` : `No new comments. ${held} still ${held === 1 ? "waits" : "wait"} for you.`;
               return `${said}${acted ? ` Done by the rules: ${acted}.` : ""}`;
@@ -262,9 +273,26 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
         </button>
       ) : null}
       {data && data.queue.length === 0 ? <p className="empty">No comment is waiting.</p> : null}
+      {data && (data.waiting ?? 0) > data.queue.length ? (
+        <p className="muted small">
+          {data.waiting} comments are waiting; the newest {data.queue.length} are listed.{" "}
+          {all.current ? null : (
+            <button
+              type="button"
+              className="linkish"
+              onClick={() => {
+                all.current = true;
+                void reload();
+              }}
+            >
+              Show them all
+            </button>
+          )}
+        </p>
+      ) : null}
       <ul className="signing-list" aria-label="Comments waiting">
         {data?.queue.map((c) => (
-          <Queued key={c.comment_id} comment={c} change={change} canRun={canRun} reload={reload} />
+          <Queued key={c.comment_id} comment={c} words={calledBy(c, data.queue)} change={change} canRun={canRun} reload={reload} />
         ))}
       </ul>
       {data && data.done.length > 0 ? (

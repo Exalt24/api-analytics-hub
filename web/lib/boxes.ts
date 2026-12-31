@@ -4,7 +4,9 @@
 import { focusOn } from "@/lib/focus";
 
 export function markBox(form: HTMLFormElement, name: string, messageId: string): boolean {
-  const box = form.elements.namedItem(name);
+  const named = form.elements.namedItem(name);
+  // several boxes of one name (tick boxes) come as a list: the first one shown is the one to go to
+  const box = named instanceof Element || !named ? named : Array.from(named as RadioNodeList).find((one) => one instanceof HTMLElement && !one.closest("[hidden]"));
   if (!(box instanceof HTMLElement)) return false;
   const described = box.getAttribute("aria-describedby");
   if (described) box.dataset.described = described;

@@ -161,7 +161,11 @@ def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     held = bot.queue.items.get(comment.id)
     if held and held.get("status") == "open":
         bot.queue.seen(comment)
-        if (d.reason == NO_RULE or d.action != LEAVE) and not str(held.get("reason") or "").startswith((_NOT_POSTED, _NOT_HIDDEN)):
+        refused = str(held.get("reason") or "").startswith((_NOT_POSTED, _NOT_HIDDEN))
+        if refused:
+            # why it waits stays said; the reply offered follows the rules as they are now
+            bot.queue.sort(comment.id, str(held["reason"]), *_sorted(d)[1:])
+        elif d.reason == NO_RULE or d.action != LEAVE:
             bot.queue.sort(comment.id, *_sorted(d))
     if d.reason == NO_RULE and not any(bot.ledger.get(comment.id, action) for action in (REPLY, HIDE, "DELETE")):
         # a complaint no keyword covers must not vanish: a person reads it, in either mode
@@ -227,11 +231,16 @@ async def delivered(app_db, worker_db, tenant_id: str, comments: list[PageCommen
     await _take(app_db, worker_db, tenant_id, comments)
 
 
-async def overview(app_db, tenant_id: str) -> dict[str, Any]:
+#: How many waiting comments are listed at once, and how many when all are asked for.
+LISTED, ALL_LISTED = 100, 2000
+
+
+async def overview(app_db, tenant_id: str, everything: bool = False) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         settings = await conn.fetchval("select settings from tool_connection where tool = 'meta_page'")
         rows = await conn.fetch("select comment_id, message, reason, suggested, suggested_reply, author, written_at, permalink, post_message, created_at from page_comment "
-                                "where status = 'open' order by created_at limit 100")
+                                "where status = 'open' order by created_at desc, comment_id limit $1", ALL_LISTED if everything else LISTED)
+        waiting = await conn.fetchval("select count(*) from page_comment where status = 'open'")
         done = await conn.fetch("select a.key, a.detail, a.at, c.message from page_comment_action a left join page_comment c "
                                 "on c.comment_id = split_part(a.key, ':', 2) order by a.at desc limit 30")
     settings = json.loads(settings) if settings else {}
@@ -241,7 +250,7 @@ async def overview(app_db, tenant_id: str) -> dict[str, Any]:
         detail = json.loads(r["detail"])
         listed.append({"action": action, "comment_id": comment_id, "state": detail.get("state"), "at": r["at"].isoformat(), "message": detail.get("message") or r["message"],
                        "reply": detail.get("reply"), "error": _meta(detail["error"]) if detail.get("error") else None})
-    return {"rules": settings.get("rules") or {}, "auto": bool(settings.get("auto")), "queue": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in rows], "done": listed}
+    return {"rules": settings.get("rules") or {}, "auto": bool(settings.get("auto")), "queue": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in rows], "waiting": waiting, "done": listed}
 
 
 async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, confirm: bool) -> dict[str, Any]:
@@ -253,12 +262,13 @@ async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, c
     # the comments already waiting are judged by the new rules at once; nothing is written to the Page here
     async with app_db.tenant(tenant_id) as conn:
         for row in await conn.fetch("select comment_id, post_id, parent_id, message, reason from page_comment where status = 'open'"):
-            if row["reason"].startswith((_NOT_POSTED, _NOT_HIDDEN)):
-                continue
+            refused = row["reason"].startswith((_NOT_POSTED, _NOT_HIDDEN))
             d = decide(PageComment(id=row["comment_id"], post_id=row["post_id"], parent_id=row["parent_id"], message=row["message"], from_id=None), parsed, "-")
-            if d.reason != NO_RULE and d.action == LEAVE:
+            if not refused and d.reason != NO_RULE and d.action == LEAVE:
                 continue
             reason, suggested, reply = _sorted(d)
+            if refused:
+                reason = row["reason"]
             await conn.execute("update page_comment set reason = $2, suggested = $3, suggested_reply = $4 where comment_id = $1", row["comment_id"], reason[:300], suggested, reply)
     return {"rules": rules, "auto": auto}
 

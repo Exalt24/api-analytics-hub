@@ -16,7 +16,7 @@ from typing import Any
 from app.automations import tools
 from app.orchestration.errors import OrchestrationError, OutcomeUnknown
 from app.orchestration.meta_ad_rank import Action, AuditLog, AuditRow, Plan, Policy, apply_plan, build_plan, collect_days, read_state
-from app.orchestration.meta_ads_write import MetaAdsWriter
+from app.orchestration.meta_ads_write import NO_SPEND_CAP, MetaAdsWriter
 
 log = logging.getLogger("hub")
 
@@ -64,6 +64,9 @@ async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int
         rows = collect_days(writer, account, since, until)
         budgets, status = read_state(writer, rows)
         campaigns = [{k: c.get(k) for k in ("id", "name", "status", "effective_status", "spend_cap")} for c in writer.iter_campaigns(account)]
+        for campaign in campaigns:
+            if str(campaign.get("spend_cap")) == str(NO_SPEND_CAP):
+                campaign["spend_cap"] = None  # what a removed cap reads back as, not an amount
         names = {"ads": {r.ad_id: r.ad_name for r in rows if r.ad_name}, "adsets": {r.adset_id: r.adset_name for r in rows if r.adset_name}}
         return build_plan(rows, policy, until, adset_budgets=budgets, ad_status=status), campaigns, names
 

@@ -1,8 +1,9 @@
 "use client";
 
 import { type FormEvent } from "react";
-import { amountText, api, ApiError, minorUnits, type ReceiptRow } from "@/lib/api";
+import { api, ApiError, type ReceiptRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
+import { isoDay } from "@/lib/receipt-date";
 import { changed } from "@/lib/changed";
 import { csvCell } from "@/lib/report/csv";
 import { saveText } from "@/lib/report/download";
@@ -30,25 +31,40 @@ const figures = (r: ReceiptRow) =>
     .map(([kind, f]) => `${kind.toLowerCase()} ${f.amount}`)
     .join(", ");
 
-const COLUMNS = ["date", "paid_to", "currency", "subtotal", "discount", "tax", "total", "status", "file_name", "filed_at"];
+const COLUMNS = ["date", "date_as_printed", "paid_to", "currency", "subtotal", "discount", "tax", "total", "status", "file_name", "filed_at"];
+
+/** How many decimals a currency is written with: none for yen, three for the dinars. */
+function decimalsOf(currency: string): number {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2; // no currency, or a code this browser does not know
+  }
+}
 
 /** The receipts as a file for the books: a row each, then the totals of each currency. */
 export function receiptsCsv(receipts: readonly ReceiptRow[]): string {
-  const sums = new Map<string, number[]>();
-  const lines = receipts.map((r) => {
+  // sums are whole numbers of ten thousandths, so that nothing is lost whatever the currency's decimals
+  const sums = new Map<string, { at: number[]; decimals: number }>();
+  const dated = receipts.map((r) => ({ r, day: isoDay(r.receipt_date, r.currency) }));
+  dated.sort((a, b) => (a.day || "9999").localeCompare(b.day || "9999"));
+  const lines = dated.map(({ r, day }) => {
     const currency = r.currency ?? "";
-    const sum = sums.get(currency) ?? [0, 0, 0, 0];
+    const sum = sums.get(currency) ?? { at: [0, 0, 0, 0], decimals: decimalsOf(currency) };
     const amounts = FIGURES.map(([kind], i) => {
       const amount = r.fields[kind]?.amount ?? "";
-      const minor = minorUnits(amount.replace(/^-/, ""), currency || null);
-      if (minor !== null) sum[i] += amount.startsWith("-") ? -minor : minor;
+      if (amount && Number.isFinite(Number(amount))) {
+        sum.at[i] += Math.round(Number(amount) * 10_000);
+        sum.decimals = Math.max(sum.decimals, amount.split(".")[1]?.length ?? 0);
+      }
       return csvCell(amount, true);
     });
     sums.set(currency, sum);
-    return [csvCell(r.receipt_date ?? ""), csvCell(r.vendor ?? ""), csvCell(currency), ...amounts, csvCell(r.readable ? STATUS[r.status] : "Could not be read"), csvCell(r.name), csvCell(r.filed_path ?? "")].join(",");
+    return [day, csvCell(r.receipt_date ?? ""), csvCell(r.vendor ?? ""), csvCell(currency), ...amounts, csvCell(r.readable ? STATUS[r.status] : "Could not be read"), csvCell(r.name), csvCell(r.filed_path ?? "")].join(",");
   });
-  const totals = [...sums].map(([currency, sum]) => ["total", "", csvCell(currency), ...sum.map((minor) => amountText(minor, currency || null)), "", "", ""].join(","));
-  return [COLUMNS.join(","), ...lines, ...totals].join("\r\n") + "\r\n";
+  const totals = [...sums].map(([currency, sum]) => ["total", "", "", csvCell(currency), ...sum.at.map((units) => (units / 10_000).toFixed(sum.decimals)), "", "", ""].join(","));
+  // the mark at the start tells a spreadsheet the file is UTF-8, so that accented names are not garbled
+  return "\uFEFF" + [COLUMNS.join(","), ...lines, ...totals].join("\r\n") + "\r\n";
 }
 
 /** Who it was paid to, when, and in which money; what was not found is left out. */
@@ -163,7 +179,7 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
   );
 }
 
-export function ReceiptsSection({ canRun }: { canRun: boolean }) {
+export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; files?: boolean }) {
   const { data, error, reload, sought, look } = useFound(api.receipts, (answer, asked) =>
     answer.receipts.length === 0 && asked ? "No receipt like that." : `${plural(answer.receipts.length, "receipt")} listed.`,
   );
@@ -221,7 +237,7 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
         </>
       ) : null}
       {data ? <Finder label="Find a receipt" older={data.older} sought={sought} note="Older receipts are not listed; find one by its file name or who was paid." look={look} /> : null}
-      {data && data.receipts.length > 0 ? (
+      {files && data && data.receipts.length > 0 ? (
         <button
           type="button"
           className="linkish"

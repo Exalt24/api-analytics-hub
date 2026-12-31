@@ -84,6 +84,20 @@ async def clear_suppliers(conn: asyncpg.Connection, variant_ids: Sequence[str]) 
     return len(done)
 
 
+async def unassign(conn: asyncpg.Connection, supplier_id: str, variant_ids: Sequence[str]) -> None:
+    """Take these products off this supplier, and only this one."""
+    await conn.execute("update inventory_variant set supplier_id = null, updated_at = now() where supplier_id = $1::uuid and id = any($2::uuid[])", supplier_id, list(variant_ids))
+
+
+async def clear_figures(conn: asyncpg.Connection, supplier_id: str, variant_ids: Sequence[str], figures: Sequence[str]) -> None:
+    """Forget the named figures (moq, pack_size, unit_cost) of these products of this supplier. No minimum and no pack are both 1."""
+    await conn.execute(
+        """update inventory_variant set moq = case when $3 then 1 else moq end, pack_size = case when $4 then 1 else pack_size end,
+               unit_cost_minor = case when $5 then null else unit_cost_minor end, currency = case when $5 then null else currency end, updated_at = now()
+            where supplier_id = $1::uuid and id = any($2::uuid[])""",
+        supplier_id, list(variant_ids), "moq" in figures, "pack_size" in figures, "unit_cost" in figures)
+
+
 async def supplier_has_open_order(conn: asyncpg.Connection, name: str) -> bool:
     return await conn.fetchval("select exists (select 1 from inventory_purchase_order o join inventory_supplier s on s.id = o.supplier_id "
                                "where s.name = $1 and o.status not in ('received', 'cancelled'))", name)

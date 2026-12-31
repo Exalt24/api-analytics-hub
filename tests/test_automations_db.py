@@ -221,6 +221,10 @@ def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(worl
     capped = world.call("POST", "/api/ads/campaigns/%s/spend-cap" % campaign, json={"amount": 600000, "confirm": True})
     assert paused.status_code == capped.status_code == 200, (paused.text, capped.text)
     assert world.ads.campaigns[campaign]["status"] == "PAUSED" and world.ads.campaigns[campaign]["spend_cap"] == 600000
+    # a removed cap reads back as the number that removes it, which is no amount of money
+    assert world.call("POST", "/api/ads/campaigns/%s/spend-cap" % campaign, json={"remove": True, "confirm": True}).status_code == 200
+    third = world.call("POST", "/api/ads/plans", key="operator", json={"policy": policy, "daily": True}).json()
+    assert {c["id"]: c["spend_cap"] for c in third["campaigns"]}[campaign] is None, third["campaigns"]
     state = world.call("GET", "/api/ads", key="viewer").json()
     assert state["daily"] is True and len(state["writes"]) >= 4
     assert world.call("GET", "/api/ads", key="other").json() == {"plan": None, "writes": [], "daily": False}
@@ -292,6 +296,57 @@ def test_waiting_comments_are_judged_again_and_say_who_wrote_them_on_what(world,
     assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
     held = {c["comment_id"]: c for c in world.call("GET", "/api/comments").json()["queue"]}[ship]
     assert held["reason"] == "no rule covers it" and held["suggested_reply"] is None, "a rule taken away is no longer suggested"
+
+
+def test_the_newest_waiting_comments_are_listed_with_how_many_wait_and_a_refused_reply_follows_the_rules(world, connected):
+    world.rows("insert into page_comment (tenant_id, comment_id, message, reason, created_at) select %s, 'old-' || n, 'older', 'no rule covers it', now() - interval '1 day' from generate_series(1, 120) n", world.tenant)
+    world.rows("insert into page_comment (tenant_id, comment_id, message, reason, suggested, suggested_reply) values (%s, 'late', 'where is my parcel', 'The automatic reply was not posted: no permission', 'reply', 'We are open.')", world.tenant)
+    try:
+        listed = world.call("GET", "/api/comments").json()
+        assert listed["waiting"] > 120 and len(listed["queue"]) == 100 and listed["queue"][0]["comment_id"] == "late", "the newest is never left out"
+        assert len(world.call("GET", "/api/comments?all=true").json()["queue"]) == listed["waiting"]
+        rules = {"reply_rules": [{"name": "parcel", "keywords": ["parcel"], "reply": "We are closed today."}]}
+        assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": False}).status_code == 200
+        held = world.call("GET", "/api/comments").json()["queue"][0]
+        assert held["suggested_reply"] == "We are closed today.", "the reply offered is the one the rules give now"
+        assert held["reason"].startswith("The automatic reply was not posted"), "and why it waits stays said"
+    finally:
+        world.rows("delete from page_comment where comment_id = 'late' or comment_id like 'old-%%'")
+        world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})
+
+
+def test_a_disconnected_page_takes_its_waiting_comments_with_it_and_a_store_its_open_disputes(world, connected):
+    def waiting():
+        return {c["comment_id"] for c in world.call("GET", "/api/comments").json()["queue"]}
+
+    def connect(**changed):
+        answer = world.call("POST", "/api/tools/meta_page", json={"fields": {**TOOL_FIELDS["meta_page"], **changed}})
+        assert answer.status_code == 201, answer.text
+
+    world.rows("insert into page_comment (tenant_id, comment_id, message, reason) values (%s, 'mine', 'do you deliver', 'no rule covers it')", world.tenant)
+    account = world.rows("select account from tool_connection where tool = 'meta_page' and tenant_id = %s", world.tenant)[0][0]
+    assert world.call("POST", "/api/tools/meta_page/disconnect").status_code == 200
+    connect()
+    assert "mine" in waiting(), "the same Page connected again keeps what waited"
+    assert world.call("POST", "/api/tools/meta_page/disconnect").status_code == 200
+    world.rows("update page_comment set closed_by = replace(closed_by, %s, 'another-page') where comment_id = 'mine'", account)
+    connect()
+    assert "mine" not in waiting(), "another Page does not get them"
+
+    world.rows("update platform_connection set status = 'revoked' where id = %s", world.store)
+    try:
+        assert world.call("GET", "/api/disputes").json()["queue"] == [], "a disconnected store asks for no evidence"
+    finally:
+        world.rows("update platform_connection set status = 'active' where id = %s", world.store)
+
+
+def test_a_key_without_downloads_takes_no_receipts_file(world, connected):
+    made = world.call("POST", "/api/access/keys", json={"label": "wall screen", "role": "viewer", "downloads": False})
+    assert made.status_code == 201, made.text
+    world.keys["screen"] = made.json()["key"]
+    refused = world.call("GET", "/api/receipts/export", key="screen")
+    assert refused.status_code == 403 and "Downloads are off" in refused.text
+    assert world.call("GET", "/api/receipts", key="screen").status_code == 200, "it still reads them on the page"
 
 
 def test_every_receipt_is_exported_and_a_repeat_or_a_folder_in_the_folder_read_is_said(world, connected):

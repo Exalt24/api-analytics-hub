@@ -28,13 +28,25 @@ describe("the receipts as a file for the books", () => {
       row({ currency: "USD", status: "confirmed" }, { TOTAL: "-1.50" }),
       row({ currency: "JPY", vendor: "=SUM(A1)" }, { TOTAL: "500" }),
     ]);
-    expect(text.trimEnd().split("\r\n")).toEqual([
-      "date,paid_to,currency,subtotal,discount,tax,total,status,file_name,filed_at",
-      '2026-12-01,"City Cabs, Ltd",USD,80.00,5.00,6.00,81.00,Adds up,taxi.png,/receipts/filed/a.png',
-      ",,USD,,,,-1.50,Confirmed,taxi.png,",
-      ",'=SUM(A1),JPY,,,,500,Adds up,taxi.png,",
-      "total,,USD,80.00,5.00,6.00,79.50,,,",
-      "total,,JPY,0,0,0,500,,,",
+    expect(text.startsWith("\uFEFF")).toBe(true); // or a spreadsheet garbles accented names
+    expect(text.slice(1).trimEnd().split("\r\n")).toEqual([
+      "date,date_as_printed,paid_to,currency,subtotal,discount,tax,total,status,file_name,filed_at",
+      '2026-12-01,2026-12-01,"City Cabs, Ltd",USD,80.00,5.00,6.00,81.00,Adds up,taxi.png,/receipts/filed/a.png',
+      ",,,USD,,,,-1.50,Confirmed,taxi.png,",
+      ",,'=SUM(A1),JPY,,,,500,Adds up,taxi.png,",
+      "total,,,USD,80.00,5.00,6.00,79.50,,,",
+      "total,,,JPY,0,0,0,500,,,",
     ]);
+  });
+
+  it("is in date order whatever way each date was printed, and adds three decimals", () => {
+    const text = receiptsCsv([
+      row({ currency: "KWD", receipt_date: "Jan 15, 2027" }, { TOTAL: "12.500" }),
+      row({ currency: "KWD", receipt_date: "03/12/2026" }, { TOTAL: "7.25" }),
+      row({ currency: "USD", receipt_date: "12/03/2026" }, { TOTAL: "1.00" }),
+    ]);
+    const lines = text.trimEnd().split("\r\n").slice(1);
+    expect(lines.map((line) => line.split(",")[0]).slice(0, 3)).toEqual(["2026-12-03", "2026-12-03", "2027-01-15"]);
+    expect(lines).toContain("total,,,KWD,0.000,0.000,0.000,19.750,,,");
   });
 });

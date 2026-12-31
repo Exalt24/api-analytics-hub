@@ -132,7 +132,7 @@ export function Finder({ label, older, sought, note, look }: { label: string; ol
   );
 }
 
-export type Change = { doing: string; error: string | null; done: string; missed?: boolean; errorId?: string; run: (what: string, work: () => Promise<string>) => Promise<boolean> };
+export type Change = { doing: string; error: string | null; done: string; missed?: boolean; errorId?: string; run: (what: string, work: () => Promise<string>) => Promise<boolean>; quiet: () => void };
 
 /** One change at a time. The list is read again after it, and after an answer that never came, since the change may have been made. */
 export function useChange(after: () => Promise<unknown>): Change {
@@ -182,7 +182,13 @@ export function useChange(after: () => Promise<unknown>): Change {
       setDoing("");
     }
   }
-  return { doing, error, done, missed, errorId, run };
+  /** Takes away what was said about the last press, when what it was said about has been replaced. */
+  const quiet = () => {
+    setError(null);
+    setDone("");
+    setMissed(false);
+  };
+  return { doing, error, done, missed, errorId, run, quiet };
 }
 
 /** The first of the named fields this form has. A section that asks for something itself names none: the box that lacks it is found here. */

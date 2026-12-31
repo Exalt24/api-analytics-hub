@@ -114,7 +114,9 @@ async def desk(app_db, tenant_id: str) -> dict[str, Any]:
     """The queue, the figures and each open dispute's packet, from what was last read. `others` are the disputes counted in the figures and not waiting for
     evidence: under review or decided."""
     async with app_db.tenant(tenant_id) as conn:
-        rows = await conn.fetch("select d.*, c.external_account as store from shopify_dispute d join platform_connection c on c.id = d.connection_id")
+        # an open one of a store that is disconnected cannot be read or answered here again; a decided one stays in the history
+        rows = await conn.fetch("select d.*, c.external_account as store from shopify_dispute d join platform_connection c on c.id = d.connection_id "
+                                "where c.status = 'active' or d.finalized_on is not null")
         stores = await conn.fetch(
             "select c.id, c.external_account as store, r.read_at, r.problem from platform_connection c "
             "left join shopify_dispute_read r on r.connection_id = c.id where c.platform = 'shopify' and c.status = 'active' order by c.external_account")

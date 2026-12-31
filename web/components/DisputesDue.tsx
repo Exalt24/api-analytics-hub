@@ -25,9 +25,11 @@ export function DisputesDue({ apiKey }: { apiKey: string }) {
   if (due.length === 0) return null;
   const first = due.map((d) => d.evidence_due_by).filter((at): at is string => !!at).sort()[0];
   const by = first ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(first)) : "";
+  // a date already past is called that
+  const late = due.some((d) => d.bucket === "OVERDUE");
   return (
     <p className="bad small">
-      {plural(due.length, "payment dispute")} {due.length === 1 ? "needs" : "need"} evidence now{by ? `, the first by ${by}` : ""}. <Link href="/operations">Open Operations</Link>
+      {plural(due.length, "payment dispute")} {due.length === 1 ? "needs" : "need"} evidence now{by ? (late ? `, the earliest was due ${by}` : `, the first by ${by}`) : ""}. <Link href="/operations">Open Operations</Link>
     </p>
   );
 }

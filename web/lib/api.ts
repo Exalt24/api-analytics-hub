@@ -221,7 +221,7 @@ export type QueuedComment = {
   post_message?: string | null;
 };
 export type DoneComment = { action: string; comment_id: string; state: string; at: string; message: string | null; reply: string | null; error: string | null };
-export type CommentsState = { rules: CommentRules; auto: boolean; queue: QueuedComment[]; done: DoneComment[] };
+export type CommentsState = { rules: CommentRules; auto: boolean; queue: QueuedComment[]; waiting?: number; done: DoneComment[] };
 export type CommentOutcome = { done?: boolean; message?: string; status?: string };
 export type DisputeItem = {
   connection_id: string;
@@ -411,7 +411,7 @@ function givenName(res: Response, otherwise: string): string {
 
 export type StockProduct = { id: string; product_title: string; variant_title: string; sku: string | null; supplier: string | null; moq?: number | null; pack_size?: number | null; unit_cost_minor?: number | null; currency?: string | null };
 export type StockSetupView = { suppliers: { name: string; lead_time_days: number }[]; products: StockProduct[] };
-export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string };
+export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string; remove_products?: string[]; clear?: ("moq" | "pack_size" | "unit_cost")[] };
 
 export const api = {
   stockSetup: () => request<StockSetupView>("/api/inventory/suppliers"),
@@ -514,7 +514,7 @@ export const api = {
   setAdStatus: (id: string, status: "PAUSED" | "ACTIVE") => request<AdResult>(`/api/ads/objects/${id}/status`, { method: "POST", body: JSON.stringify({ status, confirm: true }) }),
   setSpendCap: (id: string, amount: number) => request<AdResult>(`/api/ads/campaigns/${id}/spend-cap`, { method: "POST", body: JSON.stringify({ amount, confirm: true }) }),
   removeSpendCap: (id: string) => request<AdResult>(`/api/ads/campaigns/${id}/spend-cap`, { method: "POST", body: JSON.stringify({ remove: true, confirm: true }) }),
-  comments: () => request<CommentsState>("/api/comments"),
+  comments: (all?: boolean) => request<CommentsState>(all ? "/api/comments?all=true" : "/api/comments"),
   saveCommentRules: (rules: CommentRules, auto: boolean, seen?: { rules: CommentRules; auto: boolean }) =>
     request<{ auto: boolean }>("/api/comments/rules", { method: "POST", body: JSON.stringify({ rules, auto, confirm: auto, ...(seen ? { seen } : {}) }) }),
   sweepComments: () => request<{ outcomes: Record<string, number> }>("/api/comments/sweep", { method: "POST" }),

@@ -3,6 +3,7 @@
 import { type FormEvent, useRef, useState } from "react";
 import { Said, useChange, useLoaded } from "@/components/operations/shared";
 import { announce } from "@/lib/announce";
+import { clearMarks } from "@/lib/boxes";
 import { amountText, api, ApiError, formatMoney, minorUnits, type StockProduct, type SupplierBody } from "@/lib/api";
 import { focusOn } from "@/lib/focus";
 import { plural } from "@/lib/messages";
@@ -18,7 +19,16 @@ function whole(filled: FormData, name: string, label: string, least: number, mos
   return Number(text);
 }
 
-function supplierOf(filled: FormData): SupplierBody {
+/** What was taken away from the record the form was filled with: nothing when it was not filled by "Change", or now names another supplier. */
+function takenAway(filled: FormData, was: { name: string; products: string[]; figures: ("moq" | "pack_size" | "unit_cost")[] } | null): Pick<SupplierBody, "remove_products" | "clear"> {
+  if (!was || String(filled.get("name") ?? "").trim().toLowerCase() !== was.name.toLowerCase()) return {};
+  const ticked = new Set(filled.getAll("product").map(String));
+  const removed = was.products.filter((id) => !ticked.has(id));
+  const cleared = was.figures.filter((key) => !String(filled.get(key) ?? "").trim());
+  return { ...(removed.length ? { remove_products: removed } : {}), ...(cleared.length ? { clear: cleared } : {}) };
+}
+
+function supplierOf(filled: FormData, was: Parameters<typeof takenAway>[1] = null): SupplierBody {
   const name = String(filled.get("name") ?? "").trim();
   if (!name) throw new ApiError(422, "Give the supplier a name.", ["name"]);
   const lead = whole(filled, "lead_time_days", "Lead time in days", 0, 365);
@@ -30,7 +40,9 @@ function supplierOf(filled: FormData): SupplierBody {
   // yen, won and the like have no cents, so their amount is stored as typed
   const minor = cost ? minorUnits(cost, currency) : null;
   if (cost && minor === null) throw new ApiError(422, `Unit cost: ${currency} has no cents, so write a whole amount.`, ["unit_cost"]);
+  const taken = takenAway(filled, was);
   const body = {
+    ...taken,
     name,
     lead_time_days: lead,
     products: filled.getAll("product").map(String),
@@ -39,6 +51,8 @@ function supplierOf(filled: FormData): SupplierBody {
     ...(minor === null ? {} : { unit_cost_minor: minor, currency }),
   };
   // figures with no product to hold them would be dropped, so nothing is saved until the products are named
+  if (body.products.length === 0 && taken.remove_products)
+    return { name, lead_time_days: lead, products: [], remove_products: taken.remove_products };
   if (body.products.length === 0 && (body.moq !== undefined || body.pack_size !== undefined || minor !== null))
     throw new ApiError(422, "Tick the products the minimum order, pack size and cost are for, or clear those boxes.", ["product"]);
   return body;
@@ -47,8 +61,8 @@ function supplierOf(filled: FormData): SupplierBody {
 /** What one product is ordered at, so that a wrong minimum or price can be seen before an order is made. */
 function terms(p: StockProduct): string {
   return [
-    p.moq ? `at least ${p.moq}` : "",
-    p.pack_size ? `packs of ${p.pack_size}` : "",
+    p.moq && p.moq > 1 ? `at least ${p.moq}` : "",
+    p.pack_size && p.pack_size > 1 ? `packs of ${p.pack_size}` : "",
     p.unit_cost_minor === null || p.unit_cost_minor === undefined ? "no cost entered" : `${formatMoney(p.unit_cost_minor, p.currency ?? null)} each`,
   ]
     .filter(Boolean)
@@ -66,6 +80,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
   const { data, error, reload } = useLoaded(api.stockSetup);
   const change = useChange(reload);
   const form = useRef<HTMLFormElement>(null);
+  // the supplier the form was filled from by "Change", and what it showed, so that what a person takes away is saved as taken away
+  const drawn = useRef(null as { name: string; products: string[]; figures: ("moq" | "pack_size" | "unit_cost")[] } | null);
   const [sought, setSought] = useState("");
   const matches = (p: StockProduct, words: string) => productName(p).toLowerCase().includes(words.trim().toLowerCase());
 
@@ -103,6 +119,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     const held = form.current;
     if (!held || !data) return;
     held.reset();
+    clearMarks(held);
+    change.quiet();
     setSought("");
     const own = data.products.filter((p) => p.supplier === name);
     const shared = <T,>(read: (p: StockProduct) => T) => (own.length && own.every((p) => read(p) === read(own[0])) ? read(own[0]) : null);
@@ -111,11 +129,16 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     box("lead_time_days").value = String(lead);
     held.querySelectorAll<HTMLInputElement>('[name="product"]').forEach((tick) => (tick.checked = own.some((p) => p.id === tick.value)));
     const [moq, pack, cost, currency] = [shared((p) => p.moq), shared((p) => p.pack_size), shared((p) => p.unit_cost_minor), shared((p) => p.currency)];
-    box("moq").value = moq ? String(moq) : "";
-    box("pack_size").value = pack ? String(pack) : "";
+    box("moq").value = moq && moq > 1 ? String(moq) : "";
+    box("pack_size").value = pack && pack > 1 ? String(pack) : "";
     const costed = cost !== null && cost !== undefined && currency;
     box("unit_cost").value = costed ? amountText(cost, currency) : "";
     box("currency").value = costed ? currency : "";
+    drawn.current = {
+      name,
+      products: own.map((p) => p.id),
+      figures: [...(moq && moq > 1 ? (["moq"] as const) : []), ...(pack && pack > 1 ? (["pack_size"] as const) : []), ...(costed ? (["unit_cost"] as const) : [])],
+    };
     focusOn(box("lead_time_days"));
     announce(`${name} is in the form, with its products ticked.`);
   }
@@ -123,6 +146,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
   function remove(name: string) {
     void change.run("Removing the supplier", async () => {
       const { products } = await api.removeSupplier(name);
+      // the row and its button go, so the keyboard is put on the block's name first
+      focusOn(form.current?.closest("details")?.querySelector<HTMLElement>(":scope > summary"), true);
       form.current?.reset();
       await changed();
       return `${name} is removed.${products ? ` ${plural(products, "product")} no longer ${products === 1 ? "has" : "have"} a supplier.` : ""}`;
@@ -133,7 +158,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
     void change.run("Saving the supplier", async () => {
-      const saved = await api.saveSupplier(supplierOf(filled));
+      const saved = await api.saveSupplier(supplierOf(filled, drawn.current));
+      drawn.current = null;
       form.current?.reset();
       setSought("");
       await changed();

@@ -18,6 +18,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import access_rules
 from app.api.auth import Principal, requires
 from app.automations import ads, comments, disputes, receipts, shipping, tools
 from app.connectors.base import ConnectorError
@@ -221,6 +222,7 @@ async def list_receipts(request: Request, find: str = Query(default="", max_leng
 
 @router.get("/api/receipts/export")
 async def export_receipts(request: Request, principal: Principal = Depends(requires("read:work"))):
+    access_rules.require(principal, access_rules.DOWNLOAD_FILE)
     return {"receipts": await receipts.everything(request.app.state.db, principal.tenant_id)}
 
 
@@ -415,8 +417,8 @@ class Answer(Confirmed):
 
 
 @router.get("/api/comments")
-async def comments_overview(request: Request, principal: Principal = Depends(requires("read:work"))):
-    return await comments.overview(request.app.state.db, principal.tenant_id)
+async def comments_overview(request: Request, everything: bool = Query(default=False, alias="all"), principal: Principal = Depends(requires("read:work"))):
+    return await comments.overview(request.app.state.db, principal.tenant_id, everything)
 
 
 @router.post("/api/comments/rules")

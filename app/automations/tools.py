@@ -291,6 +291,8 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str
         else:
             await conn.execute("insert into tool_connection (id, tenant_id, tool, account, credentials_enc, hook_token, problem) values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)",
                                row_id, tenant_id, name, tool.account(values), sealed, token, problem)
+            if name == "meta_page":
+                await conn.execute("update page_comment set status = 'open', closed_by = null where status = 'closed' and closed_by = $1", _UNPLUGGED + tool.account(values))
     return {"tool": name, "account": tool.account(values), "hook_path": hook_path(tool, token), "problem": problem}
 
 
@@ -309,6 +311,13 @@ async def listed(app_db, tenant_id: str) -> list[dict[str, Any]]:
     return out
 
 
+#: How a waiting comment is closed when its Page is disconnected, followed by the Page, so that connecting the same Page brings it back.
+_UNPLUGGED = "page disconnected: "
+
+
 async def disconnect(app_db, tenant_id: str, name: str) -> bool:
     async with app_db.tenant(tenant_id) as conn:
-        return bool(await conn.fetchval("delete from tool_connection where tool = $1 returning 1", name))
+        account = await conn.fetchval("delete from tool_connection where tool = $1 returning account", name)
+        if account is not None and name == "meta_page":
+            await conn.execute("update page_comment set status = 'closed', closed_by = $1 where status = 'open'", _UNPLUGGED + account)
+    return account is not None

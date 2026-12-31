@@ -29,8 +29,12 @@ describe("a dispute with a date to meet, on the dashboard", () => {
       { bucket: "OVERDUE", evidence_due_by: "2027-01-02T12:00:00Z" },
       { bucket: "ON_TRACK", evidence_due_by: "2027-01-01T12:00:00Z" },
     ]);
-    expect(text).toContain("2 payment disputes need evidence now, the first by Jan 2.");
+    expect(text).toContain("2 payment disputes need evidence now, the earliest was due Jan 2.");
     expect(text).toContain("Open Operations");
+  });
+
+  it("gives the first date ahead when none has passed", async () => {
+    expect(await drawn([{ bucket: "DUE_SOON", evidence_due_by: "2027-01-05T12:00:00Z" }])).toContain("1 payment dispute needs evidence now, the first by Jan 5.");
   });
 
   it("says nothing when none is pressing, or when they cannot be read", async () => {
