@@ -215,6 +215,8 @@ export function InventoryPanel() {
   // The pinned answers, and where the person was before they stepped into them, which is where Dismiss puts them back.
   const answers = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<HTMLElement | null>(null);
+  // the section that was in: a removed button leaves its heading to go back to
+  const cameFromSection = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!toNotice.current || !notice) return;
     toNotice.current = false;
@@ -527,7 +529,11 @@ export function InventoryPanel() {
     if (which !== "notice") setError(undefined);
     if (which !== "error") say(undefined);
     // without scrolling: the person may have read far down the page since
-    if (inside) focusOn(cameFrom.current?.isConnected ? cameFrom.current : noticeBox.current, false, true);
+    if (!inside) return;
+    const heading = cameFromSection.current?.isConnected ? cameFromSection.current.querySelector<HTMLElement>("h2, h3") : null;
+    if (cameFrom.current?.isConnected) focusOn(cameFrom.current, false, true);
+    // the button that was pressed is gone: back to the heading over where it was, in view, not to the empty box the notice leaves
+    else focusOn(heading ?? promoHeading.current);
   }
   const latestDismiss = useRef(dismiss);
   latestDismiss.current = dismiss;
@@ -562,7 +568,10 @@ export function InventoryPanel() {
         ref={answers}
         onFocus={(e) => {
           const from = e.relatedTarget;
-          if (from instanceof HTMLElement && !e.currentTarget.contains(from)) cameFrom.current = from;
+          if (from instanceof HTMLElement && !e.currentTarget.contains(from)) {
+            cameFrom.current = from;
+            cameFromSection.current = from.closest("section");
+          }
         }}
       >
         {error ? (

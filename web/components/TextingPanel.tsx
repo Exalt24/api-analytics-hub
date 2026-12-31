@@ -7,7 +7,7 @@ import { newKey } from "@/lib/send-key";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
-import { held } from "@/lib/focus";
+import { held, showOlder } from "@/lib/focus";
 import { ApiError, api, errorText, type Texting } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { plural, utcStamp } from "@/lib/messages";
@@ -301,9 +301,9 @@ export function TextingPanel() {
     <button
       type="button"
       className="linkish"
-      onClick={() => {
+      onClick={(e) => {
         more.current[what] = (more.current[what] || first) + first;
-        void load();
+        showOlder(e.currentTarget, what, load);
       }}
     >
       Show older {what}

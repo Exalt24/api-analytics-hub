@@ -38,7 +38,8 @@
 /* the answer to a press anywhere on the page stays at the top of the window */
 .answers { position: sticky; top: 8px; z-index: 10; }
 /* a control reached by the keyboard is scrolled clear of the notice stuck to the top, not under it */
-html:has(.answers :is(.ok-note, .error, .waiting)) { scroll-padding-top: 150px; }
+/* not while the keyboard is in the notice itself: the browser would scroll the page to clear a button that is stuck to the top */
+html:has(.answers :is(.ok-note, .error, .waiting)):not(:has(.answers :focus)) { scroll-padding-top: 150px; }
 /* the name column stays put while a wide table is scrolled sideways */
 .inv-wide th:first-child, .inv-wide td:first-child {
   position: sticky; left: 0; z-index: 1; background: var(--bg); white-space: normal; min-width: 130px; max-width: 240px; border-right: 1px solid var(--line);

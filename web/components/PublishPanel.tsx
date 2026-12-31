@@ -5,7 +5,7 @@ import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
-import { focusOn, moved, shut } from "@/lib/focus";
+import { focusOn, moved, showOlder, shut } from "@/lib/focus";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, type NewPost, type Social, type SocialPost } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
@@ -465,9 +465,9 @@ export function PublishPanel() {
               <button
                 type="button"
                 className="linkish"
-                onClick={() => {
+                onClick={(e) => {
                   past.current = (past.current || MORE) + MORE;
-                  void load();
+                  showOlder(e.currentTarget, "posts", load);
                 }}
               >
                 Show older posts
