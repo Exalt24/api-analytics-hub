@@ -12,7 +12,7 @@
 import { sql } from "kysely";
 import { AuthError, resolvePrincipal, type Principal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
-import { MAX_QUERY_LENGTH, similarQueries } from "@/lib/server/search";
+import { MAX_QUERY_LENGTH, closeQueries } from "@/lib/server/search";
 import { readMonthlySnapshot, type ReportData } from "@/lib/report/data";
 
 /** The sign-in cookie. Host only, so one portal's key is never sent to another subdomain. */
@@ -144,7 +144,7 @@ export async function readPortalSearch(db: Db, tenantId: string, like = ""): Pro
     const top = rows.map((r) => ({ query: r.query, clicks: Number(r.clicks), impressions: Number(r.impressions) }));
     const asked = like.trim().slice(0, MAX_QUERY_LENGTH);
     // nothing to compare against, and the vector extension is not asked for, until a property has been synced
-    const near = asked && top.length > 0 ? (await similarQueries(trx, asked, 10)).map((q) => q.query) : [];
+    const near = asked && top.length > 0 ? await closeQueries(trx, asked, 10) : [];
     return { top, like: near };
   });
 }

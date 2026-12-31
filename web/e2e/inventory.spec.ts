@@ -74,8 +74,8 @@ test.describe("Inventory page on the built dashboard", () => {
     const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "CSV for Acme Goods" }).click()]);
     expect(download.suggestedFilename()).toBe("purchase-orders-2026-11-24-acme-goods.csv");
     expect(readCsv(readFileSync(await download.path()))).toEqual([
-      ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency", "days_of_cover", "class"],
-      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "5.0", "best_seller"],
+      ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency"],
+      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD"],
     ]);
     await expect(page.getByRole("status")).toContainText("Saved purchase-orders-2026-11-24-acme-goods.csv");
 
@@ -84,7 +84,7 @@ test.describe("Inventory page on the built dashboard", () => {
     await borealis.getByRole("button", { name: "Sheets paste for Borealis Textiles" }).click();
     await expect(page.getByRole("status")).toContainText("Copied");
     const pasted = await page.evaluate(() => navigator.clipboard.readText());
-    expect(pasted.replaceAll("\r", "").trimEnd().split("\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD\t0.0\tsteady");
+    expect(pasted.replaceAll("\r", "").trimEnd().split("\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD");
   });
 
   test("a viewer key sees its role and no button that would be refused", async ({ page }) => {

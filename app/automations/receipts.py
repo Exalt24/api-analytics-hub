@@ -159,6 +159,12 @@ async def listed(app_db, tenant_id: str, find: str = "") -> list[dict[str, Any]]
             "select * from receipt where removed_at is null and (status = 'needs_review' or id in " + _NEWEST + ") order by created_at desc")]
 
 
+async def everything(app_db, tenant_id: str) -> list[dict[str, Any]]:
+    """Every receipt held, for the books: the list on the screen shows only the newest."""
+    async with app_db.tenant(tenant_id) as conn:
+        return [_row(r) for r in await conn.fetch("select * from receipt where removed_at is null order by details ->> 'receipt_date' nulls last, created_at limit 10000")]
+
+
 async def confirm(app_db, tenant_id: str, receipt_id: str, seen: dict[str, str] | None = None) -> bool:
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("select fields from receipt where id = $1::uuid and removed_at is null for update", receipt_id)
@@ -267,10 +273,11 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
     """Read what is new in the watched folder. The folder cursor moves only when every new file was dealt with, so a failed read is offered again."""
     dropbox = await tools.load(worker_db, tenant_id, "dropbox")
     if dropbox is None or await tools.load(worker_db, tenant_id, "textract") is None:
-        return {"read": 0, "skipped": 0, "skipped_files": []}
+        return {"read": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
     client = Named("Dropbox", dropbox.client())
-    count: dict[str, Any] = {"read": 0, "skipped": 0, "skipped_files": []}
+    count: dict[str, Any] = {"read": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
     try:
+        watcher_root = dropbox.values["inbox_folder"].rstrip("/").lower()
         watcher = FolderWatcher(client, dropbox.values["inbox_folder"].rstrip("/"), dropbox.settings.get("cursor"))
         try:
             listing = await asyncio.to_thread(watcher.poll)
@@ -282,9 +289,9 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             return count
         for entry in listing.entries:
             path = str(entry.get("path_lower") or "")
-            if entry.get(".tag") != "file":
+            if entry.get(".tag") not in ("file", "folder") or path == watcher_root:
                 continue
-            reason = _cannot_take(path, int(entry.get("size") or 0))
+            reason = "Folders inside the folder read are not opened. Put receipts straight into it." if entry[".tag"] == "folder" else _cannot_take(path, int(entry.get("size") or 0))
             if reason:
                 shown = str(entry.get("name") or path)[:200]
                 count["skipped"] += 1
@@ -295,7 +302,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
                 continue
             data = await asyncio.to_thread(client.download, path, max_bytes=MAX_BYTES)
             result = await read(app_db, worker_db, tenant_id, str(entry.get("name") or path), data, "dropbox")
-            count["read"] += not result.get("already_read", False)
+            count["already_read" if result.get("already_read") else "read"] += 1
         watcher.commit(listing)
         await tools.set_setting(app_db, tenant_id, "dropbox", "cursor", watcher.cursor)
         await tools.set_problem(app_db, tenant_id, "dropbox", None)

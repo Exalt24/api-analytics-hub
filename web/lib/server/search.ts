@@ -68,6 +68,9 @@ export async function storeQueries(trx: TenantTx, tenantId: string, queries: str
 
 export type SimilarQuery = { query: string; similarity: number };
 
+/** How alike a stored query must be to count as like what was typed: CLOSE in app/api/search.py. */
+export const CLOSE = 0.4;
+
 /** The tenant's own stored queries nearest to `text`, nearest first, with cosine similarity (1.0 is identical). */
 export async function similarQueries(trx: TenantTx, text: string, limit = 10): Promise<SimilarQuery[]> {
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error("limit must be between 1 and 200");
@@ -82,4 +85,25 @@ export async function similarQueries(trx: TenantTx, text: string, limit = 10): P
     .limit(limit)
     .execute();
   return rows.map((r) => ({ query: r.query_text, similarity: Number(r.similarity) }));
+}
+
+/** The stored queries that are really like `text`: those holding its words, then those at least CLOSE alike. May be none. */
+export async function closeQueries(trx: TenantTx, text: string, limit = 10): Promise<string[]> {
+  const words = normalise(text);
+  const near = (await similarQueries(trx, text, 200)).filter((q) => q.similarity >= CLOSE);
+  const held = await trx
+    .selectFrom("query_embedding")
+    .select("query_text")
+    .where(sql<boolean>`position(${words}::text in query_text) > 0`)
+    .orderBy(sql`length(query_text)`)
+    .orderBy("query_text")
+    .limit(limit)
+    .execute();
+  const found = new Map(near.map((q) => [q.query, q.similarity]));
+  const vector = embed(text);
+  for (const row of held) found.set(row.query_text, embed(row.query_text).reduce((sum, x, i) => sum + x * (vector[i] ?? 0), 0));
+  return [...found]
+    .sort(([a, x], [b, y]) => Number(!a.includes(words)) - Number(!b.includes(words)) || y - x || (a < b ? -1 : 1))
+    .slice(0, limit)
+    .map(([query]) => query);
 }

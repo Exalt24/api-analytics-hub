@@ -80,7 +80,7 @@ export function buildPurchaseOrders(lines: readonly PlanLine[], asOf: string, on
   return orders;
 }
 
-export const PO_HEADER = ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency", "days_of_cover", "class"] as const;
+export const PO_HEADER = ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency"] as const;
 
 /** The draft as rows of text cells, a header first: one row for each order line, in supplier order. The same rows feed the CSV, the workbook and the paste for Sheets. */
 export function poRows(orders: readonly PurchaseOrder[]): string[][] {
@@ -97,8 +97,6 @@ export function poRows(orders: readonly PurchaseOrder[]): string[][] {
         l.unitCostMinor === null ? "" : plainAmount(l.unitCostMinor, "minor_currency", cur),
         l.lineTotalMinor === null ? "" : plainAmount(l.lineTotalMinor, "minor_currency", cur),
         cur ?? "",
-        l.coverDays === null ? "" : l.coverDays.toFixed(1),
-        l.label,
       ]);
     }
   }

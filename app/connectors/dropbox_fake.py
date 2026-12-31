@@ -57,6 +57,11 @@ class FakeDropbox(FakeHTTP):
     def put(self, path: str, data: bytes) -> dict[str, Any]:
         entry = {".tag": "file", "name": path.rsplit("/", 1)[1], "path_lower": path.lower(), "path_display": path, "id": "id:%d" % next(self._ids), "size": len(data),
                  "content_hash": server_hash(data), "rev": "%09x" % next(self._ids)}
+        folder = path.lower().rsplit("/", 1)[0]
+        if "/" in folder.strip("/") and not any(k.startswith(folder + "/") for k in self.files):
+            # a folder that was not there before is itself a change of the folder above it, as Dropbox reports it
+            shown = path.rsplit("/", 1)[0]
+            self.log.append((folder.rsplit("/", 1)[0], {".tag": "folder", "name": shown.rsplit("/", 1)[1], "path_lower": folder, "path_display": shown, "id": "id:%d" % next(self._ids)}))
         self.files[path.lower()] = {**entry, "data": bytes(data)}
         self.log.append((path.lower().rsplit("/", 1)[0], dict(entry)))
         return entry

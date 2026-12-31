@@ -320,7 +320,7 @@ run("purchase orders against Postgres, as the request role", () => {
     const file = await runOrderExport({ db }, { apiKey: KEY_A, orderId: draft.id, format: "csv" });
     expect(file.ok && file.filename).toMatch(/^purchase-order-\d{4}-\d{2}-\d{2}-acme-goods-PO-[0-9A-F]{8}\.csv$/);
     const rows = readCsv(Buffer.from(file.ok ? file.base64 : "", "base64"));
-    expect(rows[1]).toEqual(["Acme Goods", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "", "", "PO-" + draft.id.slice(0, 8).toUpperCase()]);
+    expect(rows[1]).toEqual(["Acme Goods", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "PO-" + draft.id.slice(0, 8).toUpperCase()]);
     // the files name the order by the number on its card
     expect(rows[0]?.at(-1)).toBe("order_number");
     // another account's order is not there

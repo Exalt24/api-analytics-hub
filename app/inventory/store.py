@@ -84,6 +84,18 @@ async def clear_suppliers(conn: asyncpg.Connection, variant_ids: Sequence[str]) 
     return len(done)
 
 
+async def supplier_has_open_order(conn: asyncpg.Connection, name: str) -> bool:
+    return await conn.fetchval("select exists (select 1 from inventory_purchase_order o join inventory_supplier s on s.id = o.supplier_id "
+                               "where s.name = $1 and o.status not in ('received', 'cancelled'))", name)
+
+
+async def remove_supplier(conn: asyncpg.Connection, name: str) -> int:
+    """Delete the supplier. How many products it leaves without one."""
+    products = await conn.fetchval("select count(*) from inventory_variant v join inventory_supplier s on s.id = v.supplier_id where s.name = $1 and v.gone_at is null", name)
+    await conn.execute("delete from inventory_supplier where name = $1", name)
+    return products
+
+
 async def setup(conn: asyncpg.Connection) -> dict:
     """The suppliers and the products they can be named for, as the screen that sets them up shows them."""
     suppliers = await conn.fetch("select name, lead_time_days from inventory_supplier order by name")

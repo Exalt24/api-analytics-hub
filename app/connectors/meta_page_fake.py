@@ -91,6 +91,7 @@ class FakeMetaPage(FakeHTTP):
     def _shape(self, c: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {"id": c["id"], "message": c["message"], "created_time": c["created_time"], "from": {"id": c["from_id"], "name": "Someone"}, "is_hidden": c["is_hidden"],
                                "can_comment": True}
+        out["permalink_url"] = "https://www.facebook.com/%s" % c["id"]
         if c["parent"]:
             out["parent"] = {"id": c["parent"]}
         return out

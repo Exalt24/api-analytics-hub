@@ -222,5 +222,19 @@ def test_a_supplier_is_added_and_named_for_products_from_the_app(world, client):
     assert view["suppliers"] == [{"name": "Acme Goods", "lead_time_days": 9}]
     assert [(p["id"], p["supplier"], p["moq"]) for p in view["products"]] == [(pid, "Acme Goods", 12)]
     assert client("post", "/api/inventory/suppliers", json={"name": "x", "lead_time_days": 1, "unit_cost_minor": 5}).status_code == 422
+# figures with no product to hold them are refused rather than dropped
+    bare = client("post", "/api/inventory/suppliers", json={"name": "Acme Goods", "lead_time_days": 9, "moq": 200})
+    assert bare.status_code == 422 and "Choose the products" in bare.json()["detail"]
+    # a name typed wrongly is removed again, and its products are left without a supplier
+    assert client("post", "/api/inventory/suppliers", json={"name": "Flor Co", "lead_time_days": 3, "products": [pid]}).status_code == 200
+    admin_rows("insert into inventory_purchase_order (tenant_id, supplier_id, supplier_name, lead_time_days, created_by) select tenant_id, id, name, 3, 'test' from inventory_supplier where tenant_id = %s and name = 'Flor Co' returning id", (tenant,))
+    held = client("post", "/api/inventory/suppliers/remove", json={"name": "flor co"})
+    assert held.status_code == 409 and "Finish or cancel it first" in held.json()["detail"]
+    admin_rows("update inventory_purchase_order set status = 'cancelled' where tenant_id = %s and supplier_name = 'Flor Co' returning id", (tenant,))
+    gone = client("post", "/api/inventory/suppliers/remove", json={"name": "flor co"})
+    assert gone.status_code == 200 and gone.json() == {"name": "Flor Co", "products": 1}, gone.text
+    view = client("get", "/api/inventory/suppliers").json()
+    assert [s["name"] for s in view["suppliers"]] == ["Acme Goods"] and view["products"][0]["supplier"] is None
+    assert client("post", "/api/inventory/suppliers/remove", json={"name": "Flor Co"}).status_code == 404
     refused = client("post", "/api/inventory/stock")
     assert refused.status_code == 409 and "No Shopify store" in refused.json()["detail"]

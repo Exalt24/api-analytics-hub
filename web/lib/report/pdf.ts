@@ -105,7 +105,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
 
   if (summary) {
     heading("Summary");
-    draw(summary.source === "ai" ? "Source: AI-written, every figure checked against the data" : "Source: plain template", text, 9);
+    if (summary.source === "ai") draw("Source: AI-written, every figure checked against the data", text, 9);
     paragraph(summary.headline, bold);
     for (const h of summary.highlights) paragraph(`- ${h}`);
   }

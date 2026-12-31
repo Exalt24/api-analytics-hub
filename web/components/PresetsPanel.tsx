@@ -72,10 +72,12 @@ export function PresetsPanel({ account }: { account?: Account }) {
       },
     });
     const pullNow = () => void rep.pull();
-    window.addEventListener("online", pullNow);
+    // back online: what waited is sent at once, not when the retry timer next comes round
+    const reconnected = () => void rep.push({ now: true }).then(() => rep.pull({ now: true }));
+    window.addEventListener("online", reconnected);
     pullNow();
     return () => {
-      window.removeEventListener("online", pullNow);
+      window.removeEventListener("online", reconnected);
       stop();
       void rep.close();
     };

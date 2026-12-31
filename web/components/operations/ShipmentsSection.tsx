@@ -4,6 +4,7 @@ import { type FormEvent } from "react";
 import { api, ApiError, type NewShipment, type ShipmentRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { plural } from "@/lib/messages";
+import { changed } from "@/lib/changed";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 
 const STATUS: Record<string, string> = {
@@ -32,6 +33,7 @@ function typed(form: HTMLFormElement, order_id: string): NewShipment {
 
 async function follow(body: NewShipment, reload: () => Promise<unknown>): Promise<string> {
   const answer = await api.addShipment(body);
+  changed("shipments");
   const order = answer.order_id ?? body.order_id;
   if (answer.status === "unchanged") return `Order ${order} is already followed with that number.`;
   if (UNFINISHED.has(answer.status)) {
@@ -108,7 +110,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
               type="button"
               className="linkish"
               aria-label={`Yes, remove it: order ${s.order_id}`}
-              onClick={() => void change.run("Removing the order", async () => (await api.removeShipment(s.order_id), `Order ${s.order_id} is removed.`))}
+              onClick={() => void change.run("Removing the order", async () => (await api.removeShipment(s.order_id), changed("shipments"), `Order ${s.order_id} is removed.`))}
             >
               Yes, remove it
             </button>

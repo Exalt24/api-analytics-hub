@@ -208,7 +208,18 @@ export type AdWrite = { kind: string; object_id: string; before: string; after: 
 export type AdsState = { plan: AdPlan | null; daily: boolean; writes: AdWrite[]; campaigns?: AdPlan["campaigns"]; currency?: string };
 export type AdResult = { dry_run: boolean; writes?: { outcome: string }[]; skipped?: string[]; stopped_by?: string | null; applied?: number; problems?: string[] };
 export type CommentRules = { reply_rules?: { name: string; keywords: string[]; reply: string }[]; hide_keywords?: string[]; review_keywords?: string[]; hide_links?: boolean };
-export type QueuedComment = { comment_id: string; message: string; reason: string; suggested: "reply" | "hide" | "review" | null; suggested_reply: string | null; created_at: string };
+export type QueuedComment = {
+  comment_id: string;
+  message: string;
+  reason: string;
+  suggested: "reply" | "hide" | "review" | null;
+  suggested_reply: string | null;
+  created_at: string;
+  author?: string | null;
+  written_at?: string | null;
+  permalink?: string | null;
+  post_message?: string | null;
+};
 export type DoneComment = { action: string; comment_id: string; state: string; at: string; message: string | null; reply: string | null; error: string | null };
 export type CommentsState = { rules: CommentRules; auto: boolean; queue: QueuedComment[]; done: DoneComment[] };
 export type CommentOutcome = { done?: boolean; message?: string; status?: string };
@@ -398,7 +409,7 @@ function givenName(res: Response, otherwise: string): string {
   }
 }
 
-export type StockProduct = { id: string; product_title: string; variant_title: string; sku: string | null; supplier: string | null };
+export type StockProduct = { id: string; product_title: string; variant_title: string; sku: string | null; supplier: string | null; moq?: number | null; pack_size?: number | null; unit_cost_minor?: number | null; currency?: string | null };
 export type StockSetupView = { suppliers: { name: string; lead_time_days: number }[]; products: StockProduct[] };
 export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string };
 
@@ -407,6 +418,7 @@ export const api = {
   readStock: () => request<{ as_of: string; variants: number; store: string; not_read?: string[] }>("/api/inventory/stock", { method: "POST" }),
   clearSupplier: (products: string[]) => request<{ products: number }>("/api/inventory/suppliers/clear", { method: "POST", body: JSON.stringify({ products }) }),
   saveSupplier: (body: SupplierBody) => request<{ name: string; lead_time_days: number; products: number }>("/api/inventory/suppliers", { method: "POST", body: JSON.stringify(body) }),
+  removeSupplier: (name: string) => request<{ name: string; products: number }>("/api/inventory/suppliers/remove", { method: "POST", body: JSON.stringify({ name }) }),
   me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>
     request<KpiResponse>(
@@ -491,7 +503,8 @@ export const api = {
   dismissSkipped: (id: string) => request<{ dismissed: string }>(`/api/receipts/skipped/${id}/dismiss`, { method: "POST" }),
   unhideComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/unhide`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   addReceipt: (name: string, content_base64: string) => request<ReceiptRow & { already_read?: boolean }>("/api/receipts", { method: "POST", body: JSON.stringify({ name, content_base64 }) }),
-  readInbox: () => request<{ read: number; skipped: number; problem?: string }>("/api/receipts/inbox", { method: "POST" }),
+  readInbox: () => request<{ read: number; already_read?: number; skipped: number; problem?: string }>("/api/receipts/inbox", { method: "POST" }),
+  exportReceipts: () => request<{ receipts: ReceiptRow[] }>("/api/receipts/export"),
   confirmReceipt: (id: string, seen: Record<string, string>) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST", body: JSON.stringify({ seen }) }),
   ads: () => request<AdsState>("/api/ads"),
   newAdPlan: (policy: AdPolicy, days: number, daily: boolean) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily }) }),
@@ -500,6 +513,7 @@ export const api = {
     request<{ campaign_id: string; created: boolean }>("/api/ads/campaigns", { method: "POST", body: JSON.stringify({ name, objective, spend_cap, confirm: true }) }),
   setAdStatus: (id: string, status: "PAUSED" | "ACTIVE") => request<AdResult>(`/api/ads/objects/${id}/status`, { method: "POST", body: JSON.stringify({ status, confirm: true }) }),
   setSpendCap: (id: string, amount: number) => request<AdResult>(`/api/ads/campaigns/${id}/spend-cap`, { method: "POST", body: JSON.stringify({ amount, confirm: true }) }),
+  removeSpendCap: (id: string) => request<AdResult>(`/api/ads/campaigns/${id}/spend-cap`, { method: "POST", body: JSON.stringify({ remove: true, confirm: true }) }),
   comments: () => request<CommentsState>("/api/comments"),
   saveCommentRules: (rules: CommentRules, auto: boolean, seen?: { rules: CommentRules; auto: boolean }) =>
     request<{ auto: boolean }>("/api/comments/rules", { method: "POST", body: JSON.stringify({ rules, auto, confirm: auto, ...(seen ? { seen } : {}) }) }),

@@ -219,6 +219,11 @@ async def list_receipts(request: Request, find: str = Query(default="", max_leng
             "older": await receipts.older(db, principal.tenant_id)}
 
 
+@router.get("/api/receipts/export")
+async def export_receipts(request: Request, principal: Principal = Depends(requires("read:work"))):
+    return {"receipts": await receipts.everything(request.app.state.db, principal.tenant_id)}
+
+
 class ReceiptEdit(Body):
     figures: dict[str, str] = Field(default_factory=dict, max_length=4)
     vendor: str | None = Field(default=None, max_length=200)

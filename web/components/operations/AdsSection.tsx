@@ -110,7 +110,9 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       if (!name) throw new ApiError(422, "Give the campaign a name.");
       const made = await api.createCampaign(name, "OUTCOME_SALES", amount(filled.get("cap"), "cap"));
       empty();
-      return made.created ? `${name} is created, paused.` : `${name} was already there.`;
+      if (made.created) return `${name} is created, paused.`;
+      const held = campaigns.find((c) => c.id === made.campaign_id)?.spend_cap;
+      return `${name} was already there, and its spend cap was not changed${held ? `: it stays ${money(held, currency)}` : ""}.`;
     });
   }
 
@@ -148,6 +150,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
           </button>
         </form>
       ) : null}
+      {data && !plan && data.currency && campaigns.length === 0 ? <p className="small">Make a plan to list the campaigns already in this account. A plan only reads.</p> : null}
       {plan ? (
         <>
           <p className="muted small">
@@ -239,6 +242,11 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
                       Set cap
                     </button>
                   </form>
+                  {c.spend_cap ? (
+                    <button type="button" className="linkish" aria-label={`Remove the spend cap: ${c.name}`} onClick={() => void change.run("Removing the cap", async () => (await api.removeSpendCap(c.id), `The spend cap of ${c.name} is removed.`))}>
+                      Remove the cap
+                    </button>
+                  ) : null}
                 </details>
               ) : null}
             </li>

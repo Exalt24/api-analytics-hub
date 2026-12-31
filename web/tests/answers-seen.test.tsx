@@ -227,7 +227,7 @@ describe("texting", () => {
     await press("Record the request");
     expect(server.recordStop).toHaveBeenCalledWith("+15550000010");
     expect(host.textContent).toContain("+15550000010 will get no more texts.");
-    await press("Yes, undo it");
+    await press("Yes, undo it: stop for +15550000009");
     expect(server.removeStop).toHaveBeenCalledWith("+15550000009");
     expect(box(host, "find")).not.toBeNull();
     box(host, "find").value = "0009";

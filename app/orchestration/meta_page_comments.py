@@ -43,7 +43,7 @@ from .webhook import MAX_BODY, Reply
 PAGE_THROTTLE_CODES = frozenset(THROTTLE_CODES | {80001})
 MAX_PAGES = 100
 POST_FIELDS = "id,message,created_time"
-COMMENT_FIELDS = "id,message,created_time,from,parent,is_hidden,can_comment"
+COMMENT_FIELDS = "id,message,created_time,from,parent,is_hidden,can_comment,permalink_url"
 
 REPLY, HIDE, REVIEW, LEAVE = "REPLY", "HIDE", "REVIEW", "LEAVE"
 NO_RULE = "no rule applies"
@@ -58,6 +58,8 @@ class PageComment:
     from_id: str | None
     created_time: str | None = None
     is_hidden: bool = False
+    from_name: str | None = None
+    permalink: str | None = None
 
 
 def parse_comment(raw: Mapping[str, Any], post_id: str | None = None) -> PageComment:
@@ -66,7 +68,9 @@ def parse_comment(raw: Mapping[str, Any], post_id: str | None = None) -> PageCom
     return PageComment(
         id=str(raw.get("id") or ""), post_id=post_id, parent_id=str(parent["id"]) if isinstance(parent, dict) and parent.get("id") else None,
         message=raw.get("message") if isinstance(raw.get("message"), str) else "", from_id=str(sender["id"]) if isinstance(sender, dict) and sender.get("id") else None,
-        created_time=raw.get("created_time") if isinstance(raw.get("created_time"), str) else None, is_hidden=raw.get("is_hidden") is True)
+        created_time=raw.get("created_time") if isinstance(raw.get("created_time"), str) else None, is_hidden=raw.get("is_hidden") is True,
+        from_name=str(sender["name"]) if isinstance(sender, dict) and sender.get("name") else None,
+        permalink=raw.get("permalink_url") if isinstance(raw.get("permalink_url"), str) else None)
 
 
 # --------------------------------------------------------------------------------------------- the Graph client

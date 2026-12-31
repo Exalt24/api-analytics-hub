@@ -273,6 +273,44 @@ def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world
     assert world.call("GET", "/api/comments", key="other").json()["queue"] == []
 
 
+def test_waiting_comments_are_judged_again_and_say_who_wrote_them_on_what(world, connected):
+    post = world.page.add_post("Autumn blend is back")
+    ship = world.page.add_comment(post, "do you ship to Cebu", from_id="9010")
+    assert world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False}).status_code == 200
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    held = {c["comment_id"]: c for c in world.call("GET", "/api/comments").json()["queue"]}[ship]
+    assert held["reason"] == "no rule covers it" and held["suggested"] is None
+    assert held["author"] == "Someone" and held["post_message"] == "Autumn blend is back" and held["permalink"].endswith(ship) and held["written_at"]
+
+    rules = {"reply_rules": [{"name": "shipping", "keywords": ["ship"], "reply": "We ship nationwide."}]}
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": False}).status_code == 200
+    held = {c["comment_id"]: c for c in world.call("GET", "/api/comments").json()["queue"]}[ship]
+    assert held["suggested"] == "reply" and held["suggested_reply"] == "We ship nationwide." and held["reason"] == "intent shipping", "saving the rules sorts what waits"
+    assert not world.page.replies_by_page(ship), "saving writes nothing to the Page"
+
+    assert world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False}).status_code == 200
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    held = {c["comment_id"]: c for c in world.call("GET", "/api/comments").json()["queue"]}[ship]
+    assert held["reason"] == "no rule covers it" and held["suggested_reply"] is None, "a rule taken away is no longer suggested"
+
+
+def test_every_receipt_is_exported_and_a_repeat_or_a_folder_in_the_folder_read_is_said(world, connected):
+    fields = [textract_fake.field(k, v) for k, v in (("SUBTOTAL", "20.00"), ("TAX", "2.00"), ("TOTAL", "22.00"))]
+    first = b"\x89PNG-repeat-me"
+    world.textract.load(first, fields)
+    assert world.call("POST", "/api/receipts/inbox", key="operator").status_code == 200
+    world.dropbox.put("/receipts/inbox/a.png", first)
+    assert world.call("POST", "/api/receipts/inbox", key="operator").json()["read"] == 1
+    world.dropbox.put("/receipts/inbox/copy-of-a.png", first)
+    world.dropbox.put("/receipts/inbox/march/b.png", first)
+    answer = world.call("POST", "/api/receipts/inbox", key="operator").json()
+    assert (answer["read"], answer["already_read"], answer["skipped"]) == (0, 1, 1), answer
+    assert answer["skipped_files"][0]["name"] == "march" and "Folders inside" in answer["skipped_files"][0]["reason"]
+    exported = world.call("GET", "/api/receipts/export").json()["receipts"]
+    assert "a.png" in {r["name"] for r in exported}
+    assert world.call("GET", "/api/receipts/export", key="other").json()["receipts"] == []
+
+
 def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks(world, connected):
     customer = world.shopify.add_customer()
     order = world.shopify.add_order(customer, total="80.00")

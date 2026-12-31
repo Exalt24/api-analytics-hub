@@ -72,9 +72,9 @@ describe("the purchase order drafts", () => {
     );
     expect(buildPoCsv(poRows(orders))).toBe(
       [
-        "supplier,expected_on,sku,description,quantity,unit_cost,line_total,currency,days_of_cover,class",
-        "Acme,2026-12-03,TEE-1,Studio Tee,60,8.00,480.00,USD,5.0,best_seller",
-        "Borealis,2026-12-24,SOCK-L,Wool Sock - Large,120,,,USD,0.0,best_seller",
+        "supplier,expected_on,sku,description,quantity,unit_cost,line_total,currency",
+        "Acme,2026-12-03,TEE-1,Studio Tee,60,8.00,480.00,USD",
+        "Borealis,2026-12-24,SOCK-L,Wool Sock - Large,120,,,USD",
         "",
       ].join("\r\n"),
     );
@@ -96,7 +96,7 @@ describe("the purchase order drafts", () => {
     const paste = buildSheetsPaste(rows);
     const parsed = paste.trimEnd().split("\r\n").map((l) => l.split("\t"));
     expect(parsed).toHaveLength(2);
-    expect(parsed.every((r) => r.length === 10)).toBe(true);
+    expect(parsed.every((r) => r.length === 8)).toBe(true);
     expect(parsed[1]?.[3]).toBe("Odd Name Here");
   });
 
@@ -265,9 +265,9 @@ const deps = () => ({ db, today: () => PLAN_DAY });
     expect(r.filename).toBe("purchase-orders-2026-11-24.csv");
     expect(r.mimeType).toBe("text/csv; charset=utf-8");
     expect(readCsv(Buffer.from(r.base64, "base64"))).toEqual([
-      ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency", "days_of_cover", "class"],
-      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD", "5.0", "best_seller"],
-      ["Borealis Textiles", "2026-12-24", "SOCK-L", "Wool Sock - Large", "120", "", "", "USD", "0.0", "steady"],
+      ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency"],
+      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", "60", "8.00", "480.00", "USD"],
+      ["Borealis Textiles", "2026-12-24", "SOCK-L", "Wool Sock - Large", "120", "", "", "USD"],
     ]);
   });
 
@@ -278,14 +278,14 @@ const deps = () => ({ db, today: () => PLAN_DAY });
     expect(x.filename).toBe("purchase-orders-2026-11-24-acme-goods.xlsx");
     const book = await readXlsx(Buffer.from(x.base64, "base64"));
     expect(book.sheets["Purchase orders"]).toEqual([
-      ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency", "days_of_cover", "class"],
-      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", 60, 8, 480, "USD", 5, "best_seller"],
+      ["supplier", "expected_on", "sku", "description", "quantity", "unit_cost", "line_total", "currency"],
+      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", 60, 8, 480, "USD"],
     ]);
     const s = await runPoExport(deps(), { apiKey: KEY_A, format: "sheets", supplier: "Borealis Textiles" });
     expect(s.ok).toBe(true);
     if (!s.ok) return;
     expect(s.filename).toBe("purchase-orders-2026-11-24-borealis-textiles.tsv");
-    expect(Buffer.from(s.base64, "base64").toString("utf8").trimEnd().split("\r\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD\t0.0\tsteady");
+    expect(Buffer.from(s.base64, "base64").toString("utf8").trimEnd().split("\r\n")[1]).toBe("Borealis Textiles\t2026-12-24\tSOCK-L\tWool Sock - Large\t120\t\t\tUSD");
   });
 
   it("says plainly when nothing needs ordering, and refuses a bad key or format", async () => {

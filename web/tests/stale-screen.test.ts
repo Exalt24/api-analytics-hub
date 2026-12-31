@@ -54,6 +54,8 @@ const BACKEND: Record<string, string> = {
   readStock: "reads what the store says now, not what was shown",
   saveSupplier: "sets the one supplier named, and only the products ticked, whatever they were",
   clearSupplier: "takes the supplier off only the products ticked, whichever it was",
+  removeSupplier: "removes the one supplier named, and one already gone is refused",
+  removeSpendCap: "takes the cap off one campaign, which is the same however often it is sent",
   connectPlatform: NEW,
   connectSocial: NEW,
   removeSocial: ONE,

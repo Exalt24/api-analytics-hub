@@ -175,13 +175,13 @@ async function fileOf(rows: readonly string[][], format: PoFormat, filename: str
 type StoredOrder = { supplier_name: string; currency: string | null; expectedOn: string | null };
 type StoredLine = { sku: string | null; description: string; quantity_ordered: number; unit_cost_minor: string | number | bigint | null; currency: string | null };
 
-/** A stored order's lines as the same columns a draft has, with its number last. Days of cover and class belong to a plan, not to an order that is already made. */
+/** A stored order's lines as the same columns a draft has, with its number last. */
 function storedRows(order: StoredOrder, lines: readonly StoredLine[], orderId: string, expectedOn: string): string[][] {
   return lines.map((l) => {
     const currency = (l.currency ?? order.currency)?.trim() ?? "";
     const unit = l.unit_cost_minor === null ? null : BigInt(l.unit_cost_minor);
     const money = (minor: bigint | null) => (minor === null ? "" : plainAmount(minor, "minor_currency", currency || null));
-    return [order.supplier_name, expectedOn, l.sku ?? "", l.description, String(l.quantity_ordered), money(unit), money(unit === null ? null : unit * BigInt(l.quantity_ordered)), currency, "", "", orderRef(orderId)];
+    return [order.supplier_name, expectedOn, l.sku ?? "", l.description, String(l.quantity_ordered), money(unit), money(unit === null ? null : unit * BigInt(l.quantity_ordered)), currency, orderRef(orderId)];
   });
 }
 

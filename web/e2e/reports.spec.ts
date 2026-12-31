@@ -152,7 +152,7 @@ test.describe("Reports page on the built dashboard", () => {
     const { bytes } = await exportAndRead(page);
     const pdf = await readPdf(bytes);
     const flat = pdf.lines.join("\n");
-    expect(flat).toContain("Source: plain template");
+    expect(flat).not.toContain("Source:");
     expect(flat).not.toContain("cited figures that are not in the data");
     expect(flat).not.toContain("40%");
     expect(flat).not.toContain("61");

@@ -1,0 +1,33 @@
+"use client";
+
+/** A dispute with a date to meet is said on the dashboard: the queue itself is on Operations, which nobody may open that day. */
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api, type DisputeItem } from "@/lib/api";
+import { plural } from "@/lib/messages";
+
+const PRESSING = new Set(["OVERDUE", "DUE_SOON"]);
+
+export function DisputesDue({ apiKey }: { apiKey: string }) {
+  const [due, setDue] = useState([] as DisputeItem[]);
+  useEffect(() => {
+    let current = true;
+    setDue([]);
+    // a key that may not read them, or a server that cannot be reached, leaves the line out: the dashboard says its own failures
+    void Promise.resolve()
+      .then(() => api.disputes())
+      .then((desk) => current && setDue(desk.queue.filter((d) => PRESSING.has(d.bucket))))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [apiKey]);
+  if (due.length === 0) return null;
+  const first = due.map((d) => d.evidence_due_by).filter((at): at is string => !!at).sort()[0];
+  const by = first ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(first)) : "";
+  return (
+    <p className="bad small">
+      {plural(due.length, "payment dispute")} {due.length === 1 ? "needs" : "need"} evidence now{by ? `, the first by ${by}` : ""}. <Link href="/operations">Open Operations</Link>
+    </p>
+  );
+}

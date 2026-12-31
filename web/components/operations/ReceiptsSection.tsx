@@ -1,8 +1,11 @@
 "use client";
 
 import { type FormEvent } from "react";
-import { api, ApiError, type ReceiptRow } from "@/lib/api";
+import { amountText, api, ApiError, minorUnits, type ReceiptRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
+import { changed } from "@/lib/changed";
+import { csvCell } from "@/lib/report/csv";
+import { saveText } from "@/lib/report/download";
 import { plural } from "@/lib/messages";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 
@@ -26,6 +29,27 @@ const figures = (r: ReceiptRow) =>
   Object.entries(r.fields)
     .map(([kind, f]) => `${kind.toLowerCase()} ${f.amount}`)
     .join(", ");
+
+const COLUMNS = ["date", "paid_to", "currency", "subtotal", "discount", "tax", "total", "status", "file_name", "filed_at"];
+
+/** The receipts as a file for the books: a row each, then the totals of each currency. */
+export function receiptsCsv(receipts: readonly ReceiptRow[]): string {
+  const sums = new Map<string, number[]>();
+  const lines = receipts.map((r) => {
+    const currency = r.currency ?? "";
+    const sum = sums.get(currency) ?? [0, 0, 0, 0];
+    const amounts = FIGURES.map(([kind], i) => {
+      const amount = r.fields[kind]?.amount ?? "";
+      const minor = minorUnits(amount.replace(/^-/, ""), currency || null);
+      if (minor !== null) sum[i] += amount.startsWith("-") ? -minor : minor;
+      return csvCell(amount, true);
+    });
+    sums.set(currency, sum);
+    return [csvCell(r.receipt_date ?? ""), csvCell(r.vendor ?? ""), csvCell(currency), ...amounts, csvCell(r.readable ? STATUS[r.status] : "Could not be read"), csvCell(r.name), csvCell(r.filed_path ?? "")].join(",");
+  });
+  const totals = [...sums].map(([currency, sum]) => ["total", "", csvCell(currency), ...sum.map((minor) => amountText(minor, currency || null)), "", "", ""].join(","));
+  return [COLUMNS.join(","), ...lines, ...totals].join("\r\n") + "\r\n";
+}
 
 /** Who it was paid to, when, and in which money; what was not found is left out. */
 const paid = (r: ReceiptRow) => [r.vendor, r.receipt_date, r.currency].filter(Boolean).join(", ");
@@ -185,8 +209,10 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
             onClick={() =>
               void change.run("Reading the Dropbox folder", async () => {
                 const answer = await api.readInbox();
+                // the connection says how the folder was found, so it is read again either way
+                changed("tools");
                 if (answer.problem) throw new ApiError(424, answer.problem);
-                return `New receipts read from the folder: ${answer.read}.${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
+                return `New receipts read from the folder: ${answer.read}.${answer.already_read ? ` Already read before: ${answer.already_read}.` : ""}${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
               })
             }
           >
@@ -195,6 +221,21 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
         </>
       ) : null}
       {data ? <Finder label="Find a receipt" older={data.older} sought={sought} note="Older receipts are not listed; find one by its file name or who was paid." look={look} /> : null}
+      {data && data.receipts.length > 0 ? (
+        <button
+          type="button"
+          className="linkish"
+          onClick={() =>
+            void change.run("Writing the file", async () => {
+              const { receipts } = await api.exportReceipts();
+              saveText(receiptsCsv(receipts), "receipts.csv", "text/csv; charset=utf-8");
+              return `${plural(receipts.length, "receipt")} written to receipts.csv.`;
+            })
+          }
+        >
+          Download the receipts as CSV
+        </button>
+      ) : null}
       {data && data.receipts.length === 0 ? <p className="empty">{sought ? "No receipt like that." : "No receipt has been read yet."}</p> : null}
       <ul className="signing-list" aria-label="Receipts read">
         {data?.receipts.map((r) => (

@@ -9,6 +9,7 @@ import { SearchPanel } from "@/components/SearchPanel";
 import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
+import { DisputesDue } from "@/components/DisputesDue";
 import { PausedSyncs } from "@/components/PausedSyncs";
 import { PLATFORM_NAMES } from "@/lib/platforms";
 import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
@@ -321,6 +322,8 @@ export default function Page() {
       {reportsFrom ? <p className="muted small">This key sees reports from {monthName(reportsFrom)} on.</p> : null}
 
       <PausedSyncs connections={connections} nameOf={nameOf} mayResume={mayWrite(account)} onResumed={() => void load()} />
+
+      {apiKey && account.state === "ok" ? <DisputesDue apiKey={apiKey} /> : null}
 
       {error ? (
         <div className="error">

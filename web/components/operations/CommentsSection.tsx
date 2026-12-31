@@ -41,6 +41,13 @@ async function written(outcome: Promise<CommentOutcome>, words: string, refused:
   return `${(out.message ?? "Done.").replace(/\.$/, "")}: ${words}`;
 }
 
+/** Who wrote it, when and on which post, as far as the Page said. */
+function about(comment: QueuedComment): string {
+  const at = new Date(comment.written_at ?? "");
+  const when = Number.isNaN(at.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(at);
+  return [comment.author, when, comment.post_message ? `on the post "${shortWords(comment.post_message, "")}"` : ""].filter(Boolean).join(", ");
+}
+
 function Queued({ comment, change, canRun, reload }: { comment: QueuedComment; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
   const [problem, setProblem] = useState("");
   const words = short(comment.message);
@@ -53,6 +60,19 @@ function Queued({ comment, change, canRun, reload }: { comment: QueuedComment; c
   return (
     <li>
       <strong>{comment.message || "(no text)"}</strong>
+      {about(comment) || comment.permalink?.startsWith("https://") ? (
+        <div className="muted small">
+          {about(comment)}
+          {comment.permalink?.startsWith("https://") ? (
+            <>
+              {" "}
+              <a href={comment.permalink} rel="noreferrer" target="_blank" aria-label={`Open on Facebook: ${words}`}>
+                Open on Facebook
+              </a>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       <div className="muted small">
         {comment.reason}
         {comment.suggested && comment.suggested !== "review" ? `. Suggested: ${comment.suggested}` : ""}
@@ -230,7 +250,8 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
             void change.run("Reading the comments", async () => {
               const { outcomes } = await api.sweepComments();
               const acted = [outcomes.REPLIED ? `replied to ${outcomes.REPLIED}` : "", outcomes.HIDDEN ? `hidden ${outcomes.HIDDEN}` : ""].filter(Boolean).join(", ");
-              const held = data?.queue.length ?? 0;
+              // counted after the read: the rules may have just answered some of those that were waiting
+              const held = (await api.comments()).queue.length;
               const found = outcomes.QUEUED ?? 0;
               const said = found || !held ? `Comments waiting for you: ${found} new.` : `No new comments. ${held} still ${held === 1 ? "waits" : "wait"} for you.`;
               return `${said}${acted ? ` Done by the rules: ${acted}.` : ""}`;

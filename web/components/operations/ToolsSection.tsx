@@ -3,6 +3,7 @@
 import { type FormEvent } from "react";
 import { api, ApiError, type Tool } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
+import { useChangedElsewhere } from "@/lib/changed";
 import { cleanKey } from "@/lib/clean-key";
 import { Said, useChange, useLoaded } from "./shared";
 
@@ -11,6 +12,7 @@ const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 /** The tools the hub acts through, drawn from what the server says each one asks for. */
 export function ToolsSection({ onChanged }: { onChanged: () => void }) {
   const { data, error, reload } = useLoaded(api.tools);
+  useChangedElsewhere("tools", reload);
   const change = useChange(async () => {
     await reload();
     onChanged();

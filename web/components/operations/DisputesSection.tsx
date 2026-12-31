@@ -3,6 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { amountText, api, ApiError, formatMoney, minorUnits, type DisputeItem, type OtherDispute } from "@/lib/api";
 import { announce } from "@/lib/announce";
+import { useChangedElsewhere } from "@/lib/changed";
 import { focusOn } from "@/lib/focus";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
@@ -140,6 +141,7 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       </div>
       {item.ready ? <div className="small">The evidence list is complete.</div> : null}
       {item.missing.length ? <div className="bad small">Still needed: {item.missing.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
+      {item.missing.includes("tracking") ? <div className="small">A tracking number is given under Shipments above: follow order {name} with it.</div> : null}
       {item.have.length ? <div className="muted small">Held: {item.have.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
       <Held item={item} name={name} change={change} />
       {canRun ? (
@@ -197,6 +199,7 @@ function Others({ heading, disputes }: { heading: string; disputes: OtherDispute
 
 export function DisputesSection({ canRun }: { canRun: boolean }) {
   const { data, error, reload } = useLoaded(api.disputes);
+  useChangedElsewhere("shipments", reload);
   const change = useChange(reload);
 
   return (

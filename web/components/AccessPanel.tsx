@@ -106,6 +106,8 @@ export function AccessPanel() {
   }, [client]);
   const [connected, setConnected] = useState("");
   const [replaced, setReplaced] = useState("");
+  // what a disconnect did, said on the page as well as aloud: it can cancel a draft order
+  const [gone, setGone] = useState("");
   const [problem, setProblem] = useState(null as Problem | null);
   // at: beside which form the error is said, or at the top of the page; retry: whether reading the list again could help
   const [place, setPlace] = useState({ at: null as Part | null, retry: true });
@@ -324,7 +326,9 @@ export function AccessPanel() {
       setConnected("");
       setReplaced("");
       const off = answer.draft_lines_removed ? ` Its products were taken off your draft orders (lines: ${answer.draft_lines_removed}).` : "";
-      announce((answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`) + off);
+      const done = (answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`) + off;
+      setGone(done);
+      announce(done);
     }, "No answer came back. Check in the list whether the store is still connected.");
   }
 
@@ -479,11 +483,11 @@ export function AccessPanel() {
                     {data.can_connect_store ? (
                       <details className="ask">
                         <summary aria-label={`Replace token of ${s.shop}`}>Replace token</summary>
-                        <form className="signing-form" onSubmit={(e) => replaceToken(e, s)} noValidate>
+                        <form className="signing-form" aria-label={`New token of ${s.shop}`} onSubmit={(e) => replaceToken(e, s)} noValidate>
                           <Box name={`replace-${s.id}`} text="New access token" problem={problem}>
                             {(marks) => <input type="password" name={`replace-${s.id}`} autoComplete="off" maxLength={500} {...marks} />}
                           </Box>
-                          <button type="submit" className="primary" aria-disabled={busy || undefined}>
+                          <button type="submit" className="primary" aria-label={`Save token: ${s.shop}`} aria-disabled={busy || undefined}>
                             Save token
                           </button>
                         </form>
@@ -527,6 +531,7 @@ export function AccessPanel() {
                 {said("store")}
                 <p className="muted small">After connecting, press Sync now on the dashboard.</p>
                 {connected ? <p className="ok-note">{connected} is connected.</p> : null}
+                {gone ? <p className="ok-note">{gone}</p> : null}
               </>
             ) : (
               // COPY-OK: the setting's own name, for whoever runs the server

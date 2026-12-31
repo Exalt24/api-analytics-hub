@@ -44,9 +44,11 @@ function markRefused(form: HTMLFormElement, err: unknown, at: string) {
   const named = err.fields.map((field) => BOXES[field] ?? `field-${field}`);
   const inWords = NAMED.filter(([words]) => words.test(err.message)).map(([, box]) => box);
   for (const name of [...named, ...inWords]) if (markBox(form, name, answerId(at))) return;
-  // a network that refused the details: the password box is the one to type again
-  const secret = form.querySelector<HTMLInputElement>('input[type="password"]');
-  if (at === "connect" && err.status === 422 && secret) markBox(form, secret.name, answerId(at));
+  if (at !== "connect" || err.status !== 422) return;
+  // a box left empty is the one to fill; with all of them filled, the network refused the details and the password box is the one to type again
+  const empty = [...form.querySelectorAll<HTMLInputElement>('input[name^="field-"]')].find((box) => !box.value.trim());
+  const marked = empty ?? form.querySelector<HTMLInputElement>('input[type="password"]');
+  if (marked) markBox(form, marked.name, answerId(at));
 }
 
 /** A stored time as the date and time box takes it: this computer's clock, to the minute. */

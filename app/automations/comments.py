@@ -84,13 +84,28 @@ class _Queue(ReviewQueue):
     def __init__(self, items: dict[str, dict[str, Any]], write: _Writes):
         super().__init__()
         self.items, self._write = items, write
+        #: post id -> the post's first words, so that a waiting comment says what it is on
+        self.posts: dict[str, str] = {}
 
     def add(self, comment: PageComment, reason: str) -> bool:
         if not super().add(comment, reason):
             return False
         self._write("execute", "insert into page_comment (tenant_id, comment_id, post_id, message, reason) values ($1::uuid, $2, $3, $4, $5) on conflict (tenant_id, comment_id) do nothing",
                     self._write.tenant_id, comment.id, comment.post_id, comment.message[:4000], reason[:300])
+        self.seen(comment)
         return True
+
+    def seen(self, comment: PageComment) -> None:
+        """What a person needs to answer it. A delivery that says less keeps what an earlier read said."""
+        self._write("execute", "update page_comment set parent_id = coalesce($2, parent_id), author = coalesce($3, author), written_at = coalesce($4, written_at), "
+                    "permalink = coalesce($5, permalink), post_message = coalesce($6, post_message) where comment_id = $1 and status = 'open'",
+                    comment.id, comment.parent_id, comment.from_name, comment.created_time, comment.permalink, self.posts.get(comment.post_id or "") or None)
+
+    def sort(self, comment_id: str, reason: str, suggested: str | None, reply: str | None) -> None:
+        """A waiting comment judged again, by the rules as they are now."""
+        self.items.get(comment_id, {}).update(reason=reason)
+        self._write("execute", "update page_comment set reason = $2, suggested = $3, suggested_reply = $4 where comment_id = $1 and status = 'open'",
+                    comment_id, reason[:300], suggested, reply)
 
     def close(self, comment_id: str, how: str) -> None:
         super().close(comment_id, how)
@@ -109,6 +124,17 @@ async def _bot(app_db, worker_db, tenant_id: str) -> tuple[CommentBot, bool]:
     return bot, auto
 
 
+#: Why a comment waits when the rules tried to write and were refused. It keeps saying so until a person deals with it.
+_NOT_POSTED, _NOT_HIDDEN = "The automatic reply was not posted", "The comment was not hidden automatically"
+
+
+def _sorted(d) -> tuple[str, str | None, str | None]:
+    """Why a comment waits, what the rules would do with it and the reply they would post."""
+    if d.reason == NO_RULE:
+        return "no rule covers it", None, None
+    return d.reason, d.action.lower(), d.reply
+
+
 #: What a person reads when a write was refused, by what was being written.
 _REFUSED = {"reply": "The reply was not posted", "hide": "The comment was not hidden", "delete": "The comment was not deleted", "unhide": "The comment was not shown again"}
 
@@ -120,7 +146,7 @@ def _meta(said: str) -> str:
 
 def _queue_refused(bot: CommentBot, comment: PageComment, d, said: str) -> None:
     """A write the rules made was refused: the comment waits for a person, with why and with what the rules would have done."""
-    lead = "The automatic reply was not posted" if d.action == REPLY else "The comment was not hidden automatically"
+    lead = _NOT_POSTED if d.action == REPLY else _NOT_HIDDEN
     bot.queue._write("execute", "insert into page_comment (tenant_id, comment_id, post_id, message, reason, suggested, suggested_reply) values ($1::uuid, $2, $3, $4, $5, $6, $7) "
                      "on conflict (tenant_id, comment_id) do update set reason = excluded.reason, suggested = excluded.suggested, suggested_reply = excluded.suggested_reply "
                      "where page_comment.status = 'open'",
@@ -132,6 +158,11 @@ def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     if (bot.ledger.get(comment.id, HIDE) or {}).get("state") == "unhidden":
         return "LEFT"  # a person showed it again
     d = decide(comment, bot.rules, bot.client.page_id)
+    held = bot.queue.items.get(comment.id)
+    if held and held.get("status") == "open":
+        bot.queue.seen(comment)
+        if (d.reason == NO_RULE or d.action != LEAVE) and not str(held.get("reason") or "").startswith((_NOT_POSTED, _NOT_HIDDEN)):
+            bot.queue.sort(comment.id, *_sorted(d))
     if d.reason == NO_RULE and not any(bot.ledger.get(comment.id, action) for action in (REPLY, HIDE, "DELETE")):
         # a complaint no keyword covers must not vanish: a person reads it, in either mode
         if not bot.queue.add(comment, "no rule covers it"):
@@ -164,7 +195,9 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
         counts: dict[str, int] = {}
         found = comments
         if found is None:
-            found = (c for post in list(bot.client.iter_posts()) if post.get("id") for c in bot.client.iter_comments(post["id"]))
+            posts = [post for post in bot.client.iter_posts() if post.get("id")]
+            bot.queue.posts = {str(post["id"]): str(post.get("message") or "")[:200] for post in posts}
+            found = (c for post in posts for c in bot.client.iter_comments(post["id"]))
         for comment in found:
             status = _handle(bot, auto, comment)
             counts[status] = counts.get(status, 0) + 1
@@ -197,7 +230,8 @@ async def delivered(app_db, worker_db, tenant_id: str, comments: list[PageCommen
 async def overview(app_db, tenant_id: str) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         settings = await conn.fetchval("select settings from tool_connection where tool = 'meta_page'")
-        rows = await conn.fetch("select comment_id, message, reason, suggested, suggested_reply, created_at from page_comment where status = 'open' order by created_at limit 100")
+        rows = await conn.fetch("select comment_id, message, reason, suggested, suggested_reply, author, written_at, permalink, post_message, created_at from page_comment "
+                                "where status = 'open' order by created_at limit 100")
         done = await conn.fetch("select a.key, a.detail, a.at, c.message from page_comment_action a left join page_comment c "
                                 "on c.comment_id = split_part(a.key, ':', 2) order by a.at desc limit 30")
     settings = json.loads(settings) if settings else {}
@@ -211,11 +245,21 @@ async def overview(app_db, tenant_id: str) -> dict[str, Any]:
 
 
 async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, confirm: bool) -> dict[str, Any]:
-    rules_from(rules)
+    parsed = rules_from(rules)
     if auto and not confirm:
         raise Refused("Automatic answering writes to the Page without asking. Send confirm: true to turn it on.")
     await tools.set_setting(app_db, tenant_id, "meta_page", "rules", rules)
     await tools.set_setting(app_db, tenant_id, "meta_page", "auto", auto)
+    # the comments already waiting are judged by the new rules at once; nothing is written to the Page here
+    async with app_db.tenant(tenant_id) as conn:
+        for row in await conn.fetch("select comment_id, post_id, parent_id, message, reason from page_comment where status = 'open'"):
+            if row["reason"].startswith((_NOT_POSTED, _NOT_HIDDEN)):
+                continue
+            d = decide(PageComment(id=row["comment_id"], post_id=row["post_id"], parent_id=row["parent_id"], message=row["message"], from_id=None), parsed, "-")
+            if d.reason != NO_RULE and d.action == LEAVE:
+                continue
+            reason, suggested, reply = _sorted(d)
+            await conn.execute("update page_comment set reason = $2, suggested = $3, suggested_reply = $4 where comment_id = $1", row["comment_id"], reason[:300], suggested, reply)
     return {"rules": rules, "auto": auto}
 
 

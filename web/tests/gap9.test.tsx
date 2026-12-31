@@ -321,7 +321,7 @@ describe("texting", () => {
     });
     await mount(<TextingPanel />);
     await press("Remove agreement of +15550000009 to order-updates");
-    await press("Yes, remove it");
+    await press(/^Yes, remove it: /);
     await settle();
     const rows = [...host.querySelectorAll('[aria-label="Who agreed and who stopped"] > li')];
     expect(rows[0].textContent).toBe("The agreement of +15550000009 is removed.");
@@ -339,7 +339,7 @@ describe("texting", () => {
     const release = held(calls.sendText);
     await mount(<TextingPanel />);
     await send(box(host, "text").form!, { to: "+15550000009", text: "order 2001 is ready" });
-    await press("Yes, remove it");
+    await press(/^Yes, remove it: /);
     expect(host.querySelector('[aria-label="Who agreed and who stopped"] > li')!.textContent).toContain("That press was not taken");
     await release({ state: "queued", segments: 1 });
 
@@ -348,8 +348,8 @@ describe("texting", () => {
     root = createRoot(host);
     const undone = held(calls.removeStop);
     await mount(<TextingPanel />);
-    await press("Yes, undo it");
-    await press("Yes, remove it");
+    await press(/^Yes, undo it: /);
+    await press(/^Yes, remove it: /);
     expect(calls.removeOptIn).not.toHaveBeenCalled();
     expect(text()).toContain("That press was not taken");
     await undone({ recipient: "+15550000009" });

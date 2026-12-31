@@ -312,7 +312,8 @@ export function TextingPanel() {
     <details className="ask">
       <summary aria-label={name}>{label}</summary>
       <p className="muted small">{warning}</p>
-      <button type="button" className="linkish" onClick={onYes}>
+      {/* named for what it takes away, so that several open at once are told apart */}
+      <button type="button" className="linkish" aria-label={`${yes}: ${name.replace(/^(Remove|Undo the|Unlink) /, "")}`} onClick={onYes}>
         {yes}
       </button>
     </details>
@@ -324,7 +325,7 @@ export function TextingPanel() {
     return (
       <details className="ask">
         <summary aria-label={`Record as ${goal}: ${id}`}>Record as {goal}</summary>
-        <form className="signing-form" onSubmit={submit(`${what}:${id}`, "Recording", async (form) => (await api.ruleRegistration(what, id, goal, read(form, "agency")), `${id} is recorded as ${goal}.`))} noValidate>
+        <form className="signing-form" aria-label={`Record ${id} as ${goal}`} onSubmit={submit(`${what}:${id}`, "Recording", async (form) => (await api.ruleRegistration(what, id, goal, read(form, "agency")), `${id} is recorded as ${goal}.`))} noValidate>
           <label className="field">
             Agency key
             <input type="password" name="agency" autoComplete="off" maxLength={200} />

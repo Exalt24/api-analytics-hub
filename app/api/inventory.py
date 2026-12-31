@@ -264,6 +264,8 @@ async def save_supplier(body: SupplierBody, request: Request, principal: Princip
         raise HTTPException(status_code=422, detail="Give the supplier a name.")
     if (body.unit_cost_minor is None) != (body.currency is None):
         raise HTTPException(status_code=422, detail="Give the unit cost and its currency together.")
+    if not body.products and any(figure is not None for figure in (body.moq, body.pack_size, body.unit_cost_minor)):
+        raise HTTPException(status_code=422, detail="Choose the products the minimum order, pack size and cost are for.")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         name = await store.supplier_named(conn, name) or name
         supplier_id = await store.upsert_supplier(conn, principal.tenant_id, name=name, lead_time_days=body.lead_time_days)
@@ -286,6 +288,25 @@ async def clear_supplier(body: ClearBody, request: Request, principal: Principal
         if cleared:
             await _plan(conn, principal.tenant_id)
     return {"products": cleared}
+
+
+class SupplierName(Strict):
+    name: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/api/inventory/suppliers/remove")
+async def remove_supplier(body: SupplierName, request: Request, principal: Principal = Depends(requires("write:inventory"))):
+    """Remove a supplier, one typed wrongly for instance. Its products stay, without a supplier."""
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        name = await store.supplier_named(conn, " ".join(body.name.split()))
+        if name is None:
+            raise HTTPException(status_code=404, detail="There is no supplier by that name.")
+        if await store.supplier_has_open_order(conn, name):
+            raise HTTPException(status_code=409, detail="%s has an order that is not received or cancelled. Finish or cancel it first." % name)
+        products = await store.remove_supplier(conn, name)
+        if await conn.fetchval("select exists (select 1 from inventory_variant)"):
+            await _plan(conn, principal.tenant_id)
+    return {"name": name, "products": products}
 
 
 @router.post("/api/inventory/late-check")

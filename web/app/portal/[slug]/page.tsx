@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { FocusHere } from "@/components/FocusHere";
 import { KpiCard } from "@/components/KpiCard";
 import { TrendChart } from "@/components/TrendChart";
 import { DOWNLOADS_OFF, LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
@@ -30,11 +31,16 @@ const titleOf = (column: Column, columns: readonly Column[]): string =>
   columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;
 
 function Documents({ requests }: { requests: readonly SigningSummary[] }) {
+  /** A name two documents share is numbered, so that two links are not the same words. */
+  const named = (r: SigningSummary) => {
+    const same = requests.filter((other) => other.document_name === r.document_name);
+    return same.length < 2 ? r.document_name : `${r.document_name} (${same.indexOf(r) + 1} of ${same.length})`;
+  };
   return (
     <ul>
       {requests.map((r) => (
         <li key={r.id}>
-          <a href={`/sign/${r.id}`}>{r.document_name}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small">{signingDates(r)}</span>
+          <a href={`/sign/${r.id}`}>{named(r)}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small">{signingDates(r)}</span>
         </li>
       ))}
     </ul>
@@ -171,18 +177,16 @@ export default async function Page({
               ))}
             </ul>
           ) : typeof q === "string" && q.trim() ? (
-            <p className="empty" role="status" tabIndex={-1} autoFocus>
-              Nothing like {q.trim()}.
-            </p>
+            <FocusHere key={q}>Nothing like {q.trim()}.</FocusHere>
           ) : null}
         </section>
       ) : null}
-      <h2>Your figures</h2>
+      <h2 id="figures">Your figures</h2>
       {!report || !figures ? (
         <p className="empty">{stored.months.length > 0 ? LATER_MONTH : "No figures are stored yet."} Ask your agency.</p>
       ) : (
         <>
-          <form className="controls" method="get" action="/">
+          <form className="controls" method="get" action="/#figures">
             <label className="field">
               Month
               <select name="month" defaultValue={report.month}>

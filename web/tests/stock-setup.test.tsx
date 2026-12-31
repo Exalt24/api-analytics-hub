@@ -66,8 +66,18 @@ describe("setting up stock planning from the page", () => {
     expect(box.textContent).toContain("Acme Goods is saved, with a lead time of 12 days, for 1 product.");
   });
 
+  it("refuses figures with no product to hold them, rather than dropping them", async () => {
+    type("name", "Osaka");
+    type("lead_time_days", "5");
+    type("moq", "24");
+    await press("Save supplier");
+    expect(calls.saveSupplier).not.toHaveBeenCalled();
+    expect(box.textContent).toContain("Tick the products the minimum order, pack size and cost are for, or clear those boxes.");
+  });
+
   it("keeps a yen cost as typed, since yen has no cents, and refuses cents for it", async () => {
-    calls.saveSupplier.mockResolvedValue({ name: "Osaka", lead_time_days: 5, products: 0 });
+    calls.saveSupplier.mockResolvedValue({ name: "Osaka", lead_time_days: 5, products: 1 });
+    box.querySelector<HTMLInputElement>('input[name="product"]')!.checked = true;
     type("name", "Osaka");
     type("lead_time_days", "5");
     type("currency", "jpy");
