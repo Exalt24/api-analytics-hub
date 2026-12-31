@@ -13,6 +13,7 @@ of several websites or search properties the oldest is reported and the deck say
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -99,6 +100,15 @@ async def _first(conn, platforms: tuple[str, ...], connection_id: str | None, no
 AD_LAG_DAYS = 3
 
 
+def _days(count: int) -> str:
+    return "1 day" if count == 1 else "%d days" % count
+
+
+def _account_name(platform: str, label: str) -> str:
+    """An ad account with no name of its own is stored under its bare number, which a client cannot read."""
+    return "%s account %s" % (PLATFORM_NAMES[platform], label) if re.fullmatch(r"(act_|customers/)?[\d-]+", label) else label
+
+
 def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, left_out: list[str] | None = None) -> tuple[ReportInputs | None, str | None]:
     """Add several ad accounts' rows into one, over the days every account that is added can speak for.
 
@@ -126,8 +136,8 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, l
         if any(p is q for _, q, _ in kept):
             continue
         if s & month:
-            notes.append("Ad figures leave out %s, which has figures for only %d days of %s (the last is %d %s)."
-                         % (p.label, len(s & month), first.strftime("%B"), max(s & month).day, first.strftime("%B")))
+            notes.append("Ad figures leave out %s, which has figures for only %s of %s (the last is %d %s)."
+                         % (p.label, _days(len(s & month)), first.strftime("%B"), max(s & month).day, first.strftime("%B")))
         else:
             notes.append("Ad figures leave out %s, which has no figures for %s." % (p.label, first.strftime("%B")))
     if left_out is not None:
@@ -141,7 +151,7 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, l
     short = [(p, s) for _, p, s in kept if len(s & before) < most_before - AD_LAG_DAYS or (most_before and not s & before)]
     for p, s in short:
         if s & before:
-            notes.append("The month before is not compared: %s has figures for only %d days of %s." % (p.label, len(s & before), max(before).strftime("%B")))
+            notes.append("The month before is not compared: %s has figures for only %s of %s." % (p.label, _days(len(s & before)), max(before).strftime("%B")))
         else:
             notes.append("The month before is not compared: %s has no figures for it." % p.label)
 
@@ -221,10 +231,10 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
         ad_note = None
         stopped: list[str] = []
         if len(ads) == 1:
-            inputs.paid = await _read(conn, ads[0]["id"], start, end, ads[0]["label"])
+            inputs.paid = await _read(conn, ads[0]["id"], start, end, _account_name(ads[0]["platform"], ads[0]["label"]))
             inputs.paid.platforms = (ads[0]["platform"],)
         elif ads:
-            parts = [(a["platform"], await _read(conn, a["id"], start, end, a["label"])) for a in ads]
+            parts = [(a["platform"], await _read(conn, a["id"], start, end, _account_name(a["platform"], a["label"]))) for a in ads]
             inputs.paid, ad_note = combine_ads(parts, start, end, stopped)
         inputs.stopped = tuple(stopped)
         inputs.notes = tuple(n for n in (stores_note, site_note, ad_note, search_note) if n)

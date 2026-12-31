@@ -338,24 +338,28 @@ export function SigningPanel() {
           {rows && rows.length === 0 ? <p className="empty">No request has been made yet.</p> : null}
           {rows && rows.length > 0 ? (
             <ul className="signing-list">
-              {rows.map((row) => (
+              {rows.map((row) => {
+                // a file sent again to the same person is numbered, so that the old request can be told from the corrected one
+                const same = rows.filter((other) => other.document_name === row.document_name && other.signer_name === row.signer_name);
+                const what = same.length < 2 ? row.document_name : `${row.document_name} (${same.indexOf(row) + 1} of ${same.length})`;
+                return (
                 <li key={row.id}>
-                  <strong>{row.document_name}</strong> ({STATUS[row.status]})
+                  <strong>{what}</strong> ({STATUS[row.status]})
                   <div className="muted small">
                     {row.signer_name}, {row.signer_email}. {signingDates(row)}
                     {row.status === "pending" && row.opened_at !== undefined ? (row.opened_at ? ` Opened ${utcStamp(row.opened_at)}.` : " Not opened yet.") : ""}
                     {row.signed_with ? ` Signed with the key ${row.signed_with}.` : ""}
                   </div>
-                  {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} what={row.document_name} /> : null}
+                  {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} what={what} /> : null}
                   {mayDownload(account) ? (
                     <>
-                      <button type="button" className="linkish" aria-label={`Download document ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>
+                      <button type="button" className="linkish" aria-label={`Download document ${what}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>
                         Download document
                       </button>{" "}
                     </>
                   ) : null}
                   {row.status === "signed" && mayDownload(account) ? (
-                    <button type="button" className="linkish" aria-label={`Download certificate for ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void certificate(row)}>
+                    <button type="button" className="linkish" aria-label={`Download certificate for ${what}, sent to ${row.signer_name}`} onClick={() => void certificate(row)}>
                       Download certificate
                     </button>
                   ) : null}
@@ -363,9 +367,9 @@ export function SigningPanel() {
                   {getting.includes(`certificate ${row.id}`) ? <Waiting what="Getting the certificate" /> : null}
                   {row.status === "pending" && mayWrite(account) && !isViewer(account) ? (
                     <details className="ask">
-                      <summary aria-label={`Withdraw request for ${row.document_name}, sent to ${row.signer_name}`}>Withdraw request</summary>
+                      <summary aria-label={`Withdraw request for ${what}, sent to ${row.signer_name}`}>Withdraw request</summary>
                       <p>{row.signer_name} can then no longer sign it. This cannot be undone.</p>
-                      <button type="button" className="linkish" aria-label={`Yes, withdraw it: ${row.document_name}, sent to ${row.signer_name}`} aria-disabled={busy || undefined} onClick={() => void withdraw(row)}>
+                      <button type="button" className="linkish" aria-label={`Yes, withdraw it: ${what}, sent to ${row.signer_name}`} aria-disabled={busy || undefined} onClick={() => void withdraw(row)}>
                         Yes, withdraw it
                       </button>
                     </details>
@@ -373,7 +377,8 @@ export function SigningPanel() {
                   {withdrawing === row.id ? <Waiting what="Withdrawing the request" /> : null}
                   {note?.id === row.id ? <RowNote key={note.text} note={note} /> : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : null}
         </section>

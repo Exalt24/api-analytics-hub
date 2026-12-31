@@ -86,6 +86,8 @@ export type KpiResponse = {
   earlier_points?: KpiPoint[];
   /** The first day anything is stored for. */
   history_from?: string | null;
+  /** The first day the store's own figures begin. */
+  store_from?: string | null;
 };
 
 export type Connection = {
@@ -220,7 +222,7 @@ export type QueuedComment = {
   permalink?: string | null;
   post_message?: string | null;
 };
-export type DoneComment = { action: string; comment_id: string; state: string; at: string; message: string | null; reply: string | null; error: string | null };
+export type DoneComment = { action: string; comment_id: string; state: string; at: string; message: string | null; reply: string | null; error: string | null; author?: string | null; written_at?: string | null; post_message?: string | null };
 export type CommentsState = { rules: CommentRules; auto: boolean; queue: QueuedComment[]; waiting?: number; done: DoneComment[] };
 export type CommentOutcome = { done?: boolean; message?: string; status?: string };
 export type DisputeItem = {

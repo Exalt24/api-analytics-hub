@@ -15,9 +15,8 @@ THE ACCOUNT LIFECYCLE: `create_connected_account` makes an Express account (the 
 page, and `payouts_enabled` on the retrieved account says whether the provider can be paid out yet. A transfer to an account that cannot receive one is refused by Stripe, and that
 refusal comes back here as RequestRejected, never retried.
 
-WHAT IT WAS RUN AGAINST. stripe-mock (Stripe's own local mock server): every request below is checked against Stripe's OpenAPI spec, and a misnamed or mistyped parameter is refused.
-It keeps no state and sends no webhooks, so the payout and transfer events are classified from the object shapes on Stripe's documentation pages (docs/vendor-contract/stripe/),
-never from a live account. No Stripe account or key exists for this project and nothing here has reached api.stripe.com.
+WHAT IT WAS RUN AGAINST. stripe-mock (Stripe's own local mock server), where every request below is checked against Stripe's OpenAPI spec, and a Stripe test sandbox (docs/billing.md has
+what was run there; no real money). A new platform account refuses `accounts.create` (Accounts v1) until "Accounts v1 support" is turned on under Developers, API policies.
 """
 from __future__ import annotations
 

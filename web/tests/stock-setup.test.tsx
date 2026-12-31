@@ -239,6 +239,15 @@ describe("adding a product to a supplier from its record", () => {
     expect(sent.products).toEqual(["v1", "v3"]);
     for (const key of ["moq", "unit_cost_minor", "currency"]) expect(sent[key]).toBeUndefined();
     expect(box.textContent).toContain("The products you added were not given the minimum order and unit cost shown in the form.");
+    // following the sentence adds to the supplier and takes nothing off: the name and lead time are back, and nothing else is ticked
+    expect(box.querySelector<HTMLInputElement>('[name="name"]')!.value).toBe("Flour Co");
+    expect(box.querySelector<HTMLInputElement>('[name="lead_time_days"]')!.value).toBe("10");
+    tick("v3");
+    type("moq", "30");
+    await press("Save supplier");
+    const again = calls.saveSupplier.mock.calls.at(-1)![0];
+    expect(again.products).toEqual(["v3"]);
+    expect(again.remove_products).toBeUndefined();
   });
 
   it("sends a figure that was retyped, for every ticked product", async () => {

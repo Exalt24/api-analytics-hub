@@ -34,7 +34,7 @@ def world():
     w = W()
     w.a, w.b = reset_world("tenant-a", "tenant-b")
     with psycopg.connect(DSN, autocommit=True) as conn:
-        for name in ("054_commission_payouts.sql", "064_payout_events.sql"):
+        for name in ("054_commission_payouts.sql", "064_payout_events.sql", "065_payout_bank_problem.sql"):
             conn.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
     return w
 
@@ -322,6 +322,30 @@ def test_a_bank_that_refuses_tells_a_person_and_an_account_that_is_not_ours_is_s
         assert notices == [("rep_payout_problem", rep)] and await owed(world, http) == {rep: 450}
         with pytest.raises(WebhookUnroutable):
             await send_event(rig, "payout.failed", {"id": "po_2", "amount": 1}, account="acct_someone_else")
+    with_reps(go)
+
+
+def test_a_bank_refusal_is_on_the_payout_list_until_a_later_payment_reaches_the_bank(world):
+    async def go(rig, http, app):
+        rep, _ = await ready_to_pay(world, rig, http, app)
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            account = conn.execute("select provider_account from commission_payout_account").fetchone()[0]
+
+        async def told(kind, created):
+            obj = {"id": "po_%d" % created, "amount": 450, "failure_code": "account_closed"}
+            return (await send_event(rig, kind, obj, account=account, created=created)).status
+
+        async def said():
+            return (await listing(world, http))["owed"][0]["bank_problem"]
+
+        first = (await listing(world, http))["owed"][0]
+        assert first["rep"] == "rep1" and first["bank_problem"] is None
+        assert await told("payout.failed", 2_000) == "processed" and "account_closed" in await said()
+        assert await told("payout.paid", 1_000) == "ignored" and await said()
+        assert await told("payout.paid", 3_000) == "processed" and await said() is None
+        assert await told("payout.failed", 2_500) == "ignored" and await said() is None
+        assert (await open_and_pay(world, http)).json()["status"] == "paid"
+        assert [p["rep"] for p in (await listing(world, http))["payouts"]] == ["rep1"]
     with_reps(go)
 
 

@@ -158,6 +158,12 @@ describe("compare", () => {
     expect(changeText(c?.current.orders.value, c?.previous.orders.value, 7)).toBe("Up 50% on the 7 days before");
   });
 
+  it("says nothing when the store's figures begin part way through the earlier period, whatever else reaches back", () => {
+    const points = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((d) => orders(d, 2));
+    expect(compare(points, "2026-03-15", 7, "2026-03-01")).not.toBeNull();
+    expect(compare(points, "2026-03-15", 7, "2026-03-04")).toBeNull();
+  });
+
   it("says nothing when the earlier period is not stored", () => {
     expect(compare([orders(10, 1), orders(11, 1)], "2026-03-15", 7)).toBeNull();
   });

@@ -55,6 +55,7 @@ from app.connectors.stored import Unreadable, keep_rotated, stored_connector
 from app.db import Database, fetch_kpis, fetch_kpis_before, fetch_kpis_between, latest_runs
 from app.health import read_gauges
 from app.obs import Metrics, configure_logging, new_request_id
+from app.report.service import STORE_PLATFORMS
 from app.automations.clock import run_all
 from app.sync.clock import recovered, restart
 from app.sync.runner import SyncRunner
@@ -110,6 +111,8 @@ class KpiResponse(BaseModel):
     earlier_points: list[KpiPoint] = []
     #: The first day anything is stored for, so a month the figures begin part way through is not read or compared as a whole one.
     history_from: date | None = None
+    #: The first day the store's own figures begin. On all connections the ads can reach further back, and sales are compared only over days the store has.
+    store_from: date | None = None
 
 
 class SyncRequest(BaseModel):
@@ -336,12 +339,17 @@ async def kpis(
             rows = await fetch_kpis_between(conn, start=start, end=end, connection_id=connection_id)
             earlier = await fetch_kpis_between(conn, start=before, end=start, connection_id=connection_id)
         history_from = await conn.fetchval("select min(observed_on) from metric_snapshot where $1::uuid is null or connection_id = $1::uuid", connection_id)
+        # the latest of the stores' first days: before it at least one store is missing from the sum
+        store_from = await conn.fetchval(
+            "select max(first) from (select min(m.observed_on) as first from metric_snapshot m join platform_connection c on c.id = m.connection_id "
+            "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores", connection_id, list(STORE_PLATFORMS))
         # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
         floor = access_rules.first_day(principal)
         if floor is not None:
             rows = [r for r in rows if r["observed_on"] >= floor]
             earlier = [r for r in earlier if r["observed_on"] >= floor]
             history_from = None if history_from is None else max(history_from, floor)
+            store_from = None if store_from is None else max(store_from, floor)
         if connection_id:
             last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
         else:
@@ -359,6 +367,7 @@ async def kpis(
         today=today,
         earlier_points=[KpiPoint(**r) for r in earlier],
         history_from=history_from,
+        store_from=store_from,
     )
 
 

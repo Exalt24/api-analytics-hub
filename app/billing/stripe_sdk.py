@@ -1,8 +1,8 @@
 """The payment provider on the official `stripe` Python SDK: create a PaymentIntent for a wallet top-up, retrieve it, find one by metadata, refund it, and verify
 a webhook with the SDK's own `stripe.Webhook.construct_event`. It implements the same `PaymentProvider` protocol as provider.py, so payments.py and wallet.py do not change.
 
-WHAT IT WAS RUN AGAINST. stripe-mock (Stripe's own local mock server, https://github.com/stripe/stripe-mock) and an httpx stand-in on the SDK's transport. No Stripe account
-or key exists for this project, so nothing here has ever reached api.stripe.com. stripe-mock checks each request against Stripe's OpenAPI spec (a wrong parameter name or
+WHAT IT WAS RUN AGAINST. stripe-mock (Stripe's own local mock server, https://github.com/stripe/stripe-mock) and an httpx stand-in on the SDK's transport. Those runs used no
+Stripe account; a Stripe test sandbox has since run part of it (docs/billing.md). stripe-mock checks each request against Stripe's OpenAPI spec (a wrong parameter name or
 type is refused) and answers with canned objects that echo only a few request fields; it keeps no state, so a retrieve does not return what a create made, and it
 sends no webhooks. The stand-in (fake_provider.py) is what scripts a card decline, a 429, a 500 and a lost response; it was written from the saved pages, so it shares
 their misreadings. The SDK's own behaviour (the same Idempotency-Key on its own retry, the error classes) is the real SDK in both cases.

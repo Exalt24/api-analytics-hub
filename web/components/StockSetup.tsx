@@ -191,12 +191,17 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
       }
       const saved = await api.saveSupplier(body);
       const own = kept.length
-        ? ` The products you added were not given the ${kept.map((k) => FIGURE_WORDS[k]).join(" and ")} shown in the form. To set one for them, tick them alone and type it.`
+        ? ` The products you added were not given the ${kept.map((k) => FIGURE_WORDS[k]).join(" and ")} shown in the form. To set one for them, tick only them and type it here: the name and lead time are filled in again.`
         : "";
       drawn.current = null;
       form.current?.reset();
       setSought("");
       await changed();
+      // filled by hand, not by "Change": saving these few then adds to the supplier and takes nothing off
+      if (kept.length && form.current) {
+        (form.current.elements.namedItem("name") as HTMLInputElement).value = saved.name;
+        (form.current.elements.namedItem("lead_time_days") as HTMLInputElement).value = String(saved.lead_time_days);
+      }
       return `${saved.name} is saved, with a lead time of ${plural(saved.lead_time_days, "day")}${saved.products ? `, for ${plural(saved.products, "product")}` : ""}.${own}`;
     });
   }

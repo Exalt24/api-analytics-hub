@@ -189,8 +189,11 @@ export default function Page() {
   const today = data?.today ?? null;
   const all = data ? [...(data.earlier_points ?? []), ...data.points] : [];
   const began = data?.history_from ?? null;
-  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today, began) : null;
-  const moved = data && today ? (month ? byMonth : compare(all, today, data.window_days)) : null;
+  // ads can reach further back than the store, so a change is worked out only over days the store has
+  const comparedFrom = data?.store_from ?? began;
+  const beginsText = comparedFrom ? (comparedFrom === began ? `The stored figures begin on ${dayWords(comparedFrom)}.` : `The store's figures begin on ${dayWords(comparedFrom)}.`) : "";
+  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today, comparedFrom) : null;
+  const moved = data && today ? (month ? byMonth : compare(all, today, data.window_days, comparedFrom)) : null;
   // what each change is against, the days it is of when they are not all of those on the card, and the sentence under the cards
   let against: number | string = data?.window_days ?? 0;
   let compared = `the last ${data?.window_days} full days`;
@@ -204,10 +207,12 @@ export default function Page() {
     compared = through === null ? monthName(month) : spanWords(month, from, through);
     against = through === null ? before : spanWords(earlier, from, through);
     note = through === null ? `Each change compares ${monthName(month)} with ${before}.` : `Each change compares ${compared} with ${against}.`;
-    if (from > 1 && began) note += ` The stored figures begin on ${dayWords(began)}.`;
+    if (from > 1 && comparedFrom) note += ` ${beginsText}`;
     if (today?.startsWith(month)) note += " Today is left out.";
     missing = `Not enough history to compare ${monthName(month)} with ${before}.`;
-    if (began && firstDayStored(earlier, began) > 1) missing += ` The stored figures begin on ${dayWords(began)}.`;
+    if (comparedFrom && firstDayStored(earlier, comparedFrom) > 1) missing += ` ${beginsText}`;
+  } else if (comparedFrom && comparedFrom !== began) {
+    missing += ` ${beginsText}`;
   }
   // the month the figures begin in holds only part of itself
   const partFrom = month ? firstDayStored(month, began) : 1;

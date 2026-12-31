@@ -406,6 +406,22 @@ def test_last_sync_is_the_chosen_connections_and_with_all_of_them_the_oldest(cli
         _rows("delete from platform_connection where id = %s returning id", stale, tenant=tenant)
 
 
+def test_the_stores_first_day_is_said_apart_from_ads_that_reach_further_back(client, seeded):
+    tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    ads = _rows("insert into platform_connection (tenant_id, platform, external_account, credentials_enc) values (%s,'meta','act_1234567',%s) returning id",
+                tenant, b"ciphertext", tenant=tenant)[0][0]
+    get = lambda query: call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()
+    store_first = get("&connection_id=%s" % cid)["store_from"]
+    try:
+        _rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s,%s,'orders', date '2001-02-03', 1, null) returning id", tenant, ads, tenant=tenant)
+        both = get("")
+        assert both["history_from"] == "2001-02-03" and both["store_from"] == store_first != "2001-02-03"
+        assert get("&connection_id=%s" % ads)["store_from"] is None
+    finally:
+        _rows("delete from metric_snapshot where connection_id = %s returning id", ads, tenant=tenant)
+        _rows("delete from platform_connection where id = %s returning id", ads, tenant=tenant)
+
+
 def test_the_figures_say_the_first_day_anything_is_stored_for(client, seeded):
     tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
     first = lambda query: call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()["history_from"]

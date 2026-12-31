@@ -42,14 +42,16 @@ async function written(outcome: Promise<CommentOutcome>, words: string, refused:
 }
 
 /** Who wrote it, when and on which post, as far as the Page said. */
-function about(comment: QueuedComment): string {
+type Told = Pick<DoneComment, "message" | "author" | "written_at" | "post_message">;
+
+function about(comment: Told): string {
   const at = new Date(comment.written_at ?? "");
   const when = Number.isNaN(at.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(at);
   return [comment.author, when, comment.post_message ? `on the post "${shortWords(comment.post_message, "")}"` : ""].filter(Boolean).join(", ");
 }
 
-/** The words a comment's controls are named by: with its number, writer and post when another waiting one says the same. */
-function calledBy(comment: QueuedComment, queue: QueuedComment[]): string {
+/** The words a comment's controls are named by: with its number, writer and post when another in the same list says the same. */
+function calledBy<T extends Told>(comment: T, queue: T[]): string {
   const words = short(comment.message);
   const same = queue.filter((other) => short(other.message) === words);
   if (same.length < 2) return words;
@@ -141,15 +143,14 @@ function did(d: DoneComment): string {
   return d.action === "DELETE" ? "Deleted" : "Hidden";
 }
 
-function Done({ entry, change, canRun, reload }: { entry: DoneComment; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
+function Done({ entry, words, change, canRun, reload }: { entry: DoneComment; words: string; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
   const [problem, setProblem] = useState("");
-  const words = short(entry.message);
   return (
     <li>
       <strong>{did(entry)}</strong> {entry.message ?? "(no text)"}
       {entry.reply && entry.state === "done" ? <div className="small">Reply: {entry.reply}</div> : null}
       {entry.error ? <div className="bad small">{entry.error}</div> : null}
-      <div className="muted small">{entry.at.slice(0, 16).replace("T", " ")} UTC</div>
+      <div className="muted small">{[about(entry), `${entry.at.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(". ")}</div>
       {problem ? (
         <div className="error" role="alert">
           {problem}
@@ -313,7 +314,7 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
           <h3 className="sub-heading">Done on the Page</h3>
           <ul className="signing-list" aria-label="Done on the Page">
             {data.done.map((d) => (
-              <Done key={`${d.action} ${d.comment_id}`} entry={d} change={change} canRun={canRun} reload={reload} />
+              <Done key={`${d.action} ${d.comment_id}`} entry={d} words={calledBy(d, data.done)} change={change} canRun={canRun} reload={reload} />
             ))}
           </ul>
         </>

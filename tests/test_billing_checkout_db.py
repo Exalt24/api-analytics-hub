@@ -2,7 +2,7 @@
 the real receiver on real Postgres, credits the wallet once.
 
 WHAT IT WAS RUN AGAINST. stripe-mock (Stripe's own local mock server, checked against Stripe's OpenAPI spec; it keeps no state and sends no webhooks) and events built and signed by
-this repository's own code (fake_provider.Events), because stripe-mock cannot send one. No Stripe account or key exists for this project, so nothing here reached api.stripe.com.
+this repository's own code (fake_provider.Events), because stripe-mock cannot send one. These tests use no Stripe account, so nothing here reaches api.stripe.com.
 The stand-in events are written from the saved pages, so the shape of a Checkout event is checked against the same reading of the docs and not against a live one.
 
 Both suites skip when their service is not running; CI starts both and sets STRIPE_MOCK_REQUIRE and BILLING_REQUIRE_DB so a missing one fails instead.

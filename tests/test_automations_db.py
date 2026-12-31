@@ -277,6 +277,37 @@ def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world
     assert world.call("GET", "/api/comments", key="other").json()["queue"] == []
 
 
+def test_a_follow_up_the_page_has_written_after_is_marked_and_never_answered_by_itself(world, connected):
+    since = "the Page has written in this thread since, so check before you answer"
+    rules = {"reply_rules": [{"name": "price", "keywords": ["how much"], "reply": "Prices are on the product page."}]}
+
+    def follow_up(parent, message, at, from_id="9020"):
+        made = world.page.add_comment(parent, message, from_id=from_id)
+        world.page.comments[made]["created_time"] = "2026-12-02T%s:00+0000" % at
+        return made
+
+    def read():
+        assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+        return {c["comment_id"]: c for c in world.call("GET", "/api/comments?all=true").json()["queue"]}
+
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": False}).status_code == 200
+    first = world.page.add_comment(world.page.add_post("Mugs abroad"), "do you post abroad", from_id="9020")
+    follow = follow_up(first, "and how much to Norway?", "01:00")
+    waiting = read()[follow]
+    assert waiting["reason"] != since and waiting["suggested"] == "review", waiting
+    follow_up(first, "Yes, Norway too, $12.", "02:00", from_id=world.page.page_id)
+    held = read()[follow]
+    assert held["reason"] == since and held["suggested"] is None and held["suggested_reply"] is None, held
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": True, "confirm": True}).status_code == 200
+    assert {c["comment_id"]: c for c in world.call("GET", "/api/comments?all=true").json()["queue"]}[follow]["reason"] == since, "saving the rules offers nothing to send"
+    earlier = follow_up(first, "how much is the big one?", "01:30", from_id="9021")
+    later = follow_up(first, "how much is the small one?", "03:00", from_id="9022")
+    queue = read()
+    assert queue[earlier]["reason"] == since and queue[later]["reason"] != since, "only what was written before the Page's answer is marked"
+    assert queue[follow]["reason"] == since and not world.page.replies_by_page(follow) and not world.page.replies_by_page(earlier)
+    assert world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False}).status_code == 200
+
+
 def test_waiting_comments_are_judged_again_and_say_who_wrote_them_on_what(world, connected):
     post = world.page.add_post("Autumn blend is back")
     ship = world.page.add_comment(post, "do you ship to Cebu", from_id="9010")

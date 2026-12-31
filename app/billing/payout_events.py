@@ -1,8 +1,10 @@
-"""Stripe Connect's events applied to rep payouts (payouts.py, migrations/064_payout_events.sql). webhooks.py verifies, routes and records each event; this says what it changes.
+"""Stripe Connect's events applied to rep payouts (payouts.py, migrations/064_payout_events.sql and 065_payout_bank_problem.sql). webhooks.py verifies, routes and records each event; this says what it changes.
 
   transfer.reversed  money came back from a transfer: that much is owed to the rep again. Stripe sends the running total, so a repeat or an older event changes nothing.
   account.updated    whether the rep finished Stripe's onboarding. Kept with the event's own time, because events arrive in no promised order.
-  payout.failed      the rep's bank refused Stripe's payment to it. The money is in their Stripe balance, so nothing is owed by us: a person is told.
+  payout.failed      the rep's bank refused Stripe's payment to it. The money is in their Stripe balance, so nothing is owed by us: a person is told, and the
+                     payout listing says so beside the rep.
+  payout.paid        a later payment reached the bank, so the listing stops saying it.
 
 These rows are an admin's to write (row level security, 054), so the signed event acts as one for this transaction only.
 """
@@ -17,7 +19,7 @@ import asyncpg
 from . import payments
 from .stripe_connect import classify_event
 
-TYPES = ("transfer.reversed", "account.updated", "payout.failed")
+TYPES = ("transfer.reversed", "account.updated", "payout.failed", "payout.paid")
 
 ALL_BACK = "the transfer was reversed, so the money is still owed"
 
@@ -48,7 +50,9 @@ async def apply(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str, An
             return await _reversed(conn, obj)
         if event["type"] == "account.updated":
             return await _account(conn, event, at)
-        return await _bank_refused(conn, tenant_id, event)
+        if event["type"] == "payout.paid":
+            return await _bank_paid(conn, event, at)
+        return await _bank_refused(conn, tenant_id, event, at)
     finally:
         if not conn.is_closed() and conn.is_in_transaction():
             try:
@@ -83,11 +87,25 @@ async def _account(conn: asyncpg.Connection, event: Mapping[str, Any], at: datet
     return "processed", "the rep's account can be paid out" if ready else "the rep's account cannot be paid out yet"
 
 
-async def _bank_refused(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str, Any]) -> tuple[str, str]:
+async def _bank(conn: asyncpg.Connection, account: str, problem: str | None, at: datetime) -> bool:
+    """Keep what the bank last said. False when a later event has already been applied."""
+    return await conn.fetchval("update commission_payout_account set bank_problem = $2, bank_as_of = $3 where provider_account = $1 and (bank_as_of is null or bank_as_of <= $3) returning true",
+                               account, problem, at) is True
+
+
+async def _bank_paid(conn: asyncpg.Connection, event: Mapping[str, Any], at: datetime) -> tuple[str, str]:
+    if not await _bank(conn, event.get("account"), None, at):
+        return "ignored", "an older bank event, or no rep has this account"
+    return "processed", "a payment reached the rep's bank"
+
+
+async def _bank_refused(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str, Any], at: datetime) -> tuple[str, str]:
     said = classify_event(dict(event))
     rep = await conn.fetchval("select rep_user_id from commission_payout_account where provider_account = $1", said.account)
     if rep is None:
         return "held", "no rep has this account yet"
     message = "A sales rep's bank refused a Stripe payout (%s). The money is in their Stripe balance; they correct their bank details on Stripe." % said.failure_code
+    if not await _bank(conn, said.account, message, at):
+        return "ignored", "an older bank event"
     await payments.notify(conn, tenant_id, "rep_payout_problem", str(rep), message)
     return "processed", message

@@ -15,11 +15,12 @@ from app.billing.errors import IdempotencyConflict
 from app.billing.provider import CardDeclined, ProviderError, RequestRejected
 
 OWED_SQL = """
-select c.rep_user_id, c.currency, c.earned - coalesce(p.paid, 0) as owed_minor, a.provider_account, a.ready
+select c.rep_user_id, c.currency, c.earned - coalesce(p.paid, 0) as owed_minor, a.provider_account, a.ready, a.bank_problem, u.label as rep
   from (select rep_user_id, currency, sum(amount_minor)::bigint as earned from commission group by 1, 2) c
   left join (select rep_user_id, currency, sum(amount_minor - reversed_minor)::bigint as paid from commission_payout where status <> 'failed' group by 1, 2) p
     on p.rep_user_id = c.rep_user_id and p.currency = c.currency
   left join commission_payout_account a on a.rep_user_id = c.rep_user_id
+  left join portal_user u on u.id = c.rep_user_id
 """
 
 
@@ -36,15 +37,15 @@ async def overview(db, tenant_id: str) -> dict:
     """What the caller may see: what is owed to each rep and the payouts made. A rep sees only their own."""
     async with db.tenant(tenant_id) as conn:
         owed = await conn.fetch(OWED_SQL + " order by c.rep_user_id, c.currency")
-        payouts = await conn.fetch("select * from commission_payout order by created_at, id")
+        payouts = await conn.fetch("select p.*, u.label as rep from commission_payout p left join portal_user u on u.id = p.rep_user_id order by p.created_at, p.id")
     # money counted as sent that nobody can yet say arrived: it is off `owed_minor`, so it is said beside it
     waiting: dict[tuple, int] = {}
     for p in payouts:
         if p["status"] in UNSETTLED:
             waiting[p["rep_user_id"], p["currency"]] = waiting.get((p["rep_user_id"], p["currency"]), 0) + p["amount_minor"]
-    return {"owed": [{"rep_user_id": str(r["rep_user_id"]), "currency": r["currency"].strip(), "owed_minor": r["owed_minor"],
+    return {"owed": [{"rep_user_id": str(r["rep_user_id"]), "rep": r["rep"], "bank_problem": r["bank_problem"], "currency": r["currency"].strip(), "owed_minor": r["owed_minor"],
                       "unsettled_minor": waiting.get((r["rep_user_id"], r["currency"]), 0), "has_account": r["provider_account"] is not None, "account_ready": r["ready"]} for r in owed],
-            "payouts": [_payout(r) for r in payouts]}
+            "payouts": [{"rep": r["rep"], **_payout(r)} for r in payouts]}
 
 
 async def open_account(db, provider, tenant_id: str, rep_user_id: str, *, email: str, country: str, return_url: str) -> dict:

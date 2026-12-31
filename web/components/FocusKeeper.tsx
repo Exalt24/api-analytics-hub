@@ -9,7 +9,9 @@ import { focusOn } from "@/lib/focus";
  * A pressed button often takes itself off the page ("Try again", "Stop", "Remove file", "Show everything"), and the browser then puts the
  * focus on the body: the next Tab starts again from the top of the page. When that happens, the focus is put on what the region the control
  * sat in names with `data-focus-target`, or else on that region's heading. A region is an element marked `data-focus-home`, or a section,
- * or the main element. Code that moves the focus somewhere itself is left alone, because the focus is then not on the body.
+ * or the main element. In a list, where the region has no such line to answer with, the focus stays on the row, or goes to the row that moved into
+ * its place, so a long list is not walked again from the top. Code that moves the focus somewhere itself is left alone, because the focus is then
+ * not on the body.
  *
  * It is one place rather than one fix for each button, so a button added later is covered too.
  */
@@ -20,6 +22,9 @@ export function FocusKeeper() {
     let last: HTMLElement | null = null;
     // the regions around the last focused control, nearest first, kept because a removed control no longer knows them
     let regions: HTMLElement[] = [];
+    let row: HTMLElement | null = null;
+    // the rows of the same list, the ones after it first and then the ones before, nearest first
+    let beside: HTMLElement[] = [];
     let waiting: ReturnType<typeof setTimeout> | undefined;
 
     const remember = (event: FocusEvent) => {
@@ -27,6 +32,10 @@ export function FocusKeeper() {
       last = event.target;
       regions = [];
       for (let el = last.closest<HTMLElement>(REGION); el; el = el.parentElement?.closest<HTMLElement>(REGION) ?? null) regions.push(el);
+      row = last.closest<HTMLElement>("li");
+      const rows = row?.parentElement ? ([...row.parentElement.children] as HTMLElement[]) : [];
+      const at = row ? rows.indexOf(row) : -1;
+      beside = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()];
     };
 
     const lost = (): boolean => {
@@ -43,7 +52,9 @@ export function FocusKeeper() {
       if (!home) return;
       // a region's own target only: a row's is not the section's, so a removed row does not send the keyboard into another one
       const own = [...home.querySelectorAll<HTMLElement>("[data-focus-target]:not(:disabled)")].find((t) => t.closest(REGION) === home);
-      const target = own ?? home.querySelector<HTMLElement>("h1, h2, h3") ?? home;
+      const near = row?.isConnected ? row : beside.find((el) => el.isConnected);
+      const kept = near && near !== home && home.contains(near) ? (near.querySelector<HTMLElement>("[data-focus-target]:not(:disabled)") ?? near) : null;
+      const target = own ?? kept ?? home.querySelector<HTMLElement>("h1, h2, h3") ?? home;
       last = null;
       focusOn(target, target.hasAttribute("data-again-safe"));
     };

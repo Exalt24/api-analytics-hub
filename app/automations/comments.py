@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import re
+from datetime import datetime
 from typing import Any, Iterable
 
 from app.automations import tools
@@ -160,6 +161,8 @@ def _queue_refused(bot: CommentBot, comment: PageComment, d, said: str) -> None:
 GONE, UNDER_DELETED = "removed from the Page", "under a deleted comment"
 #: The same for one the Page's people dealt with on Facebook itself.
 ANSWERED, HIDDEN_THERE = "answered on the Page", "hidden on the Page"
+#: Why a follow-up waits once the Page has written after it in the same thread: it may be answered already, so no reply is offered or sent by itself.
+SINCE = "the Page has written in this thread since, so check before you answer"
 #: How many waiting comments a read did not return are asked about, one at a time.
 GONE_LOOKS = 50
 
@@ -175,6 +178,36 @@ def _gone(bot: CommentBot, comment_id: str) -> bool:
     return False
 
 
+def _when(written: Any) -> float | None:
+    """A comment's time: Meta's date and time, or the seconds a delivery carries. None when it says neither."""
+    text = str(written or "")
+    if re.fullmatch(r"\d{9,11}", text):
+        return float(text)
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
+def _page_wrote_after(bot: CommentBot, comment: PageComment, page_last: dict[str, float]) -> bool:
+    """Whether this is a follow-up, not yet dealt with here, that would wait for a person and that the Page has written after in its thread."""
+    at = _when(comment.created_time)
+    if comment.from_id == bot.client.page_id or at is None or at >= page_last.get(comment.parent_id or "", 0.0):
+        return False
+    if any(bot.ledger.get(comment.id, mark) for mark in (REPLY, HIDE, "DELETE", "LEAVE", "BACK")):
+        return False
+    d = decide(comment, bot.rules, bot.client.page_id)
+    return d.reason == NO_RULE or d.action not in (LEAVE, HIDE)
+
+
+def _hold_since(bot: CommentBot, comment: PageComment) -> str:
+    if bot.queue.items.get(comment.id, {}).get("status") == "open":
+        bot.queue.seen(comment)
+        bot.queue.sort(comment.id, SINCE, None, None)
+        return "ALREADY_DONE"
+    return "QUEUED" if bot.queue.add(comment, SINCE) else "ALREADY_DONE"
+
+
 def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     """One comment: acted on when the tenant allows it, else queued with what the rules would do."""
     # a person left it, showed it again or put it back: the rules do not act on it after that
@@ -186,7 +219,9 @@ def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     if held and held.get("status") == "open":
         bot.queue.seen(comment)
         refused = str(held.get("reason") or "").startswith((_NOT_POSTED, _NOT_HIDDEN))
-        if refused:
+        if held.get("reason") == SINCE:
+            pass  # a later delivery of the same follow-up offers nothing to send either
+        elif refused:
             # why it waits stays said; the reply offered follows the rules as they are now
             bot.queue.sort(comment.id, str(held["reason"]), *_sorted(d)[1:])
         elif d.reason == NO_RULE or d.action != LEAVE:
@@ -231,9 +266,16 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
         #: what was waiting before this read, and what the read says was dealt with on Facebook
         waited = {i for i, held in bot.queue.items.items() if held.get("status") == "open"}
         dealt: dict[str, str] = {}
+        found = list(found)
+        #: thread -> when the Page last wrote in it, by what this read holds
+        page_last: dict[str, float] = {}
+        for comment in found:
+            at = _when(comment.created_time)
+            if comment.from_id == bot.client.page_id and comment.parent_id and at is not None:
+                page_last[comment.parent_id] = max(at, page_last.get(comment.parent_id, at))
         for comment in found:
             seen.add(comment.id)
-            status = _handle(bot, auto, comment)
+            status = _hold_since(bot, comment) if _page_wrote_after(bot, comment, page_last) else _handle(bot, auto, comment)
             statuses[comment.id] = status
             counts[status] = counts.get(status, 0) + 1
             if comment.is_hidden:
@@ -248,6 +290,12 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
                 counts["ANSWERED"] = counts.get("ANSWERED", 0) + 1
             elif statuses.get(comment_id) == "QUEUED":
                 counts["QUEUED"] -= 1  # never waited: it was dealt with before this read found it
+        # a delivery of the Page's own reply names only that reply, so the follow-ups already waiting in its thread are marked from what is stored
+        for thread, last in page_last.items():
+            for row in bot.queue._write("fetch", "select comment_id, written_at, reason from page_comment where parent_id = $1 and status = 'open'", thread):
+                at = _when(row["written_at"])
+                if at is not None and at < last and not str(row["reason"]).startswith((_NOT_POSTED, _NOT_HIDDEN)):
+                    bot.queue.sort(row["comment_id"], SINCE, None, None)
         if comments is None:
             # a whole read: what waits and was not returned is asked about, and taken off the list when Meta no longer has it
             unread = [i for i, held in bot.queue.items.items() if held.get("status") == "open" and i not in seen]
@@ -298,7 +346,7 @@ async def overview(app_db, tenant_id: str, everything: bool = False) -> dict[str
                                 "where status = 'open' order by exists (select 1 from page_comment_action a where a.key = 'BACK:' || c.comment_id) desc, "
                                 + _WRITTEN + " desc, comment_id limit $1", ALL_LISTED if everything else LISTED)
         waiting = await conn.fetchval("select count(*) from page_comment where status = 'open'")
-        done = await conn.fetch("select a.key, a.detail, a.at, c.message from page_comment_action a left join page_comment c "
+        done = await conn.fetch("select a.key, a.detail, a.at, c.message, c.author, c.written_at, c.post_message from page_comment_action a left join page_comment c "
                                 "on c.comment_id = split_part(a.key, ':', 2) where a.key not like 'BACK:%' "
                                 "and coalesce('page ' || (a.detail->>'page') = (select account from tool_connection where tool = 'meta_page'), true) order by a.at desc limit 30")
     settings = json.loads(settings) if settings else {}
@@ -307,6 +355,7 @@ async def overview(app_db, tenant_id: str, everything: bool = False) -> dict[str
         action, comment_id = r["key"].split(":", 1)
         detail = json.loads(r["detail"])
         listed.append({"action": action, "comment_id": comment_id, "state": detail.get("state"), "at": r["at"].isoformat(), "message": detail.get("message") or r["message"],
+                       "author": r["author"], "written_at": r["written_at"], "post_message": r["post_message"],
                        "reply": detail.get("reply"), "error": _meta(detail["error"]) if detail.get("error") else None})
     return {"rules": settings.get("rules") or {}, "auto": bool(settings.get("auto")), "queue": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in rows], "waiting": waiting, "done": listed}
 
@@ -320,6 +369,8 @@ async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, c
     # the comments already waiting are judged by the new rules at once; nothing is written to the Page here
     async with app_db.tenant(tenant_id) as conn:
         for row in await conn.fetch("select comment_id, post_id, parent_id, message, reason from page_comment where status = 'open'"):
+            if row["reason"] == SINCE:
+                continue
             refused = row["reason"].startswith((_NOT_POSTED, _NOT_HIDDEN))
             d = decide(PageComment(id=row["comment_id"], post_id=row["post_id"], parent_id=row["parent_id"], message=row["message"], from_id=None), parsed, "-")
             if not refused and d.reason != NO_RULE and d.action == LEAVE:

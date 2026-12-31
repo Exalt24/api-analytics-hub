@@ -24,6 +24,11 @@ export function FirstReads({ children }: { children: ReactNode }) {
     });
   }, []);
   const waiting = Object.values(reads);
+  // once everything has been read, a section that mounts again (a tool was connected) is not announced: the answer about the tool is being said
+  const began = useRef(false);
+  const done = useRef(false);
+  if (waiting.length > 0) began.current = true;
+  else if (began.current) done.current = true;
   const failures = [...new Set(waiting.flatMap((r) => (r.failed ? [r.failed] : [])))];
   return (
     <Board.Provider value={report}>
@@ -35,7 +40,7 @@ export function FirstReads({ children }: { children: ReactNode }) {
           </button>
         </div>
       ) : waiting.length > 0 ? (
-        <Waiting what="Loading" />
+        <Waiting what="Loading" quiet={done.current} />
       ) : null}
       {children}
     </Board.Provider>

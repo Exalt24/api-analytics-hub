@@ -5,9 +5,10 @@ import { announce } from "@/lib/announce";
 
 /**
  * Shown while something takes time. It names the work at once; after two seconds it says it is still working and
- * how long it has been, so a slow answer never looks like a dead button. `onStop` adds a way to give up on it.
+ * how long it has been, so a slow answer never looks like a dead button. `onStop` adds a way to give up on it. `quiet` draws the line without
+ * saying it, where something else is being said that it must not talk over.
  */
-export function Waiting({ what, onStop }: { what: string; onStop?: () => void }) {
+export function Waiting({ what, onStop, quiet = false }: { what: string; onStop?: () => void; quiet?: boolean }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const started = Date.now();
@@ -16,7 +17,7 @@ export function Waiting({ what, onStop }: { what: string; onStop?: () => void })
   }, []);
   // the words change once, after two seconds; the count beside them is for the eye and is not read out every second
   const words = `${what}.${seconds >= 2 ? " Still working" : ""}`;
-  useEffect(() => announce(words), [words]);
+  useEffect(() => (quiet ? undefined : announce(words)), [words, quiet]);
   return (
     <p className="waiting">
       <span>

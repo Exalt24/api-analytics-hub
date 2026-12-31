@@ -274,14 +274,15 @@ export function shiftDay(day: string, by: number): string {
 
 /**
  * The last `days` full days against the `days` before them. Today is left out of both, because it is still filling up and would read as a
- * drop. Null when the stored figures do not reach back far enough for the earlier period to be a whole one.
+ * drop. Null when the stored figures do not reach back far enough for the earlier period to be a whole one. `began` is the first day of the figures
+ * that begin last (the store's, when ads reach further back).
  */
-export function compare(points: readonly KpiPoint[], today: string, days: number): { current: Totals; previous: Totals } | null {
+export function compare(points: readonly KpiPoint[], today: string, days: number, began?: string | null): { current: Totals; previous: Totals } | null {
   const start = shiftDay(today, -days);
   const before = shiftDay(today, -2 * days);
   // a day or so missing at the far end still compares, half a period does not
   const reaches = shiftDay(before, Math.floor(days / 10));
-  if (!points.some((p) => p.observed_on <= reaches)) return null;
+  if (!points.some((p) => p.observed_on <= reaches) || (began && began > reaches)) return null;
   return {
     current: totals(points.filter((p) => p.observed_on >= start && p.observed_on < today)),
     previous: totals(points.filter((p) => p.observed_on >= before && p.observed_on < start)),
