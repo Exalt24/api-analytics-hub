@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Waiting } from "@/components/Waiting";
-import { announce } from "@/lib/announce";
+import { Answer, answerId, withGap } from "@/components/Answer";
 import { cleanKey } from "@/lib/clean-key";
-import { api, errorText, unanswered, type PlatformAccount, type Platform } from "@/lib/api";
+import { api, ApiError, errorText, unanswered, type PlatformAccount, type Platform } from "@/lib/api";
+import { clearMarks, emptier, markBox } from "@/lib/boxes";
+import { usePress, type Place } from "@/lib/press";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -26,32 +27,40 @@ function Fields({ platform }: { platform: Platform }) {
   );
 }
 
-function typed(form: HTMLFormElement, platform: Platform): { values: Record<string, string>; missing: string[] } {
+function typed(form: HTMLFormElement, platform: Platform) {
   const filled = new FormData(form);
   const values: Record<string, string> = {};
-  const missing: string[] = [];
+  const missing: Platform["fields"] = [];
   for (const f of platform.fields) {
     const raw = String(filled.get(`field-${f.key}`) ?? "");
     const value = f.secret ? cleanKey(raw) : raw.trim();
     if (value) values[f.key] = value;
-    else if (!f.optional) missing.push(f.label);
+    else if (!f.optional) missing.push(f);
   }
   return { values, missing };
+}
+
+/** The box the platform or the server turned down: the one it names, or else the first secret, which is the one to paste again. */
+function markRefused(form: HTMLFormElement, platform: Platform, err: unknown, at: string) {
+  if (!(err instanceof ApiError) || err.status !== 422) return;
+  const named = err.fields.length ? err.fields : platform.fields.filter((f) => f.secret).map((f) => f.key);
+  for (const key of named) if (markBox(form, `field-${key}`, answerId(at))) return;
 }
 
 /** Every platform the server can read besides Shopify: connect one, give it a new token, or disconnect it. */
 export function PlatformSection({ connections, canKeep, onChanged }: { connections: PlatformAccount[]; canKeep: boolean; onChanged: () => Promise<unknown> }) {
   const [platforms, setPlatforms] = useState(null as Platform[] | null);
   const [chosen, setChosen] = useState("");
-  const [doing, setDoing] = useState("");
-  const [error, setError] = useState(null as string | null);
-  const [done, setDone] = useState("");
+  const [unread, setUnread] = useState(null as string | null);
+  // each answer is said beside the form or button that was pressed
+  const { answer, setAnswer, press } = usePress(async () => undefined);
+  const busy = answer?.doing ? true : undefined;
 
   useEffect(() => {
     let live = true;
     api.platforms().then(
       (answer) => live && setPlatforms(answer.platforms.filter((p) => p.platform !== "shopify")),
-      (err) => live && setError(errorText(err, UNREACHED)),
+      (err) => live && setUnread(errorText(err, UNREACHED)),
     );
     return () => {
       live = false;
@@ -61,76 +70,111 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
   const named = (id: string) => platforms?.find((p) => p.platform === id)?.label ?? id;
   const picked = platforms?.find((p) => p.platform === chosen) ?? null;
 
-  async function change(what: string, run: () => Promise<string>, lost: string) {
-    if (doing) return;
-    setDoing(what);
-    setError(null);
-    setDone("");
-    try {
-      const said = await run();
-      setDone(said);
-      announce(said);
-      await onChanged();
-    } catch (err) {
-      if (unanswered(err)) {
-        await onChanged();
-        setError(lost);
-      } else setError(errorText(err, UNREACHED));
-    } finally {
-      setDoing("");
-    }
+  /** One change, then the list read again; `lost` is what to say when no answer came, since it may have been made. */
+  function change(at: string, form: HTMLFormElement | null, what: string, run: () => Promise<string>, lost: string, mark?: (err: unknown) => void, place?: Place) {
+    void press(
+      at,
+      form,
+      what,
+      async () => {
+        try {
+          const said = await run();
+          await onChanged();
+          return said;
+        } catch (err) {
+          if (unanswered(err)) await onChanged();
+          throw err;
+        }
+      },
+      (err) => {
+        mark?.(err);
+        return unanswered(err) ? lost : undefined;
+      },
+      place,
+    );
+  }
+
+  /** What is typed, or nothing after saying which boxes are empty. */
+  function filled(form: HTMLFormElement, platform: Platform, at: string) {
+    const { values, missing } = typed(form, platform);
+    if (!missing.length) return values;
+    clearMarks(form);
+    setAnswer({ at, error: `Give ${missing.map((f) => f.label).join(", ")}.` });
+    markBox(form, `field-${missing[0].key}`, answerId(at));
   }
 
   function connect(event: FormEvent<HTMLFormElement>, platform: Platform) {
     event.preventDefault();
     const form = event.currentTarget;
-    const { values, missing } = typed(form, platform);
-    if (missing.length) return setError(`Give ${missing.join(", ")}.`);
+    const values = filled(form, platform, "new");
+    if (!values) return;
     const name = String(new FormData(form).get("name") ?? "").trim();
-    void change(
+    change(
+      "new",
+      form,
       "Checking with the platform",
       async () => {
+        const empty = emptier(form);
         const answer = await api.connectPlatform(platform.platform, values, name);
-        form.reset();
+        empty();
         return `${platform.label} account ${answer.account} is connected. Its first read starts within a few minutes.`;
       },
       "No answer came back, so the account may be connected. Check the list before trying again.",
+      (err) => markRefused(form, platform, err, "new"),
     );
   }
 
   function replace(event: FormEvent<HTMLFormElement>, platform: Platform, connection: PlatformAccount) {
     event.preventDefault();
     const form = event.currentTarget;
-    const { values, missing } = typed(form, platform);
-    if (missing.length) return setError(`Give ${missing.join(", ")}.`);
-    void change(
+    const at = `account:${connection.id}`;
+    const values = filled(form, platform, at);
+    if (!values) return;
+    change(
+      at,
+      form,
       "Checking with the platform",
       async () => {
+        const empty = emptier(form);
         await api.replaceCredentials(connection.id, values);
-        form.reset();
+        empty();
         return `The credentials of ${connection.account} are replaced, and it is due to be read now.`;
       },
       "No answer came back, so the credentials may have been saved. Press Sync now on the dashboard to see.",
+      (err) => markRefused(form, platform, err, at),
     );
   }
 
-  function disconnect(connection: PlatformAccount) {
-    void change(
+  function disconnect(connection: PlatformAccount, place: number) {
+    change(
+      `account:${connection.id}`,
+      null,
       "Disconnecting",
       async () => {
         const answer = await api.disconnectStore(connection.id);
         return answer.figures_kept ? `${connection.account} is disconnected. Its saved figures are kept.` : `${connection.account} is removed.`;
       },
       "No answer came back. Check in the list whether it is still connected.",
+      undefined,
+      { list: "accounts", place },
     );
   }
+
+  const listed = withGap(connections, "accounts", (c) => `account:${c.id}`, answer);
 
   return (
     <section data-focus-home aria-labelledby="platform-heading">
       <h2 id="platform-heading">Connect another platform</h2>
-      {connections.length > 0 ? (
+      {listed.length > 0 ? (
         <ul className="signing-list" aria-label="Connected accounts">
-          {connections.map((c) => {
+          {listed.map((c, i) => {
+            if (!c) {
+              return (
+                <li key="gone">
+                  <Answer answer={answer} at={answer?.at ?? ""} />
+                </li>
+              );
+            }
             const platform = platforms?.find((p) => p.platform === c.platform);
             return (
               <li key={c.id}>
@@ -141,7 +185,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                     <summary aria-label={`Update credentials of ${c.account}`}>Update credentials</summary>
                     <form className="signing-form" onSubmit={(e) => replace(e, platform, c)} noValidate>
                       <Fields platform={platform} />
-                      <button type="submit" className="primary" aria-disabled={doing !== "" || undefined}>
+                      <button type="submit" className="primary" aria-disabled={busy}>
                         Save credentials
                       </button>
                     </form>
@@ -150,10 +194,11 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                 <details className="ask">
                   <summary aria-label={`Disconnect ${c.account}`}>Disconnect</summary>
                   <p>Syncing stops and the credentials are removed. Figures already saved are kept.</p>
-                  <button type="button" className="linkish" aria-disabled={doing !== "" || undefined} onClick={() => disconnect(c)}>
+                  <button type="button" className="linkish" aria-disabled={busy} onClick={() => disconnect(c, i)}>
                     Yes, disconnect it
                   </button>
                 </details>
+                <Answer answer={answer} at={`account:${c.id}`} />
               </li>
             );
           })}
@@ -167,8 +212,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
               value={chosen}
               onChange={(e) => {
                 setChosen(e.target.value);
-                setError(null);
-                setDone("");
+                setAnswer(null);
               }}
             >
               <option value="">Choose a platform</option>
@@ -186,21 +230,20 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                 Name (optional)
                 <input type="text" name="name" autoComplete="off" maxLength={120} />
               </label>
-              <button type="submit" className="primary" aria-disabled={doing !== "" || undefined}>
+              <button type="submit" className="primary" aria-disabled={busy}>
                 Connect account
               </button>
             </form>
           ) : null}
+          <Answer answer={answer} at="new" />
         </>
       ) : null}
       {canKeep ? null : <p className="muted">This server cannot keep tokens yet.</p>}
-      {doing ? <Waiting what={doing} /> : null}
-      {error ? (
+      {unread ? (
         <div className="error" role="alert">
-          {error}
+          {unread}
         </div>
       ) : null}
-      {done ? <p className="ok-note">{done}</p> : null}
     </section>
   );
 }

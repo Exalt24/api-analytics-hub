@@ -7,6 +7,7 @@ import { Waiting } from "@/components/Waiting";
 import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api";
+import { emptier } from "@/lib/boxes";
 import { signingDates } from "@/lib/esign";
 import { focusOn } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
@@ -51,6 +52,20 @@ function ClientLink({ link, who }: { link: string; who: string }) {
   );
 }
 
+/** Said on the row that was pressed, and brought into view: the top of the page is off the screen of a phone by then. */
+function RowNote({ note }: { note: { text: string; bad: boolean } }) {
+  const show = useCallback((element: HTMLElement | null) => element?.scrollIntoView?.({ block: "nearest" }), []);
+  return note.bad ? (
+    <div ref={show} className="error" role="alert" data-focus-target>
+      {note.text}
+    </div>
+  ) : (
+    <p ref={show} className="ok-note" data-focus-target>
+      {note.text}
+    </p>
+  );
+}
+
 export function SigningPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [rows, setRows] = useState(null as SigningRow[] | null);
@@ -59,6 +74,11 @@ export function SigningPanel() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null as Problem | null);
   const [made, setMade] = useState(null as SigningRow | null);
+  // why the form's last press did not work, said under the form
+  const [unsent, setUnsent] = useState(null as string | null);
+  // what became of the last press on a row, said on that row
+  const [note, setNote] = useState(null as { id: string; text: string; bad: boolean } | null);
+  const [withdrawing, setWithdrawing] = useState("");
   const account = useAccount(apiKey, checkKey, rows);
   // the newest request: an answer to an older one, or to a key since signed out, is dropped
   const latest = useRef(0);
@@ -100,6 +120,9 @@ export function SigningPanel() {
       setRows(null);
       setMade(null);
       setProblem(null);
+      setUnsent(null);
+      setNote(null);
+      setWithdrawing("");
       void load();
     },
     [load],
@@ -132,7 +155,7 @@ export function SigningPanel() {
     if (!Number.isInteger(days) || days < 1 || days > DAYS_MAX) return refuse({ field: "days", text: `Enter 1 to ${DAYS_MAX} days.` });
 
     setProblem(null);
-    setError(null);
+    setUnsent(null);
     setMade(null);
     setBusy(true);
     const mine = session.current;
@@ -146,11 +169,12 @@ export function SigningPanel() {
       return refuse({ field: "file", text: "That file changed or could not be read. Choose it again." });
     }
     if (mine !== session.current) return;
+    const empty = emptier(target);
     try {
       const row = await api.createSigning({ document_b64, document_name: file.name.slice(-NAME_MAX), signer_name: name, signer_email: email, expires_in_hours: days * 24 });
       if (mine !== session.current) return;
       setMade(row);
-      target.reset();
+      empty();
       announce(`Request made for ${row.signer_name}. Send them the link.`);
       await load();
     } catch (err) {
@@ -159,25 +183,25 @@ export function SigningPanel() {
         // the request may exist: the list is read again before anyone presses a second time
         const answer = await api.signing().catch(() => null);
         if (answer) setRows(answer.requests);
-        setError("No answer came back, so the request may have been made. Check Requests below before creating it again.");
-      } else setError(errorText(err, UNREACHED));
+        setUnsent("No answer came back, so the request may have been made. Check Requests below before creating it again.");
+      } else setUnsent(errorText(err, UNREACHED));
     } finally {
       if (mine === session.current) setBusy(false);
     }
   }
 
   /** One download at a time for each thing on a row. A file that arrives after the key changed is not saved. */
-  async function fetchOnce(tag: string, get: () => Promise<() => string>) {
+  async function fetchOnce(tag: string, id: string, get: () => Promise<() => string>) {
     if (asked.current.has(tag)) return;
     asked.current.add(tag);
     setGetting([...asked.current]);
-    setError(null);
+    setNote(null);
     const mine = session.current;
     try {
       const save = await get();
       if (mine === session.current) announce(`Saved ${save()}`);
     } catch (err) {
-      if (mine === session.current) setError(errorText(err, UNREACHED));
+      if (mine === session.current) setNote({ id, text: errorText(err, UNREACHED), bad: true });
     } finally {
       if (mine === session.current) {
         asked.current.delete(tag);
@@ -187,37 +211,42 @@ export function SigningPanel() {
   }
 
   const document_ = (row: SigningRow) =>
-    fetchOnce(`document ${row.id}`, async () => {
+    fetchOnce(`document ${row.id}`, row.id, async () => {
       const file = await api.signingDocument(row.id);
       return () => (saveBlob(file, row.document_name), row.document_name);
     });
 
   async function withdraw(row: SigningRow) {
     if (busy) return;
-    setError(null);
+    setNote(null);
     setBusy(true);
+    setWithdrawing(row.id);
     const mine = session.current;
     try {
       await api.withdrawSigning(row.id);
       if (mine !== session.current) return;
-      announce(`The request for ${row.signer_name} is withdrawn.`);
+      const said = `The request for ${row.signer_name} is withdrawn.`;
+      announce(said);
+      setNote({ id: row.id, text: said, bad: false });
       setMade(null);
       await load();
     } catch (err) {
       if (mine !== session.current) return;
-      setError(errorText(err, UNREACHED));
+      setNote({ id: row.id, text: errorText(err, UNREACHED), bad: true });
       // the signer may have answered in the meantime: the list is read again, and the reason stays on screen
       const answer = await api.signing().catch(() => null);
       if (answer && mine === session.current) setRows(answer.requests);
     } finally {
-      if (mine === session.current) setBusy(false);
+      if (mine === session.current) {
+        setBusy(false);
+        setWithdrawing("");
+      }
     }
   }
 
   const certificate = (row: SigningRow) =>
-    fetchOnce(`certificate ${row.id}`, async () => {
-      const name = `certificate-${row.id}.txt`;
-      const text = await api.certificate(row.id);
+    fetchOnce(`certificate ${row.id}`, row.id, async () => {
+      const { text, name } = await api.certificate(row.id);
       return () => (saveText(text, name, "text/plain;charset=utf-8"), name);
     });
 
@@ -271,7 +300,12 @@ export function SigningPanel() {
             </p>
           ) : null}
           <p className="muted small">The hub sends no email. Copy the link and send it to the signer.</p>
-          {busy ? <Waiting what="Making the request" /> : null}
+          {busy && !withdrawing ? <Waiting what="Making the request" /> : null}
+          {unsent ? (
+            <div className="error" role="alert">
+              {unsent}
+            </div>
+          ) : null}
           {made ? (
             <div className="ok-note">
               <span>Request made for {made.signer_name}.</span>
@@ -310,7 +344,7 @@ export function SigningPanel() {
                     </>
                   ) : null}
                   {row.status === "signed" ? (
-                    <button type="button" className="linkish" aria-label={`Download certificate for ${row.document_name}`} onClick={() => void certificate(row)}>
+                    <button type="button" className="linkish" aria-label={`Download certificate for ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void certificate(row)}>
                       Download certificate
                     </button>
                   ) : null}
@@ -318,13 +352,15 @@ export function SigningPanel() {
                   {getting.includes(`certificate ${row.id}`) ? <Waiting what="Getting the certificate" /> : null}
                   {row.status === "pending" && mayWrite(account) && !isViewer(account) ? (
                     <details className="ask">
-                      <summary aria-label={`Withdraw request for ${row.document_name}`}>Withdraw request</summary>
+                      <summary aria-label={`Withdraw request for ${row.document_name}, sent to ${row.signer_name}`}>Withdraw request</summary>
                       <p>{row.signer_name} can then no longer sign it. This cannot be undone.</p>
-                      <button type="button" className="linkish" aria-disabled={busy || undefined} onClick={() => void withdraw(row)}>
+                      <button type="button" className="linkish" aria-label={`Yes, withdraw it: ${row.document_name}, sent to ${row.signer_name}`} aria-disabled={busy || undefined} onClick={() => void withdraw(row)}>
                         Yes, withdraw it
                       </button>
                     </details>
                   ) : null}
+                  {withdrawing === row.id ? <Waiting what="Withdrawing the request" /> : null}
+                  {note?.id === row.id ? <RowNote key={note.text} note={note} /> : null}
                 </li>
               ))}
             </ul>

@@ -14,7 +14,7 @@ from typing import Any, Mapping
 
 import httpx
 
-from app.connectors.stored import check_address
+from app.connectors.stored import BadCredentials, check_address
 from app.crypto import CredentialCipher
 
 from . import PublishError
@@ -65,18 +65,34 @@ def _open(tenant_id: str, account_id: str, network: str, sealed: bytes) -> dict[
     return json.loads(CredentialCipher().decrypt(sealed, CredentialCipher.aad(tenant_id, account_id, network)).reveal())
 
 
-def _image(url: str) -> tuple[bytes, str]:
-    check_address(url)
-    with httpx.Client(timeout=20.0, follow_redirects=False) as client:
-        with client.stream("GET", url) as response:
-            if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image/"):
-                raise PublishError("the image address did not answer with an image")
-            data = b""
-            for chunk in response.iter_bytes():
-                data += chunk
-                if len(data) > MAX_IMAGE_BYTES:
-                    raise PublishError("the image is over 1,000,000 bytes")
-    return data, response.headers["content-type"].split(";")[0]
+def _image(url: str, limit: int | None = MAX_IMAGE_BYTES) -> tuple[bytes, str]:
+    """The picture at an address, as bytes and type. With no `limit` only its being a picture is asked and nothing is read: Pinterest fetches a Pin's
+    picture itself, follows a redirect as this check does not, and takes larger ones."""
+    try:
+        check_address(url)
+        with httpx.Client(timeout=20.0, follow_redirects=False) as client:
+            with client.stream("GET", url) as response:
+                if limit is None and response.is_redirect:
+                    return b"", ""
+                mime = response.headers.get("content-type", "").split(";")[0]
+                if response.status_code != 200 or not mime.startswith("image/"):
+                    raise PublishError("the image address did not answer with an image")
+                data = b""
+                for chunk in response.iter_bytes() if limit is not None else ():
+                    data += chunk
+                    if len(data) > limit:
+                        raise PublishError("the image is over 1,000,000 bytes")
+    except BadCredentials as exc:
+        # the address rules are a connector's, and their sentences name a server
+        raise PublishError(str(exc).replace("A server address", "the image address").replace("That server address", "the image address").rstrip(".")) from None
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        raise PublishError("the image address did not answer") from None
+    return data, mime
+
+
+def check_image(network: str, url: str) -> None:
+    """Asked when a post is queued or changed, so that a picture that cannot go is said then and not at the publishing time."""
+    _image(url, MAX_IMAGE_BYTES if network == "bluesky" else None)
 
 
 def _send_bluesky(values: dict[str, str], post: Mapping[str, Any]) -> str:

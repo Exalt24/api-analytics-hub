@@ -2,7 +2,8 @@
 
 import { type FormEvent } from "react";
 import { api, ApiError, type NewShipment, type ShipmentRow } from "@/lib/api";
-import { Said, useChange, useLoaded, type Change } from "./shared";
+import { emptier } from "@/lib/boxes";
+import { Finder, Said, useChange, useFound, type Change } from "./shared";
 
 const STATUS: Record<string, string> = {
   pending: "Not finished",
@@ -95,7 +96,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
             <button
               type="button"
               className="linkish"
-              aria-label={`Yes, remove order ${s.order_id}`}
+              aria-label={`Yes, remove it: order ${s.order_id}`}
               onClick={() => void change.run("Removing the order", async () => (await api.removeShipment(s.order_id), `Order ${s.order_id} is removed.`))}
             >
               Yes, remove it
@@ -108,16 +109,17 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
 }
 
 export function ShipmentsSection({ canRun }: { canRun: boolean }) {
-  const { data, error, reload } = useLoaded(api.shipments);
+  const { data, error, reload, sought, look } = useFound(api.shipments);
   const change = useChange(reload);
 
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     void change.run("Following the order", async () => {
+      const empty = emptier(form);
       const body = typed(form, String(new FormData(form).get("order_id") ?? "").trim());
       const said = await follow(body, reload);
-      form.reset();
+      empty();
       return said;
     });
   }
@@ -149,7 +151,8 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
           </button>
         </form>
       ) : null}
-      {data && data.shipments.length === 0 ? <p className="empty">No order is followed yet.</p> : null}
+      {data ? <Finder label="Find an order" older={data.older} sought={sought} note="Older delivered orders are not listed; find one by its order or tracking number." look={look} /> : null}
+      {data && data.shipments.length === 0 ? <p className="empty">{sought ? "No order or tracking number like that." : "No order is followed yet."}</p> : null}
       {data && data.shipments.length > 0 ? (
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Followed orders, scrollable">
           <table aria-label="Followed orders">

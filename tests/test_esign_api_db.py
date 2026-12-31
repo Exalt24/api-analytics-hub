@@ -16,6 +16,7 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -293,6 +294,26 @@ def test_a_file_name_outside_latin_1_still_downloads_under_its_own_name(client, 
     assert got.status_code == 200 and got.content == DOCUMENT
     header = got.headers["content-disposition"]
     assert header == "attachment; filename=\"__d_ umowa.pdf\"; filename*=UTF-8''%C5%81%C3%B3d%C5%BA%20umowa.pdf"
+
+
+@pytest.mark.parametrize("document_name, signer, named", [
+    ("Contract.pdf", "Maria Santos", "certificate-Contract-Maria-Santos"),
+    ("Sample service agreement v1.2 final", "O'Neil, J.", "certificate-Sample-service-agreement-v1-2-final-O-Neil-J"),
+    ("../..", "  ", None),
+    ("x" * 180 + ".pdf", "Łukasz " * 20, "certificate-%s-%s" % ("x" * 40, ("Łukasz-" * 6)[:40].rstrip("-"))),
+])
+def test_a_certificate_is_saved_under_the_document_and_the_signer(client, seeded, document_name, signer, named):
+    view = create(client, seeded, document_name=document_name, signer=signer if signer.strip() else "A B").json()
+    assert sign(client, seeded, view).status_code == 200
+    for wanted, ending in (("?format=text", "txt"), ("", "json")):
+        got = call(client, "get", "/api/esign/requests/%s/certificate%s" % (view["id"], wanted), seeded["keys"]["a_operator"],
+                   headers={"Origin": os.environ["DASHBOARD_ORIGIN"].split(",")[0]})
+        saved = unquote(got.headers["content-disposition"].split("filename*=UTF-8''")[1])
+        assert saved.endswith("." + ending) and saved.startswith("certificate-") and view["id"] not in saved, saved
+        if named:
+            assert saved == "%s.%s" % (named, ending)
+        # the dashboard is another origin and reads the name from this header
+        assert got.headers["access-control-expose-headers"] == "Content-Disposition"
 
 
 def test_a_new_request_comes_with_the_link_for_the_client_when_the_portals_are_configured(client, seeded, monkeypatch):

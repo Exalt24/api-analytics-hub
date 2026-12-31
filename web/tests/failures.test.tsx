@@ -334,7 +334,8 @@ describe("every control that has a spoken name of its own", () => {
       await settle();
       for (const control of host.querySelectorAll("button[aria-label], summary[aria-label], a[aria-label]")) {
         const written = (control.textContent ?? "").replace(/[^\p{L}\p{N} ]/gu, "").trim().toLowerCase();
-        const name = (control.getAttribute("aria-label") ?? "").toLowerCase();
+        // marks are left out of both sides: "Yes, remove it: a.pdf" holds the words "Yes, remove it"
+        const name = (control.getAttribute("aria-label") ?? "").replace(/[^\p{L}\p{N} ]/gu, "").toLowerCase();
         seen += 1;
         expect(name, `"${written}" is not in "${name}"`).toContain(written);
       }

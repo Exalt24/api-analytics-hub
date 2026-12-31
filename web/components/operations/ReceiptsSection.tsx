@@ -2,7 +2,8 @@
 
 import { type FormEvent } from "react";
 import { api, ApiError, type ReceiptRow } from "@/lib/api";
-import { Said, useChange, useLoaded, type Change } from "./shared";
+import { emptier } from "@/lib/boxes";
+import { Finder, Said, useChange, useFound, type Change } from "./shared";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const STATUS = { ok: "Adds up", needs_review: "Needs a look", confirmed: "Confirmed" };
@@ -86,7 +87,7 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
       {canRun ? (
         <>
           {r.status === "needs_review" && r.readable ? (
-            <button type="button" className="linkish" aria-label={`Confirm ${r.name}`} onClick={confirm}>
+            <button type="button" className="linkish" aria-label={`I checked it, confirm ${r.name}`} onClick={confirm}>
               I checked it, confirm
             </button>
           ) : null}
@@ -119,7 +120,7 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
           <details className="ask">
             <summary aria-label={`Remove ${r.name}`}>Remove</summary>
             <p>It is taken off this list. A copy already filed in Dropbox stays there.</p>
-            <button type="button" className="linkish" aria-label={`Yes, remove ${r.name}`} onClick={() => void change.run("Removing", async () => (await api.removeReceipt(r.id), `${r.name} is removed.`))}>
+            <button type="button" className="linkish" aria-label={`Yes, remove it: ${r.name}`} onClick={() => void change.run("Removing", async () => (await api.removeReceipt(r.id), `${r.name} is removed.`))}>
               Yes, remove it
             </button>
           </details>
@@ -130,7 +131,7 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
 }
 
 export function ReceiptsSection({ canRun }: { canRun: boolean }) {
-  const { data, error, reload } = useLoaded(api.receipts);
+  const { data, error, reload, sought, look } = useFound(api.receipts);
   const change = useChange(reload);
   const skipped = data?.skipped ?? [];
 
@@ -139,10 +140,11 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
     const form = event.currentTarget;
     const file = (form.elements.namedItem("file") as HTMLInputElement).files?.[0];
     void change.run("Reading the receipt", async () => {
+      const empty = emptier(form);
       if (!file) throw new ApiError(422, "Choose a picture or PDF of a receipt.");
       if (file.size > MAX_BYTES) throw new ApiError(422, "That file is over 5 MB. Choose a smaller one.");
       const answer = await api.addReceipt(file.name, await base64Of(file));
-      form.reset();
+      empty();
       if (answer.already_read) return `${file.name} was already read.`;
       if (answer.readable === false) {
         await reload();
@@ -180,7 +182,8 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
           </button>
         </>
       ) : null}
-      {data && data.receipts.length === 0 ? <p className="empty">No receipt has been read yet.</p> : null}
+      {data ? <Finder label="Find a receipt" older={data.older} sought={sought} note="Older receipts are not listed; find one by its file name or who was paid." look={look} /> : null}
+      {data && data.receipts.length === 0 ? <p className="empty">{sought ? "No receipt like that." : "No receipt has been read yet."}</p> : null}
       <ul className="signing-list" aria-label="Receipts read">
         {data?.receipts.map((r) => (
           <Receipt key={r.id} r={r} canRun={canRun} change={change} reload={reload} />

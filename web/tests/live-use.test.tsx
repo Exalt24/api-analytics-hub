@@ -215,9 +215,9 @@ describe("signing", () => {
     await press("Download document Old.pdf, sent to Ana Reyes");
     expect(server.signingDocument).toHaveBeenCalledWith("r2");
     expect(saved).toEqual(["Old.pdf"]);
-    expect([...host.querySelectorAll("summary")].map((s) => s.getAttribute("aria-label"))).toEqual(["Withdraw request for Service agreement.pdf"]);
+    expect([...host.querySelectorAll("summary")].map((s) => s.getAttribute("aria-label"))).toEqual(["Withdraw request for Service agreement.pdf, sent to Ana Reyes"]);
     expect(server.withdrawSigning).not.toHaveBeenCalled();
-    await press("Yes, withdraw it");
+    await press("Yes, withdraw it: Service agreement.pdf, sent to Ana Reyes");
     expect(server.withdrawSigning).toHaveBeenCalledWith("r1");
   });
 });

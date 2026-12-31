@@ -92,7 +92,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 - **[Local SEO audit and competitor page teardown](docs/features.md#local-seo-audit-and-competitor-page-teardown).** Two standard library tools that audit a local business and tear down a landing page from files.
 - **[Weekly product shortlist](docs/product-shortlist.md).** A sheet of candidate products in, a shortlist with margin per unit out: supplier price, shipping, GST and card fees taken off, the cheapest competitor compared, and every product left out says why (16 tests, 14 of 14 breakages caught, sample data). [One run on a real product](docs/product-research-heated-back-belt.md), a heated back belt for Australia: supplier prices read from AliExpress listings. Demand was checked in Google Trends.
 - **[Power BI report](docs/features.md#power-bi-report).** A five table star schema, 27 DAX measures, a Power Query load from CSV files, two pages and 18 visuals; 56 figures match the CSV files, and a SQL Server 2022 version of the same figures. The `.pbip` project adds two tested row level security roles (17 of 17 checks), a drill through page, a phone layout and a paginated statement (7 page PDF, 34 of 34 figures matching).
-- **[Subdomain client portals and e-signatures](docs/features.md#subdomain-client-portals-and-e-signatures).** Host-based portals where a client reads a month's figures, downloads the report and signs (16 tests, 14 live HTTP checks), an agency Signing page, and a hash chained e-signature audit log (212 tests, 63 guards caught).
+- **[Subdomain client portals and e-signatures](docs/features.md#subdomain-client-portals-and-e-signatures).** Host-based portals where a client reads a month's figures, downloads the report and signs (16 tests, 14 live HTTP checks), an agency Signing page, and a hash chained e-signature audit log (228 tests, 66 guards caught).
 - **[Change detection on a daily file](docs/features.md#change-detection-on-a-daily-file).** A 400,200 row day took 9.89 s and raised 2,371 events; the same file again, 0.
 - **[Lakehouse](docs/features.md#lakehouse-pyspark-and-delta-lake).** A medallion pipeline on Spark and Delta Lake; 68 tests, 24 of 24 breakages caught.
 - **[Analytics engineering](docs/features.md#analytics-engineering).** A dbt project (4 marts, 66 tests) on Postgres and BigQuery, Cube, reconciliation, OpenMetadata, Dagster, LookML and a logistics slice (3PL webhooks, Pub/Sub, partitioned BigQuery tables, bounded contexts, data product contracts, Kubernetes manifests, a Beam pipeline and an Airflow DAG).
@@ -191,7 +191,7 @@ python scripts/gbp_content.py demo --out out/            # made up businesses an
 ```bash
 python -m pytest tests/ -q
 python tests/mutation_check.py            # all 300 hand matched guards; edits source, so use a copy
-cd web && npm test                        # 240 tests, 11 need the S3 stand-in
+cd web && npm test                        # 706 tests, 11 need the S3 stand-in
 cd web/cypress && npm ci && npx cypress run   # 15 tests; needs the API and the built dashboard running (docs/TESTING.md)
 ```
 

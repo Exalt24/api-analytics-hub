@@ -38,6 +38,7 @@ pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable
 
 from app.api.auth import generate_key, hash_key  # noqa: E402
 from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # noqa: E402
+from app.social import service  # noqa: E402
 from social_stand_in import SocialStandIn  # noqa: E402
 
 
@@ -68,9 +69,15 @@ def world(networks):
 def client(world, networks):
     saved = dict(os.environ)
     os.environ.update({"DATABASE_URL": DSN, "BLUESKY_SERVICE": networks.url, "PINTEREST_API_BASE": networks.url + "/v5",
-                       "CREDENTIAL_KEYS": "1:%s" % generate_crypto_key()})
+                       # the image host is the stand-in too, on 127.0.0.1 over http
+                       "ALLOW_PRIVATE_CONNECTOR_HOSTS": "1", "CREDENTIAL_KEYS": "1:%s" % generate_crypto_key()})
     os.environ.setdefault("DASHBOARD_ORIGIN", "http://localhost:3000")
     from app.api.main import app as fastapi_app
+
+    # a Pin's image address must be https, which the stand-in does not speak: those addresses answer here and nothing leaves the machine
+    real = service._image
+    patch = pytest.MonkeyPatch()
+    patch.setattr(service, "_image", lambda url, *rest: (b"", "image/png") if url.startswith("https://cdn.example.com/") else real(url, *rest))
 
     loop = asyncio.new_event_loop()
     c = httpx.AsyncClient(transport=httpx.ASGITransport(app=fastapi_app), base_url="http://test")
@@ -86,6 +93,7 @@ def client(world, networks):
     loop.run_until_complete(stack.aclose())
     loop.run_until_complete(c.aclose())
     loop.close()
+    patch.undo()
     os.environ.clear()
     os.environ.update(saved)
 
@@ -274,3 +282,116 @@ def test_the_new_refresh_token_is_kept_when_the_pin_is_refused(client, networks)
         networks.refuse_pins = False
     assert networks.refresh_tokens_seen[-2:] == ["r-%d" % handed_out, "r-%d" % (handed_out + 1)], "each exchange spends the token the last one gave"
     assert next(p for p in posts(client) if p["text"] == "refused first")["detail"] == "Pinterest refused it (error 403): check the account's access, or connect it again"
+
+
+def theirs(client, handle):
+    """An account of the second tenant, which the tests above leave empty."""
+    assert client("post", "/api/social/accounts", role="other", json={"network": "bluesky", "fields": {"handle": handle, "app_password": "app-pass"}}).status_code == 201
+    return next(a["id"] for a in client("get", "/api/social", role="other").json()["accounts"] if a["account"] == handle)
+
+
+def queue(client, role="other", **body):
+    return client("post", "/api/social/posts", role=role, json=body)
+
+
+def listed(client, **params):
+    return client("get", "/api/social", role="other", params=params).json()
+
+
+def ahead(**span):
+    return (datetime.now(timezone.utc).replace(microsecond=0) + timedelta(**span)).isoformat()
+
+
+def test_every_waiting_post_is_listed_soonest_first_and_the_older_ones_are_reached(client, world):
+    account_id = theirs(client, "month.bsky.social")
+    for n in range(56, 0, -1):
+        assert queue(client, account_id=account_id, text="day %d" % n, publish_at=ahead(hours=12 * n)).status_code == 202
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("insert into social_post (tenant_id, account_id, text, state, publish_at) select %s, %s, 'past ' || n, "
+                     "case when n = 60 then 'failed' else 'published' end, now() - make_interval(days => n) from generate_series(1, 60) n",
+                     (world["tenants"]["other"], account_id))
+    first = listed(client)
+    waiting = [p["text"] for p in first["posts"] if p["state"] == "queued"]
+    assert waiting == ["day %d" % n for n in range(1, 57)]
+    past = [p["text"] for p in first["posts"] if p["state"] != "queued"]
+    assert past == ["past %d" % n for n in range(1, 51)] and first["older"] is True
+    more = listed(client, past=100)
+    assert [p["text"] for p in more["posts"] if p["state"] != "queued"][-1] == "past 60" and more["older"] is False
+    assert client("get", "/api/social", role="other", params={"past": 0}).status_code == 422
+
+
+def test_a_waiting_post_is_read_in_full_and_changed_until_it_has_gone(client, world, networks):
+    account_id = theirs(client, "edit.bsky.social")
+    picture, when = networks.url + "/img/small.png", ahead(days=3)
+    body = {"account_id": account_id, "text": "Opne late", "title": "The shop front", "image_url": picture, "link": "https://example.com/a", "publish_at": when}
+    post_id = queue(client, **body).json()["id"]
+    one = lambda: next(p for p in listed(client)["posts"] if p["id"] == post_id)
+    shown = one()
+    assert {k: shown[k] for k in ("account_id", "text", "title", "image_url", "link")} == {k: body[k] for k in ("account_id", "text", "title", "image_url", "link")}
+
+    change = lambda role="other", **over: client("post", "/api/social/posts/%s" % post_id, role=role, json={**body, "publish_at": shown["publish_at"], **over})
+    assert change(text="Open late").status_code == 200
+    assert (one()["text"], one()["publish_at"], one()["state"]) == ("Open late", shown["publish_at"], "queued")
+    assert change(publish_at=ahead(days=-1)).status_code == 422
+    assert change(text="x" * 301).status_code == 422
+    assert change(role="viewer").status_code == 403
+    assert change(role="admin").status_code == 409, "another account's key cannot reach it"
+    assert change(account_id=str(uuid.uuid4())).status_code == 404
+    assert one()["text"] == "Open late"
+
+    before = len(networks.bluesky_records)
+    assert change(text="Open late tonight", publish_at=None).status_code == 200
+    client.turn()
+    assert [r["text"] for r in networks.bluesky_records[before:]] == ["Open late tonight https://example.com/a"]
+    gone = change(text="too late")
+    assert gone.status_code == 409 and gone.json()["detail"] == "Only a post that is still waiting can be changed."
+
+
+def test_a_picture_too_large_or_not_answering_is_refused_when_post_is_pressed(client, networks, monkeypatch):
+    account_id = theirs(client, "pictures.bsky.social")
+    count = lambda: len(listed(client)["posts"])
+    before = count()
+    refusals = {
+        networks.url + "/img/big.png": "The image is over 1,000,000 bytes.",
+        networks.url + "/img/missing.png": "The image address did not answer with an image.",
+        "http://127.0.0.1:9/a.png": "The image address did not answer.",
+        "http://[::1": "The image address did not answer.",
+    }
+    for address, words in refusals.items():
+        answer = queue(client, account_id=account_id, text="campaign day", image_url=address, publish_at=ahead(days=5))
+        assert (answer.status_code, answer.json()["detail"]) == (422, words), address
+    assert count() == before
+    post_id = queue(client, account_id=account_id, text="kept", image_url=networks.url + "/img/small.png", publish_at=ahead(days=5)).json()["id"]
+    changed = client("post", "/api/social/posts/%s" % post_id, role="other", json={"account_id": account_id, "text": "kept", "image_url": networks.url + "/img/big.png"})
+    assert changed.status_code == 422
+    assert next(p for p in listed(client)["posts"] if p["id"] == post_id)["image_url"].endswith("small.png")
+
+    monkeypatch.delenv("ALLOW_PRIVATE_CONNECTOR_HOSTS")
+    plain = queue(client, account_id=account_id, text="x", image_url="http://example.com/a.png")
+    assert (plain.status_code, plain.json()["detail"]) == (422, "The image address must be a plain https address.")
+
+
+def test_an_address_that_stops_answering_before_the_time_is_named_in_the_reason(client, networks):
+    account_id = theirs(client, "gone.bsky.social")
+    address = networks.url + "/img/small.png"
+    post_id = queue(client, account_id=account_id, text="sale day", image_url=address, publish_at=ahead(days=4)).json()["id"]
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("update social_post set publish_at = now() where id = %s", (post_id,))
+    networks.images_down = True
+    try:
+        client.turn()
+    finally:
+        networks.images_down = False
+    failed = next(p for p in listed(client)["posts"] if p["id"] == post_id)
+    assert (failed["state"], failed["detail"], failed["image_url"]) == ("failed", "the image address did not answer", address)
+
+
+def test_an_account_with_nothing_to_sign_in_with_is_said_so_and_takes_no_post(client, world):
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        account_id = str(conn.execute("insert into social_account (tenant_id, network, account) values (%s, 'bluesky', 'sample.invalid') returning id",
+                                      (world["tenants"]["other"],)).fetchone()[0])
+    accounts = {a["account"]: a["connected"] for a in listed(client)["accounts"]}
+    assert accounts["sample.invalid"] is False and accounts["month.bsky.social"] is True
+    refused = queue(client, account_id=account_id, text="hello")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Connect that account again before posting to it.")
+    assert not any(p["account"] == "sample.invalid" for p in listed(client)["posts"])

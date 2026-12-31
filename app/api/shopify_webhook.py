@@ -146,8 +146,12 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
 async def deliveries(request: Request, principal: Principal = Depends(requires("read:runs"))):
     """What the stores sent lately and what became of each sale report: without it a lost or refused report cannot be seen."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        found = await conn.fetch("select d.received_at, d.topic, d.order_id, d.conversion, d.conversion_note, c.external_account as store "
-                                 "from shopify_delivery d join platform_connection c on c.id = d.connection_id order by d.received_at desc limit 50")
+        # the newest, and the reports that failed even when newer messages have pushed them past those
+        found = await conn.fetch("with newest as (select connection_id, webhook_id from shopify_delivery order by received_at desc limit 50), "
+                                 "failed as (select connection_id, webhook_id from shopify_delivery where conversion = 'failed' order by received_at desc limit 50) "
+                                 "select d.received_at, d.topic, d.order_id, d.conversion, d.conversion_note, c.external_account as store "
+                                 "from shopify_delivery d join platform_connection c on c.id = d.connection_id "
+                                 "where (d.connection_id, d.webhook_id) in (select * from newest union select * from failed) order by d.received_at desc")
     return {"deliveries": [{**dict(r), "received_at": r["received_at"].isoformat()} for r in found]}
 
 

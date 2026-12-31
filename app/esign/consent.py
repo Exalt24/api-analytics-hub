@@ -41,14 +41,20 @@ def consent_text_sha256(version: str) -> str:
     return hashlib.sha256(consent_text(version).encode("utf-8")).hexdigest()
 
 
+#: The marks a keyboard, a phone or a word processor writes where a name has an apostrophe: curly quotes, the modifier letter and the accents.
+#: They look alike on screen, so a signer could not see why the name was refused.
+APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc\u2032\u00b4\u0060", "'"))
+
+
 def normalise_name(value: str) -> str:
-    """NFKC, runs of whitespace collapsed to one space, the ends trimmed, case folded."""
-    return " ".join(unicodedata.normalize("NFKC", value).split()).casefold()
+    """One apostrophe, NFKC, runs of whitespace collapsed to one space, the ends trimmed, case folded."""
+    # before NFKC, which would turn the acute accent into a space and a mark
+    return " ".join(unicodedata.normalize("NFKC", value.translate(APOSTROPHES)).split()).casefold()
 
 
 def names_match(typed: str, signer: str) -> bool:
     """THE NAME RULE. The typed name equals the named signer's name after both are normalised (normalise_name): upper and lower case do not matter,
-    extra spaces do not matter, and nothing else is forgiven. A different spelling, a missing surname, an initial or an empty name is a mismatch.
+    extra spaces do not matter, straight and curly apostrophes are one mark, and nothing else is forgiven. A different spelling, a missing surname, an initial or an empty name is a mismatch.
     The rule is deliberately strict and simple, so a signer who types the name on the request has signed on purpose; it does not prove who typed it."""
     a = normalise_name(typed)
     return bool(a) and a == normalise_name(signer)

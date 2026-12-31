@@ -35,9 +35,19 @@ export type StoreDelivery = { received_at: string; topic: string; order_id: stri
 export type Social = {
   can_connect: boolean;
   networks: Record<string, { key: string; label: string; secret: boolean }[]>;
-  accounts: { id: string; network: string; account: string }[];
-  posts: { id: string; text: string; title: string; publish_at: string; state: string; result: string; url?: string | null; detail: string; network: string; account: string }[];
+  /** `connected` is false for an account the server holds no way to sign in with. */
+  accounts: { id: string; network: string; account: string; connected?: boolean }[];
+  /** Every post still to go out, soonest first, then the newest of the others; `older` says whether there are more of those. */
+  posts: SocialPost[];
+  older?: boolean;
 };
+
+export type SocialPost = {
+  id: string; account_id: string; text: string; title: string; image_url: string; link: string; publish_at: string; state: string; result: string;
+  url?: string | null; detail: string; network: string; account: string;
+};
+
+export type NewPost = { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string };
 
 /** Texting as the server holds it (app/api/sms.py). */
 export type Texting = {
@@ -51,7 +61,14 @@ export type Texting = {
   consents: { recipient: string; campaign_id: string | null; time_zone: string | null; agreed_at: string | null; stopped_at: string | null; stopped_by: "reply" | "staff" | null }[];
   messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string }[];
   inbound: { from_number: string; to_number: string; body: string; received_at: string }[];
+  /** Whether there are more texts or replies than were asked for. */
+  older_texts?: boolean;
+  older_replies?: boolean;
 };
+
+/** The words of a brand or a campaign that a person can change, as the server holds them. */
+export type BrandWords = { type: string; tax_id?: string | null };
+export type CampaignWords = { use_case: string; marketing: boolean; opt_out_reply: string; help_reply: string };
 
 export type MetricInfo = { label: string; unit: "minor_currency" | "count" | "ratio" | "seconds" | "milli_count"; kind: "gauge" | "delta" };
 
@@ -262,7 +279,9 @@ export function errorText(err: unknown, otherwise: string): string {
   if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
   // already a whole sentence: wrapping it would double the brackets and full stops, and tell an admin to find a higher role
-  if (err.status === 409 || /^[A-Z0-9].*[.?!]$/s.test(err.message)) return err.message;
+  if (/^[A-Z0-9].*[.?!]$/s.test(err.message)) return err.message;
+  // a clash is told in the server's own words, made into a sentence where it sends none
+  if (err.status === 409) return `${err.message.charAt(0).toUpperCase()}${err.message.slice(1).replace(/([^.?!])$/, "$1.")}`;
   // the server's words for a role are its own code names, which say nothing to the person
   if (err.status === 403 && /^role \S+ may not /.test(err.message)) return "This key may not do that. Use a key with a higher role.";
   if (err.status === 403) return `This key may not do that (${err.message}). Use a key with a higher role.`;
@@ -363,6 +382,16 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
   return await read(res);
 }
 
+/** The name the server gave a file, from its Content-Disposition, or `otherwise` when it gave none. */
+function givenName(res: Response, otherwise: string): string {
+  const found = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") ?? "");
+  try {
+    return found ? decodeURIComponent(found[1]) : otherwise;
+  } catch {
+    return otherwise;
+  }
+}
+
 export const api = {
   me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>
@@ -373,7 +402,8 @@ export const api = {
   runs: (connectionId?: string) => request<{ runs: SyncRun[] }>(`/api/runs${connectionId ? `?connection_id=${connectionId}` : ""}`),
   signing: () => request<{ requests: SigningRow[] }>("/api/esign/requests"),
   createSigning: (body: NewSigning) => request<SigningRow>("/api/esign/requests", { method: "POST", body: JSON.stringify(body) }),
-  certificate: (id: string) => request<string>(`/api/esign/requests/${id}/certificate?format=text`, undefined, (res) => res.text()),
+  certificate: (id: string) =>
+    request<{ text: string; name: string }>(`/api/esign/requests/${id}/certificate?format=text`, undefined, async (res) => ({ text: await res.text(), name: givenName(res, `certificate-${id}.txt`) })),
   signingDocument: (id: string) => request<Blob>(`/api/esign/requests/${id}/document`, undefined, (res) => res.blob()),
   withdrawSigning: (id: string) => request<{ status: string }>(`/api/esign/requests/${id}/withdraw`, { method: "POST" }),
   mailSchedule: () => request<MailScheduleState>("/api/reports/schedule"),
@@ -384,18 +414,21 @@ export const api = {
   revokeKey: (id: string) => request<{ revoked: boolean }>(`/api/access/keys/${id}/revoke`, { method: "POST" }),
   searchQueries: (like?: string) => request<SearchQueries>(like ? `/api/search?like=${encodeURIComponent(like)}` : "/api/search"),
   storeDeliveries: () => request<{ deliveries: StoreDelivery[] }>("/api/webhooks/deliveries"),
-  social: () => request<Social>("/api/social"),
+  social: (past?: number) => request<Social>(past ? `/api/social?past=${past}` : "/api/social"),
+  changePost: (id: string, body: NewPost & { seen?: NewPost }) => request<{ id: string }>(`/api/social/posts/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
   connectSocial: (body: { network: string; fields: Record<string, string> }) => request<{ account: string }>("/api/social/accounts", { method: "POST", body: JSON.stringify(body) }),
   removeSocial: (id: string) => request<{ removed: boolean }>(`/api/social/accounts/${encodeURIComponent(id)}/remove`, { method: "POST" }),
-  queuePost: (body: { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string }) =>
-    request<{ id: string }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
+  queuePost: (body: NewPost) => request<{ id: string }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
   cancelPost: (id: string) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
-  texting: (find?: string) => request<Texting>(find ? `/api/sms?find=${encodeURIComponent(find)}` : "/api/sms"),
+  texting: (find?: string, texts?: number, replies?: number) => {
+    const asked = new URLSearchParams({ ...(find ? { find } : {}), ...(texts ? { texts: String(texts) } : {}), ...(replies ? { replies: String(replies) } : {}) }).toString();
+    return request<Texting>(asked ? `/api/sms?${asked}` : "/api/sms");
+  },
   recordStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }),
   removeStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs/remove", { method: "POST", body: JSON.stringify({ recipient }) }),
   removeOptIn: (body: { campaign_id: string; recipient: string }) => request<{ recipient: string }>("/api/sms/opt-ins/remove", { method: "POST", body: JSON.stringify(body) }),
-  changeBrand: (id: string, body: { type: string; tax_id?: string }) => request<{ status: string }>(`/api/sms/brands/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
-  changeCampaign: (id: string, body: { use_case: string; marketing: boolean; opt_out_reply: string; help_reply: string }) =>
+  changeBrand: (id: string, body: { type: string; tax_id?: string; seen?: BrandWords }) => request<{ status: string }>(`/api/sms/brands/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
+  changeCampaign: (id: string, body: CampaignWords & { seen?: CampaignWords }) =>
     request<{ status: string }>(`/api/sms/campaigns/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
   removeRegistration: (what: "brands" | "campaigns", id: string) => request<{ removed: string }>(`/api/sms/${what}/${encodeURIComponent(id)}/remove`, { method: "POST" }),
   unlinkNumber: (number: string) => request<{ removed: string }>("/api/sms/numbers/remove", { method: "POST", body: JSON.stringify({ number }) }),
@@ -429,10 +462,10 @@ export const api = {
   tools: () => request<{ tools: Tool[] }>("/api/tools"),
   connectTool: (tool: string, fields: Record<string, string>) => request<{ account: string }>(`/api/tools/${tool}`, { method: "POST", body: JSON.stringify({ fields }) }),
   disconnectTool: (tool: string) => request<{ disconnected: string }>(`/api/tools/${tool}/disconnect`, { method: "POST" }),
-  shipments: () => request<{ shipments: ShipmentRow[] }>("/api/shipments"),
+  shipments: (find?: string) => request<{ shipments: ShipmentRow[]; older?: boolean }>(find ? `/api/shipments?find=${encodeURIComponent(find)}` : "/api/shipments"),
   addShipment: (body: NewShipment) => request<{ order_id?: string; status: string; note?: string | null }>("/api/shipments", { method: "POST", body: JSON.stringify(body) }),
   removeShipment: (order_id: string) => request<{ removed: string }>("/api/shipments/remove", { method: "POST", body: JSON.stringify({ order_id }) }),
-  receipts: () => request<{ receipts: ReceiptRow[]; skipped: SkippedFile[] }>("/api/receipts"),
+  receipts: (find?: string) => request<{ receipts: ReceiptRow[]; skipped: SkippedFile[]; older?: boolean }>(find ? `/api/receipts?find=${encodeURIComponent(find)}` : "/api/receipts"),
   editReceipt: (id: string, body: ReceiptEdit) => request<ReceiptRow>(`/api/receipts/${id}/edit`, { method: "POST", body: JSON.stringify(body) }),
   removeReceipt: (id: string) => request<{ removed: string }>(`/api/receipts/${id}/remove`, { method: "POST" }),
   dismissSkipped: (id: string) => request<{ dismissed: string }>(`/api/receipts/skipped/${id}/dismiss`, { method: "POST" }),
@@ -448,7 +481,8 @@ export const api = {
   setAdStatus: (id: string, status: "PAUSED" | "ACTIVE") => request<AdResult>(`/api/ads/objects/${id}/status`, { method: "POST", body: JSON.stringify({ status, confirm: true }) }),
   setSpendCap: (id: string, amount: number) => request<AdResult>(`/api/ads/campaigns/${id}/spend-cap`, { method: "POST", body: JSON.stringify({ amount, confirm: true }) }),
   comments: () => request<CommentsState>("/api/comments"),
-  saveCommentRules: (rules: CommentRules, auto: boolean) => request<{ auto: boolean }>("/api/comments/rules", { method: "POST", body: JSON.stringify({ rules, auto, confirm: auto }) }),
+  saveCommentRules: (rules: CommentRules, auto: boolean, seen?: { rules: CommentRules; auto: boolean }) =>
+    request<{ auto: boolean }>("/api/comments/rules", { method: "POST", body: JSON.stringify({ rules, auto, confirm: auto, ...(seen ? { seen } : {}) }) }),
   sweepComments: () => request<{ outcomes: Record<string, number> }>("/api/comments/sweep", { method: "POST" }),
   resolveComment: (id: string, action: "reply" | "hide" | "delete" | "leave", text: string | null) =>
     request<{ status?: string; detail?: string }>(`/api/comments/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify({ action, text, confirm: true }) }),

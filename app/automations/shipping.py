@@ -246,11 +246,26 @@ async def on_task_event(app_db, tenant_id: str, event: Mapping[str, Any]) -> boo
         return bool(await conn.fetchval("update shipment set task_status = $2, updated_at = now() where state ->> 'task_id' = $1 returning 1", task_id, status))
 
 
-async def listed(app_db, tenant_id: str) -> list[dict[str, Any]]:
-    """The orders followed. `customer_told` is true only when the customer has the number and address the row holds now; `told_number` is what they last heard."""
+_SHOWN = "select order_id, tracking_number, status, tracking_status, note, task_status, email, state, delivered_at, updated_at from shipment where removed_at is null and "
+_NEWEST = "(select order_id from shipment where removed_at is null order by updated_at desc limit 100)"
+
+
+async def older(app_db, tenant_id: str) -> bool:
+    """Whether `listed` leaves any delivered order out."""
     async with app_db.tenant(tenant_id) as conn:
-        rows = await conn.fetch("select order_id, tracking_number, status, tracking_status, note, task_status, email, state, delivered_at, updated_at from shipment "
-                                "where removed_at is null order by updated_at desc limit 100")
+        return bool(await conn.fetchval("select exists(select 1 from shipment where removed_at is null and status = 'delivered' and order_id not in " + _NEWEST + ")"))
+
+
+async def listed(app_db, tenant_id: str, find: str = "") -> list[dict[str, Any]]:
+    """The orders followed, or those whose order or tracking number holds `find`. `customer_told` is true only when the customer has the number and address the row
+    holds now; `told_number` is what they last heard."""
+    async with app_db.tenant(tenant_id) as conn:
+        if find:
+            rows = await conn.fetch(_SHOWN + "(position(lower($1) in lower(order_id)) > 0 or position(lower($1) in lower(tracking_number)) > 0) "
+                                    "order by updated_at desc limit 100", find)
+        else:
+            # one not yet delivered stays listed however long it has been still: this list is the only way to edit or stop it
+            rows = await conn.fetch(_SHOWN + "(status <> 'delivered' or order_id in " + _NEWEST + ") order by updated_at desc")
     out = []
     for r in rows:
         state = json.loads(r["state"])

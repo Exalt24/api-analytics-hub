@@ -15,7 +15,7 @@ import uuid
 from typing import Any, Literal
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.auth import Principal, requires
@@ -124,8 +124,9 @@ class NewShipment(Body):
 
 
 @router.get("/api/shipments")
-async def list_shipments(request: Request, principal: Principal = Depends(requires("read:work"))):
-    return {"shipments": await shipping.listed(request.app.state.db, principal.tenant_id)}
+async def list_shipments(request: Request, find: str = Query(default="", max_length=64), principal: Principal = Depends(requires("read:work"))):
+    db = request.app.state.db
+    return {"shipments": await shipping.listed(db, principal.tenant_id, find.strip()), "older": await shipping.older(db, principal.tenant_id)}
 
 
 @router.post("/api/shipments")
@@ -207,9 +208,10 @@ class NewReceipt(Body):
 
 
 @router.get("/api/receipts")
-async def list_receipts(request: Request, principal: Principal = Depends(requires("read:work"))):
+async def list_receipts(request: Request, find: str = Query(default="", max_length=120), principal: Principal = Depends(requires("read:work"))):
     db = request.app.state.db
-    return {"receipts": await receipts.listed(db, principal.tenant_id), "skipped": await receipts.skipped(db, principal.tenant_id)}
+    return {"receipts": await receipts.listed(db, principal.tenant_id, find.strip()), "skipped": await receipts.skipped(db, principal.tenant_id),
+            "older": await receipts.older(db, principal.tenant_id)}
 
 
 class ReceiptEdit(Body):
@@ -386,9 +388,15 @@ async def spend_cap(campaign_id: str, body: NewCap, request: Request, principal:
 
 
 # ---------------------------------------------------------------------------------------------- page comments
+class RulesSeen(Body):
+    rules: dict[str, Any]
+    auto: bool
+
+
 class Rules(Confirmed):
     rules: dict[str, Any]
     auto: bool = False
+    seen: RulesSeen | None = None  # what the form showed; a save made from an older screen is refused
 
 
 class Answer(Confirmed):
@@ -405,6 +413,10 @@ async def comments_overview(request: Request, principal: Principal = Depends(req
 async def comment_rules(body: Rules, request: Request, principal: Principal = Depends(requires("write:connections"))):
     with answered():
         await tools.need(request.app.state.worker_db, principal.tenant_id, "meta_page")
+        if body.seen:
+            held = await comments.overview(request.app.state.db, principal.tenant_id)
+            if (body.seen.rules, body.seen.auto) != (held["rules"], held["auto"]):
+                raise HTTPException(409, "The comment rules were changed since you saw them. Check them and save again.")
         return await comments.set_rules(request.app.state.db, principal.tenant_id, body.rules, body.auto, body.confirm)
 
 

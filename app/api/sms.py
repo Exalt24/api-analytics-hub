@@ -7,13 +7,15 @@ type or tax id, a campaign's use or whether it is marketing) puts it back to pen
 from __future__ import annotations
 
 import hmac
+import re
 import uuid
 from datetime import datetime, timezone
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.api.access import agency_key
 from app.api.auth import Principal, requires
@@ -23,6 +25,20 @@ router = APIRouter(prefix="/api/sms")
 
 E164 = r"^\+[1-9]\d{7,14}$"
 NAME = r"^[A-Za-z0-9_.-]{1,64}$"
+#: What people and contact lists put between the digits: spaces, brackets, dots, the dashes, and the unseen direction marks a phone adds to a copied number.
+_BETWEEN = re.compile(r"[\s().\-\u2010-\u2015\u2212\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def tidy_number(value):
+    """A number as it is written ("+1 (202) 555-0141") down to what is checked. "(0)" after a country code is the trunk zero, which is not dialled."""
+    if not isinstance(value, str):
+        return value
+    if value.lstrip().startswith("+"):
+        value = value.replace("(0)", "")
+    return _BETWEEN.sub("", value)
+
+
+Phone = Annotated[str, Field(pattern=E164), BeforeValidator(tidy_number)]
 
 
 class Strict(BaseModel):
@@ -47,18 +63,30 @@ class NewCampaign(Strict):
 
 class NewNumber(Strict):
     campaign_id: str = Field(pattern=NAME)
-    number: str = Field(pattern=E164)
+    number: Phone
 
 
 class OptIn(Strict):
     campaign_id: str = Field(pattern=NAME)
-    recipient: str = Field(pattern=E164)
+    recipient: Phone
     time_zone: str | None = Field(default=None, max_length=64)
 
 
-class BrandChange(Strict):
+class BrandWords(Strict):
     type: tendlc.BrandType
     tax_id: str | None = Field(default=None, max_length=32)
+
+
+class BrandChange(BrandWords):
+    #: What the screen showed when the change was typed; a save made from an older screen is refused.
+    seen: BrandWords | None = None
+
+
+class CampaignSeen(Strict):
+    use_case: str
+    marketing: bool
+    opt_out_reply: str
+    help_reply: str
 
 
 class CampaignChange(Strict):
@@ -66,19 +94,21 @@ class CampaignChange(Strict):
     marketing: bool
     opt_out_reply: str = Field(min_length=1, max_length=320)
     help_reply: str = Field(min_length=1, max_length=320)
+    #: As for a brand.
+    seen: CampaignSeen | None = None
 
 
 class Number(Strict):
-    number: str = Field(pattern=E164)
+    number: Phone
 
 
 class Recipient(Strict):
-    recipient: str = Field(pattern=E164)
+    recipient: Phone
 
 
 class Agreement(Strict):
     campaign_id: str = Field(pattern=NAME)
-    recipient: str = Field(pattern=E164)
+    recipient: Phone
 
 
 class Ruling(Strict):
@@ -87,8 +117,8 @@ class Ruling(Strict):
 
 
 class NewText(Strict):
-    from_number: str = Field(pattern=E164)
-    to_number: str = Field(pattern=E164)
+    from_number: Phone
+    to_number: Phone
     text: str = Field(min_length=1, max_length=1600)
     #: Send the same text under the same key again and nothing is queued twice.
     key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,80}$")
@@ -127,18 +157,27 @@ def _consent(row) -> dict:
             "stopped_at": stamp(row["stopped_at"]), "stopped_by": stopped_by}
 
 
+#: How many texts and replies one answer lists until more are asked for.
+TEXTS, REPLIES = 50, 20
+
+
 @router.get("")
-async def overview(request: Request, find: str = Query(default="", max_length=20), principal: Principal = Depends(requires("read:sms"))):
-    """The registration, who agreed and who stopped, the newest texts both ways, and whether this server has a link to send them on."""
+async def overview(request: Request, find: str = Query(default="", max_length=60), texts: int = Query(default=TEXTS, ge=1, le=5000),
+                   replies: int = Query(default=REPLIES, ge=1, le=5000), principal: Principal = Depends(requires("read:sms"))):
+    """The registration, who agreed and who stopped, the newest texts both ways, and whether this server has a link to send them on. `find` keeps
+    the agreements, texts and replies of the numbers holding those digits."""
+    digits = "".join(ch for ch in tidy_number(find) if ch in "+0123456789")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         brands = await conn.fetch("select brand_id, type, status, tax_id from sms_brand order by brand_id")
         campaigns = await conn.fetch("select campaign_id, brand_id, use_case, marketing, status, opt_out_reply, help_reply from sms_campaign order by campaign_id")
         numbers = await conn.fetch("select e164, campaign_id from sms_number order by e164")
         opt_ins = await conn.fetchval("select count(*) from sms_opt_in")
         stopped = await conn.fetchval("select count(distinct recipient) from sms_opt_out")
-        consents = await conn.fetch(_CONSENTS, "".join(ch for ch in find if ch in "+0123456789"), CONSENTS)
-        messages = await conn.fetch("select key, from_number, to_number, body, segments, state, detail, created_at from sms_message order by created_at desc limit 50")
-        inbound = await conn.fetch("select from_number, to_number, body, received_at from sms_inbound order by id desc limit 20")
+        consents = await conn.fetch(_CONSENTS, digits, CONSENTS)
+        messages = await conn.fetch("select key, from_number, to_number, body, segments, state, detail, created_at from sms_message "
+                                    "where $1 = '' or position($1 in to_number) > 0 order by created_at desc, key limit $2", digits, texts + 1)
+        inbound = await conn.fetch("select from_number, to_number, body, received_at from sms_inbound "
+                                   "where $1 = '' or position($1 in from_number) > 0 order by id desc limit $2", digits, replies + 1)
     return {
         "can_send": request.app.state.sms is not None,
         "brands": [dict(r) for r in brands],
@@ -147,8 +186,10 @@ async def overview(request: Request, find: str = Query(default="", max_length=20
         "opt_ins": opt_ins,
         "opt_outs": stopped,
         "consents": [_consent(r) for r in consents],
-        "messages": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in messages],
-        "inbound": [{**dict(r), "received_at": r["received_at"].isoformat()} for r in inbound],
+        "messages": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in messages[:texts]],
+        "inbound": [{**dict(r), "received_at": r["received_at"].isoformat()} for r in inbound[:replies]],
+        "older_texts": len(messages) > texts,
+        "older_replies": len(inbound) > replies,
     }
 
 
@@ -267,6 +308,8 @@ async def change_brand(brand_id: str, body: BrandChange, request: Request, princ
         earlier = registry.brands.get((tenant, brand_id))
         if earlier is None:
             raise HTTPException(404, "That brand is not registered.")
+        if body.seen and (body.seen.type, body.seen.tax_id or None) != (earlier.type, earlier.tax_id or None):
+            raise HTTPException(409, "Brand %s was changed since you saw it. Check it and save again." % brand_id)
         same = (earlier.type, earlier.tax_id or None) == (body.type, body.tax_id or None)
         kept = earlier.status if same else tendlc.Status.PENDING
         try:
@@ -285,6 +328,9 @@ async def change_campaign(campaign_id: str, body: CampaignChange, request: Reque
         earlier = registry.campaigns.get((tenant, campaign_id))
         if earlier is None:
             raise HTTPException(404, "That campaign is not registered.")
+        held = CampaignSeen(use_case=earlier.use_case, marketing=earlier.marketing, opt_out_reply=earlier.opt_out_reply or "", help_reply=earlier.help_reply or "")
+        if body.seen and body.seen != held:
+            raise HTTPException(409, "Campaign %s was changed since you saw it. Check it and save again." % campaign_id)
         same = (earlier.use_case, earlier.marketing) == (body.use_case, body.marketing)
         kept = earlier.status if same else tendlc.Status.PENDING
         try:

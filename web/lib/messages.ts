@@ -5,6 +5,13 @@ export function withFix(message: string): string {
   return /api key/i.test(message) && /invalid|revoked|missing|not accepted/i.test(message) ? `${message.replace(/\.$/, "")}. Sign out above, then enter your key again.` : message;
 }
 
+/** A record's own words, short enough to name a button by. */
+export function shortWords(text: string | null, none: string): string {
+  const words = (text ?? "").replace(/\s+/g, " ").trim();
+  if (!words) return none;
+  return words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words;
+}
+
 /** `1 line`, `2 lines`. */
 export function plural(count: number, one: string, many: string = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;

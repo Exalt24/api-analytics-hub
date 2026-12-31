@@ -147,7 +147,7 @@ Two standard library tools in `app/seo/`, run from `scripts/` and tested on fixt
 
 A Next.js proxy reads the Host header and rewrites a one label subdomain to an internal route; a key opens a portal only when its tenant's row carries that host's slug. A client reads a month's figures there, downloads the report and finds the documents to sign. 16 tests, 14 live HTTP checks, 8 breakages caught: [docs/portals.md](portals.md).
 
-**E-signatures.** A client reads a document's SHA-256 and a versioned consent text, types their full name and signs once, from a link the agency makes on its Signing page; the record links into a hash chained, append only audit log, and `verify` names the row or byte that changed. 212 tests over 50 seeded worlds and 63 guards, each caught. A tamper-evident record, not a certified e-signature service, not legal advice: [docs/esign.md](esign.md).
+**E-signatures.** A client reads a document's SHA-256 and a versioned consent text, types their full name and signs once, from a link the agency makes on its Signing page; the record links into a hash chained, append only audit log, and `verify` names the row or byte that changed. 228 tests over 50 seeded worlds and 66 guards, each caught. A tamper-evident record, not a certified e-signature service, not legal advice: [docs/esign.md](esign.md).
 
 ---
 
@@ -217,7 +217,7 @@ Not tested on: a migration between two domains or forests (the forest built here
 
 ## Publishing to Bluesky and Pinterest
 
-The dashboard's Publish page (`app/api/social.py`, `app/social/service.py`, `migrations/052_social.sql`) connects a Bluesky handle with an app password or a Pinterest app with its refresh token, checking the details with the network before anything is kept, and encrypts them like every other credential. A post goes now or at a picked time: the server's clock claims what is due, so two workers never send one post, a lost answer is recorded as unknown and never resent, and a Pinterest refresh token that rotates is saved each time. Written from docs.bsky.app and developers.pinterest.com; `tests/test_social_publishing.py` checks the two clients and `tests/test_social_db.py` runs the app, the database and HTTP stand-ins together.
+The dashboard's Publish page (`app/api/social.py`, `app/social/service.py`, `migrations/052_social.sql`) connects a Bluesky handle with an app password or a Pinterest app with its refresh token, checking the details with the network before anything is kept, and encrypts them like every other credential. A post goes now or at a picked time, and one still waiting can be edited or cancelled; a save made from an old screen is refused. The server's clock claims what is due, so two workers never send one post, a lost answer is recorded as unknown and never resent, and a Pinterest refresh token that rotates is saved each time. Written from docs.bsky.app and developers.pinterest.com; `tests/test_social_publishing.py` checks the two clients and `tests/test_social_db.py` runs the app, the database and HTTP stand-ins together.
 
 ---
 

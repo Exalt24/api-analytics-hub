@@ -1,0 +1,49 @@
+/** One press at a time on a page, and what became of it (components/Answer.tsx shows it). */
+import { useRef, useState } from "react";
+import { MISSED, type Answered } from "@/components/Answer";
+import { announce } from "@/lib/announce";
+import { errorText, unanswered } from "@/lib/api";
+import { clearMarks } from "@/lib/boxes";
+
+const UNREACHED = "Could not reach the server. Check your connection, then try again.";
+
+/** What a form holds, as one string: two presses that send the same thing are one press. */
+export const written = (form: HTMLFormElement | null) => (form ? JSON.stringify([...new FormData(form)]) : "");
+
+/** Where the row a press was made on stands in its list, for an answer that stays there when the row goes (`withGap`). */
+export type Place = { list: string; place: number };
+
+export function usePress(after: () => Promise<unknown>) {
+  const [answer, setAnswer] = useState(null as Answered);
+  const running = useRef(null as { at: string; what: string; form: HTMLFormElement | null; sent: string } | null);
+
+  /** `refused` marks the box a refusal is about; what it returns is said in place of the usual words. */
+  async function press(at: string, form: HTMLFormElement | null, what: string, work: () => Promise<string>, refused?: (err: unknown) => string | void, place?: Place) {
+    const before = running.current;
+    if (before) {
+      // the same press twice is one press; anything else is answered, so that nobody takes it for done
+      if (before.at !== at || before.what !== what || before.form !== form || before.sent !== written(form)) {
+        setAnswer((shown) => shown && { ...shown, missed: at });
+        announce(MISSED);
+      }
+      return;
+    }
+    running.current = { at, what, form, sent: written(form) };
+    if (form) clearMarks(form);
+    setAnswer({ at, doing: what, ...place });
+    try {
+      const said = await work();
+      setAnswer((shown) => ({ at, done: said, missed: shown?.missed, ...place }));
+      announce(said);
+    } catch (err) {
+      const own = refused?.(err);
+      const error = own || (unanswered(err) ? "No answer came back. Look at the lists on this page before trying again." : errorText(err, UNREACHED));
+      setAnswer((shown) => ({ at, error, missed: shown?.missed, ...place }));
+    } finally {
+      await after();
+      running.current = null;
+    }
+  }
+
+  return { answer, setAnswer, press };
+}

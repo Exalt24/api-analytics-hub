@@ -4,12 +4,15 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { KeyGate } from "@/components/KeyGate";
 import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
+import { MISSED } from "@/components/Answer";
 import { PlatformSection } from "@/components/PlatformSection";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
 import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store } from "@/lib/api";
+import { emptier } from "@/lib/boxes";
+import { written } from "@/lib/press";
 import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -85,6 +88,8 @@ export function AccessPanel() {
   const busy = doing !== "";
   // counts the changes of key: an answer asked for with an earlier one is dropped, so one client's key is never shown under another's name
   const session = useRef(0);
+  // the change on its way, told apart from another by its words and what was pressed or sent
+  const running = useRef("");
   const [loading, setLoading] = useState(false);
   const [made, setMade] = useState(null as Made | null);
   const [client, setClient] = useState(null as Made | null);
@@ -171,9 +176,21 @@ export function AccessPanel() {
     }
   }
 
+  /** A form is told by what it holds, and a button without one by the row it is in. */
+  const identity = (what: string, form?: HTMLFormElement) => what + (form ? written(form) : (document.activeElement?.closest("li")?.textContent ?? ""));
+
   /** One change at a time: run it, then read the page's facts again. `lost` is what to say when nobody knows whether it happened. */
   async function change(what: string, run: (here: () => boolean) => Promise<void>, lost: string, where?: Where) {
-    if (busy) return;
+    if (busy) {
+      // the same press twice is one press; anything else is answered, so that nobody takes it for done
+      if (running.current !== identity(what, where?.form)) {
+        setPlace({ at: where?.at ?? null, retry: false });
+        setError(MISSED);
+        announce(MISSED);
+      }
+      return;
+    }
+    running.current = identity(what, where?.form);
     const mine = session.current;
     const here = () => mine === session.current;
     setDoing(what);
@@ -235,11 +252,12 @@ export function AccessPanel() {
       ...(filled.get("no_downloads") ? { downloads: false } : {}),
     };
     void change("Making the key", async (here) => {
+      const empty = emptier(form);
       const before = new Set(data?.keys.map((k) => k.id));
       const answer = Object.keys(limits).length ? await api.createKey(label, role, limits) : await api.createKey(label, role);
       if (!here()) return;
       setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before });
-      form.reset();
+      empty();
       announce(`Key made for ${answer.label}. Copy it now.`);
     }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.", {
       at: "keys",
@@ -260,9 +278,10 @@ export function AccessPanel() {
     if (!shop) return refuse(form, "shop", "Give the store's myshopify.com address.");
     if (token.length < 8) return refuse(form, "token", "Paste the whole access token.");
     void change("Connecting the store", async (here) => {
+      const empty = emptier(form);
       const answer = await api.connectStore(shop, token, name);
       if (!here()) return;
-      form.reset();
+      empty();
       setConnected(answer.shop);
       announce(`${answer.shop} is connected.`);
     }, "No answer came back, so the store may be connected. Check the connections on the dashboard before trying again.", {
@@ -286,9 +305,10 @@ export function AccessPanel() {
     const [token] = fields(event, field).map(cleanKey);
     if (token.length < 8) return refuse(form, field, "Paste the whole access token.");
     void change("Saving the token", async (here) => {
+      const empty = emptier(form);
       await api.replaceStoreToken(store.id, token);
       if (!here()) return;
-      form.reset();
+      empty();
       shut(form);
       announce(`The token of ${store.shop} is replaced.`);
       setReplaced(store.shop);
@@ -312,10 +332,11 @@ export function AccessPanel() {
     if (!slug) return refuse(form, "slug", "Give the client a short name.");
     if (!agency) return refuse(form, "agency", "Paste the agency key.");
     void change("Adding the client", async (here) => {
+      const empty = emptier(form);
       const answer = await api.addClient(name, slug, agency);
       if (!here()) return;
       setClient({ who: answer.name, key: answer.key, portal: answer.portal_url });
-      form.reset();
+      empty();
       announce(`${answer.name} is added. Copy its admin key now.`);
     }, "No answer came back, so the client may have been added. The same short name is then refused.", {
       at: "client",

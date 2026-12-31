@@ -49,7 +49,7 @@ python tests/mutation_check_nas_lab.py     # 21 file server lab guards, each bro
 python tests/mutation_check_smsgate.py     # 85 SMS pieces guards, all caught on 2026-12-14; edits app/smsgate in place, so run it in a copy
 python tests/mutation_check_commerce_tools.py  # 236 guards for the Klaviyo, ClickUp, 17TRACK, Meta, Shopify profile, Dropbox and Google Docs code, each broken on purpose; use a copy
 python live_check.py                      # against the real store
-cd web && npm test                        # 240 tests, 11 need the S3 stand-in ([web-reports.md](web-reports.md))
+cd web && npm test                        # 706 tests, 11 need the S3 stand-in ([web-reports.md](web-reports.md))
 cd web && npm run build && npx playwright test    # 21 browser tests in Chromium, Firefox and WebKit
 cd web && node scripts/mutation_check.mjs # 158 guards broken one at a time; use a copy
 ```

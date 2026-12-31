@@ -92,6 +92,13 @@ def test_name_rule_refuses_empty_partial_reordered_and_different_names(typed):
     assert not consent.names_match(typed, "Dana Whitfield")
 
 
+@pytest.mark.parametrize("typed,signer", [("Sean O'Brien", "Sean O\u2019Brien"), ("Dana D\u2019Souza", "Dana D'Souza"), ("sean o\u2018brien", "Sean O\u02bcBrien"),
+                                          ("Sean O\u00b4Brien", "Sean O'Brien"), ("Sean O`Brien", "Sean O'Brien")])
+def test_name_rule_takes_any_apostrophe_for_any_other(typed, signer):
+    assert consent.names_match(typed, signer)
+    assert not consent.names_match(typed.replace("'", "").replace("\u2019", "").replace("\u2018", "").replace("\u00b4", "").replace("`", ""), signer), "leaving it out is another name"
+
+
 def test_name_rule_does_not_match_two_empty_names():
     assert not consent.names_match("", "")
 

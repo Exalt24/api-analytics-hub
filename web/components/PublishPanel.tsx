@@ -1,18 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Answer, answerId, type Answered } from "@/components/Answer";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
-import { announce } from "@/lib/announce";
-import { focusOn } from "@/lib/focus";
-import { ApiError, api, errorText, unanswered, type Social } from "@/lib/api";
-import { clearMarks, markBox } from "@/lib/boxes";
-import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
+import { focusOn, shut } from "@/lib/focus";
+import { ApiError, api, errorText, type NewPost, type Social, type SocialPost } from "@/lib/api";
+import { emptier, markBox, takeNewer } from "@/lib/boxes";
+import { shortWords, UNFINISHED_TIME, utcStamp } from "@/lib/messages";
+import { usePress, type Place } from "@/lib/press";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
+/** How many more earlier posts one press asks for; the server's first answer holds as many. */
+const MORE = 50;
+/** What a post that did not go out offers to do with its words. */
+const AGAIN: Record<string, string> = { failed: "Correct and post again", cancelled: "Post again" };
 
 async function checkKey(): Promise<Account> {
   try {
@@ -27,7 +31,11 @@ const read = (form: HTMLFormElement, name: string) => String(new FormData(form).
 
 /** The box a refusal is about, from the server's field names, or from its words where it answers with a sentence. */
 const BOXES: Record<string, string> = { text: "text", title: "title", image_url: "image", link: "link", publish_at: "at", account_id: "account" };
-const NAMED: [RegExp, string][] = [[/already passed/i, "at"], [/image/i, "image"], [/title/i, "title"], [/characters|write (the|a|some) /i, "text"]];
+/** Tried in this order: "Write something or give an image" is about the text. */
+const NAMED: [RegExp, string][] = [
+  [/already passed|within a year/i, "at"], [/write something|characters|write (the|a|some) /i, "text"], [/image/i, "image"], [/title/i, "title"],
+  [/connect that account|not connected/i, "account"],
+];
 
 function markRefused(form: HTMLFormElement, err: unknown, at: string) {
   if (!(err instanceof ApiError)) return;
@@ -39,18 +47,155 @@ function markRefused(form: HTMLFormElement, err: unknown, at: string) {
   if (at === "connect" && err.status === 422 && secret) markBox(form, secret.name, answerId(at));
 }
 
+/** A stored time as the date and time box takes it: this computer's clock, to the minute. */
+function localTime(iso: string): string {
+  const at = new Date(iso);
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+type Accounts = Social["accounts"];
+type Start = Partial<NewPost>;
+
+/** What the boxes of a post form hold. A time left as it was is sent back exactly, so that saving does not move it by its seconds. */
+function postFrom(form: HTMLFormElement, start: Start): NewPost {
+  const at = read(form, "at");
+  // the box gives the time on this computer's clock
+  const when = !at ? undefined : start.publish_at && at === localTime(start.publish_at) ? start.publish_at : new Date(at).toISOString();
+  return {
+    account_id: read(form, "account"),
+    text: read(form, "text"),
+    title: read(form, "title"),
+    image_url: read(form, "image"),
+    link: read(form, "link"),
+    ...(when ? { publish_at: when } : {}),
+  };
+}
+
+function PostForm({ label, button, accounts, start = {}, send }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void }) {
+  const [unfinished, setUnfinished] = useState(false);
+  const problem = useId();
+  return (
+    <form
+      className="signing-form"
+      aria-label={label}
+      onSubmit={(e) => {
+        // left in part, the box reads as empty and the post would go out at once
+        const when = e.currentTarget.elements.namedItem("at") as HTMLInputElement;
+        setUnfinished(when.validity.badInput);
+        if (when.validity.badInput) {
+          e.preventDefault();
+          focusOn(when);
+          return;
+        }
+        send(e);
+      }}
+      noValidate
+    >
+      <label className="field">
+        Account
+        <select name="account" defaultValue={accounts.some((a) => a.id === start.account_id) ? start.account_id : accounts[0]?.id}>
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {NAMES[a.network] ?? a.network}: {a.account}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        Text
+        <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} />
+      </label>
+      <label className="field">
+        Title (Pinterest) or image description
+        <input type="text" name="title" autoComplete="off" maxLength={100} defaultValue={start.title} />
+      </label>
+      <label className="field">
+        Image address, up to 1 MB for Bluesky
+        <input type="url" name="image" autoComplete="off" placeholder="https://" maxLength={2000} defaultValue={start.image_url} />
+      </label>
+      <label className="field">
+        Link
+        <input type="url" name="link" autoComplete="off" placeholder="https://" maxLength={2000} defaultValue={start.link} />
+      </label>
+      <label className="field">
+        When (leave empty for now)
+        <input type="datetime-local" name="at" defaultValue={start.publish_at ? localTime(start.publish_at) : ""} {...(unfinished ? { "aria-invalid": true, "aria-describedby": problem } : {})} />
+      </label>
+      {unfinished ? (
+        <p id={problem} className="bad small" role="alert">
+          {UNFINISHED_TIME}
+        </p>
+      ) : null}
+      <button type="submit" className="primary">
+        {button}
+      </button>
+    </form>
+  );
+}
+
+const boxesOf = (p: SocialPost): NewPost => ({ account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link, publish_at: p.publish_at });
+const shown = (post: NewPost) => ({ account: post.account_id, text: post.text, title: post.title, image: post.image_url, link: post.link, at: post.publish_at ? localTime(post.publish_at) : "" });
+
+type Run = (form: HTMLFormElement) => Promise<string>;
+
+/**
+ * The boxes of a waiting post. What they were drawn from goes with the save, so that one made from an old screen is refused; the boxes then
+ * take what someone else changed and keep what was typed.
+ */
+function EditPost({ post, label, accounts, save }: { post: SocialPost; label: string; accounts: Accounts; save: (event: FormEvent<HTMLFormElement>, run: Run) => void }) {
+  const [drawn, setDrawn] = useState(() => boxesOf(post));
+  return (
+    <PostForm
+      label={label}
+      button="Save post"
+      accounts={accounts}
+      start={drawn}
+      send={(e) =>
+        save(e, async (form) => {
+          const sent = postFrom(form, drawn);
+          try {
+            await api.changePost(post.id, { ...sent, seen: drawn });
+          } catch (err) {
+            const now = err instanceof ApiError && err.status === 409 ? (await api.social()).posts.find((p) => p.id === post.id) : undefined;
+            if (now) {
+              takeNewer(form, shown(drawn), shown(boxesOf(now)));
+              setDrawn(boxesOf(now));
+            }
+            throw err;
+          }
+          setDrawn(sent);
+          return "The post is saved.";
+        })
+      }
+    />
+  );
+}
+
+function Address({ label, url }: { label: string; url: string }) {
+  return (
+    <div className="small">
+      {label}:{" "}
+      {/^https?:\/\//i.test(url) ? (
+        <a href={url} target="_blank" rel="noreferrer">
+          {url}
+        </a>
+      ) : (
+        url
+      )}
+    </div>
+  );
+}
+
 export function PublishPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Social | null);
-  // what became of the last press, shown beside what was pressed
-  const [answer, setAnswer] = useState(null as Answered);
   // a read that failed is kept apart from a refused action: the next read that works clears it
   const [unread, setUnread] = useState(null as string | null);
   const [network, setNetwork] = useState("bluesky");
-  const [unfinished, setUnfinished] = useState(false);
   const account = useAccount(apiKey, checkKey, data);
   const latest = useRef(0);
-  const busy = useRef(false);
+  // how many earlier posts to ask for, once more than the first answer holds were asked for
+  const past = useRef(0);
   const admin = account.state === "ok" && account.role === "admin";
   const maySend = !(account.state === "ok" && account.role === "viewer");
 
@@ -58,7 +203,7 @@ export function PublishPanel() {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return setData(null);
     try {
-      const answer = await api.social();
+      const answer = await (past.current ? api.social(past.current) : api.social());
       if (mine !== latest.current) return;
       setData(answer);
       setUnread(null);
@@ -69,15 +214,19 @@ export function PublishPanel() {
     }
   }, []);
 
+  // what became of the last press, shown beside what was pressed
+  const { answer, setAnswer, press } = usePress(load);
+
   const keyChanged = useCallback(
     (key: string | null) => {
       setApiKey(key);
       setData(null);
       setAnswer(null);
       setUnread(null);
+      past.current = 0;
       void load();
     },
-    [load],
+    [load, setAnswer],
   );
   useEffect(() => keyChanged(window.localStorage.getItem("apiKey")), [keyChanged]);
   const waitingOnOne = data?.posts.some((p) => p.state === "sending" || (p.state === "queued" && new Date(p.publish_at).getTime() <= Date.now() + 60_000)) ?? false;
@@ -87,27 +236,122 @@ export function PublishPanel() {
     return () => clearInterval(timer);
   }, [waitingOnOne, load]);
 
-  /** One change at a time. `at` is where its answer is said. */
-  async function change(event: FormEvent<HTMLFormElement>, at: string, what: string, run: (form: HTMLFormElement) => Promise<string>) {
+  /** One change at a time. `at` is where its answer is said. The boxes are emptied once it worked, unless they hold what is now stored (`keep`). */
+  function change(event: FormEvent<HTMLFormElement>, at: string, what: string, run: (form: HTMLFormElement) => Promise<string>, place?: Place, keep = false) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (busy.current) return;
-    busy.current = true;
-    clearMarks(form);
-    setAnswer({ at, doing: what });
-    try {
-      const said = await run(form);
-      form.reset();
-      setAnswer({ at, done: said });
-      announce(said);
-    } catch (err) {
-      setAnswer({ at, error: unanswered(err) ? "No answer came back. Look at the lists on this page before trying again." : errorText(err, UNREACHED) });
-      markRefused(form, err, at);
-    } finally {
-      await load();
-      busy.current = false;
-    }
+    // an opened box inside a row is shut once it has done its work
+    const opened = place ? form.closest("details") : null;
+    void press(
+      at,
+      form,
+      what,
+      async () => {
+        const empty = emptier(form);
+        const said = await run(form);
+        if (!keep) empty();
+        if (opened) shut(opened);
+        return said;
+      },
+      (err) => markRefused(form, err, at),
+      place,
+    );
   }
+
+  const usable = data?.accounts.filter((a) => a.connected !== false) ?? [];
+  const named = (id: string) => {
+    const found = usable.find((a) => a.id === id);
+    return found ? `${NAMES[found.network] ?? found.network}: ${found.account}` : "the account";
+  };
+
+  /** Queue what a form holds, and say where it went. */
+  async function queue(form: HTMLFormElement) {
+    const post = postFrom(form, {});
+    const to = named(post.account_id);
+    await api.queuePost(post);
+    return post.publish_at ? `The post is scheduled for ${to}.` : `The post is on its way to ${to}.`;
+  }
+
+  function row(p: SocialPost, list: string, index: number) {
+    const at = `post:${p.id}`;
+    const place = { list, place: index };
+    const what = `${shortWords(p.text || p.title, "the post with no text")}, ${utcStamp(p.publish_at)}`;
+    const unusable = p.state === "queued" && !usable.some((one) => { return one.id === p.account_id; });
+    const again = AGAIN[p.state];
+    return (
+      <li key={p.id}>
+        <strong>{NAMES[p.network] ?? p.network}</strong> {p.state}
+        {p.detail ? ` (${p.detail})` : ""}
+        <div>{p.text}</div>
+        {p.title ? (
+          <div className="small">
+            {p.network === "pinterest" ? "Title" : "Image description"}: {p.title}
+          </div>
+        ) : null}
+        {p.image_url ? <Address label="Image" url={p.image_url} /> : null}
+        {p.link ? <Address label="Link" url={p.link} /> : null}
+        <div className="muted small">
+          {p.account}, {utcStamp(p.publish_at)}
+        </div>
+        {unusable ? <div className="bad small">This account is not connected, so this post will fail. Connect it again below.</div> : null}
+        {p.url ? (
+          <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${p.text || p.title}`}>
+            View post
+          </a>
+        ) : null}
+        {p.state === "queued" && maySend ? (
+          <>
+            {usable.length > 0 ? (
+              <details className="ask">
+                <summary aria-label={`Edit: ${what}`}>Edit</summary>
+                <EditPost post={p} label={`Edit: ${what}`} accounts={usable} save={(e, run) => change(e, at, "Saving the post", run, place, true)} />
+              </details>
+            ) : null}
+            <details className="ask">
+              <summary aria-label={`Cancel: ${what}`}>Cancel</summary>
+              <form onSubmit={(e) => change(e, at, "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."), place)}>
+                <p className="muted small">It will not go out. It stays under Earlier posts, where it can be posted again.</p>
+                <button type="submit" className="linkish" aria-label={`Yes, cancel it: ${what}`}>
+                  Yes, cancel it
+                </button>
+              </form>
+            </details>
+          </>
+        ) : null}
+        {again && maySend && usable.length > 0 ? (
+          <details className="ask">
+            <summary aria-label={`${again}: ${what}`}>{again}</summary>
+            <PostForm
+              label={`${again}: ${what}`}
+              button="Post"
+              accounts={usable}
+              start={{ account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link }}
+              send={(e) => change(e, at, "Queueing the post", queue, place)}
+            />
+          </details>
+        ) : null}
+        {/* a post that moved to the other list is answered for in its own list only; a press not taken is said wherever it was made */}
+        {answer && (answer.list === list || answer.at !== at) ? <Answer answer={answer} at={at} /> : null}
+      </li>
+    );
+  }
+
+  const listed = (list: string, name: string, posts: SocialPost[]) => (
+    <ul className="signing-list" aria-label={name}>
+      {withGap(posts, list, (p) => `post:${p.id}`, answer).map((p, i) =>
+        p ? (
+          row(p, list, i)
+        ) : (
+          <li key="gone">
+            <Answer answer={answer} at={answer!.at} />
+          </li>
+        ),
+      )}
+    </ul>
+  );
+
+  const waiting = data?.posts.filter((p) => p.state === "queued" || p.state === "sending") ?? [];
+  const earlier = data?.posts.filter((p) => p.state !== "queued" && p.state !== "sending") ?? [];
 
   return (
     <>
@@ -134,110 +378,41 @@ export function PublishPanel() {
       {data ? (
         <>
           {maySend ? (
-          <section aria-labelledby="write-heading">
-            <h2 id="write-heading">Write a post</h2>
-            {data.accounts.length === 0 ? <p className="muted">Connect an account below to write a post.</p> : null}
-            {data.accounts.length > 0 ? (
-              <form
-                className="signing-form"
-                aria-label="Write a post"
-                onSubmit={(e) => {
-                  // left in part, the box reads as empty and the post would go out at once
-                  const when = e.currentTarget.elements.namedItem("at") as HTMLInputElement;
-                  setUnfinished(when.validity.badInput);
-                  if (when.validity.badInput) {
-                    e.preventDefault();
-                    focusOn(when);
-                    return;
-                  }
-                  void change(e, "write", "Queueing the post", async (form) => {
-                    const at = read(form, "at");
-                    await api.queuePost({
-                      account_id: read(form, "account"),
-                      text: read(form, "text"),
-                      title: read(form, "title"),
-                      image_url: read(form, "image"),
-                      link: read(form, "link"),
-                      // the box gives the time on this computer's clock
-                      ...(at ? { publish_at: new Date(at).toISOString() } : {}),
-                    });
-                    return at ? "The post is scheduled." : "The post is on its way.";
-                  });
-                }}
-                noValidate
-              >
-                <label className="field">
-                  Account
-                  <select name="account">
-                    {data.accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {NAMES[a.network] ?? a.network}: {a.account}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  Text
-                  <textarea name="text" rows={3} maxLength={800} />
-                </label>
-                <label className="field">
-                  Title (Pinterest) or image description
-                  <input type="text" name="title" autoComplete="off" maxLength={100} />
-                </label>
-                <label className="field">
-                  Image address
-                  <input type="url" name="image" autoComplete="off" placeholder="https://" maxLength={2000} />
-                </label>
-                <label className="field">
-                  Link
-                  <input type="url" name="link" autoComplete="off" placeholder="https://" maxLength={2000} />
-                </label>
-                <label className="field">
-                  When (leave empty for now)
-                  <input type="datetime-local" name="at" {...(unfinished ? { "aria-invalid": true, "aria-describedby": "publish-when-problem" } : {})} />
-                </label>
-                {unfinished ? (
-                  <p id="publish-when-problem" className="bad small" role="alert">
-                    {UNFINISHED_TIME}
-                  </p>
-                ) : null}
-                <button type="submit" className="primary">
-                  Post
-                </button>
-              </form>
-            ) : null}
-            <Answer answer={answer} at="write" />
-          </section>
+            <section aria-labelledby="write-heading">
+              <h2 id="write-heading">Write a post</h2>
+              {usable.length === 0 ? <p className="muted">Connect an account below to write a post.</p> : null}
+              {usable.length > 0 ? <PostForm label="Write a post" button="Post" accounts={usable} send={(e) => change(e, "write", "Queueing the post", queue)} /> : null}
+              <Answer answer={answer} at="write" />
+            </section>
           ) : null}
 
           <section aria-labelledby="posts-heading">
             <h2 id="posts-heading">Posts</h2>
             {data.posts.length === 0 ? <p className="empty">Nothing has been posted yet.</p> : null}
-            <ul className="signing-list" aria-label="Posts">
-              {data.posts.map((p) => (
-                <li key={p.id}>
-                  <strong>{NAMES[p.network] ?? p.network}</strong> {p.state}
-                  {p.detail ? ` (${p.detail})` : ""}
-                  <div>{p.text || p.title}</div>
-                  <div className="muted small">
-                    {p.account}, {utcStamp(p.publish_at)}
-                  </div>
-                  {p.url ? (
-                    <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${p.text || p.title}`}>
-                      View post
-                    </a>
-                  ) : null}
-                  {p.state === "queued" && maySend ? (
-                    <form onSubmit={(e) => change(e, "posts", "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."))}>
-                      <button type="submit" className="linkish">
-                        Cancel
-                      </button>
-                    </form>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            <Answer answer={answer} at="posts" />
+            {waiting.length > 0 || answer?.list === "waiting" ? (
+              <>
+                <h3 className="sub-heading">Waiting to go out, soonest first</h3>
+                {listed("waiting", "Waiting posts", waiting)}
+              </>
+            ) : null}
+            {earlier.length > 0 ? (
+              <>
+                <h3 className="sub-heading">Earlier posts</h3>
+                {listed("earlier", "Earlier posts", earlier)}
+              </>
+            ) : null}
+            {data.older ? (
+              <button
+                type="button"
+                className="linkish"
+                onClick={() => {
+                  past.current = (past.current || MORE) + MORE;
+                  void load();
+                }}
+              >
+                Show older posts
+              </button>
+            ) : null}
           </section>
 
           <section aria-labelledby="accounts-heading">
@@ -247,6 +422,7 @@ export function PublishPanel() {
               {data.accounts.map((a) => (
                 <li key={a.id}>
                   <strong>{NAMES[a.network] ?? a.network}</strong> {a.account}
+                  {a.connected === false ? <div className="bad small">Not connected. Connect it again below to post to it.</div> : null}
                   {admin ? (
                     <details className="ask">
                       <summary aria-label={`Disconnect ${a.account}`}>Disconnect</summary>

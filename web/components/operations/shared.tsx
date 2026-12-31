@@ -1,7 +1,8 @@
 "use client";
 
 /** What the sections of the Operations page share: reading a list, pressing something that changes it, and saying what happened. */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { MISSED } from "@/components/Answer";
 import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
 import { ApiError, errorText, unanswered } from "@/lib/api";
@@ -9,6 +10,39 @@ import { clearMarks, markBox } from "@/lib/boxes";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
+type FirstRead = { failed: string | null; retry: () => void };
+const Board = createContext(null as null | ((id: string, read: FirstRead | null) => void));
+
+/** One line while the sections are first read, and one failure with a way to try again, however many of them it stopped. */
+export function FirstReads({ children }: { children: ReactNode }) {
+  const [reads, setReads] = useState({} as Record<string, FirstRead>);
+  const report = useCallback((id: string, read: FirstRead | null) => {
+    setReads((all) => {
+      const next = { ...all };
+      delete next[id];
+      return read ? { ...next, [id]: read } : next;
+    });
+  }, []);
+  const waiting = Object.values(reads);
+  const failures = [...new Set(waiting.flatMap((r) => (r.failed ? [r.failed] : [])))];
+  return (
+    <Board.Provider value={report}>
+      {failures.length > 0 ? (
+        <div className="error">
+          <span role="alert">{failures.join(" ")}</span>
+          <button type="button" className="linkish" onClick={() => waiting.forEach((r) => r.failed && r.retry())}>
+            Try again
+          </button>
+        </div>
+      ) : waiting.length > 0 ? (
+        <Waiting what="Loading" />
+      ) : null}
+      {children}
+    </Board.Provider>
+  );
+}
+
+/** `error` is a failure to read again what is already on screen; a failure to read it at all is said once, by FirstReads. */
 export function useLoaded<T>(read: () => Promise<T>) {
   const [data, setData] = useState(null as T | null);
   const [error, setError] = useState(null as string | null);
@@ -30,23 +64,92 @@ export function useLoaded<T>(read: () => Promise<T>) {
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { data, error, reload };
+  const report = useContext(Board);
+  const id = useId();
+  const unread = data === null;
+  useEffect(() => {
+    const retry = () => {
+      setError(null);
+      void reload();
+    };
+    report?.(id, unread ? { failed: error, retry } : null);
+    return () => report?.(id, null);
+  }, [report, id, unread, error, reload]);
+  return { data, error: unread && report ? null : error, reload };
 }
 
-export type Change = { doing: string; error: string | null; done: string; errorId?: string; run: (what: string, work: () => Promise<string>) => Promise<boolean> };
+/** A list that shows only its newest entries takes what is looked for from here; `read` is its call, with or without it. */
+export function useFound<T>(read: (find?: string) => Promise<T>) {
+  const find = useRef("");
+  const [sought, setSought] = useState("");
+  const list = useLoaded(async () => {
+    const asked = find.current;
+    const answer = await (asked ? read(asked) : read());
+    setSought(asked);
+    return answer;
+  });
+  const look = useCallback(
+    (words: string) => {
+      find.current = words;
+      void list.reload();
+    },
+    [list.reload],
+  );
+  return { ...list, sought, look };
+}
+
+/** The word that there are more than are listed, and the way to any of them. */
+export function Finder({ label, older, sought, note, look }: { label: string; older?: boolean; sought: string; note: string; look: (words: string) => void }) {
+  if (!older && !sought) return null;
+  return (
+    <>
+      {sought ? null : <p className="muted small">{note}</p>}
+      <form
+        className="signing-form"
+        aria-label={label}
+        onSubmit={(e) => {
+          e.preventDefault();
+          look(String(new FormData(e.currentTarget).get("find") ?? "").trim());
+        }}
+        noValidate
+      >
+        <label className="field">
+          {label}
+          <input type="search" name="find" autoComplete="off" />
+        </label>
+        <button type="submit" className="primary">
+          Find
+        </button>
+      </form>
+    </>
+  );
+}
+
+export type Change = { doing: string; error: string | null; done: string; missed?: boolean; errorId?: string; run: (what: string, work: () => Promise<string>) => Promise<boolean> };
 
 /** One change at a time. The list is read again after it, and after an answer that never came, since the change may have been made. */
 export function useChange(after: () => Promise<unknown>): Change {
   const [doing, setDoing] = useState("");
   const [error, setError] = useState(null as string | null);
   const [done, setDone] = useState("");
-  const busy = useRef(false);
+  const [missed, setMissed] = useState(false);
+  // the press on its way, told apart from another by its words, its button and what its form held
+  const running = useRef(null as string | null);
   const errorId = useId();
   async function run(what: string, work: () => Promise<string>): Promise<boolean> {
-    if (busy.current) return false;
-    busy.current = true;
     // the form this was pressed in, if it was a form, so that a refusal can mark its box
     const form = document.activeElement?.closest("form") ?? null;
+    const press = JSON.stringify([what, document.activeElement?.getAttribute("aria-label"), form ? [...new FormData(form)] : null]);
+    if (running.current !== null) {
+      // the same press twice is one press; anything else is answered, so that nobody takes it for done
+      if (press !== running.current) {
+        setMissed(true);
+        announce(MISSED);
+      }
+      return false;
+    }
+    running.current = press;
+    setMissed(false);
     if (form) clearMarks(form);
     setDoing(what);
     setError(null);
@@ -67,11 +170,11 @@ export function useChange(after: () => Promise<unknown>): Change {
       }
       return false;
     } finally {
-      busy.current = false;
+      running.current = null;
       setDoing("");
     }
   }
-  return { doing, error, done, errorId, run };
+  return { doing, error, done, missed, errorId, run };
 }
 
 /** The first of the named fields this form has. A section that asks for something itself names none: the box that lacks it is found here. */
@@ -89,7 +192,7 @@ function markRefused(form: HTMLFormElement, err: ApiError, errorId: string) {
 /** It stays on screen while its section is (`.said` in globals.css), so that the answer is seen wherever in a long list the button was. */
 export function Said({ change, loadError }: { change: Change; loadError?: string | null }) {
   const error = change.error ?? loadError;
-  if (!change.doing && !error && !change.done) return null;
+  if (!change.doing && !error && !change.done && !change.missed) return null;
   return (
     <div className="said">
       {change.doing ? <Waiting what={change.doing} /> : null}
@@ -99,6 +202,7 @@ export function Said({ change, loadError }: { change: Change; loadError?: string
         </div>
       ) : null}
       {change.done ? <p className="ok-note">{change.done}</p> : null}
+      {change.missed ? <p className="bad small">{MISSED}</p> : null}
     </div>
   );
 }

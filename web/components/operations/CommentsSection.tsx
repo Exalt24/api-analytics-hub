@@ -2,6 +2,8 @@
 
 import { type FormEvent, useState } from "react";
 import { api, ApiError, type CommentOutcome, type CommentRules, type DoneComment, type QueuedComment } from "@/lib/api";
+import { shortWords } from "@/lib/messages";
+import { takeNewer } from "@/lib/boxes";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const list = (text: string) =>
@@ -10,12 +12,7 @@ const list = (text: string) =>
     .map((w) => w.trim())
     .filter(Boolean);
 
-/** A comment's words, short enough to name a button by. */
-function short(message: string | null): string {
-  const words = (message ?? "").replace(/\s+/g, " ").trim();
-  if (!words) return "the comment with no text";
-  return words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words;
-}
+const short = (message: string | null) => shortWords(message, "the comment with no text");
 
 /** Reply rules as lines: `name | keyword, keyword | the reply`. */
 function replyRules(text: string): NonNullable<CommentRules["reply_rules"]> {
@@ -143,21 +140,76 @@ function Done({ entry, change, canRun, reload }: { entry: DoneComment; change: C
   );
 }
 
-export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetUp: boolean }) {
-  const { data, error, reload } = useLoaded(api.comments);
-  const change = useChange(reload);
+const lines = (rules: CommentRules) => (rules.reply_rules ?? []).map((r) => `${r.name} | ${r.keywords.join(", ")} | ${r.reply}`).join("\n");
+const boxesOf = (rules: CommentRules, auto: boolean) => ({
+  reply_rules: lines(rules),
+  hide_keywords: (rules.hide_keywords ?? []).join(", "),
+  review_keywords: (rules.review_keywords ?? []).join(", "),
+  hide_links: rules.hide_links ?? true,
+  auto,
+});
+
+/**
+ * The reply rules. What the boxes were drawn from goes with the save, so that one made from an old screen cannot put the rules back, or turn
+ * automatic writing on again, after someone else changed them.
+ */
+function RulesForm({ rules, auto, change }: { rules: CommentRules; auto: boolean; change: Change }) {
+  const [drawn, setDrawn] = useState(() => ({ rules, auto }));
+  const boxes = boxesOf(drawn.rules, drawn.auto);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const filled = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const filled = new FormData(form);
     const text = (name: string) => String(filled.get(name) ?? "");
-    const auto = filled.get("auto") === "on";
+    const writes = filled.get("auto") === "on";
     void change.run("Saving the rules", async () => {
-      const rules = { reply_rules: replyRules(text("reply_rules")), hide_keywords: list(text("hide_keywords")), review_keywords: list(text("review_keywords")), hide_links: filled.get("hide_links") === "on" };
-      await api.saveCommentRules(rules, auto);
-      return auto ? "Saved. Replies and hides now happen without asking." : "Saved. Every change to the Page waits for you.";
+      const sent = { reply_rules: replyRules(text("reply_rules")), hide_keywords: list(text("hide_keywords")), review_keywords: list(text("review_keywords")), hide_links: filled.get("hide_links") === "on" };
+      try {
+        await api.saveCommentRules(sent, writes, drawn);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          const now = await api.comments();
+          takeNewer(form, boxes, boxesOf(now.rules ?? {}, now.auto));
+          setDrawn({ rules: now.rules ?? {}, auto: now.auto });
+        }
+        throw err;
+      }
+      setDrawn({ rules: sent, auto: writes });
+      return writes ? "Saved. Replies and hides now happen without asking." : "Saved. Every change to the Page waits for you.";
     });
   }
+
+  return (
+    <form className="signing-form" aria-label="Comment rules" onSubmit={save} noValidate>
+      <label className="field">
+        Reply rules, one per line: name | keywords | reply
+        <textarea name="reply_rules" rows={4} cols={60} defaultValue={boxes.reply_rules} />
+      </label>
+      <label className="field">
+        Hide when a comment says
+        <input name="hide_keywords" defaultValue={boxes.hide_keywords} />
+      </label>
+      <label className="field">
+        Always leave to a person when it says
+        <input name="review_keywords" defaultValue={boxes.review_keywords} />
+      </label>
+      <label className="check">
+        <input type="checkbox" name="hide_links" defaultChecked={boxes.hide_links} /> Hide comments with links
+      </label>
+      <label className="check">
+        <input type="checkbox" name="auto" defaultChecked={boxes.auto} /> Reply and hide without asking me
+      </label>
+      <button type="submit" className="primary">
+        Save rules
+      </button>
+    </form>
+  );
+}
+
+export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetUp: boolean }) {
+  const { data, error, reload } = useLoaded(api.comments);
+  const change = useChange(reload);
 
   const rules = data?.rules ?? {};
 
@@ -167,29 +219,7 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
       {data && canSetUp ? (
         <details className="ask">
           <summary>Rules</summary>
-          <form className="signing-form" aria-label="Comment rules" onSubmit={save} noValidate key={JSON.stringify(rules)}>
-            <label className="field">
-              Reply rules, one per line: name | keywords | reply
-              <textarea name="reply_rules" rows={4} cols={60} defaultValue={(rules.reply_rules ?? []).map((r) => `${r.name} | ${r.keywords.join(", ")} | ${r.reply}`).join("\n")} />
-            </label>
-            <label className="field">
-              Hide when a comment says
-              <input name="hide_keywords" defaultValue={(rules.hide_keywords ?? []).join(", ")} />
-            </label>
-            <label className="field">
-              Always leave to a person when it says
-              <input name="review_keywords" defaultValue={(rules.review_keywords ?? []).join(", ")} />
-            </label>
-            <label className="check">
-              <input type="checkbox" name="hide_links" defaultChecked={rules.hide_links ?? true} /> Hide comments with links
-            </label>
-            <label className="check">
-              <input type="checkbox" name="auto" defaultChecked={data.auto} /> Reply and hide without asking me
-            </label>
-            <button type="submit" className="primary">
-              Save rules
-            </button>
-          </form>
+          <RulesForm rules={rules} auto={data.auto} change={change} />
         </details>
       ) : null}
       {canRun ? (

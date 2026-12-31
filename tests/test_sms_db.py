@@ -381,6 +381,70 @@ def test_who_agreed_is_listed_and_staff_can_record_and_take_back_a_stop(client, 
     assert call(client, world, "get", "/api/sms", role="other", params={"find": ""}).json()["consents"] == []
 
 
+def test_a_number_written_with_spaces_brackets_and_dashes_is_taken(client, world, smsc):
+    post = lambda url, **body: call(client, world, "post", url, json=body)
+    plain = "+12025550141"
+    agreed = agree(client, world, "+1 (202) 555-0141")
+    assert agreed.status_code == 201 and agreed.json()["recipient"] == plain, agreed.text
+    queued = send(client, world, "written-out", to="+1 202.555.0141")
+    assert queued.status_code == 202, queued.text
+    assert state(client, world, "written-out")["to_number"] == plain
+    assert post("/api/sms/opt-outs", recipient="+1\u00a0(202)\u2011555\u20130186").json() == {"recipient": "+12025550186"}
+    assert post("/api/sms/opt-outs", recipient="+44 (0)20 7946 0958").json() == {"recipient": "+442079460958"}
+    found = call(client, world, "get", "/api/sms", params={"find": "+1 (202) 555-0141"}).json()
+    assert [c["recipient"] for c in found["consents"]] == [plain]
+    assert post("/api/sms/opt-ins/remove", campaign_id="visits", recipient="+1 (202) 555-0141").status_code == 200
+    # no country code is still refused, and no tidying makes a word into a number
+    for typed in ("(202) 555-0141", "+1 202 555 CALL", "+1 (202) 555-0141 ext 12"):
+        refused = post("/api/sms/opt-outs", recipient=typed)
+        assert refused.status_code == 422 and refused.json()["detail"][0]["type"] == "string_pattern_mismatch", typed
+    turn(client)
+
+
+def test_a_number_finds_its_own_texts_and_replies_and_older_ones_are_reached(client, world, smsc):
+    tenant, asked, other = world["tenants"]["texts"], "+15550100077", "+15550100078"
+    over = lambda **params: call(client, world, "get", "/api/sms", params=params).json()
+    sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments, state, created_at) values (%s, 'old-ready', %s, %s, "
+        "'your order is ready', 1, 'delivered', now() - interval '30 days')", tenant, OURS, asked)
+    sql("insert into sms_inbound (tenant_id, from_number, to_number, body, received_at) values (%s, %s, %s, 'thanks', now() - interval '30 days')", tenant, asked, OURS)
+    sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments, state) select %s, 'batch-' || n, %s, %s, 'batch', 1, 'delivered' "
+        "from generate_series(1, 55) n", tenant, OURS, other)
+    sql("insert into sms_inbound (tenant_id, from_number, to_number, body) select %s, %s, %s, 'ok ' || n from generate_series(1, 25) n", tenant, other, OURS)
+
+    first = over()
+    assert len(first["messages"]) == 50 and len(first["inbound"]) == 20 and first["older_texts"] is True and first["older_replies"] is True
+    assert "old-ready" not in [m["key"] for m in first["messages"]]
+    theirs = over(find="0100077")
+    assert [m["key"] for m in theirs["messages"]] == ["old-ready"] and [m["body"] for m in theirs["inbound"]] == ["thanks"]
+    assert theirs["older_texts"] is False and theirs["older_replies"] is False
+    every = over(texts=500, replies=500)
+    assert "old-ready" in [m["key"] for m in every["messages"]] and "thanks" in [m["body"] for m in every["inbound"]]
+    assert every["older_texts"] is False and every["older_replies"] is False
+    assert call(client, world, "get", "/api/sms", role="other", params={"find": "0100077"}).json()["messages"] == []
+
+
+def test_a_save_made_from_an_older_screen_does_not_put_back_what_was_changed(client, world, smsc):
+    post = lambda url, **body: call(client, world, "post", url, json=body)
+    words = {"use_case": "reminders", "marketing": False, "opt_out_reply": "No more texts.", "help_reply": "Call 555-0100."}
+    assert post("/api/sms/brands", brand_id="stale", type="low_volume_standard", tax_id="77-1").status_code == 201
+    assert post("/api/sms/campaigns", campaign_id="older", brand_id="stale", **words).status_code == 201
+    opened = dict(words)
+    assert post("/api/sms/campaigns/older", **{**words, "opt_out_reply": "Stopped."}, seen=opened).status_code == 200
+    late = post("/api/sms/campaigns/older", **{**words, "help_reply": "Call 555-0111."}, seen=opened)
+    assert late.status_code == 409 and late.json()["detail"] == "Campaign older was changed since you saw it. Check it and save again."
+    held = next(c for c in call(client, world, "get", "/api/sms").json()["campaigns"] if c["campaign_id"] == "older")
+    assert (held["opt_out_reply"], held["help_reply"]) == ("Stopped.", "Call 555-0100.")
+    assert post("/api/sms/campaigns/older", **{**words, "opt_out_reply": "Stopped.", "help_reply": "Call 555-0111."},
+                seen={**words, "opt_out_reply": "Stopped."}).status_code == 200
+
+    drawn = {"type": "low_volume_standard", "tax_id": "77-1"}
+    assert post("/api/sms/brands/stale", type="low_volume_standard", tax_id="77-2", seen=drawn).status_code == 200
+    late = post("/api/sms/brands/stale", type="standard", tax_id="77-1", seen=drawn)
+    assert late.status_code == 409 and late.json()["detail"] == "Brand stale was changed since you saw it. Check it and save again."
+    assert post("/api/sms/campaigns/older/remove").status_code == 200
+    assert post("/api/sms/brands/stale/remove").status_code == 200
+
+
 def test_a_brand_campaign_and_number_can_be_changed_and_taken_off(client, world, smsc):
     post = lambda url, role="admin", **body: call(client, world, "post", url, role=role, json=body)
     over = lambda: call(client, world, "get", "/api/sms").json()

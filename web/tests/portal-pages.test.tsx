@@ -427,6 +427,9 @@ describe("a signing service that is down", () => {
     expect(answer.headers.get("content-disposition")).toBe(`attachment; filename="certificate-${ID}.txt"`);
     expect(await answer.text()).toBe("SIGNATURE CERTIFICATE");
     expect(seen.certificate.mock.lastCall?.slice(0, 3)).toEqual(["aah_portal_test_key", ID, "text"]);
+    // the name the server gave it goes on to the signer's download
+    seen.certificate.mockResolvedValue({ ok: true, res: new Response("SIGNATURE CERTIFICATE", { headers: { "content-disposition": 'attachment; filename="certificate-Retainer-Ana-Reyes.txt"' } }) });
+    expect((await get(certificate, `/sign/${ID}/certificate`)).headers.get("content-disposition")).toBe('attachment; filename="certificate-Retainer-Ana-Reyes.txt"');
     seen.certificate.mockResolvedValue({ ok: false, status: 409 });
     expect((await get(certificate, `/sign/${ID}/certificate`)).status).toBe(409);
     seen.key = "";

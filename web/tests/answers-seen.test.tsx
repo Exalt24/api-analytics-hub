@@ -239,7 +239,7 @@ describe("texting", () => {
     server.changeBrand.mockResolvedValue({ status: "pending" });
     await mount(<TextingPanel />);
     await press("Save brand");
-    expect(server.changeBrand).toHaveBeenCalledWith("acme", { type: "standard", tax_id: "12-3" });
+    expect(server.changeBrand).toHaveBeenCalledWith("acme", { type: "standard", tax_id: "12-3", seen: { type: "standard", tax_id: "12-3" } });
     expect(host.textContent).toContain("Brand acme is saved and pending.");
   });
 

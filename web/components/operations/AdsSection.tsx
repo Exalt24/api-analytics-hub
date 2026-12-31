@@ -3,6 +3,7 @@
 import { type FormEvent } from "react";
 import { amountText, api, ApiError, formatMoney, minorUnits, type AdPlan, type AdsState, type AdWrite } from "@/lib/api";
 import { Said, useChange, useLoaded } from "./shared";
+import { emptier } from "@/lib/boxes";
 
 type Stat = AdPlan["stats"][number];
 
@@ -102,9 +103,10 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
     const filled = new FormData(form);
     const name = String(filled.get("name") ?? "").trim();
     void change.run("Creating the campaign", async () => {
+      const empty = emptier(form);
       if (!name) throw new ApiError(422, "Give the campaign a name.");
       const made = await api.createCampaign(name, "OUTCOME_SALES", amount(filled.get("cap"), "cap"));
-      form.reset();
+      empty();
       return made.created ? `${name} is created, paused.` : `${name} was already there.`;
     });
   }

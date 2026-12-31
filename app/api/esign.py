@@ -17,7 +17,9 @@ import base64
 import binascii
 import logging
 import os
+import re
 import secrets
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
 
@@ -88,6 +90,14 @@ def attachment_header(name: str) -> str:
     safe = "".join(c for c in name if c.isalnum() or c in "._- ")[:100] or "document"
     plain = "".join(c if c.isascii() else "_" for c in safe)
     return "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(safe, safe=""))
+
+
+def certificate_name(cert: dict, ending: str) -> str:
+    """"certificate-Contract-Maria-Santos.txt": certificates filed for several people are told apart without opening them."""
+    request = cert["request"]
+    stem = re.sub(r"\.[A-Za-z0-9]{1,8}$", "", request["document_name"])
+    parts = (re.sub(r"[\W_]+", "-", unicodedata.normalize("NFC", part))[:40].strip("-") for part in (stem, request["signer_name"]))
+    return "%s.%s" % ("-".join(["certificate", *filter(None, parts)]), ending)
 
 
 def refuse(exc: EsignError) -> HTTPException:
@@ -201,7 +211,7 @@ async def verify(request_id: str, request: Request, principal: Principal = Depen
 
 
 @router.get("/api/esign/requests/{request_id}/certificate")
-async def certificate(request_id: str, request: Request, format: str = "json", principal: Principal = Depends(requires("read:esign"))):
+async def certificate(request_id: str, request: Request, response: Response, format: str = "json", principal: Principal = Depends(requires("read:esign"))):
     if format not in ("json", "text"):
         raise HTTPException(status_code=400, detail="format must be json or text")
     try:
@@ -209,5 +219,6 @@ async def certificate(request_id: str, request: Request, format: str = "json", p
     except EsignError as exc:
         raise refuse(exc) from None
     if format == "text":
-        return Response(content=render_text(cert), media_type="text/plain; charset=utf-8")
+        return Response(content=render_text(cert), media_type="text/plain; charset=utf-8", headers={"Content-Disposition": attachment_header(certificate_name(cert, "txt"))})
+    response.headers["Content-Disposition"] = attachment_header(certificate_name(cert, "json"))
     return cert

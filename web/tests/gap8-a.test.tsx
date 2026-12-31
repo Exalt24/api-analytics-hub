@@ -134,7 +134,7 @@ describe("shipments", () => {
     expect(text()).toContain("No, they still have RR1");
     await submit(form("Edit order #2001"), { tracking_number: "RR3", carrier: "3011" });
     expect(calls.addShipment).toHaveBeenCalledWith({ order_id: "#2001", tracking_number: "RR3", carrier: 3011, was: "RR2" });
-    await press("Yes, remove order #2001");
+    await press("Yes, remove it: order #2001");
     expect(calls.removeShipment).toHaveBeenCalledWith("#2001");
   });
 
@@ -346,8 +346,8 @@ describe("receipts", () => {
   it("shows who, when and in which money, and offers no confirm for a file nothing was read from", async () => {
     await operations();
     for (const words of ["Taxi Co", "2026-12-20", "USD", "blur.png (Could not be read)", "photo.heic", "This kind of file cannot be read."]) expect(text()).toContain(words);
-    expect(named("Confirm taxi.png")).toBeTruthy();
-    expect(named("Confirm blur.png")).toBeFalsy();
+    expect(named("I checked it, confirm taxi.png")).toBeTruthy();
+    expect(named("I checked it, confirm blur.png")).toBeFalsy();
   });
 
   it("corrects, removes and dismisses", async () => {
@@ -357,9 +357,9 @@ describe("receipts", () => {
     await operations();
     await submit(form("Correct taxi.png"), { TOTAL: "86.00" });
     expect(calls.editReceipt).toHaveBeenCalledWith("r1", { figures: { TOTAL: "86.00" } });
-    await press("Confirm taxi.png");
+    await press("I checked it, confirm taxi.png");
     expect(calls.confirmReceipt).toHaveBeenCalledWith("r1", { TOTAL: "180.00" });
-    await press("Yes, remove blur.png");
+    await press("Yes, remove it: blur.png");
     expect(calls.removeReceipt).toHaveBeenCalledWith("r2");
     await press("Dismiss photo.heic");
     expect(calls.dismissSkipped).toHaveBeenCalledWith("k1");

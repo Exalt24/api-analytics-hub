@@ -137,9 +137,25 @@ async def _get(app_db, tenant_id: str, receipt_id: str) -> dict[str, Any]:
         return _row(await conn.fetchrow("select * from receipt where id = $1::uuid", receipt_id))
 
 
-async def listed(app_db, tenant_id: str) -> list[dict[str, Any]]:
+_NEWEST = "(select id from receipt where removed_at is null order by created_at desc limit 100)"
+
+
+async def older(app_db, tenant_id: str) -> bool:
+    """Whether `listed` leaves any receipt out."""
     async with app_db.tenant(tenant_id) as conn:
-        return [_row(r) for r in await conn.fetch("select * from receipt where removed_at is null order by created_at desc limit 100")]
+        return bool(await conn.fetchval("select exists(select 1 from receipt where removed_at is null and status <> 'needs_review' and id not in " + _NEWEST + ")"))
+
+
+async def listed(app_db, tenant_id: str, find: str = "") -> list[dict[str, Any]]:
+    """The newest receipts and every one still to be checked, or those whose file name or payee holds `find`."""
+    async with app_db.tenant(tenant_id) as conn:
+        if find:
+            return [_row(r) for r in await conn.fetch(
+                "select * from receipt where removed_at is null and (position(lower($1) in lower(name)) > 0 or position(lower($1) in lower(coalesce(details ->> 'vendor', ''))) > 0) "
+                "order by created_at desc limit 100", find)]
+        # one still to be checked stays listed however old it is: this list is the only way to it
+        return [_row(r) for r in await conn.fetch(
+            "select * from receipt where removed_at is null and (status = 'needs_review' or id in " + _NEWEST + ") order by created_at desc")]
 
 
 async def confirm(app_db, tenant_id: str, receipt_id: str, seen: dict[str, str] | None = None) -> bool:

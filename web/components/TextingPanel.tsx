@@ -1,17 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Answer, answerId, type Answered } from "@/components/Answer";
+import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
-import { ApiError, api, errorText, unanswered, type Texting } from "@/lib/api";
-import { clearMarks, markBox } from "@/lib/boxes";
+import { ApiError, api, errorText, type Texting } from "@/lib/api";
+import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { plural, utcStamp } from "@/lib/messages";
+import { usePress, type Place } from "@/lib/press";
 import { smsReason, smsState } from "@/lib/sms-words";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
+/** As many as the server's first answer holds; one press asks for this many more. */
+const TEXTS = 50;
+const REPLIES = 20;
 
 async function checkKey(): Promise<Account> {
   try {
@@ -51,32 +55,140 @@ function markRefused(form: HTMLFormElement, err: unknown, at: string) {
   for (const name of [...named, ...inWords]) if (name && markBox(form, name, answerId(at))) return;
 }
 
+const BRAND_TYPES = [
+  ["low_volume_standard", "Low volume"],
+  ["standard", "Standard"],
+  ["sole_proprietor", "Sole proprietor"],
+] as const;
+
+type Save = (form: HTMLFormElement, work: () => Promise<string>) => void;
+type Brand = Texting["brands"][number];
+type Campaign = Texting["campaigns"][number];
+
+const brandBoxes = (b: Brand) => ({ type: b.type, tax: b.tax_id ?? "" });
+const campaignBoxes = (c: Campaign) => ({ use: c.use_case, marketing: c.marketing, stop: c.opt_out_reply ?? "", help: c.help_reply ?? "" });
+
+/**
+ * The edit boxes of one brand. What they were drawn from goes with the save, so that a save made from an old screen is refused rather than
+ * putting back what someone else changed. `latest` reads the brand again after such a refusal.
+ */
+function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: () => Promise<Brand | undefined> }) {
+  const [drawn, setDrawn] = useState(() => brandBoxes(brand));
+  const words = (boxes: typeof drawn) => ({ type: boxes.type, tax_id: boxes.tax || null });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    save(form, async () => {
+      const sent = { type: read(form, "type"), tax: read(form, "tax") };
+      try {
+        const answer = await api.changeBrand(brand.brand_id, { type: sent.type, ...(sent.tax ? { tax_id: sent.tax } : {}), seen: words(drawn) });
+        setDrawn(sent);
+        return `Brand ${brand.brand_id} is saved and ${answer.status}.`;
+      } catch (err) {
+        const now = err instanceof ApiError && err.status === 409 ? await latest() : undefined;
+        if (now) setDrawn(takeNewer(form, drawn, brandBoxes(now)));
+        throw err;
+      }
+    });
+  }
+
+  return (
+    <form className="signing-form" aria-label={`Edit brand ${brand.brand_id}`} onSubmit={submit} noValidate>
+      <label className="field">
+        Brand type
+        <select name="type" defaultValue={drawn.type}>
+          {BRAND_TYPES.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        Tax id
+        <input type="text" name="tax" autoComplete="off" maxLength={32} defaultValue={drawn.tax} />
+      </label>
+      <button type="submit" className="primary">
+        Save brand
+      </button>
+    </form>
+  );
+}
+
+/** As BrandForm, for one campaign. */
+function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Save; latest: () => Promise<Campaign | undefined> }) {
+  const [drawn, setDrawn] = useState(() => campaignBoxes(campaign));
+  const words = (boxes: typeof drawn) => ({ use_case: boxes.use, marketing: boxes.marketing, opt_out_reply: boxes.stop, help_reply: boxes.help });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    save(form, async () => {
+      const sent = { use: read(form, "use"), marketing: new FormData(form).get("marketing") === "on", stop: read(form, "stop"), help: read(form, "help") };
+      try {
+        const answer = await api.changeCampaign(campaign.campaign_id, { ...words(sent), seen: words(drawn) });
+        setDrawn(sent);
+        return `Campaign ${campaign.campaign_id} is saved and ${answer.status}.`;
+      } catch (err) {
+        const now = err instanceof ApiError && err.status === 409 ? await latest() : undefined;
+        if (now) setDrawn(takeNewer(form, drawn, campaignBoxes(now)));
+        throw err;
+      }
+    });
+  }
+
+  return (
+    <form className="signing-form" aria-label={`Edit campaign ${campaign.campaign_id}`} onSubmit={submit} noValidate>
+      <label className="field">
+        What it is for
+        <input type="text" name="use" autoComplete="off" maxLength={120} defaultValue={drawn.use} />
+      </label>
+      <label className="check">
+        <input type="checkbox" name="marketing" defaultChecked={drawn.marketing} /> Marketing
+      </label>
+      <label className="field">
+        Answer to STOP
+        <input type="text" name="stop" autoComplete="off" maxLength={320} defaultValue={drawn.stop} />
+      </label>
+      <label className="field">
+        Answer to HELP
+        <input type="text" name="help" autoComplete="off" maxLength={320} defaultValue={drawn.help} />
+      </label>
+      <button type="submit" className="primary">
+        Save campaign
+      </button>
+    </form>
+  );
+}
+
 export function TextingPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Texting | null);
-  // what became of the last press, shown beside what was pressed
-  const [answer, setAnswer] = useState(null as Answered);
   // a read that failed is kept apart from a refused action: the next read that works clears it
   const [unread, setUnread] = useState(null as string | null);
   const [count, setCount] = useState("");
   const account = useAccount(apiKey, checkKey, data);
   // the key of the text still waiting for an answer, and the text it was made for
   const pending = useRef({ text: "", key: "" });
-  const keepForm = useRef(false);
   const latest = useRef(0);
-  const busy = useRef(false);
+  // what Find holds, and how many texts and replies were asked for beyond the first answer
   const find = useRef("");
+  const more = useRef({ texts: 0, replies: 0 });
+  const [searched, setSearched] = useState("");
   const admin = account.state === "ok" && account.role === "admin";
   const viewer = account.state === "ok" && account.role === "viewer";
   const maySend = !viewer;
 
   const load = useCallback(async () => {
     const mine = ++latest.current;
-    if (!window.localStorage.getItem("apiKey")) return setData(null);
+    if (!window.localStorage.getItem("apiKey")) return void setData(null);
     try {
-      const read = await api.texting(find.current || undefined);
+      const { texts, replies } = more.current;
+      const read = await (texts || replies ? api.texting(find.current || undefined, texts || TEXTS, replies || REPLIES) : api.texting(find.current || undefined));
       if (mine !== latest.current) return;
       setData(read);
+      setSearched(find.current);
       setUnread(null);
       return read;
     } catch (err) {
@@ -86,6 +198,9 @@ export function TextingPanel() {
     }
   }, []);
 
+  // what became of the last press, shown beside what was pressed
+  const { answer, setAnswer, press } = usePress(load);
+
   const keyChanged = useCallback(
     (key: string | null) => {
       setApiKey(key);
@@ -93,9 +208,10 @@ export function TextingPanel() {
       setAnswer(null);
       setUnread(null);
       find.current = "";
+      more.current = { texts: 0, replies: 0 };
       void load();
     },
-    [load],
+    [load, setAnswer],
   );
   useEffect(() => keyChanged(window.localStorage.getItem("apiKey")), [keyChanged]);
   // what is queued goes out and is answered while the page is open
@@ -107,44 +223,40 @@ export function TextingPanel() {
   }, [waitingOnOne, load]);
 
   /** One change at a time. `at` is where its answer is said, `form` the form it came from. */
-  async function change(at: string, what: string, form: HTMLFormElement | null, run: () => Promise<string>, keep = false) {
-    if (busy.current) return;
-    busy.current = true;
-    if (form) clearMarks(form);
-    setAnswer({ at, doing: what });
-    keepForm.current = keep;
-    try {
-      const said = await run();
-      if (form && !keepForm.current) form.reset();
-      setAnswer({ at, done: said });
-      announce(said);
-    } catch (err) {
-      setAnswer({ at, error: unanswered(err) ? "No answer came back. Look at the lists on this page before trying again." : errorText(err, UNREACHED) });
-      if (form) markRefused(form, err, at);
-    } finally {
-      await load();
-      busy.current = false;
-    }
-  }
+  const change = (at: string, what: string, form: HTMLFormElement | null, run: () => Promise<string>, place?: Place) =>
+    void press(at, form, what, run, (err) => void (form && markRefused(form, err, at)), place);
 
-  /** `onSubmit` for a form whose press is one change. */
-  const submit = (at: string, what: string, run: (form: HTMLFormElement) => Promise<string>, keep = false) => (event: FormEvent<HTMLFormElement>) => {
+  /** `onSubmit` for a form whose press adds something: its boxes are emptied for the next one once it worked. */
+  const submit = (at: string, what: string, run: (form: HTMLFormElement) => Promise<string>) => (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
-    void change(at, what, form, () => run(form), keep);
+    change(at, what, form, async () => {
+      const empty = emptier(form);
+      const said = await run(form);
+      empty();
+      return said;
+    });
   };
 
-  const send = submit("send", "Queueing the text", async (form) => {
-    const asked = { from_number: read(form, "from"), to_number: read(form, "to"), text: read(form, "text") };
-    const text = JSON.stringify(asked);
-    if (pending.current.text !== text) pending.current = { text, key: newKey() };
-    const answer = await api.sendText({ ...asked, key: pending.current.key });
-    pending.current = { text: "", key: "" };
-    const before = answer.already ? taken(answer.state) : null;
-    if (before?.retry) keepForm.current = true;
-    else setCount("");
-    return before ? before.said : `Queued as ${plural(answer.segments, "segment")}.`;
-  });
+  const send = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    change("send", "Queueing the text", form, async () => {
+      const empty = emptier(form);
+      const asked = { from_number: read(form, "from"), to_number: read(form, "to"), text: read(form, "text") };
+      const text = JSON.stringify(asked);
+      if (pending.current.text !== text) pending.current = { text, key: newKey() };
+      const answer = await api.sendText({ ...asked, key: pending.current.key });
+      pending.current = { text: "", key: "" };
+      const before = answer.already ? taken(answer.state) : null;
+      // a text that did not arrive stays in its boxes to be sent again
+      if (!before?.retry) {
+        empty();
+        setCount("");
+      }
+      return before ? before.said : `Queued as ${plural(answer.segments, "segment")}.`;
+    });
+  };
 
   async function measure(text: string) {
     if (!text) return setCount("");
@@ -162,6 +274,7 @@ export function TextingPanel() {
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     find.current = read(event.currentTarget, "find");
+    more.current = { texts: 0, replies: 0 };
     void load().then((found) => {
       if (!found) return;
       const words = find.current ? `Numbers found: ${found.consents.length}.` : "Showing the newest.";
@@ -169,6 +282,19 @@ export function TextingPanel() {
       announce(words);
     });
   };
+
+  const older = (what: "texts" | "replies", first: number) => (
+    <button
+      type="button"
+      className="linkish"
+      onClick={() => {
+        more.current[what] = (more.current[what] || first) + first;
+        void load();
+      }}
+    >
+      Show older {what}
+    </button>
+  );
 
   /** A press that needs a second one, for what takes something away. */
   const confirm = (label: string, name: string, warning: string, yes: string, onYes: () => void) => (
@@ -186,7 +312,7 @@ export function TextingPanel() {
     if (!admin || current === goal) return null;
     return (
       <details className="ask">
-        <summary aria-label={`Record ${id} as ${goal}`}>Record as {goal}</summary>
+        <summary aria-label={`Record as ${goal}: ${id}`}>Record as {goal}</summary>
         <form className="signing-form" onSubmit={submit(`${what}:${id}`, "Recording", async (form) => (await api.ruleRegistration(what, id, goal, read(form, "agency")), `${id} is recorded as ${goal}.`))} noValidate>
           <label className="field">
             Agency key
@@ -200,7 +326,23 @@ export function TextingPanel() {
     );
   };
 
-  const consents = data?.consents ?? [];
+  /** A form that needs something registered first says what, in place of boxes with nothing to choose. */
+  const first = (what: string) => <p className="muted">{admin ? `${what} first, under Registration.` : "An admin has to finish the registration first."}</p>;
+
+  /** The brands, campaigns and numbers as one list, each with the place its answer is said. */
+  const registered = data
+    ? [
+        ...data.brands.map((b) => ({ at: `brands:${b.brand_id}`, brand: b, campaign: undefined, number: undefined })),
+        ...data.campaigns.map((c) => ({ at: `campaigns:${c.campaign_id}`, brand: undefined, campaign: c, number: undefined })),
+        ...data.numbers.map((n) => ({ at: `numbers:${n.number}`, brand: undefined, campaign: undefined, number: n })),
+      ]
+    : [];
+  const consents = (data?.consents ?? []).map((c) => ({ ...c, at: `consent:${c.recipient}:${c.campaign_id ?? ""}` }));
+  const gone = (
+    <li key="gone">
+      <Answer answer={answer} at={answer?.at ?? ""} />
+    </li>
+  );
 
   return (
     <>
@@ -230,39 +372,43 @@ export function TextingPanel() {
           {data.can_send && maySend ? (
             <section aria-labelledby="send-heading">
               <h2 id="send-heading">Send a text</h2>
-              <form className="signing-form" onSubmit={send} noValidate>
-                <label className="field">
-                  From
-                  <select name="from">
-                    {data.numbers.map((n) => (
-                      <option key={n.number}>{n.number}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  To
-                  <input type="tel" name="to" autoComplete="off" placeholder="+15551234567" maxLength={16} />
-                </label>
-                <label className="field">
-                  Text
-                  <textarea name="text" rows={3} maxLength={1600} aria-describedby={count ? "sms-count" : undefined} onBlur={(e) => void measure(e.target.value)} />
-                </label>
-                {count ? (
-                  <p id="sms-count" className="muted small">
-                    {count}
-                  </p>
-                ) : null}
-                <button type="submit" className="primary">
-                  Send
-                </button>
-              </form>
+              {data.numbers.length === 0 ? first("Link a sending number") : null}
+              {data.numbers.length > 0 ? (
+                <form className="signing-form" onSubmit={send} noValidate>
+                  <label className="field">
+                    From
+                    <select name="from">
+                      {data.numbers.map((n) => (
+                        <option key={n.number}>{n.number}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    To
+                    <input type="tel" name="to" autoComplete="off" placeholder="+15551234567" />
+                  </label>
+                  <label className="field">
+                    Text
+                    <textarea name="text" rows={3} maxLength={1600} aria-describedby={count ? "sms-count" : undefined} onBlur={(e) => void measure(e.target.value)} />
+                  </label>
+                  <button type="submit" className="primary">
+                    Send
+                  </button>
+                  {/* after the button, on a line of its own: it arrives as the pointer goes down on Send, which must not move */}
+                  {count ? (
+                    <p id="sms-count" className="muted small under">
+                      {count}
+                    </p>
+                  ) : null}
+                </form>
+              ) : null}
               <Answer answer={answer} at="send" />
             </section>
           ) : null}
 
           <section aria-labelledby="messages-heading">
             <h2 id="messages-heading">Sent and queued</h2>
-            {data.messages.length === 0 ? <p className="empty">Nothing has been sent yet.</p> : null}
+            {data.messages.length === 0 ? <p className="empty">{searched ? "No text to that number." : "Nothing has been sent yet."}</p> : null}
             <ul className="signing-list" aria-label="Texts">
               {data.messages.map((m) => (
                 <li key={m.key}>
@@ -275,6 +421,7 @@ export function TextingPanel() {
                 </li>
               ))}
             </ul>
+            {data.older_texts ? older("texts", TEXTS) : null}
             {data.inbound.length > 0 ? (
               <>
                 <h3>Replies received</h3>
@@ -286,6 +433,7 @@ export function TextingPanel() {
                     </li>
                   ))}
                 </ul>
+                {data.older_replies ? older("replies", REPLIES) : null}
               </>
             ) : null}
           </section>
@@ -298,7 +446,7 @@ export function TextingPanel() {
             <form className="signing-form" aria-label="Find a number" onSubmit={search} noValidate>
               <label className="field">
                 Find a number
-                <input type="search" name="find" autoComplete="off" maxLength={20} />
+                <input type="search" name="find" autoComplete="off" />
               </label>
               <button type="submit" className="primary">
                 Find
@@ -307,8 +455,10 @@ export function TextingPanel() {
             <Answer answer={answer} at="find" />
             {consents.length === 0 ? <p className="empty">No number is listed.</p> : null}
             <ul className="signing-list" aria-label="Who agreed and who stopped">
-              {consents.map((c) => {
-                const at = `consent:${c.recipient}:${c.campaign_id ?? ""}`;
+              {withGap(consents, "consents", (c) => c.at, answer).map((c, i) => {
+                if (!c) return gone;
+                const { at } = c;
+                const place = { list: "consents", place: i };
                 return (
                   <li key={at}>
                     <strong>{c.recipient}</strong>{" "}
@@ -318,52 +468,57 @@ export function TextingPanel() {
                     </div>
                     {maySend && c.stopped_by === "staff"
                       ? confirm("Undo the stop", `Undo the stop for ${c.recipient}`, "For a stop recorded by mistake.", "Yes, undo it", () =>
-                          void change("consents", "Undoing the stop", null, async () => (await api.removeStop(c.recipient), `The stop for ${c.recipient} is undone.`)),
+                          change(at, "Undoing the stop", null, async () => (await api.removeStop(c.recipient), `The stop for ${c.recipient} is undone.`), place),
                         )
                       : null}
                     {maySend && c.campaign_id
-                      ? confirm("Remove agreement", `Remove the agreement of ${c.recipient} to ${c.campaign_id}`, "Nothing more is sent to them on this campaign.", "Yes, remove it", () => {
+                      ? confirm("Remove agreement", `Remove agreement of ${c.recipient} to ${c.campaign_id}`, "Nothing more is sent to them on this campaign.", "Yes, remove it", () => {
                           const campaign_id = c.campaign_id as string;
-                          void change("consents", "Removing the agreement", null, async () => (await api.removeOptIn({ campaign_id, recipient: c.recipient }), `The agreement of ${c.recipient} is removed.`));
+                          change(at, "Removing the agreement", null, async () => (await api.removeOptIn({ campaign_id, recipient: c.recipient }), `The agreement of ${c.recipient} is removed.`), place);
                         })
                       : null}
+                    <Answer answer={answer} at={at} />
                   </li>
                 );
               })}
             </ul>
-            <Answer answer={answer} at="consents" />
             {maySend ? (
               <>
-                <form
-                  className="signing-form"
-                  aria-label="Record an agreement"
-                  onSubmit={submit("optin", "Recording the agreement", async (form) => {
-                    const zone = read(form, "zone");
-                    const answer = await api.recordOptIn({ campaign_id: read(form, "campaign"), recipient: read(form, "recipient"), ...(zone ? { time_zone: zone } : {}) });
-                    return answer.stopped ? `${answer.recipient} is recorded. They asked to stop before, so nothing is sent until that is lifted.` : `${answer.recipient} is recorded.`;
-                  })}
-                  noValidate
-                >
-                  <label className="field">
-                    Campaign
-                    <select name="campaign">
-                      {data.campaigns.map((c) => (
-                        <option key={c.campaign_id}>{c.campaign_id}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field">
-                    Their number
-                    <input type="tel" name="recipient" autoComplete="off" placeholder="+15551234567" maxLength={16} />
-                  </label>
-                  <label className="field">
-                    Their time zone (needed for marketing)
-                    <input type="text" name="zone" autoComplete="off" placeholder="America/Chicago" maxLength={64} />
-                  </label>
-                  <button type="submit" className="primary">
-                    Record agreement
-                  </button>
-                </form>
+                {data.campaigns.length === 0 ? first("Add a campaign") : null}
+                {data.campaigns.length > 0 ? (
+                  <form
+                    className="signing-form"
+                    aria-label="Record an agreement"
+                    onSubmit={submit("optin", "Recording the agreement", async (form) => {
+                      const campaign_id = read(form, "campaign");
+                      const zone = read(form, "zone");
+                      const answer = await api.recordOptIn({ campaign_id, recipient: read(form, "recipient"), ...(zone ? { time_zone: zone } : {}) });
+                      const said = `${answer.recipient} is recorded on ${campaign_id}.`;
+                      return answer.stopped ? `${said} They asked to stop before, so nothing is sent until that is lifted.` : said;
+                    })}
+                    noValidate
+                  >
+                    <label className="field">
+                      Campaign
+                      <select name="campaign">
+                        {data.campaigns.map((c) => (
+                          <option key={c.campaign_id}>{c.campaign_id}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      Their number
+                      <input type="tel" name="recipient" autoComplete="off" placeholder="+15551234567" />
+                    </label>
+                    <label className="field">
+                      Their time zone (needed for marketing)
+                      <input type="text" name="zone" autoComplete="off" placeholder="America/Chicago" maxLength={64} />
+                    </label>
+                    <button type="submit" className="primary">
+                      Record agreement
+                    </button>
+                  </form>
+                ) : null}
                 <Answer answer={answer} at="optin" />
                 <form
                   className="signing-form"
@@ -376,7 +531,7 @@ export function TextingPanel() {
                 >
                   <label className="field">
                     Number that asked to stop, by phone or mail
-                    <input type="tel" name="recipient" autoComplete="off" placeholder="+15551234567" maxLength={16} />
+                    <input type="tel" name="recipient" autoComplete="off" placeholder="+15551234567" />
                   </label>
                   <button type="submit" className="primary">
                     Record the request
@@ -389,123 +544,71 @@ export function TextingPanel() {
 
           <section aria-labelledby="registration-heading">
             <h2 id="registration-heading">Registration</h2>
-            {data.brands.length + data.campaigns.length + data.numbers.length === 0 ? <p className="muted">Nothing is registered yet.</p> : null}
+            {registered.length === 0 ? <p className="muted">Nothing is registered yet.</p> : null}
             <ul className="signing-list" aria-label="Brands">
-              {data.brands.map((b) => (
-                <li key={`brand-${b.brand_id}`}>
-                  Brand <strong>{b.brand_id}</strong>: {b.status}
-                  {status("brands", b.brand_id, b.status)}
-                  {admin ? (
-                    <>
-                      <details className="ask">
-                        <summary aria-label={`Edit brand ${b.brand_id}`}>Edit</summary>
-                        <form
-                          className="signing-form"
-                          aria-label={`Edit brand ${b.brand_id}`}
-                          onSubmit={submit(
-                            `brands:${b.brand_id}`,
-                            "Saving the brand",
-                            async (form) => {
-                              const tax = read(form, "tax");
-                              const answer = await api.changeBrand(b.brand_id, { type: read(form, "type"), ...(tax ? { tax_id: tax } : {}) });
-                              return `Brand ${b.brand_id} is saved and ${answer.status}.`;
-                            },
-                            true,
-                          )}
-                          noValidate
-                        >
-                          <label className="field">
-                            Brand type
-                            <select name="type" defaultValue={b.type}>
-                              <option value="low_volume_standard">Low volume</option>
-                              <option value="standard">Standard</option>
-                              <option value="sole_proprietor">Sole proprietor</option>
-                            </select>
-                          </label>
-                          <label className="field">
-                            Tax id
-                            <input type="text" name="tax" autoComplete="off" maxLength={32} defaultValue={b.tax_id ?? ""} />
-                          </label>
-                          <button type="submit" className="primary">
-                            Save brand
-                          </button>
-                        </form>
-                      </details>
-                      {confirm("Remove", `Remove brand ${b.brand_id}`, "Its campaigns have to be removed first.", "Yes, remove it", () =>
-                        void change("registration", "Removing the brand", null, async () => (await api.removeRegistration("brands", b.brand_id), `Brand ${b.brand_id} is removed.`)),
-                      )}
-                    </>
-                  ) : null}
-                  <Answer answer={answer} at={`brands:${b.brand_id}`} />
-                </li>
-              ))}
-              {data.campaigns.map((c) => (
-                <li key={`campaign-${c.campaign_id}`}>
-                  Campaign <strong>{c.campaign_id}</strong> ({c.use_case}): {c.status}
-                  {status("campaigns", c.campaign_id, c.status)}
-                  {admin ? (
-                    <>
-                      <details className="ask">
-                        <summary aria-label={`Edit campaign ${c.campaign_id}`}>Edit</summary>
-                        <form
-                          className="signing-form"
-                          aria-label={`Edit campaign ${c.campaign_id}`}
-                          onSubmit={submit(
-                            `campaigns:${c.campaign_id}`,
-                            "Saving the campaign",
-                            async (form) => {
-                              const answer = await api.changeCampaign(c.campaign_id, {
-                                use_case: read(form, "use"),
-                                marketing: new FormData(form).get("marketing") === "on",
-                                opt_out_reply: read(form, "stop"),
-                                help_reply: read(form, "help"),
-                              });
-                              return `Campaign ${c.campaign_id} is saved and ${answer.status}.`;
-                            },
-                            true,
-                          )}
-                          noValidate
-                        >
-                          <label className="field">
-                            What it is for
-                            <input type="text" name="use" autoComplete="off" maxLength={120} defaultValue={c.use_case} />
-                          </label>
-                          <label className="check">
-                            <input type="checkbox" name="marketing" defaultChecked={c.marketing} /> Marketing
-                          </label>
-                          <label className="field">
-                            Answer to STOP
-                            <input type="text" name="stop" autoComplete="off" maxLength={320} defaultValue={c.opt_out_reply ?? ""} />
-                          </label>
-                          <label className="field">
-                            Answer to HELP
-                            <input type="text" name="help" autoComplete="off" maxLength={320} defaultValue={c.help_reply ?? ""} />
-                          </label>
-                          <button type="submit" className="primary">
-                            Save campaign
-                          </button>
-                        </form>
-                      </details>
-                      {confirm("Remove", `Remove campaign ${c.campaign_id}`, "The agreements recorded for it are removed with it. Stops stay.", "Yes, remove it", () =>
-                        void change("registration", "Removing the campaign", null, async () => (await api.removeRegistration("campaigns", c.campaign_id), `Campaign ${c.campaign_id} is removed.`)),
-                      )}
-                    </>
-                  ) : null}
-                  <Answer answer={answer} at={`campaigns:${c.campaign_id}`} />
-                </li>
-              ))}
-              {data.numbers.map((n) => (
-                <li key={`number-${n.number}`}>
-                  Number <strong>{n.number}</strong> sends for {n.campaign_id}
-                  {admin
-                    ? confirm("Unlink", `Unlink ${n.number}`, "Nothing can be sent from it until it is linked again.", "Yes, unlink it", () =>
-                        void change("registration", "Unlinking the number", null, async () => (await api.unlinkNumber(n.number), `${n.number} is unlinked.`)),
-                      )
-                    : null}
-                </li>
-              ))}
+              {withGap(registered, "registration", (r) => r.at, answer).map((r, i) => {
+                if (!r) return gone;
+                const place = { list: "registration", place: i };
+                const { brand: b, campaign: c, number: n } = r;
+                return (
+                  <li key={r.at}>
+                    {b ? (
+                      <>
+                        Brand <strong>{b.brand_id}</strong>: {b.status}
+                        {status("brands", b.brand_id, b.status)}
+                        {admin ? (
+                          <>
+                            <details className="ask">
+                              <summary aria-label={`Edit brand ${b.brand_id}`}>Edit</summary>
+                              <BrandForm
+                                brand={b}
+                                save={(form, work) => change(r.at, "Saving the brand", form, work)}
+                                latest={async () => (await load())?.brands.find((one) => one.brand_id === b.brand_id)}
+                              />
+                            </details>
+                            {confirm("Remove", `Remove brand ${b.brand_id}`, "Its campaigns have to be removed first.", "Yes, remove it", () =>
+                              change(r.at, "Removing the brand", null, async () => (await api.removeRegistration("brands", b.brand_id), `Brand ${b.brand_id} is removed.`), place),
+                            )}
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                    {c ? (
+                      <>
+                        Campaign <strong>{c.campaign_id}</strong> ({c.use_case}): {c.status}
+                        {status("campaigns", c.campaign_id, c.status)}
+                        {admin ? (
+                          <>
+                            <details className="ask">
+                              <summary aria-label={`Edit campaign ${c.campaign_id}`}>Edit</summary>
+                              <CampaignForm
+                                campaign={c}
+                                save={(form, work) => change(r.at, "Saving the campaign", form, work)}
+                                latest={async () => (await load())?.campaigns.find((one) => one.campaign_id === c.campaign_id)}
+                              />
+                            </details>
+                            {confirm("Remove", `Remove campaign ${c.campaign_id}`, "The agreements recorded for it are removed with it. Stops stay.", "Yes, remove it", () =>
+                              change(r.at, "Removing the campaign", null, async () => (await api.removeRegistration("campaigns", c.campaign_id), `Campaign ${c.campaign_id} is removed.`), place),
+                            )}
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                    {n ? (
+                      <>
+                        Number <strong>{n.number}</strong> sends for {n.campaign_id}
+                        {admin
+                          ? confirm("Unlink", `Unlink ${n.number}`, "Nothing can be sent from it until it is linked again.", "Yes, unlink it", () =>
+                              change(r.at, "Unlinking the number", null, async () => (await api.unlinkNumber(n.number), `${n.number} is unlinked.`), place),
+                            )
+                          : null}
+                      </>
+                    ) : null}
+                    <Answer answer={answer} at={r.at} />
+                  </li>
+                );
+              })}
             </ul>
-            <Answer answer={answer} at="registration" />
             {admin ? (
               <>
                 <form
@@ -525,9 +628,11 @@ export function TextingPanel() {
                   <label className="field">
                     Brand type
                     <select name="type">
-                      <option value="low_volume_standard">Low volume</option>
-                      <option value="standard">Standard</option>
-                      <option value="sole_proprietor">Sole proprietor</option>
+                      {BRAND_TYPES.map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="field">
@@ -539,76 +644,86 @@ export function TextingPanel() {
                   </button>
                 </form>
                 <Answer answer={answer} at="brand" />
-                <form
-                  className="signing-form"
-                  aria-label="Add a campaign"
-                  onSubmit={submit("campaign", "Adding the campaign", async (form) => {
-                    const answer = await api.addCampaign({
-                      campaign_id: read(form, "campaign"),
-                      brand_id: read(form, "brand"),
-                      use_case: read(form, "use"),
-                      marketing: new FormData(form).get("marketing") === "on",
-                      opt_out_reply: read(form, "stop"),
-                      help_reply: read(form, "help"),
-                    });
-                    return `Campaign ${answer.campaign_id} is added.`;
-                  })}
-                  noValidate
-                >
-                  <label className="field">
-                    Campaign short name
-                    <input type="text" name="campaign" autoComplete="off" maxLength={64} />
-                  </label>
-                  <label className="field">
-                    Under brand
-                    <select name="brand">
-                      {data.brands.map((b) => (
-                        <option key={b.brand_id}>{b.brand_id}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field">
-                    What it is for
-                    <input type="text" name="use" autoComplete="off" maxLength={120} />
-                  </label>
-                  <label className="check">
-                    <input type="checkbox" name="marketing" /> Marketing
-                  </label>
-                  <label className="field">
-                    Answer to STOP
-                    <input type="text" name="stop" autoComplete="off" maxLength={320} />
-                  </label>
-                  <label className="field">
-                    Answer to HELP
-                    <input type="text" name="help" autoComplete="off" maxLength={320} />
-                  </label>
-                  <button type="submit" className="primary">
-                    Add campaign
-                  </button>
-                </form>
+                {data.brands.length === 0 ? <p className="muted">Add a brand first, then a campaign.</p> : null}
+                {data.brands.length > 0 ? (
+                  <form
+                    className="signing-form"
+                    aria-label="Add a campaign"
+                    onSubmit={submit("campaign", "Adding the campaign", async (form) => {
+                      const answer = await api.addCampaign({
+                        campaign_id: read(form, "campaign"),
+                        brand_id: read(form, "brand"),
+                        use_case: read(form, "use"),
+                        marketing: new FormData(form).get("marketing") === "on",
+                        opt_out_reply: read(form, "stop"),
+                        help_reply: read(form, "help"),
+                      });
+                      return `Campaign ${answer.campaign_id} is added.`;
+                    })}
+                    noValidate
+                  >
+                    <label className="field">
+                      Campaign short name
+                      <input type="text" name="campaign" autoComplete="off" maxLength={64} />
+                    </label>
+                    <label className="field">
+                      Under brand
+                      <select name="brand">
+                        {data.brands.map((b) => (
+                          <option key={b.brand_id}>{b.brand_id}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      What it is for
+                      <input type="text" name="use" autoComplete="off" maxLength={120} />
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" name="marketing" /> Marketing
+                    </label>
+                    <label className="field">
+                      Answer to STOP
+                      <input type="text" name="stop" autoComplete="off" maxLength={320} />
+                    </label>
+                    <label className="field">
+                      Answer to HELP
+                      <input type="text" name="help" autoComplete="off" maxLength={320} />
+                    </label>
+                    <button type="submit" className="primary">
+                      Add campaign
+                    </button>
+                  </form>
+                ) : null}
                 <Answer answer={answer} at="campaign" />
-                <form
-                  className="signing-form"
-                  aria-label="Link a number"
-                  onSubmit={submit("number", "Linking the number", async (form) => (await api.linkNumber({ campaign_id: read(form, "campaign"), number: read(form, "number") }), "The number is linked."))}
-                  noValidate
-                >
-                  <label className="field">
-                    Sending number
-                    <input type="tel" name="number" autoComplete="off" placeholder="+15551234567" maxLength={16} />
-                  </label>
-                  <label className="field">
-                    For campaign
-                    <select name="campaign">
-                      {data.campaigns.map((c) => (
-                        <option key={c.campaign_id}>{c.campaign_id}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <button type="submit" className="primary">
-                    Link number
-                  </button>
-                </form>
+                {data.campaigns.length === 0 ? <p className="muted">Add a campaign first, then link its number.</p> : null}
+                {data.campaigns.length > 0 ? (
+                  <form
+                    className="signing-form"
+                    aria-label="Link a number"
+                    onSubmit={submit("number", "Linking the number", async (form) => {
+                      const campaign_id = read(form, "campaign");
+                      const linked = await api.linkNumber({ campaign_id, number: read(form, "number") });
+                      return `${linked.number} is linked to ${campaign_id}.`;
+                    })}
+                    noValidate
+                  >
+                    <label className="field">
+                      Sending number
+                      <input type="tel" name="number" autoComplete="off" placeholder="+15551234567" />
+                    </label>
+                    <label className="field">
+                      For campaign
+                      <select name="campaign">
+                        {data.campaigns.map((c) => (
+                          <option key={c.campaign_id}>{c.campaign_id}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button type="submit" className="primary">
+                      Link number
+                    </button>
+                  </form>
+                ) : null}
                 <Answer answer={answer} at="number" />
               </>
             ) : null}

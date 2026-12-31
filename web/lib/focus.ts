@@ -9,6 +9,13 @@
 // COPY-OK: a selector in code, not screen text
 const ACTS = 'button, a[href], summary, input[type="button"], input[type="submit"], input[type="reset"]';
 
+/** Shut a two press box once it has done its work, leaving a keyboard that was inside it on its name. */
+export function shut(box: HTMLDetailsElement): void {
+  const inside = box.contains(document.activeElement);
+  box.open = false;
+  if (inside) focusOn(box.querySelector("summary"));
+}
+
 export function focusOn(target: HTMLElement | null | undefined, harmless = false, still = false): void {
   if (!target) return;
   const words = harmless || !target.matches(ACTS) ? target : (target.parentElement ?? target);

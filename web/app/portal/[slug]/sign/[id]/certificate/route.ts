@@ -20,7 +20,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     status: 200,
     headers: {
       "Content-Type": format === "json" ? "application/json" : "text/plain; charset=utf-8",
-      "Content-Disposition": `attachment; filename="certificate-${id}.${format === "json" ? "json" : "txt"}"`,
+      // the server names it after the document and the signer
+      "Content-Disposition": upstream.res.headers.get("content-disposition") ?? `attachment; filename="certificate-${id}.${format === "json" ? "json" : "txt"}"`,
       "Cache-Control": "no-store",
     },
   });

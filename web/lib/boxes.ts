@@ -15,6 +15,36 @@ export function markBox(form: HTMLFormElement, name: string, messageId: string):
   return true;
 }
 
+/**
+ * Taken before a form is sent; the returned function empties it once the answer says it worked. Lists stay on what was chosen, since the next
+ * entry usually goes to the same place, and a box typed in while the answer was on its way keeps the newer words.
+ */
+export function emptier(form: HTMLFormElement): () => void {
+  const sent = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((box) => ({ box, value: box.value, checked: (box as HTMLInputElement).checked }));
+  return () => {
+    for (const { box, value, checked } of sent) {
+      if (box instanceof HTMLInputElement && (box.type === "checkbox" || box.type === "radio")) {
+        if (box.checked === checked) box.checked = box.defaultChecked;
+      } else if (box.value === value) box.value = box.type === "file" ? "" : box.defaultValue;
+    }
+  };
+}
+
+/**
+ * A save was refused because someone else changed the record. Boxes left as they were take the newer value, boxes typed in keep the words, and
+ * what is returned is what the form now stands on, to be sent with the next save.
+ */
+export function takeNewer<T extends Record<string, string | boolean>>(form: HTMLFormElement, before: T, now: T): T {
+  for (const [name, value] of Object.entries(now)) {
+    const box = form.elements.namedItem(name) as HTMLInputElement | null;
+    if (!box) continue;
+    if (typeof value === "boolean") {
+      if (box.checked === before[name]) box.checked = value;
+    } else if (box.value === before[name]) box.value = value;
+  }
+  return now;
+}
+
 export function clearMarks(form: HTMLFormElement): void {
   // only the marks made here: a form that marks a box through its own state would not get the mark back
   for (const box of form.querySelectorAll<HTMLElement>("[data-marked]")) {

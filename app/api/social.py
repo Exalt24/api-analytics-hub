@@ -6,7 +6,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.access import _cipher
@@ -40,6 +40,11 @@ class NewPost(Strict):
     publish_at: datetime | None = None
 
 
+class ChangedPost(NewPost):
+    #: What the boxes were drawn from; a save made from an older screen is refused.
+    seen: NewPost | None = None
+
+
 _BLUESKY_POST = re.compile(r"at://(did:[A-Za-z0-9:._%-]+)/app\.bsky\.feed\.post/([A-Za-z0-9._~-]+)")
 
 
@@ -52,17 +57,27 @@ def _post_url(network: str, result: str) -> str | None:
     return None
 
 
+#: How many posts that are over (published, failed, cancelled, not known) one answer lists until more are asked for.
+PAST = 50
+_POSTS = ("select p.id, p.account_id, p.text, p.title, p.image_url, p.link, p.publish_at, p.state, p.result, p.detail, a.network, a.account "
+          "from social_post p join social_account a on a.id = p.account_id ")
+
+
 @router.get("")
-async def overview(request: Request, principal: Principal = Depends(requires("read:social"))):
+async def overview(request: Request, past: int = Query(default=PAST, ge=1, le=5000), principal: Principal = Depends(requires("read:social"))):
+    """Every post still to go out, soonest first, then the newest `past` of the others; `older` says whether there are more of those."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        accounts = await conn.fetch("select id, network, account from social_account where removed_at is null order by network, account")
-        posts = await conn.fetch("select p.id, p.text, p.title, p.publish_at, p.state, p.result, p.detail, a.network, a.account from social_post p "
-                                 "join social_account a on a.id = p.account_id order by p.publish_at desc limit 50")
+        accounts = await conn.fetch("select id, network, account, credentials_enc is not null as connected from social_account where removed_at is null "
+                                    "order by network, account")
+        waiting = await conn.fetch(_POSTS + "where p.state in ('queued', 'sending') order by p.publish_at, p.created_at")
+        over = await conn.fetch(_POSTS + "where p.state not in ('queued', 'sending') order by p.publish_at desc, p.created_at desc limit $1", past + 1)
     return {
         "can_connect": _cipher() is not None,
         "networks": {name: [{"key": k, "label": label, "secret": secret} for k, label, secret in fields] for name, fields in service.FIELDS.items()},
-        "accounts": [{"id": str(r["id"]), "network": r["network"], "account": r["account"]} for r in accounts],
-        "posts": [{**dict(r), "id": str(r["id"]), "publish_at": r["publish_at"].isoformat(), "url": _post_url(r["network"], r["result"])} for r in posts],
+        "accounts": [{"id": str(r["id"]), "network": r["network"], "account": r["account"], "connected": r["connected"]} for r in accounts],
+        "posts": [{**dict(r), "id": str(r["id"]), "account_id": str(r["account_id"]), "publish_at": r["publish_at"].isoformat(),
+                   "url": _post_url(r["network"], r["result"])} for r in [*waiting, *over[:past]]],
+        "older": len(over) > past,
     }
 
 
@@ -102,10 +117,9 @@ async def remove(account_id: uuid.UUID, request: Request, principal: Principal =
     return {"removed": True}
 
 
-@router.post("/posts", status_code=status.HTTP_202_ACCEPTED)
-async def queue(body: NewPost, request: Request, background: BackgroundTasks, principal: Principal = Depends(requires("write:sync"))):
-    now = datetime.now(timezone.utc)
-    when = body.publish_at or now
+def _when(asked: datetime | None, now: datetime) -> datetime:
+    """The time a post is to go out: now when none is given."""
+    when = asked or now
     if when.tzinfo is None:
         raise HTTPException(422, "Give the time with its time zone.")
     # a box that gives minutes is up to a minute behind the clock, so a moment just past still means now
@@ -114,25 +128,79 @@ async def queue(body: NewPost, request: Request, background: BackgroundTasks, pr
     when = max(when, now)
     if when > now + timedelta(days=366):
         raise HTTPException(422, "Pick a time within a year.")
-    async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        network = await conn.fetchval("select network from social_account where id = $1 and removed_at is null", body.account_id)
-        if network is None:
-            raise HTTPException(404, "That account is not connected.")
-        if network == "bluesky":
-            whole = body.text + ((" " + body.link) if body.link and body.link not in body.text else "")
-            if not whole and not body.image_url:
-                raise HTTPException(422, "Write something or give an image.")
-            if len(whole) > MAX_GRAPHEMES:
-                raise HTTPException(422, "A Bluesky post is at most 300 characters, the link included.")
-        if network == "pinterest" and not body.image_url.startswith("https://"):
-            raise HTTPException(422, "A Pin needs an https image address.")
-        post_id = await conn.fetchval(
-            "insert into social_post (tenant_id, account_id, text, title, image_url, link, publish_at) values ($1::uuid, $2, $3, $4, $5, $6, $7) returning id",
-            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when)
+    return when
+
+
+async def _sendable(request: Request, tenant_id: str, body: NewPost) -> None:
+    """Refuse now what would only fail at the publishing time. The picture is fetched with no database connection held."""
+    async with request.app.state.db.tenant(tenant_id) as conn:
+        account = await conn.fetchrow("select network, credentials_enc is not null as connected from social_account where id = $1 and removed_at is null",
+                                      body.account_id)
+    if account is None:
+        raise HTTPException(404, "That account is not connected.")
+    if not account["connected"]:
+        raise HTTPException(409, "Connect that account again before posting to it.")
+    network = account["network"]
+    if network == "bluesky":
+        whole = body.text + ((" " + body.link) if body.link and body.link not in body.text else "")
+        if not whole and not body.image_url:
+            raise HTTPException(422, "Write something or give an image.")
+        if len(whole) > MAX_GRAPHEMES:
+            raise HTTPException(422, "A Bluesky post is at most 300 characters, the link included.")
+    if network == "pinterest" and not body.image_url.startswith("https://"):
+        raise HTTPException(422, "A Pin needs an https image address.")
+    if body.image_url:
+        try:
+            await asyncio.to_thread(service.check_image, network, body.image_url)
+        except PublishError as exc:
+            words = str(exc)
+            raise HTTPException(422, words[:1].upper() + words[1:] + ".") from None
+
+
+def _wake(request: Request, background: BackgroundTasks, when: datetime, now: datetime) -> None:
     if when <= now:
         background.add_task(service.publish_due, request.app.state.worker_db)
     else:
         background.add_task(service.tell_clock, when)
+
+
+@router.post("/posts", status_code=status.HTTP_202_ACCEPTED)
+async def queue(body: NewPost, request: Request, background: BackgroundTasks, principal: Principal = Depends(requires("write:sync"))):
+    now = datetime.now(timezone.utc)
+    when = _when(body.publish_at, now)
+    await _sendable(request, principal.tenant_id, body)
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        post_id = await conn.fetchval(
+            "insert into social_post (tenant_id, account_id, text, title, image_url, link, publish_at) values ($1::uuid, $2, $3, $4, $5, $6, $7) returning id",
+            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when)
+    _wake(request, background, when, now)
+    return {"id": str(post_id), "state": "queued"}
+
+
+NOT_WAITING = "Only a post that is still waiting can be changed."
+_WORDS = ("account_id", "text", "title", "image_url", "link")
+
+
+@router.post("/posts/{post_id}")
+async def change(post_id: uuid.UUID, body: ChangedPost, request: Request, background: BackgroundTasks, principal: Principal = Depends(requires("write:sync"))):
+    """Replace what a waiting post says and when it goes. The time it already has may be sent back as it is, even when that moment has just gone by."""
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        held = await conn.fetchrow("select account_id, text, title, image_url, link, publish_at from social_post where id = $1 and state = 'queued'", post_id)
+    if held is None:
+        raise HTTPException(409, NOT_WAITING)
+    seen, kept = body.seen, held["publish_at"]
+    if seen and (any(getattr(seen, name) != held[name] for name in _WORDS) or (seen.publish_at and seen.publish_at != kept)):
+        raise HTTPException(409, "The post was changed since you saw it. Check it and save again.")
+    now = datetime.now(timezone.utc)
+    when = kept if body.publish_at == kept else _when(body.publish_at, now)
+    await _sendable(request, principal.tenant_id, body)
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        # the publishing pass may have taken it while the picture was being looked at
+        if await conn.fetchval("update social_post set account_id = $2, text = $3, title = $4, image_url = $5, link = $6, publish_at = $7 "
+                               "where id = $1 and state = 'queued' returning 1", post_id, body.account_id, body.text, body.title, body.image_url,
+                               body.link, when) is None:
+            raise HTTPException(409, NOT_WAITING)
+    _wake(request, background, when, now)
     return {"id": str(post_id), "state": "queued"}
 
 

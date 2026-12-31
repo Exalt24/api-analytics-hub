@@ -2,6 +2,7 @@
 
 import { type FormEvent } from "react";
 import { api, ApiError, type Tool } from "@/lib/api";
+import { emptier } from "@/lib/boxes";
 import { cleanKey } from "@/lib/clean-key";
 import { Said, useChange, useLoaded } from "./shared";
 
@@ -32,13 +33,14 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
       }
     }
     void change.run(`Checking with ${tool.label}`, async () => {
+      const empty = emptier(form);
       if (missing.length) throw new ApiError(422, `Give ${missing.join(", ")}.`, unfilled);
       const answer = await api.connectTool(tool.tool, values).catch((err: unknown) => {
         // a credential the vendor refused is marked, so it is clear what to type again
         if (err instanceof ApiError && err.status === 422 && !err.fields.length) throw new ApiError(422, err.message, tool.fields.filter((f) => f.secret).map((f) => f.key));
         throw err;
       });
-      form.reset();
+      empty();
       return `${tool.label} is connected (${answer.account}).`;
     });
   }
@@ -58,7 +60,7 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
               </div>
             ) : null}
             <details className="ask">
-              <summary aria-label={`${tool.connected ? "Replace the credentials of" : "Connect"} ${tool.label}`}>{tool.connected ? "Replace credentials" : "Connect"}</summary>
+              <summary aria-label={`${tool.connected ? "Replace credentials of" : "Connect"} ${tool.label}`}>{tool.connected ? "Replace credentials" : "Connect"}</summary>
               <form className="signing-form" aria-label={tool.label} onSubmit={(e) => connect(e, tool)} noValidate>
                 {tool.fields.map((f) => (
                   <div className="field-box" key={f.key}>

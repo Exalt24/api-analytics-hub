@@ -7,6 +7,7 @@ import { ApiError, api } from "@/lib/api";
 import { AdsSection } from "./AdsSection";
 import { CommentsSection } from "./CommentsSection";
 import { DisputesSection } from "./DisputesSection";
+import { FirstReads } from "./shared";
 import { ReceiptsSection } from "./ReceiptsSection";
 import { ShipmentsSection } from "./ShipmentsSection";
 import { ToolsSection } from "./ToolsSection";
@@ -40,7 +41,7 @@ export function OperationsPanel() {
     <>
       <KeyGate onSet={keyChanged} next="Connect a tool, then use its section." account={account} readOnly="A viewer key can read these pages. Running anything needs an operator or admin key." />
       {seen ? (
-        <div key={apiKey}>
+        <FirstReads key={apiKey}>
           {admin ? <ToolsSection onChanged={() => setToolsChanged((n) => n + 1)} /> : null}
           <div key={toolsChanged}>
             <ShipmentsSection canRun={canRun} />
@@ -49,7 +50,7 @@ export function OperationsPanel() {
             <AdsSection canRun={canRun} canWrite={admin} />
             <CommentsSection canRun={canRun} canSetUp={admin} />
           </div>
-        </div>
+        </FirstReads>
       ) : null}
     </>
   );

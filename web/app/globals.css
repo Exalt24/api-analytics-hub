@@ -189,6 +189,8 @@ a { color: var(--accent); }
 .said { position: sticky; bottom: 0; z-index: 2; background: var(--bg); padding: 8px 0; }
 .said > * { margin: 0; }
 .said > * + * { margin-top: 8px; }
+/* a box or button reached by the keyboard is scrolled clear of the pinned answer, not under it */
+html:has(.said) { scroll-padding-bottom: 150px; }
 /* a name with no spaces wraps here as it does in a list: a flex item is otherwise as wide as its longest word */
 .ok-note > * { min-width: 0; overflow-wrap: anywhere; }
 .table-tools { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin: 0 0 8px; font-size: 13px; }
@@ -216,6 +218,8 @@ h1, h3, li, p { overflow-wrap: anywhere; }
   border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg);
 }
 .signing-form textarea { font-family: inherit; }
+/* a line that belongs to the form but must not push its button along when it appears */
+.signing-form > .under { flex-basis: 100%; margin: 0; }
 .sub-heading { font-size: 14px; margin: 20px 0 8px; }
 /* the second selector outranks the plain look of a box inside a sign-in card, which left a refused one grey */
 .signing-form input[aria-invalid="true"], .signing-form select[aria-invalid="true"], .signing-form textarea[aria-invalid="true"], .keygate form input[aria-invalid="true"]:not([type="checkbox"]), .keygate input[aria-invalid="true"] { border-color: var(--bad); }

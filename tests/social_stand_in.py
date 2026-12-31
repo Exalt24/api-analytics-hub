@@ -1,7 +1,8 @@
 """Stand-in Bluesky and Pinterest over real HTTP on 127.0.0.1, written from the same public pages as the two clients.
 
-Bluesky: createSession with a handle and app password, createRecord. Pinterest: the token endpoint with HTTP Basic (handing back a new refresh token
-each time, as a rotating one does) and creating a Pin. Nothing else is served.
+Bluesky: createSession with a handle and app password, uploadBlob, createRecord. Pinterest: the token endpoint with HTTP Basic (handing back a new refresh token
+each time, as a rotating one does) and creating a Pin. It is also an image host: /img/small.png, /img/big.png (over Bluesky's limit), and with
+`images_down` no answer at all. Nothing else is served.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ class SocialStandIn:
         self.pins: list[dict] = []
         self.refresh_tokens_seen: list[str] = []
         self.refuse_pins = False
+        self.images_down = False
         #: A status to answer with AFTER the post has been made, as a gateway that fails on the way back does; `token_status` fails before anything is made.
         self.answer_after_post: int | None = None
         self.token_status: int | None = None
@@ -38,6 +40,23 @@ class SocialStandIn:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def do_GET(self):
+                sizes = {"/img/small.png": 100, "/img/big.png": 1_000_001}
+                if stand.images_down:
+                    self.close_connection = True
+                    return None
+                if self.path not in sizes:
+                    return self._say(404, {"error": "not found"})
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(sizes[self.path]))
+                self.end_headers()
+                try:
+                    self.wfile.write(bytes(sizes[self.path]))
+                except ConnectionError:
+                    pass  # the reader stops once it has read more than it takes
+                return None
+
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 auth = self.headers.get("Authorization", "")
@@ -46,6 +65,10 @@ class SocialStandIn:
                     if asked.get("password") != stand.app_password:
                         return self._say(401, {"error": "AuthenticationRequired"})
                     return self._say(200, {"accessJwt": "access", "refreshJwt": "refresh", "did": "did:plc:stand-in"})
+                if self.path == "/xrpc/com.atproto.repo.uploadBlob":
+                    if auth != "Bearer access":
+                        return self._say(401, {"error": "InvalidToken"})
+                    return self._say(200, {"blob": {"$type": "blob", "mimeType": self.headers.get("Content-Type"), "size": len(raw)}})
                 if self.path == "/xrpc/com.atproto.repo.createRecord":
                     if auth != "Bearer access":
                         return self._say(401, {"error": "InvalidToken"})

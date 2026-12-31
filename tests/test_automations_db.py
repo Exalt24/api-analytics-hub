@@ -233,6 +233,10 @@ def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world
     rules = {"reply_rules": [{"name": "price", "keywords": ["how much"], "reply": "Prices are on the product page."}], "hide_links": True}
     assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": True}).status_code == 422
     assert world.call("POST", "/api/comments/rules", json={"rules": rules}).status_code == 200
+    # a save made from an older screen does not put back what was changed
+    late = world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": False, "seen": {"rules": {}, "auto": False}})
+    assert late.status_code == 409 and "changed since you saw them" in late.json()["detail"]
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": False, "seen": {"rules": rules, "auto": False}}).status_code == 200
     swept = world.call("POST", "/api/comments/sweep", key="operator")
     assert swept.status_code == 200, swept.text
     queue = {c["comment_id"]: c for c in world.call("GET", "/api/comments").json()["queue"]}
