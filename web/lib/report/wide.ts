@@ -2,6 +2,7 @@
  * The month laid out the way a client reads it: one row for each day, one column for each figure, and the average order value
  * beside them. The CSV and the PDF both draw this, so they cannot disagree.
  */
+import { averageMinor } from "@/lib/average";
 import type { Comparison, DailyRow, TotalRow } from "@/lib/report/data";
 import type { Unit } from "@/lib/report/format";
 
@@ -17,12 +18,12 @@ const rank = (key: string): number => (FIRST.indexOf(key) + FIRST.length + 1) % 
 
 const columnId = (metricKey: string, currency: string | null): string => `${metricKey}|${currency ?? ""}`;
 
-/** Gross sales over orders, rounded down as the dashboard does. Only when the money is in one currency. */
+/** Gross sales over orders, rounded as everywhere else (lib/average.ts). Only when the money is in one currency. */
 export function averageOrder(rows: readonly (Pick<TotalRow, "metricKey" | "currency"> & { amount: bigint })[]): { value: bigint; currency: string | null } | undefined {
   const gross = rows.filter((r) => r.metricKey === "gross_sales");
   const orders = rows.filter((r) => r.metricKey === "orders").reduce((sum, r) => sum + r.amount, 0n);
   if (gross.length !== 1 || orders <= 0n) return undefined;
-  return { value: gross[0].amount / orders, currency: gross[0].currency };
+  return { value: averageMinor(gross[0].amount, orders), currency: gross[0].currency };
 }
 
 export function wide(daily: readonly DailyRow[], totals: readonly TotalRow[]): Wide {

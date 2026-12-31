@@ -58,7 +58,8 @@ describe("the dashboard against the real API", () => {
       card("Net sales").should("have.text", money(sum(points, "net_sales")));
       // The seeded figures hold no buyer counts, so that card says so. No daily order value is stored either, and the card works it out from the two figures beside it.
       card("Buyers per day").should("have.text", "not available");
-      card("Avg order value").should("have.text", money(Math.floor(sum(points, "gross_sales") / sum(points, "orders"))));
+      // half up, as the reports and the monthly deck round it
+      card("Avg order value").should("have.text", money(Math.round(sum(points, "gross_sales") / sum(points, "orders"))));
     });
     cy.contains("button", "90 days").should("have.attr", "aria-pressed", "true");
     cy.get('[role="alert"]').should("not.exist");

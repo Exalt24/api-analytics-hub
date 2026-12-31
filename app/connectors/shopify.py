@@ -521,11 +521,10 @@ class ShopifyConnector(Connector):
             points.append(CanonicalPoint("refunds", day, b["refunds"], cur))
             points.append(CanonicalPoint("net_sales", day, net, cur))
             if b["orders"]:
-                # Integer division on purpose: an average of minor units is still
-                # minor units, and carrying a fraction of a cent into the store
-                # would break the integer-money invariant for a rounding nicety.
+                # An average of minor units is still minor units. Rounded half up in
+                # whole numbers, the one rule the reports and the dashboard print by.
                 points.append(
-                    CanonicalPoint("avg_order_value", day, b["gross"] // b["orders"], cur)
+                    CanonicalPoint("avg_order_value", day, (2 * b["gross"] + b["orders"]) // (2 * b["orders"]), cur)
                 )
             if self._customer_field_allowed:
                 points.append(

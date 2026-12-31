@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KpiPoint } from "@/lib/api";
-import { byDay, changeText, compare, compareMonth, daysCsv, moneyByCurrency, totals } from "@/lib/kpis";
+import { byDay, changeText, combine, compare, compareMonth, daysCsv, moneyByCurrency, totals } from "@/lib/kpis";
+import { averageOrder } from "@/lib/report/wide";
 
 const pt = (
   observed_on: string,
@@ -35,7 +36,7 @@ describe("totals", () => {
     expect(t.net_sales).toEqual({ value: 2350, currency: "USD" });
   });
 
-  it("derives average order value from gross over orders, rounding down when it does not divide evenly", () => {
+  it("derives average order value from gross over orders, rounded half up when it does not divide evenly", () => {
     const t = totals([
       pt("2026-01-01", "gross_sales", 1200, "USD"),
       pt("2026-01-02", "gross_sales", 800, "USD"),
@@ -45,8 +46,24 @@ describe("totals", () => {
       pt("2026-01-01", "avg_order_value", 600, "USD"),
       pt("2026-01-02", "avg_order_value", 800, "USD"),
     ]);
-    // 2000 / 3 = 666.67, floored to 666 minor units
-    expect(t.avg_order_value).toEqual({ value: 666, currency: "USD" });
+    // 2000 / 3 = 666.67 minor units
+    expect(t.avg_order_value).toEqual({ value: 667, currency: "USD" });
+  });
+
+  // the monthly deck rounds half up (app/report/monthly.py), so every other place a month's order value is printed does too
+  it.each([
+    [2339400, 520, 4499], // November of the demo data: 44.9885
+    [1999, 2, 1000], // an exact half goes up
+    [1000, 3, 333],
+    [1998, 4, 500], // 499.5
+  ])("gives the same order value for %i over %i on the cards, the day table and the exports", (gross, orders, average) => {
+    const points = [pt("2026-11-01", "gross_sales", gross, "USD"), pt("2026-11-01", "orders", orders)];
+    expect(totals(points).avg_order_value.value).toBe(average);
+    expect(byDay(points)[0].values.avg_order_value.value_numeric).toBe(average);
+    // two connections on one day go through combine()
+    const two = [pt("2026-11-01", "gross_sales", gross - 1, "USD"), pt("2026-11-01", "gross_sales", 1, "USD"), pt("2026-11-01", "orders", orders), pt("2026-11-01", "orders", 0), pt("2026-11-01", "avg_order_value", 1, "USD"), pt("2026-11-01", "avg_order_value", 2, "USD")];
+    expect(combine(two).find((p) => p.metric_key === "avg_order_value")?.value_numeric).toBe(average);
+    expect(averageOrder([{ metricKey: "gross_sales", currency: "USD", amount: BigInt(gross) }, { metricKey: "orders", currency: null, amount: BigInt(orders) }])?.value).toBe(BigInt(average));
   });
 
   it("returns a null average order value when there are no orders", () => {
