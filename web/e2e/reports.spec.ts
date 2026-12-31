@@ -67,6 +67,21 @@ test.describe("Reports page on the built dashboard", () => {
     await expect(page.getByRole("alert").filter({ hasText: "Add your key above first." })).toBeVisible();
   });
 
+  test("the Format menu stays on screen when the page is scrolled by its bar just after an export", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await openReports(page, KEY_A);
+    await page.getByRole("textbox", { name: "Month" }).fill("2026-10");
+    await exportAndRead(page);
+    // a dragged scroll bar moves the page and sends no wheel, touch or key
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByRole("combobox", { name: "Format" }).click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    // two frames: anything that would pull the page does so as the menu is drawn
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect(page.getByRole("combobox", { name: "Format", includeHidden: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("listbox")).toBeInViewport({ ratio: 1 });
+  });
+
   test("CSV: the downloaded file holds tenant A's October, row for row", async ({ page }) => {
     await openReports(page, KEY_A);
     await page.getByLabel("Month", { exact: true }).fill("2026-10");
