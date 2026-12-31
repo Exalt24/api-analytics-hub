@@ -23,9 +23,11 @@ import asyncio
 import logging
 import os
 import smtplib
+import tempfile
 import time
 from datetime import date
 from email.message import EmailMessage
+from pathlib import Path
 
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
@@ -36,9 +38,9 @@ from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
 from app.report.monthly import ReportError
-from app.report.schedule import MailNotSet, MaybeSent, smtp_sender
+from app.report.schedule import MailNotSet, MaybeSent, month_name, plain_reason, smtp_sender
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
-from app.report.service import STORE_PLATFORMS
+from app.report.service import STORE_PLATFORMS, generate
 
 log = logging.getLogger("hub")
 router = APIRouter()
@@ -122,6 +124,50 @@ async def monthly_deck(month: str, request: Request, principal: Principal = Depe
         "Content-Disposition": 'attachment; filename="monthly_report_%s.pptx"' % month, "X-Report-Sha256": run.sha256 or ""})
 
 
+async def _stores(conn) -> list[dict]:
+    """The connected stores, in the order the monthly email takes them."""
+    rows = await conn.fetch("select id::text as id, coalesce(display_name, external_account) as label from platform_connection "
+                            "where status = 'active' and platform = any($1::text[]) order by created_at, id", list(STORE_PLATFORMS))
+    return [{"connection_id": r["id"], "name": r["label"]} for r in rows]
+
+
+@router.get("/api/reports/monthly/{month}/download")
+async def monthly_download(month: str, request: Request, connection_id: str | None = None, principal: Principal = Depends(requires("read:report"))):
+    """The deck a person asks for on the Reports page, one store at a time.
+
+    The copy that went out when one has; otherwise one built now from the figures held, so it is never what an earlier press saw. Nothing is recorded, so the monthly
+    email still builds and sends its own. Only a key that may build a report gets one that has not gone out."""
+    try:
+        year, mon = parse_month(month)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+    access_rules.require(principal, access_rules.DOWNLOAD_REPORT, month=month)
+    db = request.app.state.db
+    async with db.tenant(principal.tenant_id) as conn:
+        stores = await _stores(conn)
+        ids = [s["connection_id"] for s in stores]
+        if connection_id is None and len(ids) > 1:
+            raise HTTPException(status_code=422, detail="Choose which store's deck to download.")
+        if connection_id is not None and connection_id not in ids:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no such store")
+        single = "schedule:%s:%s" % (principal.tenant_id, month)
+        keys = ["%s:%s" % (single, connection_id or (ids[0] if ids else ""))] + ([single] if len(ids) < 2 else [])
+        # with one store, a deck another caller built and marked as delivered is that store's too
+        deck = await conn.fetchval("select deck from report_run where month = $1 and status = 'done' and delivered_at is not null and "
+                                   "(idempotency_key = any($2::text[]) or ($3 and idempotency_key not like 'schedule:%')) order by delivered_at desc limit 1",
+                                   month, keys, len(ids) < 2)
+    if deck is None:
+        if not principal.may("write:report"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no report has been built for that month")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path, _, _ = await generate(db, principal.tenant_id, year, mon, Path(tmp) / "deck.pptx", as_of=None, connection_id=connection_id)
+                deck = Path(path).read_bytes()
+        except ReportError as exc:
+            raise HTTPException(status_code=422, detail="No deck for %s: %s." % (month_name(month), plain_reason(exc, month))) from None
+    return Response(bytes(deck), media_type=PPTX, headers={"Content-Disposition": 'attachment; filename="monthly_report_%s.pptx"' % month})
+
+
 @router.post("/api/reports/monthly/{month}/delivered")
 async def monthly_delivered(month: str, request: Request, principal: Principal = Depends(requires("write:report"))):
     try:
@@ -162,15 +208,15 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             row = await conn.fetchrow("select email, day_of_month, enabled from report_schedule")
             last = await conn.fetchval("select max(month) from report_run where delivered_at is not null")
-            stores = await conn.fetchval("select count(*) from platform_connection where status = 'active' and platform = any($1::text[])", list(STORE_PLATFORMS))
+            decks = await _stores(conn)
     except asyncpg.UndefinedTableError:
-        return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None, "stores": 0, "problem": None}
+        return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None, "stores": 0, "decks": [], "problem": None}
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             problem = await conn.fetchval("select problem from report_schedule where enabled")
     except asyncpg.UndefinedColumnError:
         problem = None
-    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": stores, "problem": problem}
+    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": len(decks), "decks": decks, "problem": problem}
 
 
 @router.post("/api/reports/schedule")

@@ -183,16 +183,16 @@ class Registry:
         if owner is None or owner[0] != tenant_id:
             return None
         campaign = self.campaigns[owner]
-        word = text.strip().upper()
+        word = said(text)
         key = (tenant_id, sending_number, sender)
-        if said(text) in STOP_WORDS:
+        if word in STOP_WORDS:
             self.opt_outs.add(key)
             return campaign.opt_out_reply
         if word in START_WORDS:
             self.opt_outs.discard(key)
             self.opt_outs.discard((tenant_id, EVERY_NUMBER, sender))
             return None
-        if said(text) in HELP_WORDS:
+        if word in HELP_WORDS:
             return campaign.help_reply
         return None
 

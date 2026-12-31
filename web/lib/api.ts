@@ -244,7 +244,7 @@ export type DisputeDesk = {
 /** The account's monthly report email (app/api/reports.py). */
 export type MailSchedule = { email: string; day_of_month: number; enabled: boolean };
 /** `stores`: how many the email covers. `problem`: what stopped the last send, or what it left out. */
-export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; problem?: string | null };
+export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; decks?: { connection_id: string; name: string }[]; problem?: string | null };
 
 export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number; key?: string };
 
@@ -470,9 +470,8 @@ export const api = {
   newClientKey: (slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients/key", { method: "POST", body: JSON.stringify({ slug, agency_key }) }),
   testMail: () => request<{ sent_to: string }>("/api/reports/schedule/test", { method: "POST" }),
-  monthlyDeck: (month: string) => request<Blob>(`/api/reports/monthly/${month}/deck`, undefined, (res) => res.blob()),
-  buildDeck: (month: string) =>
-    request<{ month: string }>("/api/reports/monthly", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": `page:${month}:${Date.now()}` }, body: JSON.stringify({ month }) }),
+  downloadDeck: (month: string, connectionId?: string) =>
+    request<Blob>(`/api/reports/monthly/${month}/download${connectionId ? `?connection_id=${encodeURIComponent(connectionId)}` : ""}`, undefined, (res) => res.blob()),
   resumeSync: (connectionId: string) => request<{ id: string; resumed: boolean }>(`/api/connections/${encodeURIComponent(connectionId)}/resume`, { method: "POST" }),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean; queued_at: string }>("/api/sync", {

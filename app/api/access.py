@@ -251,6 +251,7 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:
+            await order_store.keep_line_store(conn, str(found))
             await conn.execute("select set_config('inventory.removing_store', 'on', true)")
             await conn.execute("delete from platform_connection where id = $1::uuid", found)
     # the plan is worked out again, so nothing is still ordered for a store that has gone

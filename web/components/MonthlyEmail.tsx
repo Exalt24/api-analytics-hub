@@ -83,23 +83,19 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   const before = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
   const reported = `${before.getUTCFullYear()}-${String(before.getUTCMonth() + 1).padStart(2, "0")}`;
 
-  async function deck() {
+  // several stores have a deck each, so their sales are never added together
+  const several = (state.decks?.length ?? 0) > 1 ? state.decks! : [null];
+
+  async function deck(store: { connection_id: string; name: string } | null) {
     if (busy) return;
     setBusy("Getting the deck");
     setError("");
     setSaved("");
     try {
-      let file: Blob;
-      try {
-        file = await api.monthlyDeck(reported);
-      } catch (err) {
-        // none built yet for that month: it is built now, by someone who may
-        if (!writer || !(err instanceof ApiError && err.status === 404)) throw err;
-        await api.buildDeck(reported);
-        file = await api.monthlyDeck(reported);
-      }
-      saveBlob(file, `monthly_report_${reported}.pptx`);
-      const words = `The deck for ${monthName(reported)} is downloaded.`;
+      const file = await api.downloadDeck(reported, store?.connection_id);
+      const part = store ? `_${store.name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "store"}` : "";
+      saveBlob(file, `monthly_report_${reported}${part}.pptx`);
+      const words = `The ${store ? `${store.name} ` : ""}deck for ${monthName(reported)} is downloaded.`;
       setSaved(words);
       announce(words);
     } catch (err) {
@@ -204,13 +200,15 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         </p>
       ) : null}
       {schedule?.enabled && mailSet ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
-      {writer || lastSent ? (
-        <p>
-          <button type="button" className="linkish" onClick={() => void deck()}>
-            Download the deck for {monthName(reported)}
-          </button>
-        </p>
-      ) : null}
+      {writer || lastSent
+        ? several.map((store) => (
+          <p key={store?.connection_id ?? ""}>
+            <button type="button" className="linkish" onClick={() => void deck(store)}>
+              {store ? `Download the ${monthName(reported)} deck for ${store.name}` : `Download the deck for ${monthName(reported)}`}
+            </button>
+          </p>
+        ))
+        : null}
       {busy ? <Waiting what={busy} /> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}

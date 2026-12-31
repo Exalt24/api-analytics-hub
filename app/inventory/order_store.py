@@ -130,13 +130,21 @@ _LATE_ROWS = """select o.id, o.supplier_name, o.status, o.ordered_on, o.expected
                  order by o.expected_on, o.id"""
 
 
+async def keep_line_store(conn, connection_id: str) -> None:
+    """Before a store is removed with its figures: write on each order line which store it was ordered from (migrations/061)."""
+    if await conn.fetchval("select exists (select 1 from information_schema.columns where table_name = 'inventory_purchase_order_line' and column_name = 'store_account')"):
+        await conn.execute(
+            """update inventory_purchase_order_line l set store_account = c.external_account from inventory_variant v join platform_connection c on c.id = v.connection_id
+                where l.variant_id = v.id and v.connection_id = $1::uuid""", connection_id)
+
+
 async def drop_draft_lines(conn, connection_id: str, by: str) -> int:
     """Take a disconnected store's products off the draft orders, so none is placed for a shop that has gone. A draft left with nothing is cancelled. Returns the lines taken off."""
     if not await conn.fetchval("select to_regprocedure('inventory_po_set_line(uuid,bigint,integer,integer,text)') is not null"):
         return 0
     lines = await conn.fetch(
         """select l.id, l.order_id, l.quantity_ordered from inventory_purchase_order_line l join inventory_purchase_order o on o.id = l.order_id
-             join inventory_variant v on v.id = l.variant_id where o.status = 'draft' and v.connection_id = $1::uuid order by l.id""", connection_id)
+             join inventory_variant v on v.id = l.variant_id where o.status = 'draft' and v.connection_id = $1::uuid order by l.id for update of o""", connection_id)
     for line in lines:
         if await conn.fetchval("select count(*) from inventory_purchase_order_line where order_id = $1", line["order_id"]) == 1:
             await conn.fetchrow("select inventory_po_move($1, 'cancelled', $2, null, null, 'its store was disconnected')", line["order_id"], by)

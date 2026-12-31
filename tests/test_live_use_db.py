@@ -49,7 +49,7 @@ from test_report_service_db import _seed  # noqa: E402
 MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "006_ga4_metrics.sql", "007_meta_metrics.sql", "008_search_metrics.sql",
               "009_report_runs.sql", "016_esign.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql", "035_esign_withdraw.sql",
               "036_report_schedule.sql", "039_report_schedule_problem.sql", "053_key_limits.sql",
-              "053_receipt_correction.sql", "060_inventory_from_store.sql")
+              "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql")
 CREDENTIAL_KEYS = "1:" + base64.urlsafe_b64encode(b"k" * 32).decode().rstrip("=")
 AGENCY = "agency-secret-for-tests-only"
 DOCUMENT = b"%PDF-1.4\nService agreement.\n%%EOF\n"
@@ -591,3 +591,20 @@ def test_a_line_lost_after_the_message_was_handed_over_is_not_called_unsent(monk
         with pytest.raises(Exception) as caught:
             send(message)
         assert type(caught.value).__name__ == raised
+
+
+def test_each_stores_deck_is_downloaded_by_itself_from_the_figures_held_now(client, world):
+    tenant, key = account("deck")
+    first = add_store(tenant, "deck-one.myshopify.com", "One")
+    get = lambda query="": call(client, "get", "/api/reports/monthly/2026-10/download" + query, key)  # noqa: E731
+    before = get()
+    assert before.status_code == 200, before.text
+    admin_rows("update metric_snapshot set value_numeric = 9 where connection_id = %s and metric_key = 'orders'", (first,))
+    assert get().content != before.content
+    second = add_store(tenant, "deck-two.myshopify.com", "Two", month_rows=False)
+    assert get().json()["detail"] == "Choose which store's deck to download."
+    assert get("?connection_id=%s" % first).status_code == 200
+    assert get("?connection_id=%s" % second).json()["detail"] == "No deck for October 2026: nothing was synced for October 2026."
+    assert get("?connection_id=%s" % uuid.uuid4()).status_code == 404
+    assert call(client, "get", "/api/reports/monthly/2026-10/download?connection_id=%s" % first, add_key(tenant, "viewer")).status_code == 404
+    assert admin_rows("select count(*) from report_run where tenant_id = %s", (tenant,))[0][0] == 0

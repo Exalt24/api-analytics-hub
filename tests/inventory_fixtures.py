@@ -25,7 +25,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 TODAY = date(2026, 11, 24)
-MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql", "053_receipt_correction.sql", "060_inventory_from_store.sql")
+MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql", "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql")
 
 psycopg = pytest.importorskip("psycopg", reason="psycopg not installed")
 pytest.importorskip("asyncpg")

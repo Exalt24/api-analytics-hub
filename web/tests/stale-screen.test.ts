@@ -42,7 +42,6 @@ const OTHERS: Record<string, string> = {
 const BACKEND: Record<string, string> = {
   newClientKey: NEW,
   testMail: "sends one message to the saved address and changes nothing that is shown",
-  buildDeck: "builds last month's deck for download, which sends nothing and changes no figure",
   createSigning: NEW,
   withdrawSigning: "the backend refuses a request that is no longer waiting",
   saveMailSchedule: "carries the setting shown (tests/test_live_use_db.py)",

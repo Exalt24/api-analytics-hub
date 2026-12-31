@@ -173,9 +173,11 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
     async with db.tenant(principal.tenant_id) as conn:
         shops = await conn.fetch("select id, external_account from platform_connection where platform = 'shopify' and status = 'active' order by created_at, id")
         held = {r["id"]: r["currency"] for r in await conn.fetch("select connection_id::text as id, max(currency) as currency from inventory_order_line group by connection_id")}
+        first_read = bool(shops) and await conn.fetchval("select exists (select 1 from inventory_variant where connection_id = $1)", shops[0]["id"])
     if not shops:
         raise HTTPException(status_code=409, detail=NO_STORE_FOR_STOCK)
     reads, names, not_read, refused = [], [], [], None
+    took_over = False
     # The plan is in the currency of the sales it already holds, so a store in another one stays out whichever answers this time. The store those sales are from may change it.
     anchor = next((str(s["id"]) for s in shops if str(s["id"]) in held), None)
     currency = held.get(anchor) if anchor else held.get(None)
@@ -205,7 +207,10 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
         finally:
             await connector.aclose()
         sells_in = {line.currency for line in read.lines}
-        if str(shop["id"]) == anchor and sells_in:
+        # the first connected store was never read, so the plan took another store's currency while it could not be reached: it is the first one's again
+        if shop["id"] == shops[0]["id"] and not first_read and currency and sells_in and currency not in sells_in:
+            took_over, anchor, currency = True, None, next(iter(sorted(sells_in)))
+        elif str(shop["id"]) == anchor and sells_in:
             currency = next(iter(sorted(sells_in)))
         elif currency and sells_in and sells_in != {currency}:
             not_read.append("%s was not read: it sells in %s and the plan is in %s." % (name, ", ".join(sorted(sells_in)), currency))
@@ -225,6 +230,8 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
     names = [name for read, name in zip(reads, names) if read.connection_id in kept]
     reads = [read for read in reads if read.connection_id in kept]
     async with db.tenant(principal.tenant_id) as conn:
+        if took_over and str(shops[0]["id"]) in kept:
+            await store.set_aside(conn, [cid for cid, sold_in in held.items() if cid and sold_in != currency])
         as_of, _ = await _plan(conn, principal.tenant_id)
     # what the stores returned just now, not how many rows the plan has
     return {"as_of": as_of, "variants": sum(len(read.variants) for read in reads), "store": " and ".join(names), "not_read": not_read}

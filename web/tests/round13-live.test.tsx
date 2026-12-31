@@ -7,7 +7,7 @@ import { MonthlyEmail } from "@/components/MonthlyEmail";
 import { TextingPanel } from "@/components/TextingPanel";
 import { ApiError } from "@/lib/api";
 
-const server = vi.hoisted(() => ({ me: vi.fn(), texting: vi.fn(), mailSchedule: vi.fn(), testMail: vi.fn(), monthlyDeck: vi.fn(), buildDeck: vi.fn() }));
+const server = vi.hoisted(() => ({ me: vi.fn(), texting: vi.fn(), mailSchedule: vi.fn(), testMail: vi.fn(), downloadDeck: vi.fn() }));
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
   return { ...real, api: { ...real.api, ...server } };
@@ -52,25 +52,30 @@ const press = async (name: RegExp) => {
 };
 
 describe("the monthly deck", () => {
-  it("is built when there is none yet and then downloaded", async () => {
+  it("is downloaded, and each of two stores has its own", async () => {
     const file = new Blob(["deck"]);
-    server.monthlyDeck.mockRejectedValueOnce(new ApiError(404, "no report has been built for that month")).mockResolvedValue(file);
-    server.buildDeck.mockResolvedValue({ month: "x" });
+    server.downloadDeck.mockResolvedValue(file);
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
     await press(/^Download the deck for /);
-    expect(server.buildDeck).toHaveBeenCalledTimes(1);
-    expect(saved.saveBlob).toHaveBeenCalledWith(file, expect.stringMatching(/^monthly_report_\d{4}-\d{2}\.pptx$/));
+    expect(server.downloadDeck).toHaveBeenLastCalledWith(expect.stringMatching(/^\d{4}-\d{2}$/), undefined);
+    expect(saved.saveBlob).toHaveBeenLastCalledWith(file, expect.stringMatching(/^monthly_report_\d{4}-\d{2}\.pptx$/));
     expect(host.textContent).toContain("is downloaded.");
+
+    server.mailSchedule.mockResolvedValue({ ...schedule, stores: 2, decks: [{ connection_id: "a", name: "Big Store" }, { connection_id: "b", name: "Small Store" }] });
+    await mount(<MonthlyEmail apiKey="aah_admin_key_2" writer />);
+    await press(/deck for Big Store$/);
+    expect(server.downloadDeck).toHaveBeenLastCalledWith(expect.any(String), "a");
+    expect(saved.saveBlob).toHaveBeenLastCalledWith(file, expect.stringMatching(/_Big_Store\.pptx$/));
+    expect(host.textContent).toContain("The Big Store deck for ");
   });
 
   it("is not offered to a reader before anything was sent, and a refusal is shown", async () => {
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer={false} />);
     expect(host.textContent).not.toContain("Download the deck");
-    server.monthlyDeck.mockRejectedValue(new ApiError(422, "Name the store the report is for."));
+    server.downloadDeck.mockRejectedValue(new ApiError(422, "Name the store the report is for."));
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
     await press(/^Download the deck for /);
     expect(host.textContent).toContain("Name the store the report is for.");
-    expect(server.buildDeck).not.toHaveBeenCalled();
   });
 
   it("says a test is being sent, not saved", async () => {

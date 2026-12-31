@@ -121,6 +121,12 @@ async def upsert_variants(conn: asyncpg.Connection, tenant_id: str, variants: Se
     return ids
 
 
+async def set_aside(conn: asyncpg.Connection, connection_ids: Sequence[str]) -> None:
+    """Take these stores' products and sales out of the plan, keeping their history: they sell in another currency than the first store. Reading one again brings it back."""
+    await conn.execute("delete from inventory_order_line where connection_id = any($1::uuid[])", list(connection_ids))
+    await conn.execute("update inventory_variant set gone_at = now() where connection_id = any($1::uuid[])", list(connection_ids))
+
+
 async def relink_order_lines(conn: asyncpg.Connection) -> int:
     """Give an order line that lost its product (its store was removed with its figures, then connected again) that product back, found by SKU, or by name when it has none.
 
@@ -128,14 +134,15 @@ async def relink_order_lines(conn: asyncpg.Connection) -> int:
     if not await conn.fetchval("select to_regclass('inventory_purchase_order_line') is not null"):
         return 0
     lost = await conn.fetch(
-        """select l.id, l.order_id, l.sku, l.description from inventory_purchase_order_line l join inventory_purchase_order o on o.id = l.order_id
+        """select l.id, l.order_id, l.sku, l.description, to_jsonb(l) ->> 'store_account' as store_account
+             from inventory_purchase_order_line l join inventory_purchase_order o on o.id = l.order_id
             where l.variant_id is null and o.status = any($1::text[]) order by l.id""", ["draft", *orders.OPEN_STATUSES])
     if not lost:
         return 0
     variants = await live_variants(conn)
     found = 0
     for line in lost:
-        match = [v for v in variants if (v["sku"] == line["sku"] if line["sku"] else line["description"] == (
+        match = [v for v in variants if line["store_account"] in (None, v["store_account"]) and (v["sku"] == line["sku"] if line["sku"] else line["description"] == (
             v["product_title"] if v["variant_title"] in ("", "Default Title") else "%s - %s" % (v["product_title"], v["variant_title"])))]
         if len(match) == 1:
             done = await conn.execute(
