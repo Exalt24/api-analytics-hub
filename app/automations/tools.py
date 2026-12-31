@@ -20,8 +20,8 @@ import asyncpg
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
 from app.orchestration.clickup import ClickUpClient
-from app.orchestration.dropbox import DropboxClient
-from app.orchestration.errors import ApiError, OrchestrationError
+from app.orchestration.dropbox import APPROVE_URL, DropboxClient, exchange_code
+from app.orchestration.errors import ApiError, AuthError, OrchestrationError
 from app.orchestration.klaviyo import KlaviyoClient
 from app.orchestration.meta_ads_write import MetaAdsWriter
 from app.orchestration.meta_page_comments import MetaPageClient
@@ -60,6 +60,10 @@ class Tool:
     check: Callable[[Any, dict[str, str]], Any] | None = None
     #: the path segment of the webhook the vendor is given, when this tool sends any
     hook: str | None = None
+    #: what a person does at the vendor before there is anything to paste, a step a line
+    steps: tuple[str, ...] = ()
+    #: a page at the vendor to open: its words, its address, and the field whose value the address holds as {value}
+    link: tuple[str, str, str] | None = None
 
 
 def _field(key: str, label: str, hint: str = "", *, secret: bool = True, optional: bool = False) -> CredentialField:
@@ -68,6 +72,50 @@ def _field(key: str, label: str, hint: str = "", *, secret: bool = True, optiona
 
 def _first(items) -> Any:
     return next(iter(items), None)
+
+
+def _dropbox(values: dict[str, str]) -> DropboxClient:
+    if values.get("refresh_token"):
+        return DropboxClient(refresh_token=values["refresh_token"], app_key=values["app_key"], app_secret=values["app_secret"], **_addresses("dropbox"))
+    return DropboxClient(values["access_token"], **_addresses("dropbox"))
+
+
+#: What the app must be allowed to do, by the names on its Permissions tab: the folder is listed and read, the filed copy written, and a link made when asked for.
+_DROPBOX_SCOPES, _LINK_SCOPES = ("files.metadata.read", "files.content.read", "files.content.write"), ("sharing.read", "sharing.write")
+
+
+def _lacking(values: dict[str, str], granted: frozenset[str]) -> list[str]:
+    needed = _DROPBOX_SCOPES + (_LINK_SCOPES if values.get("share_links", "").lower() == "yes" else ())
+    return [s for s in needed if s not in granted]
+
+
+def _trade_code(values: dict[str, str]) -> dict[str, str]:
+    """The values with the code a person pasted traded for the refresh token that is kept in its place."""
+    api = _addresses("dropbox").get("api_url")
+    try:
+        refresh, granted = exchange_code(values["code"], values["app_key"], values["app_secret"], **({"api_url": api} if api else {}))
+    except AuthError:
+        raise BadFields("Dropbox did not take that code, app key and app secret. A code works once and only for a few minutes: open the approval page again, press Allow "
+                        "and paste the new code.") from None
+    if granted and _lacking(values, granted):
+        raise BadFields("The Dropbox app is not allowed to do this. On its Permissions tab turn on %s, press Save changes, then open the approval page again for a new code."
+                        % ", ".join(_lacking(values, granted)))
+    kept = {k: v for k, v in values.items() if k not in ("code", "access_token")}
+    return {**kept, "refresh_token": refresh}
+
+
+def dropbox_replace(values: dict[str, str]) -> str:
+    """What to do about a Dropbox key that is refused: a connection holding only an access token has simply run out."""
+    if values.get("refresh_token"):
+        return "Replace it under Connected tools."
+    return "The access token has run out: under Connected tools, replace the credentials with the app key, app secret and a code."
+
+
+def _notice(found: "Connected | None") -> str | None:
+    if found is None or found.tool != "dropbox" or found.values.get("refresh_token"):
+        return None
+    return ("This connection holds only an access token, which Dropbox stops taking about four hours after it is made. Replace the credentials with the app key, "
+            "app secret and a code, and it keeps working.")
 
 
 def _textract_check(client, values) -> None:
@@ -98,13 +146,22 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          lambda v: "list %s" % v["list_id"],
          lambda c, v: (c.me(), c.closed_status(v["list_id"])), "clickup"),
     Tool("dropbox", "Dropbox", "reads receipts dropped in a folder and files the ones read",
-         (_field("access_token", "Access token"), _field("app_secret", "App secret", "signs the change notices"),
+         (_field("app_key", "App key", "on the Settings tab of your app at dropbox.com/developers/apps", secret=False, optional=True), _field("app_secret", "App secret", "same tab; it also signs the change notices"),
+          _field("code", "Code from Dropbox", "shown when you press Allow at dropbox.com/oauth2/authorize?client_id=APP_KEY&response_type=code&token_access_type=offline, "
+                 "with your app key for APP_KEY; each code works once", optional=True),
+          _field("refresh_token", "Refresh token", "only if you already made one; then leave the code empty", optional=True),
+          _field("access_token", "Access token", "for a short trial only: it stops working about four hours after Dropbox makes it", optional=True),
           _field("inbox_folder", "Folder to read", "such as /receipts/inbox", secret=False),
           _field("filed_folder", "Folder to file into", "such as /receipts/filed; not inside the folder read", secret=False),
           _field("share_links", "Make shared links", "yes to make a link for each filed receipt", secret=False, optional=True)),
-         lambda v: DropboxClient(v["access_token"], **_addresses("dropbox")),
+         _dropbox,
          lambda v: v["inbox_folder"],
-         lambda c, v: c.list_folder(""), "dropbox"),
+         lambda c, v: c.list_folder(""), "dropbox",
+         steps=("At dropbox.com/developers/apps make an app, or open the one you have. On its Permissions tab turn on files.metadata.read, files.content.read and "
+                "files.content.write, and for shared links sharing.read and sharing.write, then press Save changes.",
+                "Copy the App key and App secret from its Settings tab into the boxes below.",
+                "Open the approval page, press Continue if Dropbox warns about a new app, then Allow, and paste the code it shows into Code from Dropbox."),
+         link=("Open the approval page", APPROVE_URL.replace("{app_key}", "{value}"), "app_key")),
     Tool("textract", "Amazon Textract", "reads the figures off a receipt",
          (_field("access_key", "Access key id", secret=False), _field("secret_key", "Secret access key"), _field("region", "Region", "such as us-east-1", secret=False)),
          lambda v: TextractClient(access_key=v["access_key"], secret_key=v["secret_key"], region=v["region"], **_addresses("textract")),
@@ -148,6 +205,14 @@ def clean(tool: Tool, typed: dict[str, str]) -> dict[str, str]:
     if tool.name == "meta_ads" and not values["ad_account_id"].isdigit():
         raise BadFields("The ad account id is digits only.")
     if tool.name == "dropbox":
+        if ("code" in values or "refresh_token" in values) and "app_key" not in values:
+            raise BadFields("Give App key.")
+        if not values.keys() & {"code", "refresh_token", "access_token"}:
+            raise BadFields("Give App key and Code from Dropbox.")
+        if "code" in values:
+            values.pop("refresh_token", None)
+        if "code" in values or "refresh_token" in values:
+            values.pop("access_token", None)
         inbox, filed = (values[k].rstrip("/").lower() for k in ("inbox_folder", "filed_folder"))
         if not inbox.startswith("/") or not filed.startswith("/"):
             raise BadFields("A Dropbox folder starts with /.")
@@ -263,6 +328,8 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str
         address = public_url() + hook_path(tool, token)
         if held and held.values.get("webhook_url") == address and held.values.get("team_id") == values.get("team_id"):
             values["webhook_secret"], values["webhook_url"] = held.values["webhook_secret"], address
+    if name == "dropbox" and "code" in values:
+        values = await asyncio.to_thread(_trade_code, values)
     client = tool.build(values)
     problem = None
     try:
@@ -293,10 +360,15 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str
                                row_id, tenant_id, name, tool.account(values), sealed, token, problem)
             if name == "meta_page":
                 await conn.execute("update page_comment set status = 'open', closed_by = null where status = 'closed' and closed_by = $1", _UNPLUGGED + tool.account(values))
+    if name == "dropbox":
+        async with app_db.tenant(tenant_id) as conn:
+            # what waited on the old key is filed at the next turn
+            await conn.execute("update receipt_unfiled set tries = least(tries, 1), next_try_at = now()")
     return {"tool": name, "account": tool.account(values), "hook_path": hook_path(tool, token), "problem": problem}
 
 
-async def listed(app_db, tenant_id: str) -> list[dict[str, Any]]:
+async def listed(app_db, worker_db, tenant_id: str) -> list[dict[str, Any]]:
+    notices = {"dropbox": _notice(await load(worker_db, tenant_id, "dropbox"))}
     async with app_db.tenant(tenant_id) as conn:
         rows = {r["tool"]: r for r in await conn.fetch("select tool, account, problem, hook_token, created_at from tool_connection")}
     out = []
@@ -305,7 +377,8 @@ async def listed(app_db, tenant_id: str) -> list[dict[str, Any]]:
         out.append({
             "tool": name, "label": tool.label, "does": tool.does,
             "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional} for f in tool.fields],
-            "connected": None if row is None else {"account": row["account"], "problem": row["problem"], "hook_path": hook_path(tool, row["hook_token"]),
+            "steps": list(tool.steps), "link": None if tool.link is None else {"text": tool.link[0], "url": tool.link[1], "field": tool.link[2]},
+            "connected": None if row is None else {"account": row["account"], "problem": row["problem"], "notice": notices.get(name), "hook_path": hook_path(tool, row["hook_token"]),
                                                     "since": row["created_at"].isoformat()},
         })
     return out
@@ -318,6 +391,11 @@ _UNPLUGGED = "page disconnected: "
 async def disconnect(app_db, tenant_id: str, name: str) -> bool:
     async with app_db.tenant(tenant_id) as conn:
         account = await conn.fetchval("delete from tool_connection where tool = $1 returning account", name)
+        if account is not None and name == "dropbox":
+            # nothing files them while it is off, so they say so
+            await conn.execute("update receipt set filing_problem = case when filed_path is null then $1 else $2 end where id in (select receipt_id from receipt_unfiled)",
+                               "Dropbox is not connected. The file is filed when Dropbox is connected again.",
+                               "The file is filed, but no shared link was made. Dropbox is not connected.")
         if account is not None and name == "meta_page":
             await conn.execute("update page_comment set status = 'closed', closed_by = $1 where status = 'open'", _UNPLUGGED + account)
     return account is not None

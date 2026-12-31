@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any, Mapping
 
 from app.automations import tools
-from app.automations.words import Named, why
+from app.automations.words import Named, again, why
 from app.orchestration.ship_flow import PROBLEM_STATUSES, FlowState, Shipment, ShipFlow
 
 log = logging.getLogger("hub")
@@ -27,7 +27,9 @@ MAX_ATTEMPTS = 8
 QUIET_HOURS = 6
 #: Days after which a parcel with no news is left alone.
 ASK_DAYS = 90
-_UNHANDLED = "A tracking status could not be handled yet, and will be tried again."
+_UNHANDLED = "A tracking status could not be handled yet"
+#: Added to the failure an order is given up on: the clock has stopped, so only a person starts it again.
+_GIVEN_UP = " The hub stopped after %d tries: press Try again." % MAX_ATTEMPTS
 
 
 class Busy(RuntimeError):
@@ -192,7 +194,7 @@ async def run(app_db, worker_db, tenant_id: str, order_id: str) -> dict[str, Any
     if row is None:
         return None
     state = json.loads(row["state"])
-    status, note, attempted, clients = "pending", None, 0, []
+    status, note, attempted, clients, given_up = "pending", None, 0, [], None
     done: dict[str, Any] = {}
     try:
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
@@ -212,15 +214,18 @@ async def run(app_db, worker_db, tenant_id: str, order_id: str) -> dict[str, Any
         note = "Waiting: connect 17TRACK and ClickUp. %s" % exc
     except Exception as exc:  # noqa: BLE001  whatever the vendor or the network did, the finished steps are kept and the clock tries again
         log.warning("shipment run failed", extra={"event": "shipment_failed"})
-        attempted, note = 1, why(getattr(exc, "vendor", "A connected tool"), exc)
+        failed = why(getattr(exc, "vendor", "A connected tool"), exc)
+        attempted, note, given_up = 1, failed + again(exc), failed[:400 - len(_GIVEN_UP)] + _GIVEN_UP
     finally:
         for client in clients:
             client.close()
         async with app_db.tenant(tenant_id) as conn:
-            status = await conn.fetchval(
-                "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), note = $3, attempts = attempts + $4::int, "
-                "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status",
-                order_id, json.dumps(state), None if note is None else note[:400], attempted, status, MAX_ATTEMPTS)
+            kept = await conn.fetchrow(
+                "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
+                "note = case when $5 = 'pending' and attempts + $4::int >= $6 then coalesce($7, $3) else $3 end, "
+                "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status, note",
+                order_id, json.dumps(state), None if note is None else note[:400], attempted, status, MAX_ATTEMPTS, given_up)
+        status, note = kept["status"], kept["note"]
     return {"order_id": order_id, "status": status, "note": note, **done}
 
 
@@ -244,7 +249,9 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
         outcome = await asyncio.to_thread(flow.on_tracking_event, {**event, "tag": order_id})
     except Exception as exc:
-        unhandled = "%s %s" % (_UNHANDLED, why(getattr(exc, "vendor", "A connected tool"), exc))
+        # `ask_again` comes back for a delivery or a failure of a parcel still on its way; anything else is left to 17TRACK's own few pushes
+        asked_again = row["status"] in ("tracking", "problem") and event.get("status") in ("Delivered", *PROBLEM_STATUSES)
+        unhandled = "%s%s %s" % (_UNHANDLED, ", and will be tried again." if asked_again else ".", why(getattr(exc, "vendor", "A connected tool"), exc))
         raise
     finally:
         for client in clients:

@@ -132,7 +132,12 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
           ) : null}
         </div>
       ) : null}
-      {r.filing_problem ? <div className="bad small">Not filed: {r.filing_problem}</div> : null}
+      {r.filing_problem ? (
+        <div className="bad small">
+          {r.filed_path ? "" : "Not filed: "}
+          {r.filing_problem}
+        </div>
+      ) : null}
       {canRun ? (
         <>
           {r.status === "needs_review" && r.readable ? (

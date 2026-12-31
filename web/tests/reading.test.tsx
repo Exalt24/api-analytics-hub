@@ -100,6 +100,20 @@ describe("a month the stored figures begin in", () => {
     expect([firstDayStored("2026-09", "2026-09-02"), firstDayStored("2026-10", "2026-09-02"), syncReach("2026-12", "2026-12-30"), syncReach("2026-08", "2026-12-30")]).toEqual([2, 1, 30, 90]);
   });
 
+  it("makes no change across a store that began after the whole of the earlier month, and says why as the portal does", async () => {
+    expect(compareMonth(days("2026-11", 1, 30), days("2026-10", 1, 31), "2026-11", "2026-12-30", "2026-11-04")).toBeNull();
+    // a store that began after both months is in neither, so the two still compare
+    expect(compareMonth(days("2026-10", 1, 31), days("2026-09", 2, 30), "2026-10", "2026-12-30", "2026-11-04")).not.toBeNull();
+    server.kpis.mockImplementation(async (_days: number, _connection?: string, month?: string) => ({
+      ...(month === "2026-11" ? kpis(days("2026-11", 1, 30), days("2026-10", 1, 31)) : kpis(days("2026-12", 23, 30))),
+      store_from: "2026-11-04",
+    }));
+    await mount(<Dashboard />);
+    await put(monthBox(), "2026-11");
+    expect(text()).toContain("No change is shown for November 2026: an account reporting these figures was not read for all of October 2026. The store's figures begin on 4 November 2026.");
+    expect(text()).not.toContain("on October 2026");
+  });
+
   it("is said the same way in the report", () => {
     const row = (date: string): DailyRow => ({ date, metricKey: "orders", label: "Orders", unit: "count", currency: null, value: 1n });
     const october = days("2026-10", 1, 31).map((p) => row(p.observed_on));

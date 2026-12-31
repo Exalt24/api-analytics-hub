@@ -299,6 +299,8 @@ export function compare(points: readonly KpiPoint[], today: string, days: number
  */
 export function compareMonth(points: readonly KpiPoint[], earlier: readonly KpiPoint[], month: string, today: string, began?: string | null, readTo?: string | null): { current: Totals; previous: Totals; from: number; through: number | null } | null {
   const before = monthBefore(month);
+  // a store that began inside the month shown is in none of the month before
+  if (began?.startsWith(month)) return null;
   const from = firstDayStored(before, began);
   if (from > HALF_A_MONTH) return null;
   // the first day of the month not read in full ends it, as today does

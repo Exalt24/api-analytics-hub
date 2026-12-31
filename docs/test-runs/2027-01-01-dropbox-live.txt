@@ -1,0 +1,16 @@
+The hub against the real Dropbox, 2027-01-01.
+
+The app ran as a process on a local Postgres. Dropbox was the real api.dropboxapi.com and content.dropboxapi.com, with a free account and a development app
+with app folder access and the permissions files.metadata.read, files.content.read, files.content.write, sharing.read and sharing.write. The receipt reader
+(Textract) was the stand-in. The code came from https://www.dropbox.com/oauth2/authorize with response_type=code and token_access_type=offline.
+
+connect with the app key, app secret and code:        201, no problem, no notice
+the same code a second time:                          422, "A code works once and only for a few minutes"
+kept for the store:                                   app_key, app_secret, refresh_token, the two folders, share_links (no code, no access token)
+receipt uploaded to the hub:                          filed under /receipts/filed/2026-12/ with a https://www.dropbox.com/scl/ link
+the filed file looked up by path:                     found, content_hash equal to the client's own hash
+an access token Dropbox refuses (altered by hand):    renewed with the refresh token and the call sent again
+a file put in /receipts/inbox, then "read the folder": 1 read, filed
+the test folder, afterwards:                          deleted with files/delete_v2, the app folder listed empty
+
+Not run: an access token left for four hours to run out by itself, an upload session (files over 32 MiB), the change webhook.

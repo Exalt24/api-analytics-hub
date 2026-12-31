@@ -2,7 +2,8 @@
 
 A receipt arrives as an upload (POST /api/receipts) or as a file dropped in the watched Dropbox folder, which Dropbox's webhook and the clock both read. The same
 file is one row however it arrives (its SHA-256), also when it arrives twice at once. A receipt whose figures do not add up is marked for a person, who confirms
-it, corrects it or removes it. A file the folder holds that cannot be taken is listed with why.
+it, corrects it or removes it. A file the folder holds that cannot be taken is listed with why. One Dropbox did not take, or made no link for, is kept until it
+has: the clock tries it again.
 """
 from __future__ import annotations
 
@@ -16,8 +17,8 @@ from decimal import Decimal
 from typing import Any
 
 from app.automations import tools
-from app.automations.words import Named, why
-from app.orchestration.dropbox import ConflictError, FolderWatcher
+from app.automations.words import AGAIN, Named, again, why
+from app.orchestration.dropbox import ConflictError, FolderWatcher, content_hash
 from app.orchestration.errors import ApiError, AuthError, RateLimitedError
 from app.orchestration.textract import TextractClient, header, reconcile
 
@@ -33,6 +34,8 @@ FIGURES = {"SUBTOTAL": "Subtotal", "DISCOUNT": "Discount", "TAX": "Tax", "TOTAL"
 #: How long one request holds a file it is reading, and how often another with the same file looks again.
 READING = "3 minutes"
 LOOK_AGAIN = 0.2
+#: Minutes before a filing that failed is tried again, by how often it has failed; the last holds from then on.
+FILE_AGAIN = [1, 5, 15, 60, 180, 360]
 
 
 class Refused(RuntimeError):
@@ -60,24 +63,70 @@ def _row(row) -> dict[str, Any]:
 
 
 async def _file(app_db, worker_db, tenant_id: str, receipt_id: str, sha: str, name: str, data: bytes) -> None:
-    """Put the file in the filing folder. A failure is written on the receipt; the same file given again tries once more."""
+    """Put the file in the filing folder and make its link. What fails is said on the receipt, and the bytes are kept in `receipt_unfiled` for the clock to try again."""
     dropbox = await tools.load(worker_db, tenant_id, "dropbox")
     if dropbox is None:
         return
-    path = "%s/%s/%s-%s" % (dropbox.values["filed_folder"].rstrip("/"), datetime.now(timezone.utc).strftime("%Y-%m"), sha[:10], _safe_name(name))
+    async with app_db.tenant(tenant_id) as conn:
+        held = await conn.fetchrow("select r.filed_path, r.filed_link, u.path, u.tries from receipt r left join receipt_unfiled u on u.receipt_id = r.id where r.id = $1::uuid", receipt_id)
+    folder = dropbox.values["filed_folder"].rstrip("/")
+    filed, link, path, tries = held["filed_path"], held["filed_link"], held["path"], held["tries"]
+    if path is None or not path.lower().startswith(folder.lower() + "/"):
+        path, tries = "%s/%s/%s-%s" % (folder, datetime.now(timezone.utc).strftime("%Y-%m"), sha[:10], _safe_name(name)), None
     client = dropbox.client()
-    filed, link, problem = None, None, None
+    problem = None
     try:
-        filed = (await asyncio.to_thread(client.upload, path, data, autorename=True)).path or path
-        if dropbox.values.get("share_links", "").lower() == "yes":
+        if filed is None and tries:
+            # an earlier try may have landed although no answer came back: it is looked for before anything is sent again
+            found = await asyncio.to_thread(client.find_file, path)
+            if found is not None and found.get("content_hash") == content_hash(data):
+                filed = str(found.get("path_display") or path)
+        if filed is None:
+            filed = (await asyncio.to_thread(client.upload, path, data, autorename=True)).path or path
+        if link is None and dropbox.values.get("share_links", "").lower() == "yes":
             link = await asyncio.to_thread(client.create_shared_link, filed)
     except Exception as exc:  # noqa: BLE001  the figures are kept whatever Dropbox does
         log.warning("receipt not filed", extra={"event": "receipt_not_filed"})
-        problem = why("Dropbox", exc)[:300]
+        said = why("Dropbox", exc, replace=tools.dropbox_replace(dropbox.values))
+        if filed is not None:
+            said = "The file is filed, but no shared link was made. " + said
+        problem = said[:300 - len(AGAIN)] + AGAIN
     finally:
         client.close()
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute("update receipt set filed_path = $2, filed_link = $3, filing_problem = $4 where id = $1::uuid", receipt_id, filed, link, problem)
+        if problem is None:
+            await conn.execute("delete from receipt_unfiled where receipt_id = $1::uuid", receipt_id)
+        else:
+            await conn.execute(
+                "insert into receipt_unfiled (receipt_id, tenant_id, content, path, tries, next_try_at) values ($1::uuid, $2::uuid, $3, $4, 1, now() + make_interval(mins => ($5::int[])[1])) "
+                "on conflict (receipt_id) do update set path = excluded.path, tries = receipt_unfiled.tries + 1, "
+                "next_try_at = now() + make_interval(mins => ($5::int[])[least(receipt_unfiled.tries + 1, cardinality($5::int[]))])",
+                receipt_id, tenant_id, data, path, FILE_AGAIN)
+
+
+async def file_due(app_db, worker_db, limit: int = 10) -> int:
+    """The clock's turn: receipts Dropbox has not taken yet. One whose tool is disconnected waits until it is connected again."""
+    async with worker_db.unscoped() as conn:
+        rows = await conn.fetch("select u.tenant_id, u.receipt_id from receipt_unfiled u join tool_connection t on t.tenant_id = u.tenant_id and t.tool = 'dropbox' "
+                                "where u.next_try_at <= now() order by u.next_try_at limit $1", limit)
+    for row in rows:
+        tenant_id, receipt_id = str(row["tenant_id"]), str(row["receipt_id"])
+        # held as a reading holds it, so an upload of the same file at this moment does not file it a second time
+        async with app_db.tenant(tenant_id) as conn:
+            held = await conn.fetchrow("update receipt r set reading_until = now() + $2::text::interval from receipt_unfiled u where r.id = $1::uuid and u.receipt_id = r.id "
+                                       "and u.next_try_at <= now() and r.removed_at is null and (r.reading_until is null or r.reading_until < now()) returning r.sha256, r.name, u.content",
+                                       receipt_id, READING)
+        if held is None:
+            continue
+        try:
+            await _file(app_db, worker_db, tenant_id, receipt_id, held["sha256"], held["name"], bytes(held["content"]))
+        except Exception:  # noqa: BLE001  one receipt never keeps the others from being filed
+            log.exception("a filing could not be tried", extra={"event": "filing_failed"})
+        finally:
+            async with app_db.tenant(tenant_id) as conn:
+                await conn.execute("update receipt set reading_until = null where id = $1::uuid", receipt_id)
+    return len(rows)
 
 
 async def _claim(app_db, tenant_id: str, sha: str, name: str, source: str):
@@ -249,6 +298,7 @@ async def remove(app_db, tenant_id: str, receipt_id: str) -> None:
     async with app_db.tenant(tenant_id) as conn:
         if not await conn.fetchval("update receipt set removed_at = now() where id = $1::uuid and removed_at is null returning 1", receipt_id):
             raise LookupError("no such receipt")
+        await conn.execute("delete from receipt_unfiled where receipt_id = $1::uuid", receipt_id)
 
 
 async def skipped(app_db, tenant_id: str) -> list[dict[str, Any]]:
@@ -338,7 +388,9 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             await tools.set_problem(app_db, tenant_id, "dropbox", None)
     except Exception as exc:
         await tools.set_setting(app_db, tenant_id, "dropbox", "done", done)
-        await tools.set_problem(app_db, tenant_id, "dropbox", ("The folder could not be read. %s" % why(getattr(exc, "vendor", "Dropbox"), exc))[:300])
+        said = why(getattr(exc, "vendor", "Dropbox"), exc, **({} if hasattr(exc, "vendor") and exc.vendor != "Dropbox" else {"replace": tools.dropbox_replace(dropbox.values)}))
+        # the clock reads the folder again every few minutes, so one that only needs waiting says so
+        await tools.set_problem(app_db, tenant_id, "dropbox", ("The folder could not be read. %s%s" % (said, again(exc)))[:300])
         raise
     finally:
         client.close()

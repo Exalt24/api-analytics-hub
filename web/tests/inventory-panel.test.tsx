@@ -247,6 +247,30 @@ describe("a press that cannot be taken back asks first", () => {
     expect(document.activeElement).toBe(button("Mark shipped"));
   });
 
+  it("asks the second question afresh, with the focus on the answer that changes nothing, when another step is pressed before the first is answered", async () => {
+    await mount();
+    const safe = () => dialog()?.querySelector("button");
+    await press("Mark confirmed");
+    await press("Mark shipped");
+    expect(dialog()?.textContent).toContain("Mark this order shipped?");
+    expect(document.activeElement).toBe(safe());
+    await press("Cancel order for Borealis");
+    expect(dialog()?.textContent).toContain("Cancel this order?");
+    expect(document.activeElement).toBe(safe());
+    await press("Keep order");
+    expect(document.activeElement).toBe(button("Cancel order for Borealis"));
+  });
+
+  it("asks about the second line afresh when another Remove is pressed before the first is answered", async () => {
+    const lines = [1, 2].map((id) => ({ id, sku: `SOCK-${id}`, description: "Wool Sock", ordered: 100, received: 0, open: 100, overReceived: false, unitCost: null }));
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [order({ status: "draft", nextStatuses: ["ordered", "cancelled"], canReceive: false, lines })] });
+    await mount();
+    await press("Remove SOCK-1 from the draft");
+    await press("Remove SOCK-2 from the draft");
+    expect(dialog()?.textContent).toContain("Remove SOCK-2 from the draft?");
+    expect(document.activeElement).toBe(dialog()?.querySelector("button"));
+  });
+
   it("records a receipt once however often it is pressed", async () => {
     let answer: (v: unknown) => void = () => undefined;
     server.receiveOrderAction.mockImplementation(() => new Promise((resolve) => (answer = resolve)));

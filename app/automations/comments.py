@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from app.automations import tools
-from app.automations.words import why
+from app.automations.words import AGAIN, again, passing, why
 from app.orchestration.errors import ApiError, AuthError, OrchestrationError, RateLimitedError
 from app.orchestration.meta_page_comments import HIDE, LEAVE, NO_RULE, REPLY, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
 
@@ -144,6 +144,22 @@ def _sorted(d) -> tuple[str, str | None, str | None]:
 _REFUSED = {"reply": "The reply was not posted", "hide": "The comment was not hidden", "delete": "The comment was not deleted", "unhide": "The comment was not shown again"}
 
 
+#: The button behind each write a person presses.
+_BUTTON = {"reply": "Post reply", "hide": "Hide it", "delete": "Delete it for good", "unhide": "Show it again"}
+#: How a waiting comment says that a reply a person typed did not go. It is kept in the box, and nothing sends it or a rule's reply in its place.
+_TYPED = _REFUSED["reply"]
+
+
+def _sentence(words: str) -> str:
+    return words if words.endswith((".", "?", "!")) else words + "."
+
+
+def _by_hand(action: str, words: str, waiting: bool) -> str:
+    """What a person reads after a write of theirs that did not happen: nothing repeats a press, so it names the button and never promises another try."""
+    return "%s: %s Nothing %s it by itself, so press %s again%s." % (_REFUSED[action], _sentence(words), "sends" if action == "reply" else "tries", _BUTTON[action],
+                                                                 " in a few minutes" if waiting else "")
+
+
 def _meta(said: str) -> str:
     """Meta's words as kept in the ledger, without the status code this server puts in front of them."""
     return re.sub(r"^HTTP \d+: ", "", said)
@@ -227,6 +243,8 @@ def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     held = bot.queue.items.get(comment.id)
     if held and held.get("status") == "open":
         bot.queue.seen(comment)
+        if str(held.get("reason") or "").startswith(_TYPED):
+            return "ALREADY_DONE"  # a person is answering this one in their own words
         refused = str(held.get("reason") or "").startswith((_NOT_POSTED, _NOT_HIDDEN))
         if held.get("reason") == SINCE:
             pass  # a later delivery of the same follow-up offers nothing to send either
@@ -248,7 +266,9 @@ def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
         if done and bot.queue.items.get(comment.id, {}).get("status") == "open":
             bot.queue.close(comment.id, "auto " + d.action.lower())
         elif out.status == "FAILED":
-            _queue_refused(bot, comment, d, why("Meta", out.cause) if out.cause else _meta(out.detail))
+            # a write Meta refused is written down and not made again; one that never got as far as being made is offered to the next read
+            coming = out.cause is not None and bot.ledger.get(comment.id, d.action) is None
+            _queue_refused(bot, comment, d, why("Meta", out.cause) + (again(out.cause) if coming else "") if out.cause else _meta(out.detail))
         elif out.status == "ALREADY_DONE" and (held or {}).get("state") == "failed" and comment.id not in bot.queue.items:
             _queue_refused(bot, comment, d, _meta(str(held.get("error") or "")))
         return out.status
@@ -396,7 +416,7 @@ async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, c
     # the comments already waiting are judged by the new rules at once; nothing is written to the Page here
     async with app_db.tenant(tenant_id) as conn:
         for row in await conn.fetch("select comment_id, post_id, parent_id, message, reason from page_comment where status = 'open'"):
-            if row["reason"] == SINCE:
+            if row["reason"] == SINCE or row["reason"].startswith(_TYPED):
                 continue
             refused = row["reason"].startswith((_NOT_POSTED, _NOT_HIDDEN))
             d = decide(PageComment(id=row["comment_id"], post_id=row["post_id"], parent_id=row["parent_id"], message=row["message"], from_id=None), parsed, "-")
@@ -404,7 +424,8 @@ async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, c
                 continue
             reason, suggested, reply = _sorted(d)
             if refused:
-                reason = row["reason"]
+                # another try is coming only while the rules may still write this reply by themselves
+                reason = row["reason"] if auto and d.action == REPLY and d.reason != NO_RULE else row["reason"].removesuffix(AGAIN)
             await conn.execute("update page_comment set reason = $2, suggested = $3, suggested_reply = $4 where comment_id = $1", row["comment_id"], reason[:300], suggested, reply)
     return {"rules": rules, "auto": auto}
 
@@ -448,7 +469,7 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
     try:
         outcome, gone = await asyncio.to_thread(work)
     except OrchestrationError as exc:  # a delete Meta refused: the comment is as it was and stays in the queue
-        return {"dry_run": False, "done": False, "status": "FAILED", "detail": str(exc), "message": "%s: %s" % (_REFUSED[action], why("Meta", exc))}
+        return {"dry_run": False, "done": False, "status": "FAILED", "detail": str(exc), "message": _by_hand(action, why("Meta", exc), passing(exc))}
     finally:
         bot.client.close()
     if gone:
@@ -456,6 +477,11 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
     if action == "reply" and outcome.status == "ADOPTED":
         said = "Reply posted." if outcome.detail.startswith(_LOST) else "Your reply was not sent, since a reply from this Page was already there. Taken off the list."
         return {"dry_run": False, "done": True, "status": "ADOPTED", "detail": outcome.detail, "message": said}
+    if action == "reply" and outcome.status in ("FAILED", "DEFERRED"):
+        words = (why("Meta", outcome.cause) if outcome.cause else _meta(outcome.detail)) if outcome.status == "FAILED" else "Meta asked us to wait."
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute("update page_comment set reason = $2, suggested = null, suggested_reply = $3 where comment_id = $1 and status = 'open'",
+                               comment_id, "%s: %s Your words are kept in the box." % (_TYPED, _sentence(words)[:230]), text)
     held = bot.ledger.get(comment_id, action.upper()) or {}
     done = outcome.status in ("REPLIED", "HIDDEN", "DELETED", "LEFT") or (action == "hide" and outcome.status == "ALREADY_DONE" and held.get("state") == "done")
     return {"dry_run": False, "done": done, "status": outcome.status, "detail": outcome.detail, "message": _said(action, outcome, done)}
@@ -464,11 +490,11 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
 def _said(action: str, outcome, done: bool) -> str:
     """What became of a person's answer, in words."""
     if outcome.status == "FAILED":
-        return "%s: %s" % (_REFUSED[action], why("Meta", outcome.cause) if outcome.cause else _meta(outcome.detail))
+        return _by_hand(action, why("Meta", outcome.cause) if outcome.cause else _meta(outcome.detail), passing(outcome.cause))
     if done:
         return {"reply": "Reply posted.", "hide": "Comment hidden.", "delete": "Comment deleted.", "leave": "Comment left as it is."}[action]
     if outcome.status == "DEFERRED":
-        return "Meta asked us to wait, so nothing was done. Try again in a few minutes."
+        return _by_hand(action, "Meta asked us to wait.", True)
     if outcome.status == "UNKNOWN":
         return "The reply may or may not have been posted. Look at the comment on the Page before sending it again."
     if action == "reply":
@@ -508,7 +534,7 @@ async def unhide(app_db, worker_db, tenant_id: str, comment_id: str, confirm: bo
     try:
         await asyncio.to_thread(bot.client.hide, comment_id, False)
     except OrchestrationError as exc:
-        return {"dry_run": False, "done": False, "message": "%s: %s" % (_REFUSED["unhide"], why("Meta", exc))}
+        return {"dry_run": False, "done": False, "message": _by_hand("unhide", why("Meta", exc), passing(exc))}
     finally:
         bot.client.close()
     async with app_db.tenant(tenant_id) as conn:

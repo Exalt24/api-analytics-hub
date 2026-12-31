@@ -9,6 +9,7 @@ What is pinned here, each by a test a guard in tests/mutation_check_commerce_too
   * a shared link is made once, an existing one is reused, a lost answer to the create does not make a second;
   * a folder is listed to the last page and followed by its cursor, a reset cursor is refused and recovered, a watcher moves its cursor only when told the work is done;
   * 429 waits the Retry-After seconds; 401 is not retried; the webhook answers the challenge with the safe headers and checks the signature over the raw bytes before it reads anything;
+  * a client given a refresh token asks for an access token when it first needs one, again shortly before it ends and once after a 401, and a code is traded once;
   * seeded random worlds of sizes, chunk sizes, faults and existing files.
 """
 from __future__ import annotations
@@ -23,10 +24,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.connectors.dropbox_fake import APP_SECRET, TOKEN, FakeDropbox, server_hash  # noqa: E402
+from app.connectors.dropbox_fake import APP_KEY, APP_SECRET, REFRESH, TOKEN, FakeDropbox, server_hash  # noqa: E402
 from app.connectors.fake_http import Fault  # noqa: E402
 from app.orchestration.dropbox import (  # noqa: E402
-    ConflictError, ContentHasher, ContentMismatch, CursorReset, DropboxClient, DropboxWebhookReceiver, FolderWatcher, arg_header, content_hash, sign)
+    ConflictError, ContentHasher, ContentMismatch, CursorReset, DropboxClient, DropboxWebhookReceiver, FolderWatcher, arg_header, content_hash, exchange_code, sign)
 from app.orchestration.errors import ApiError, AuthError, OutcomeUnknown, RateLimitedError  # noqa: E402
 
 
@@ -536,3 +537,64 @@ def test_random_uploads_end_whole_or_typed_and_never_corrupt_or_duplicate(seed):
             server.lose_answers, server.lose_on, server.partial_append = 0, [], None
         assert len(server.files) == len({k for k in server.files}) and all(" (1)" not in k for k in server.files)
         assert server.sessions == {} or all(isinstance(v, bytearray) for v in server.sessions.values())  # an abandoned session is allowed to be left open: it expires
+
+
+# ------------------------------------------------------------------------------------------- access that lasts
+def lasting(server: FakeDropbox, clock=lambda: 0.0, **kw):
+    given = {"refresh_token": REFRESH, "app_key": APP_KEY, "app_secret": APP_SECRET, **kw}
+    return DropboxClient(api_url=server.url + "/2", content_url=server.url + "/2", sleep=lambda _: None, clock=clock, **given)
+
+
+def asked(server: FakeDropbox) -> int:
+    return sum(r.path == "/oauth2/token" for r in server.requests)
+
+
+def test_an_access_token_is_asked_for_when_first_needed_kept_and_renewed_before_it_ends():
+    with FakeDropbox() as server:
+        now = [0.0]
+        client = lasting(server, clock=lambda: now[0])
+        assert asked(server) == 0
+        client.list_folder("")
+        client.list_folder("")
+        assert asked(server) == 1
+        now[0] = 14400 - 301
+        client.list_folder("")
+        assert asked(server) == 1
+        now[0] = 14400 - 300
+        client.list_folder("")
+        assert asked(server) == 2
+
+
+def test_a_refused_access_token_is_renewed_once_and_a_second_refusal_is_said():
+    with FakeDropbox() as server:
+        client = lasting(server)
+        client.list_folder("")
+        server.expire()
+        client.list_folder("")
+        assert asked(server) == 2
+        server.faults.extend([Fault(401, {"error_summary": "expired_access_token/"}), Fault(200, {"access_token": "another", "expires_in": 14400}),
+                              Fault(401, {"error_summary": "expired_access_token/"})])
+        with pytest.raises(AuthError):
+            client.list_folder("")
+        assert not server.faults
+
+
+def test_a_refused_refresh_token_is_a_refused_credential_and_a_client_needs_the_app_beside_it():
+    with FakeDropbox() as server:
+        with pytest.raises(AuthError, match="invalid_grant"):
+            lasting(server, refresh_token="revoked").list_folder("")
+        with pytest.raises(AuthError, match="invalid_client"):
+            lasting(server, app_secret="wrong").list_folder("")
+    with pytest.raises(ValueError):
+        DropboxClient(refresh_token=REFRESH)
+
+
+def test_a_code_is_traded_once_and_never_sent_again_after_a_lost_answer():
+    with FakeDropbox() as server:
+        refresh, granted = exchange_code(server.approve(), APP_KEY, APP_SECRET, api_url=server.url + "/2")
+        assert refresh in server.refresh_tokens and "files.content.write" in granted
+        before = len(server.requests)
+        server.faults.append(Fault(503, {"error": "temporarily unavailable"}))
+        with pytest.raises(OutcomeUnknown):
+            exchange_code(server.approve(), APP_KEY, APP_SECRET, api_url=server.url + "/2")
+        assert len(server.requests) == before + 1

@@ -45,6 +45,7 @@ async def run_all(worker_db, app_db, connector_for):
         ("tracking", lambda: shipping.ask_again(app_db, worker_db)),
         ("conversions", lambda: resend.run(worker_db)),
         ("tools", lambda: tool_turns(app_db, worker_db)),
+        ("filing", lambda: receipts.file_due(app_db, worker_db)),
         ("disputes", lambda: disputes.refresh_due(app_db, worker_db, connector_for)),
     )
     for name, step in steps:

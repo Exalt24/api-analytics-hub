@@ -20,6 +20,11 @@ Written from the pages saved in docs/vendor-contract/dropbox (read 2026-12-10; t
     field and refuses when the field is absent; get_metadata (not saved: a file is found again by listing its folder); whether a repeated notification is possible (the receiver does not depend on it).
   * The client's own choices: a file up to `single_max` goes in one request (default 32 MiB, well under the 150 MiB the page gives), a larger one in sessions of `chunk_size` (default 8 MiB).
 
+ACCESS THAT LASTS (the OAuth guide and the `/oauth2/token` reference, read 2027-01-01 and saved in docs/vendor-contract/dropbox): access tokens "are short lived"; an app that
+works when nobody is there keeps a refresh token, asked for with `token_access_type=offline`, and trades it (`grant_type=refresh_token`, form encoded, the app key and
+secret as `client_id` and `client_secret`) for a new access token. A client given the refresh token asks for an access token when it first needs one, again shortly before
+it runs out, and once more when a call answers 401; a client given only an access token stops when that token does.
+
 AFTER A LOST ANSWER: a single upload, a finish and a share are settled by LOOKING (the parent folder's listing, or list_shared_links), never by resending blind; an append is resent at the same offset and a
 409 that names the offset the vendor holds settles whether it landed.
 """
@@ -41,6 +46,10 @@ from .webhook import MAX_BODY, Reply
 
 API_URL = "https://api.dropboxapi.com/2"
 CONTENT_URL = "https://content.dropboxapi.com/2"
+#: where a person presses Allow and is shown a code; `token_access_type=offline` is what makes the code worth a refresh token
+APPROVE_URL = "https://www.dropbox.com/oauth2/authorize?client_id={app_key}&response_type=code&token_access_type=offline"
+#: an access token is renewed this many seconds before the vendor says it ends
+EARLY = 300.0
 BLOCK = 4 * 1024 * 1024
 MIB = 1024 * 1024
 #: "Do not use this to upload a file larger than 150 MiB".
@@ -48,6 +57,42 @@ UPLOAD_ENDPOINT_MAX = 150 * MIB
 #: "The maximum size of a file one can upload to an upload session is 2^41 - 2^22".
 SESSION_MAX = 2 ** 41 - 2 ** 22
 MAX_PAGES = 1000
+
+
+def token_url(api_url: str) -> str:
+    """The token endpoint beside an RPC address: the same host, without the `/2`."""
+    return api_url.rstrip("/").removesuffix("/2") + "/oauth2/token"
+
+
+def _token(client: httpx.Client, url: str, form: Mapping[str, str], *, repeatable: bool, sleep: Callable[[float], None], max_retries: int, max_wait: float) -> dict[str, Any]:
+    """One call of `/oauth2/token`. A refused code, refresh token or app secret is AuthError, like any other refused credential."""
+    try:
+        response = http.send(client, "POST", url, sleep=sleep, max_retries=max_retries, max_wait=max_wait, idempotent=repeatable, data=dict(form))
+    except AuthError:
+        raise
+    except ApiError as err:
+        if err.status != 400:
+            raise
+        try:
+            body = json.loads(err.body)
+        except ValueError:
+            body = {}
+        raise AuthError(400, [" ".join(str(body.get(k)) for k in ("error", "error_description") if body.get(k)) or "the token request was refused"]) from err
+    body = DropboxClient._json(response)
+    if not isinstance(body.get("access_token"), str) or not body["access_token"]:
+        raise ApiError(response.status_code, ["the answer holds no access_token"])
+    return body
+
+
+def exchange_code(code: str, app_key: str, app_secret: str, *, api_url: str = API_URL, sleep: Callable[[float], None] = time.sleep, timeout: float = 30.0) -> tuple[str, frozenset[str]]:
+    """Trade the code a person was shown for a refresh token. Returns it with the permissions Dropbox says it carries (empty when it names none). A code works once, so
+    the call is never sent twice."""
+    with httpx.Client(timeout=timeout) as client:
+        body = _token(client, token_url(api_url), {"grant_type": "authorization_code", "code": code, "client_id": app_key, "client_secret": app_secret},
+                      repeatable=False, sleep=sleep, max_retries=1, max_wait=10.0)
+    if not isinstance(body.get("refresh_token"), str) or not body["refresh_token"]:
+        raise ApiError(200, ["the answer holds no refresh_token"])
+    return body["refresh_token"], frozenset(str(body.get("scope") or "").split())
 
 
 class ContentMismatch(OrchestrationError):
@@ -125,15 +170,19 @@ class FolderListing:
 
 
 class DropboxClient:
-    def __init__(self, access_token: str, *, api_url: str = API_URL, content_url: str = CONTENT_URL, transport: httpx.BaseTransport | None = None,
+    def __init__(self, access_token: str | None = None, *, refresh_token: str | None = None, app_key: str | None = None, app_secret: str | None = None,
+                 api_url: str = API_URL, content_url: str = CONTENT_URL, transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep, max_retries: int = 4, max_wait: float = 60.0, timeout: float = 120.0, single_max: int = 32 * MIB, chunk_size: int = 8 * MIB):
-        if not access_token:
-            raise ValueError("a Dropbox access token is required")
+        if refresh_token and not (app_key and app_secret):
+            raise ValueError("a Dropbox refresh token needs the app key and app secret it was made with")
+        if not access_token and not refresh_token:
+            raise ValueError("a Dropbox access token or refresh token is required")
         if not 0 < single_max <= UPLOAD_ENDPOINT_MAX:
             raise ValueError("single_max must be above 0 and at most 150 MiB, the largest single upload the vendor documents")
         if not 0 < chunk_size <= UPLOAD_ENDPOINT_MAX:
             raise ValueError("chunk_size must be above 0 and at most 150 MiB, the largest single request the vendor documents")
-        self._token = access_token
+        self._refresh = {"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": app_key, "client_secret": app_secret} if refresh_token else None
+        self._access, self._ends, self._clock = None if refresh_token else access_token, float("inf"), clock
         self._api, self._content = api_url.rstrip("/"), content_url.rstrip("/")
         self._client = httpx.Client(transport=transport, timeout=timeout)
         self._sleep, self._max_retries, self._max_wait = sleep, max_retries, max_wait
@@ -146,12 +195,24 @@ class DropboxClient:
         self._client.close()
 
     # -- plumbing
-    def _send(self, url: str, *, idempotent: bool, headers: dict[str, str] | None = None, **kwargs: Any) -> httpx.Response:
+    def _bearer(self) -> str:
+        if self._refresh is not None and (self._access is None or self._clock() >= self._ends):
+            body = _token(self._client, token_url(self._api), self._refresh, repeatable=True, sleep=self._sleep, max_retries=self._max_retries, max_wait=self._max_wait)
+            lasts = body.get("expires_in")
+            self._access, self._ends = body["access_token"], self._clock() + float(lasts) - EARLY if isinstance(lasts, (int, float)) else float("inf")
+        return self._access
+
+    def _send(self, url: str, *, idempotent: bool, headers: dict[str, str] | None = None, renewed: bool = False, **kwargs: Any) -> httpx.Response:
+        bearer = self._bearer()
         try:
             return http.send(self._client, "POST", url, sleep=self._sleep, max_retries=self._max_retries, max_wait=self._max_wait, idempotent=idempotent,
-                             headers={"Authorization": "Bearer " + self._token, **(headers or {})}, **kwargs)
-        except AuthError:
-            raise
+                             headers={"Authorization": "Bearer " + bearer, **(headers or {})}, **kwargs)
+        except AuthError as err:
+            # a refused call changed nothing, so it is safe to send again with a new access token
+            if self._refresh is None or renewed or err.status != 401:
+                raise
+            self._access = None
+            return self._send(url, idempotent=idempotent, headers=headers, renewed=True, **kwargs)
         except ApiError as err:
             if err.status == 409:
                 try:

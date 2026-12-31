@@ -352,10 +352,12 @@ async def kpis(
             rows = await fetch_kpis_between(conn, start=start, end=end, connection_id=connection_id)
             earlier = await fetch_kpis_between(conn, start=before, end=start, connection_id=connection_id)
         history_from = await conn.fetchval("select min(observed_on) from metric_snapshot where $1::uuid is null or connection_id = $1::uuid", connection_id)
-        # the latest of the stores' first days: before it at least one store is missing from the sum
+        # the latest of the stores' first days: before it at least one store is missing from the sum. A store that began after the month shown is in neither
+        # month, and counting its day would hide one that began inside it.
         store_from = await conn.fetchval(
             "select max(first) from (select min(m.observed_on) as first from metric_snapshot m join platform_connection c on c.id = m.connection_id "
-            "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores", connection_id, list(SALES_PLATFORMS))
+            "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores where $3::date is null or first < $3::date",
+            connection_id, list(SALES_PLATFORMS), end if month is not None else None)
         # a day is read in full by a successful sync made after it; a store disconnected before both periods has nothing in either and is left out
         read_to = await conn.fetchval(
             "select min(until) from (select max(least(r.finished_at::date, r.window_end + 1)) as until, c.status <> 'revoked' as connected from sync_run r "

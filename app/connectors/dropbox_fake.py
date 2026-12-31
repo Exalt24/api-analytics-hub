@@ -7,8 +7,11 @@ One server answers on both hosts' paths under `/2/`: `files/upload` (the file in
 here, separately from the client's, from the algorithm on the content hash page (SHA-256 of each 4 MiB block, concatenated, SHA-256 again).
 `webhook_body` and `webhook_signature` build a notification and sign it as the webhook page says.
 
+`POST /oauth2/token` (form encoded, on the same server) trades a code from `approve()` or a refresh token for an access token, as the OAuth guide says (read 2027-01-01):
+the code exchange answers a refresh token too, and the refresh does not. `expire()` ends every access token issued so far, the one of the constructor included.
+
 INVENTED by this stand-in, because the saved pages do not say: the text of every error summary (`path/not_found/..`, `path/conflict/file/..`, `shared_link_already_exists/..`, `reset/..`,
-`incorrect_offset/..` with `correct_offset` in the error, `lookup_failed/not_found/..`), the HTTP 409 for each, the URL form of a link and the id numbers, the cursor format, that `autorename` adds
+`incorrect_offset/..` with `correct_offset` in the error, `lookup_failed/not_found/..`, `expired_access_token/..`), the HTTP 409 for each, the token endpoint's 400 bodies and that a code works once, the URL form of a link and the id numbers, the cursor format, that `autorename` adds
 ` (1)` before the extension, and that a closed or unknown session answers `lookup_failed`.
 """
 from __future__ import annotations
@@ -18,11 +21,16 @@ import hmac
 import itertools
 import json
 from typing import Any
+from urllib.parse import parse_qs
 
 from .fake_http import Answer, FakeHTTP, Seen
 
 TOKEN = "stand-in-dropbox-token"
 APP_SECRET = "stand-in-dropbox-app-secret"
+APP_KEY = "stand-in-dropbox-app-key"
+REFRESH = "stand-in-dropbox-refresh-token"
+#: what the app was given on its Permissions tab
+SCOPES = "account_info.read files.metadata.read files.content.read files.content.write sharing.read sharing.write"
 BLOCK = 4 * 1024 * 1024
 SINGLE_LIMIT = 150 * 1024 * 1024
 
@@ -51,6 +59,49 @@ class FakeDropbox(FakeHTTP):
         #: When set, the next append stores only this many bytes of its body and answers nothing (a connection that broke mid body).
         self.partial_append: int | None = None
         self.snapshots: dict[str, list[dict[str, Any]]] = {}
+        #: codes approved and not yet traded, and the access tokens issued and still good
+        self.codes: set[str] = set()
+        self.issued: set[str] = set()
+        self.expired: set[str] = set()
+        self.refresh_tokens: set[str] = {REFRESH}
+        self.scopes = SCOPES
+        #: Parts of an endpoint path that answer 500 and do nothing, until cleared.
+        self.broken: set[str] = set()
+
+    # -- oauth
+    def approve(self) -> str:
+        """A person pressing Allow: the code Dropbox then shows."""
+        code = "stand-in-code-%d" % next(self._ids)
+        self.codes.add(code)
+        return code
+
+    def generate(self) -> str:
+        """The console's "Generate access token" button: an access token with no refresh token beside it."""
+        access = "sl.generated-%d" % next(self._ids)
+        self.issued.add(access)
+        return access
+
+    def expire(self) -> None:
+        self.expired |= self.issued | {self.token}
+        self.issued.clear()
+
+    def _token_answer(self, seen: Seen) -> Answer:
+        form = {k: v[0] for k, v in parse_qs(seen.body.decode("utf-8")).items()}
+        if form.get("client_id") != APP_KEY or form.get("client_secret") != APP_SECRET:
+            return 400, {}, {"error": "invalid_client: client_id or client_secret is wrong"}
+        grant = form.get("grant_type")
+        if grant == "authorization_code" and form.get("code") in self.codes:
+            self.codes.discard(form["code"])
+            refresh = "stand-in-refresh-%d" % next(self._ids)
+            self.refresh_tokens.add(refresh)
+            extra = {"refresh_token": refresh, "scope": self.scopes, "account_id": "dbid:stand-in"}
+        elif grant == "refresh_token" and form.get("refresh_token") in self.refresh_tokens:
+            extra = {}
+        else:
+            return 400, {}, {"error": "invalid_grant", "error_description": "code doesn't exist or has expired" if grant == "authorization_code" else "refresh token is invalid or revoked"}
+        access = "sl.stand-in-%d" % next(self._ids)
+        self.issued.add(access)
+        return 200, {}, {"access_token": access, "token_type": "bearer", "expires_in": 14400, **extra}
 
     # -- world
     def throttle(self, times: int = 1, retry_after: float | None = 1.0) -> None:
@@ -97,7 +148,14 @@ class FakeDropbox(FakeHTTP):
         return 409, {}, {"error_summary": summary + "...", "error": error}
 
     def answer(self, seen: Seen) -> Answer:
-        if seen.headers.get("authorization") != "Bearer " + self.token:
+        if any(part in seen.path for part in self.broken):
+            return 500, {}, b"Internal server error"
+        if seen.path == "/oauth2/token" and seen.method == "POST":
+            return self._token_answer(seen)
+        bearer = seen.headers.get("authorization", "").removeprefix("Bearer ")
+        if bearer in self.expired:
+            return 401, {}, {"error_summary": "expired_access_token/...", "error": {".tag": "expired_access_token"}}
+        if bearer != self.token and bearer not in self.issued:
             return 401, {}, {"error_summary": "invalid_access_token/...", "error": {".tag": "invalid_access_token"}}
         if self._throttle:
             wait = self._throttle.pop(0)

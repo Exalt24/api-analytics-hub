@@ -80,7 +80,7 @@ class ToolFields(Body):
 
 @router.get("/api/tools")
 async def list_tools(request: Request, principal: Principal = Depends(requires("write:connections"))):
-    return {"tools": await tools.listed(request.app.state.db, principal.tenant_id)}
+    return {"tools": await tools.listed(*_dbs(request), principal.tenant_id)}
 
 
 @router.post("/api/tools/{name}", status_code=201)
@@ -91,7 +91,7 @@ async def connect_tool(name: str, body: ToolFields, request: Request, principal:
     with answered():
         try:
             connected = await tools.connect(request.app.state.db, request.app.state.worker_db, principal.tenant_id, name, body.fields)
-            if name in ("track17", "clickup"):
+            if name in ("track17", "clickup", "klaviyo"):
                 # an order that gave up while this tool was broken is tried again, or it would sit there until someone saved it unchanged
                 async with request.app.state.db.tenant(principal.tenant_id) as conn:
                     await conn.execute("update shipment set status = 'pending', attempts = 0, updated_at = now() where status = 'failed' and removed_at is null")
@@ -276,7 +276,14 @@ async def read_inbox(request: Request, principal: Principal = Depends(requires("
     with answered():
         for tool in ("dropbox", "textract"):
             await tools.need(worker_db, principal.tenant_id, tool)
-        return await receipts.process_inbox(app_db, worker_db, principal.tenant_id)
+        try:
+            return await receipts.process_inbox(app_db, worker_db, principal.tenant_id)
+        except OrchestrationError as exc:
+            # the reading wrote on the connection what a person can do about it, which says more than the vendor's code
+            said = next((t["connected"]["problem"] for t in await tools.listed(app_db, worker_db, principal.tenant_id) if t["tool"] == "dropbox" and t["connected"]), None)
+            if not said:
+                raise
+            raise HTTPException(422 if isinstance(exc, AuthError) else 424, said) from None
 
 
 class SeenFigures(Body):
