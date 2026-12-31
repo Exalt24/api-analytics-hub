@@ -18,6 +18,7 @@ import { isPdf, previewOf } from "@/lib/esign";
 import { firstDayStored, syncReach } from "@/lib/history";
 import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
+import { SyncButton } from "@/components/SyncButton";
 import { compareMonth } from "@/lib/kpis";
 import { compareMonths, unfinishedMonth, type DailyRow } from "@/lib/report/data";
 import { initialReportsState, keyMark, reportsReducer } from "@/lib/report/reports-state";
@@ -119,6 +120,30 @@ describe("a month the stored figures begin in", () => {
     expect(text()).toContain("No change on 2 to 30 September");
     await put(monthBox(), "2026-09");
     expect(text()).toContain("September 2026 holds 2 to 30 September only: the stored figures begin on 2 September 2026.");
+  });
+});
+
+describe("the first screen and a store that serves less far back", () => {
+  it("sends an admin of an account with no store to where one is connected", async () => {
+    server.connections.mockResolvedValue({ connections: [] });
+    server.kpis.mockResolvedValue({ ...kpis([]), history_from: null });
+    await mount(<Dashboard />);
+    const link = [...host.querySelectorAll("a")].find((a) => a.textContent === "Connect a store");
+    expect(link?.getAttribute("href")).toBe("/access");
+  });
+
+  it("says that earlier days were left as they were", async () => {
+    vi.useFakeTimers();
+    try {
+      server.syncNow.mockResolvedValue({ accepted: true, queued_at: "2026-12-30T00:00:00Z", limited_to_days: 60 });
+      server.runs.mockResolvedValue({ runs: [{ id: "r1", status: "succeeded", started_at: "2026-12-30T00:00:01Z" }] });
+      await act(async () => root.render(<SyncButton targets={[{ id: "c1", name: "Main shop" }]} days={90} onFinished={() => undefined} />));
+      await act(async () => named("Sync now")?.click());
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(text()).toContain("Updated just now. Main shop only gives the last 60 days, so earlier days were left as they were.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -28,4 +28,4 @@ can bypass RLS, so a forgotten `WHERE tenant_id` cannot leak.
 
 **Syncs are leased, not flagged.** `claim_sync` takes a non-blocking advisory lock, so a
 scheduled run and a Sync Now click cannot overlap; the claim expires unless renewed, and a
-reaper turns a silently dead worker into a visible failure.
+reaper turns a silently dead worker into a visible failure. A sync asked for by hand stops as far back as the platform serves (60 days of orders for Shopify), so a day it no longer returns keeps what was stored.

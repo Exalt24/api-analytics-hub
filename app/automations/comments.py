@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 from app.automations import tools
 from app.automations.words import why
-from app.orchestration.errors import OrchestrationError
+from app.orchestration.errors import ApiError, AuthError, OrchestrationError, RateLimitedError
 from app.orchestration.meta_page_comments import HIDE, LEAVE, NO_RULE, REPLY, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
 
 log = logging.getLogger("hub")
@@ -153,10 +153,29 @@ def _queue_refused(bot: CommentBot, comment: PageComment, d, said: str) -> None:
                      bot.queue._write.tenant_id, comment.id, comment.post_id, comment.message[:4000], ("%s: %s" % (lead, said))[:300], d.action.lower(), d.reply)
 
 
+#: Why a waiting comment was closed without an answer: Meta no longer has it, or the one it replied to was deleted here.
+GONE, UNDER_DELETED = "removed from the Page", "under a deleted comment"
+#: How many waiting comments a read did not return are asked about, one at a time.
+GONE_LOOKS = 50
+
+
+def _gone(bot: CommentBot, comment_id: str) -> bool:
+    """Whether Meta says this comment does not exist. Any other refusal says nothing about it, so the comment stays."""
+    try:
+        bot.client.get_comment(comment_id)
+    except ApiError as err:
+        if isinstance(err, (AuthError, RateLimitedError)):
+            raise
+        return getattr(err, "code", None) == 100
+    return False
+
+
 def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     """One comment: acted on when the tenant allows it, else queued with what the rules would do."""
-    if (bot.ledger.get(comment.id, HIDE) or {}).get("state") == "unhidden":
-        return "LEFT"  # a person showed it again
+    # a person left it, showed it again or put it back: the rules do not act on it after that
+    if (bot.ledger.get(comment.id, HIDE) or {}).get("state") == "unhidden" or any(bot.ledger.get(comment.id, mark) for mark in ("LEAVE", "BACK")):
+        bot.queue.seen(comment)
+        return "LEFT"
     d = decide(comment, bot.rules, bot.client.page_id)
     held = bot.queue.items.get(comment.id)
     if held and held.get("status") == "open":
@@ -202,9 +221,18 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
             posts = [post for post in bot.client.iter_posts() if post.get("id")]
             bot.queue.posts = {str(post["id"]): str(post.get("message") or "")[:200] for post in posts}
             found = (c for post in posts for c in bot.client.iter_comments(post["id"]))
+        seen: set[str] = set()
         for comment in found:
+            seen.add(comment.id)
             status = _handle(bot, auto, comment)
             counts[status] = counts.get(status, 0) + 1
+        if comments is None:
+            # a whole read: what waits and was not returned is asked about, and taken off the list when Meta no longer has it
+            unread = [i for i, held in bot.queue.items.items() if held.get("status") == "open" and i not in seen]
+            for comment_id in unread[:GONE_LOOKS]:
+                if _gone(bot, comment_id):
+                    bot.queue.close(comment_id, GONE)
+                    counts["GONE"] = counts.get("GONE", 0) + 1
         return counts
 
     try:
@@ -242,7 +270,7 @@ async def overview(app_db, tenant_id: str, everything: bool = False) -> dict[str
                                 "where status = 'open' order by created_at desc, comment_id limit $1", ALL_LISTED if everything else LISTED)
         waiting = await conn.fetchval("select count(*) from page_comment where status = 'open'")
         done = await conn.fetch("select a.key, a.detail, a.at, c.message from page_comment_action a left join page_comment c "
-                                "on c.comment_id = split_part(a.key, ':', 2) order by a.at desc limit 30")
+                                "on c.comment_id = split_part(a.key, ':', 2) where a.key not like 'BACK:%' order by a.at desc limit 30")
     settings = json.loads(settings) if settings else {}
     listed = []
     for r in done:
@@ -293,14 +321,23 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
         out = bot.apply_review(comment_id, action, text)
         if out.status == "DELETED":
             bot.ledger.finish(comment_id, "DELETE")
-        return out
+            # Meta removes the replies under a deleted comment with it
+            bot.queue._write("execute", "update page_comment set status = 'closed', closed_by = $2 where parent_id = $1 and status = 'open'", comment_id, UNDER_DELETED)
+        elif out.status == "LEFT":
+            bot.ledger.finish(comment_id, "LEAVE")
+        gone = out.status == "FAILED" and getattr(out.cause, "code", None) == 100 and _gone(bot, comment_id)
+        if gone:
+            bot.queue.close(comment_id, GONE)
+        return out, gone
 
     try:
-        outcome = await asyncio.to_thread(work)
+        outcome, gone = await asyncio.to_thread(work)
     except OrchestrationError as exc:  # a delete Meta refused: the comment is as it was and stays in the queue
         return {"dry_run": False, "done": False, "status": "FAILED", "detail": str(exc), "message": "%s: %s" % (_REFUSED[action], why("Meta", exc))}
     finally:
         bot.client.close()
+    if gone:
+        return {"dry_run": False, "done": True, "status": "GONE", "detail": outcome.detail, "message": "Taken off the list, since that comment is no longer on the Page."}
     held = bot.ledger.get(comment_id, action.upper()) or {}
     done = outcome.status in ("REPLIED", "HIDDEN", "DELETED", "LEFT") or (action == "hide" and outcome.status == "ALREADY_DONE" and held.get("state") == "done")
     return {"dry_run": False, "done": done, "status": outcome.status, "detail": outcome.detail, "message": _said(action, outcome, done)}
@@ -321,6 +358,26 @@ def _said(action: str, outcome, done: bool) -> str:
     if action == "reply":
         return "Not posted: this comment was already answered. Your reply was not sent."
     return "Not done: this comment is being worked on."
+
+
+async def reopen(app_db, tenant_id: str, comment_id: str) -> dict[str, Any]:
+    """A comment a person left, or showed again, waits for an answer once more. Nothing is written to the Page, and the rules do not act on it."""
+    leave, hide = "LEAVE:%s" % comment_id, "%s:%s" % (HIDE, comment_id)
+    async with app_db.tenant(tenant_id) as conn:
+        held = {r["key"]: json.loads(r["detail"]) for r in await conn.fetch("select key, detail from page_comment_action where key = any($1::text[])", [leave, hide])}
+        shown = (held.get(hide) or {}).get("state") == "unhidden"
+        if leave not in held and not shown:
+            raise LookupError("that comment is not one you left or showed again")
+        message = str((held.get(leave) or held.get(hide) or {}).get("message") or "")
+        reason = "you put it back" if leave in held else "hidden, then shown again"
+        # one the rules hid by themselves never waited, so it has no row yet
+        await conn.execute("insert into page_comment (tenant_id, comment_id, message, reason) values ($1::uuid, $2, $3, $4) "
+                           "on conflict (tenant_id, comment_id) do update set status = 'open', closed_by = null, reason = excluded.reason, suggested = null, suggested_reply = null",
+                           tenant_id, comment_id, message[:4000], reason)
+        await conn.execute("delete from page_comment_action where key = any($1::text[])", [leave, hide])
+        await conn.execute("insert into page_comment_action (tenant_id, key, detail) values ($1::uuid, $2, $3::jsonb) on conflict (tenant_id, key) do nothing",
+                           tenant_id, "BACK:%s" % comment_id, json.dumps({"state": "done"}))
+    return {"done": True, "message": "It waits in the list again."}
 
 
 async def unhide(app_db, worker_db, tenant_id: str, comment_id: str, confirm: bool) -> dict[str, Any]:

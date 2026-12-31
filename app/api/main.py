@@ -472,7 +472,10 @@ async def sync_now(
     connector = await _connector(principal.tenant_id, connection_id)
     # The end date is the first day NOT pulled, so today's orders are in the window.
     end = date.today() + timedelta(days=1)
-    start = end - timedelta(days=max(1, min(body.days, 90)))
+    asked = max(1, min(body.days, 90))
+    # a platform serves only so far back: a day past that would come back empty and be written over the stored figures as no sales
+    reach = registry.max_backfill_days(found["platform"])
+    start = end - timedelta(days=min(asked, reach or asked))
     background.add_task(_run_manual_sync, principal.tenant_id, connection_id, connector, start, end)
     return {
         "accepted": True,
@@ -480,6 +483,7 @@ async def sync_now(
         "queued_at": queued_at.isoformat(),
         "window_start": start.isoformat(),
         "window_end": end.isoformat(),
+        "limited_to_days": reach if reach and asked > reach else None,
         "note": "started in the background through the same claim path as the scheduler, "
                 "so it cannot run concurrently with a scheduled sync",
     }

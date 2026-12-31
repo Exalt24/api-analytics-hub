@@ -495,6 +495,21 @@ def test_a_press_of_sync_now_says_when_it_was_asked_so_its_run_can_be_told_apart
     assert [r["status"] for r in runs] == ["succeeded"] and datetime.fromisoformat(runs[0]["started_at"]) >= queued
 
 
+def test_a_press_of_sync_now_stops_as_far_back_as_the_store_serves(client, world, monkeypatch):
+    monkeypatch.setenv("CREDENTIAL_KEYS", CREDENTIAL_KEYS)
+    tenant, key = account("reach")
+    cid = connect(client, key, "reach.myshopify.com")
+    monkeypatch.setitem(registry._specs, "shopify", dataclasses.replace(registry.get("shopify"), factory=lambda **named: shop_answering([])))
+    admin_rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s, %s, 'orders', current_date - 75, 29, null)", (tenant, cid))
+    asked = call(client, "post", "/api/sync", key, json={"connection_id": cid, "days": 90})
+    assert asked.status_code == 202, asked.text
+    said = asked.json()
+    assert (date.fromisoformat(said["window_end"]) - date.fromisoformat(said["window_start"])).days == 60 and said["limited_to_days"] == 60
+    kept = admin_rows("select value_numeric from metric_snapshot where connection_id = %s and metric_key = 'orders' and observed_on = current_date - 75", (cid,))
+    assert kept[0][0] == 29, "a day the store no longer serves keeps what was stored"
+    assert call(client, "post", "/api/sync", key, json={"connection_id": cid, "days": 7}).json()["limited_to_days"] is None
+
+
 # ------------------------------------------------------------------------------------------------ the monthly email with more than one store
 
 def add_store(tenant, shop, name, month_rows=True):

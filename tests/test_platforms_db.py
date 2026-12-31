@@ -209,7 +209,7 @@ def test_a_connected_platform_is_scheduled_read_by_the_clock_and_keeps_its_renew
     assert [o.status for o in outcomes] == ["succeeded"]
     assert rows(world, "select value_numeric from metric_snapshot where connection_id = %s and metric_key = 'orders'", cid) == [(7,)]
     start, end = FakePlatform.seen[-1].window
-    assert (end - start).days == 35, "the first read takes a month of history"
+    assert (end - start).days == 62, "the first read takes all of last month on any day"
     blob = bytes(rows(world, "select credentials_enc from platform_connection where id = %s", cid)[0][0])
     kept = json.loads(CredentialCipher().decrypt(blob, CredentialCipher.aad(world["tenant"], cid, "odoo")).reveal())
     assert kept == {"base_url": "https://example.odoo.com", "database": "proof", "api_key": "renewed-key"}

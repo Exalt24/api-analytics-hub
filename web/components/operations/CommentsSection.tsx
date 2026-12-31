@@ -133,6 +133,7 @@ function Queued({ comment, words, change, canRun, reload }: { comment: QueuedCom
 /** What the hub did on the Page to one comment, in words. */
 function did(d: DoneComment): string {
   const reply = d.action === "REPLY";
+  if (d.action === "LEAVE") return "Left as it is";
   if (d.state === "unhidden") return "Hidden, then shown again";
   if (d.state === "failed") return reply ? "Reply not posted" : "Not hidden";
   if (d.state !== "done") return reply ? "Reply not confirmed" : "Not confirmed";
@@ -162,6 +163,16 @@ function Done({ entry, change, canRun, reload }: { entry: DoneComment; change: C
           onClick={() => void change.run("Showing the comment", () => written(api.unhideComment(entry.comment_id), words, setProblem, reload))}
         >
           Show it again
+        </button>
+      ) : null}
+      {canRun && (entry.action === "LEAVE" || (entry.action === "HIDE" && entry.state === "unhidden")) ? (
+        <button
+          type="button"
+          className="linkish"
+          aria-label={`Put it back in the list: ${words}`}
+          onClick={() => void change.run("Putting it back", () => written(api.reopenComment(entry.comment_id), words, setProblem, reload))}
+        >
+          Put it back in the list
         </button>
       ) : null}
     </li>
@@ -265,7 +276,8 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
               const held = now.waiting ?? now.queue.length;
               const found = outcomes.QUEUED ?? 0;
               const said = found || !held ? `Comments waiting for you: ${found} new.` : `No new comments. ${held} still ${held === 1 ? "waits" : "wait"} for you.`;
-              return `${said}${acted ? ` Done by the rules: ${acted}.` : ""}`;
+              const gone = outcomes.GONE ? ` Taken off the list, no longer on the Page: ${outcomes.GONE}.` : "";
+              return `${said}${acted ? ` Done by the rules: ${acted}.` : ""}${gone}`;
             })
           }
         >

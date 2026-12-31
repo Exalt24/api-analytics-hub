@@ -487,7 +487,7 @@ export const api = {
     request<Blob>(`/api/reports/monthly/${month}/download${connectionId ? `?connection_id=${encodeURIComponent(connectionId)}` : ""}`, undefined, (res) => res.blob()),
   resumeSync: (connectionId: string) => request<{ id: string; resumed: boolean }>(`/api/connections/${encodeURIComponent(connectionId)}/resume`, { method: "POST" }),
   syncNow: (connectionId: string, days: number) =>
-    request<{ accepted: boolean; queued_at: string }>("/api/sync", {
+    request<{ accepted: boolean; queued_at: string; limited_to_days?: number | null }>("/api/sync", {
       method: "POST",
       body: JSON.stringify({ connection_id: connectionId, days }),
     }),
@@ -501,6 +501,7 @@ export const api = {
   editReceipt: (id: string, body: ReceiptEdit) => request<ReceiptRow>(`/api/receipts/${id}/edit`, { method: "POST", body: JSON.stringify(body) }),
   removeReceipt: (id: string) => request<{ removed: string }>(`/api/receipts/${id}/remove`, { method: "POST" }),
   dismissSkipped: (id: string) => request<{ dismissed: string }>(`/api/receipts/skipped/${id}/dismiss`, { method: "POST" }),
+  reopenComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/reopen`, { method: "POST" }),
   unhideComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/unhide`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   addReceipt: (name: string, content_base64: string) => request<ReceiptRow & { already_read?: boolean }>("/api/receipts", { method: "POST", body: JSON.stringify({ name, content_base64 }) }),
   readInbox: () => request<{ read: number; already_read?: number; skipped: number; problem?: string }>("/api/receipts/inbox", { method: "POST" }),

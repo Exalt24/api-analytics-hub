@@ -1105,7 +1105,7 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
     <section className="inv-section" aria-labelledby="workbook">
       <h2 id="workbook">Plan workbook</h2>
       {/* COPY-OK: two short sentences a planner needs before the button */}
-      <p className="sub">Excel with live formulas you can change. Leave all three promotion fields empty to use the one entered.</p>
+      <p className="sub">Excel with live formulas you can change. Leave all three promotion fields empty to use the one entered for all products. A promotion entered for a single product is not in the workbook.</p>
       <p className="inv-note">A promotion needs a factor above 0 and at most 20, a start date and an end date.</p>
       <form className="inv-form" ref={form} onSubmit={(e) => void submit(e)} noValidate>
         <label>

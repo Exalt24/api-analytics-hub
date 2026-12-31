@@ -446,6 +446,12 @@ async def comment_resolve(comment_id: str, body: Answer, request: Request, princ
         return await comments.resolve(app_db, worker_db, principal.tenant_id, comment_id, body.action, body.text, body.confirm)
 
 
+@router.post("/api/comments/{comment_id}/reopen")
+async def comment_reopen(comment_id: str, request: Request, principal: Principal = Depends(requires("write:work"))):
+    with answered():
+        return await comments.reopen(request.app.state.db, principal.tenant_id, comment_id)
+
+
 @router.post("/api/comments/{comment_id}/unhide")
 async def comment_unhide(comment_id: str, body: Confirmed, request: Request, principal: Principal = Depends(requires("write:work"))):
     app_db, worker_db = _dbs(request)

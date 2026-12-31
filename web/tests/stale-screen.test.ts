@@ -87,6 +87,7 @@ const BACKEND: Record<string, string> = {
   removeReceipt: "takes one receipt off the list, and a second press finds none",
   dismissSkipped: "clears one note about a file, and a second press finds none",
   unhideComment: "shows one comment again, and only one that is still hidden",
+  reopenComment: "puts one comment back in the list, and only one that was left or shown again",
   addReceipt: "the same file is one row however often it is sent",
   readInbox: "works from what is stored, not from what was shown",
   confirmReceipt: "the figures shown are sent along, and the backend refuses when they were changed",

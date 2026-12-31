@@ -20,8 +20,9 @@ log = logging.getLogger("hub")
 CADENCE_SECONDS = 3600
 #: Days re-read on each turn, today included, so a late refund or edit still lands.
 WINDOW_DAYS = 3
-#: Days read the first time, so a new connection opens on a month of history rather than three days.
-FIRST_WINDOW_DAYS = 35
+#: Days read the first time: two calendar months at their longest, so last month is whole on whatever day a store is connected. A platform that
+#: serves less is read as far as it goes.
+FIRST_WINDOW_DAYS = 62
 #: After this many failures in a row the schedule stops and says why. A revoked token otherwise retries forever.
 PAUSE_AFTER = 8
 

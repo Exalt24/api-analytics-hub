@@ -315,6 +315,65 @@ def test_the_newest_waiting_comments_are_listed_with_how_many_wait_and_a_refused
         world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})
 
 
+def test_a_comment_gone_from_the_page_leaves_the_list_and_one_left_or_shown_can_come_back(world, connected):
+    def waiting():
+        return {c["comment_id"]: c for c in world.call("GET", "/api/comments?all=true").json()["queue"]}
+
+    def sweep():
+        swept = world.call("POST", "/api/comments/sweep", key="operator")
+        assert swept.status_code == 200, swept.text
+        return swept.json()["outcomes"]
+
+    def answer(comment_id, **body):
+        return world.call("POST", "/api/comments/%s/resolve" % comment_id, key="operator", json={**body, "confirm": True}).json()
+
+    def reopen(comment_id, key="operator"):
+        return world.call("POST", "/api/comments/%s/reopen" % comment_id, key=key)
+
+    assert world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False}).status_code == 200
+    post = world.page.add_post("Winter menu")
+    asked = world.page.add_comment(post, "is there parking?", from_id="9020")
+    under = world.page.add_comment(asked, "yes there is", from_id="9021")
+    removed = world.page.add_comment(post, "where are you?", from_id="9022")
+    pressed = world.page.add_comment(post, "are you open?", from_id="9023")
+    sweep()
+    assert {asked, under, removed, pressed} <= set(waiting())
+
+    assert answer(asked, action="delete")["done"] is True
+    assert under not in waiting(), "the reply under a deleted comment goes with it"
+
+    del world.page.comments[removed]
+    assert sweep()["GONE"] == 1 and removed not in waiting(), "removed on the Page, so it stops waiting"
+
+    del world.page.comments[pressed]
+    gone = answer(pressed, action="reply", text="Yes, until nine.")
+    assert gone["done"] is True and "no longer on the Page" in gone["message"] and pressed not in waiting()
+
+    left = world.page.add_comment(post, "how much is the soup?", from_id="9024")
+    sweep()
+    assert reopen(left).status_code == 404, "it has not been left"
+    assert answer(left, action="leave")["done"] is True and left not in waiting()
+    listed = [d for d in world.call("GET", "/api/comments").json()["done"] if d["comment_id"] == left]
+    assert [(d["action"], d["message"]) for d in listed] == [("LEAVE", "how much is the soup?")]
+    assert reopen(left, key="other").status_code == 404
+    assert reopen(left).status_code == 200 and waiting()[left]["reason"] == "you put it back"
+    rules = {"reply_rules": [{"name": "soup", "keywords": ["soup"], "reply": "It is on the menu."}]}
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": True, "confirm": True}).status_code == 200
+    try:
+        sweep()
+        assert not world.page.replies_by_page(left) and left in waiting(), "one a person put back waits for the person"
+    finally:
+        world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})
+
+    spam = world.page.add_comment(post, "free phones http://spam.example", from_id="9025")
+    sweep()
+    assert answer(spam, action="hide")["done"] is True and world.page.comments[spam]["is_hidden"]
+    assert world.call("POST", "/api/comments/%s/unhide" % spam, key="operator", json={"confirm": True}).status_code == 200
+    assert reopen(spam).status_code == 200 and waiting()[spam]["reason"] == "hidden, then shown again"
+    assert answer(spam, action="hide")["done"] is True and world.page.comments[spam]["is_hidden"], "a shown comment can be hidden again"
+    assert not [d for d in world.call("GET", "/api/comments").json()["done"] if d["action"] == "BACK"], "the mark is not something done on the Page"
+
+
 def test_a_disconnected_page_takes_its_waiting_comments_with_it_and_a_store_its_open_disputes(world, connected):
     def waiting():
         return {c["comment_id"] for c in world.call("GET", "/api/comments").json()["queue"]}

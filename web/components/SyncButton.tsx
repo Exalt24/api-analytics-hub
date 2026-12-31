@@ -108,8 +108,13 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
     const waiting: Watched[] = [];
     // the server's own reason: a viewer should read "role viewer may not write:sync", not "something went wrong"
     const refused: { name: string; reason: string }[] = [];
+    // the platforms that serve less far back than was asked for
+    const short: string[] = [];
     results.forEach((result, i) => {
-      if (result.status === "fulfilled") waiting.push({ ...targets[i], since: Date.parse(result.value.queued_at) });
+      if (result.status === "fulfilled") {
+        waiting.push({ ...targets[i], since: Date.parse(result.value.queued_at) });
+        if (result.value.limited_to_days) short.push(`${targets[i].name} only gives the last ${result.value.limited_to_days} days, so earlier days were left as they were.`);
+      }
       // one already going is waited for like our own
       else if (result.reason instanceof ApiError && result.reason.status === 409 && result.reason.message.includes("already running")) waiting.push({ ...targets[i], since: null });
       else refused.push({ name: targets[i].name, reason: errorText(result.reason, "Could not reach the server. Try again.") });
@@ -128,7 +133,7 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
       setLate(came !== "ended");
       setMessage(
         came === "ended"
-          ? `${outcome(ended)}${notStarted}`
+          ? `${[outcome(ended), ...short].join(" ")}${notStarted}`
           : came === "late"
             ? `Still syncing. Press Reload figures in a few minutes.${notStarted}`
             : `The server stopped answering, so how the sync went is not known. Press Reload figures when it is back.${notStarted}`,

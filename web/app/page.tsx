@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
@@ -27,7 +28,7 @@ import {
   type SyncRun,
 } from "@/lib/api";
 import { announce } from "@/lib/announce";
-import { dayWords, firstDayStored, daysIn, spanWords, syncReach } from "@/lib/history";
+import { dayWords, firstDayStored, daysIn, spanWords, syncReach, SYNC_MAX_DAYS } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
@@ -380,6 +381,7 @@ export default function Page() {
       {part && month && began && rows.length > 0 ? (
         <p className="muted small">
           {monthName(month)} holds {part} only: the stored figures begin on {dayWords(began)}.
+          {mayWrite(account) && reach !== null && reach < SYNC_MAX_DAYS ? " Sync now reads any earlier days the store still gives." : ""}
         </p>
       ) : null}
 
@@ -427,7 +429,15 @@ export default function Page() {
             ) : (
               <p>No stored data for {month ? monthName(month) : "this window"}. Run a sync, or widen the range.</p>
             )}
-            {connections.length === 0 && !connectionsUnread ? <p>No store is connected to this account yet, so an admin connects one first.</p> : null}
+            {connections.length === 0 && !connectionsUnread ? (
+              account.state === "ok" && account.role === "admin" ? (
+                <p>
+                  No store is connected to this account yet. <Link href="/access">Connect a store</Link>
+                </p>
+              ) : (
+                <p>No store is connected to this account yet, so an admin connects one first.</p>
+              )
+            ) : null}
             {tooEarly && began ? (
               <button type="button" className="primary" onClick={() => setMonth(began.slice(0, 7))}>
                 Show {monthName(began.slice(0, 7))}
