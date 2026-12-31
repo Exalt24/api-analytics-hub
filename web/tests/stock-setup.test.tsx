@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ stockSetup: vi.fn(), readStock: vi.fn(), saveSupplier: vi.fn(), clearSupplier: vi.fn() }));
+const calls = vi.hoisted(() => ({ stockSetup: vi.fn(), readStock: vi.fn(), saveSupplier: vi.fn(), clearSupplier: vi.fn(), removeSupplier: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), api: calls }));
 
 import { StockSetup } from "@/components/StockSetup";
@@ -167,6 +167,23 @@ describe("finding, skipping and clearing products", () => {
     await press("Read stock from the store");
     expect(read).toHaveBeenCalledWith("Read 2 products from Bakery. The plan is made.");
     expect(box.textContent).not.toContain("The plan is made.");
+  });
+});
+
+describe("removing a supplier, and filling the form after a refusal", () => {
+  it("leaves the keyboard with the suppliers, not at the top of the page", async () => {
+    calls.removeSupplier.mockResolvedValue({ name: "Acme Goods", products: 1 });
+    await press("Yes, remove it");
+    expect(calls.removeSupplier).toHaveBeenCalledWith("Acme Goods");
+    expect(document.activeElement?.textContent).toBe("Suppliers and lead times");
+  });
+
+  it("takes the last refusal away when the form is filled", async () => {
+    await press("Save supplier");
+    expect(box.textContent).toContain("Give the supplier a name.");
+    await act(async () => box.querySelector<HTMLButtonElement>('button[aria-label="Change Acme Goods"]')!.click());
+    expect(box.textContent).not.toContain("Give the supplier a name.");
+    expect(box.querySelector("[aria-invalid]")).toBeNull();
   });
 });
 
