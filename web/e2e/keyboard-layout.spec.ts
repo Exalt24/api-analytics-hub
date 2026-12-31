@@ -111,3 +111,14 @@ test("the answer to a press at the foot of the window is brought into view, with
   await expect(answer).toBeInViewport({ ratio: 1 });
   await expect(box).toBeInViewport({ ratio: 1 });
 });
+
+test("the sentence of an open two press box wraps in any table cell, head or body", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("API key").waitFor();
+  const wraps = await page.evaluate(() => {
+    const box = '<details class="ask" open><summary>Remove</summary><p>It is taken off this list and no longer followed.</p></details>';
+    document.body.insertAdjacentHTML("beforeend", `<div class="table-wrap"><table><thead><tr><th>${box}</th></tr></thead><tbody><tr><th>${box}</th><td>${box}</td></tr></tbody></table></div>`);
+    return [...document.querySelectorAll("details.ask p")].map((p) => getComputedStyle(p).whiteSpace);
+  });
+  expect(wraps).toEqual(["normal", "normal", "normal"]);
+});

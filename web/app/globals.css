@@ -124,8 +124,8 @@ th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--lin
 th { font-size: 12px; color: var(--muted); font-weight: 500; }
 td.wrap { white-space: normal; min-width: 18rem; }
 /* what a two press box in a table says wraps beside its button, and is not cut off at the table's edge */
-td details.ask { white-space: normal; }
-td details.ask > p { min-width: 12rem; }
+:is(th, td) details.ask { white-space: normal; }
+:is(th, td) details.ask > p { min-width: 12rem; }
 /* the first cell of a row is its header for a screen reader, and reads like the other cells */
 tbody th { font-size: inherit; color: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; }
 tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
