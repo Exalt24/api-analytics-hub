@@ -7,6 +7,7 @@ import { FocusKeeper } from "@/components/FocusKeeper";
 import { CommentsSection } from "@/components/operations/CommentsSection";
 import { FirstReads, useLoaded } from "@/components/operations/shared";
 import { SigningPanel } from "@/components/SigningPanel";
+import { namedDocument } from "@/lib/esign";
 
 const calls = vi.hoisted(() => ({ me: vi.fn(), signing: vi.fn(), comments: vi.fn() }));
 vi.mock("@/lib/api", async (original) => {
@@ -155,5 +156,18 @@ describe("the same file sent twice to one signer", () => {
     expect(named("Withdraw request for Service agreement.txt (1 of 2), sent to Ana Reyes")).toBeDefined();
     expect(named("Withdraw request for Service agreement.txt (2 of 2), sent to Ana Reyes")).toBeDefined();
     expect(host.textContent).toContain("Service agreement.txt (2 of 2)");
+  });
+
+  it("gives each the number the client's own page gives it, though the list is newest first", async () => {
+    const request = { document_name: "contract.txt", signer_name: "Ana Reyes", signer_email: "ana@example.com", status: "pending", expires_at: "2027-01-02T01:00:00Z", client_link: null };
+    const rows = [
+      { ...request, id: "new", created_at: "2026-12-30T02:00:00Z" },
+      { ...request, id: "old", created_at: "2026-12-30T01:00:00Z" },
+    ] as unknown as Parameters<typeof namedDocument>[1];
+    calls.signing.mockResolvedValue({ requests: rows });
+    await mount(<SigningPanel />);
+    const shown = [...host.querySelectorAll(".signing-list li > strong")].map((s) => s.textContent);
+    expect(shown).toEqual(["contract.txt (2 of 2)", "contract.txt (1 of 2)"]);
+    expect(shown).toEqual(rows.map((row) => namedDocument(row, rows)));
   });
 });
