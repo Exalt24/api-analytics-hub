@@ -9,6 +9,7 @@ The refusal text is the order rules' own (app/inventory/orders.py, and the datab
 """
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -19,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import access_rules
 from app.api.auth import Principal, requires
 from app.connectors import stored
-from app.connectors.base import ConnectorError
+from app.connectors.base import ConnectorError, RateLimited
 from app.inventory import alerts, order_store, orders, store, workbook
 from app.inventory.reader import ShopifyInventoryReader
 from app.inventory.sync import read_store, save_stores
@@ -193,7 +194,11 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
         try:
             read = await read_store(str(shop["id"]), ShopifyInventoryReader(connector), today=_today())
         except ConnectorError as exc:
-            why = "The stock of %s could not be read: %s." % (name, str(exc).rstrip("."))
+            said = str(exc).rstrip(".")
+            # what a busy or unreachable store leaves behind is class names and status codes, which are not for a page
+            if isinstance(exc, RateLimited):
+                said = "the store did not answer" if re.search(r"transport|\b5\d\d\b", said) else "the store asked us to slow down"
+            why = "The stock of %s could not be read: %s." % (name, said)
             if exc.code in ("auth_expired", "auth_revoked", "protected_data_denied"):
                 why += " The store's token needs to read products, inventory and orders."
             elif exc.retryable:

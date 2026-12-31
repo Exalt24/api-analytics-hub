@@ -92,7 +92,7 @@ def test_a_store_in_another_currency_stays_out_while_the_first_cannot_be_reached
     assert client("post", "/api/inventory/stock").status_code == 200
     answers[usa] = RateLimited(detail="Shopify 503")
     got = client("post", "/api/inventory/stock")
-    assert got.status_code == 424 and got.json()["detail"] == "The stock of usa.myshopify.com could not be read: Shopify 503. Try again in a few minutes.", got.text
+    assert got.status_code == 424 and got.json()["detail"] == "The stock of usa.myshopify.com could not be read: the store did not answer. Try again in a few minutes.", got.text
     assert [r[0] for r in admin_rows("select distinct trim(currency) from inventory_order_line where tenant_id = %s", (tenant,))] == ["USD"]
     answers[usa] = AuthExpired("access token rejected")
     assert "token needs to read products" in client("post", "/api/inventory/stock").json()["detail"]
