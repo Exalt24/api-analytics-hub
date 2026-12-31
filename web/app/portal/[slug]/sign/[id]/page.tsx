@@ -136,7 +136,9 @@ export default async function Page({
   const preview: Preview = noFiles ? { kind: "unavailable" } : await readPreview(key, id);
   const problem = signErrorText(error, req.status);
   const said = signDoneText(done, req.status);
-  const draft = problem ? readSignDraft(jar.get(SIGN_DRAFT_COOKIE)?.value) : undefined;
+  // shown with a refusal; one the service never took also comes back on a plain visit, which is what "Try again" and Back make
+  const typed = readSignDraft(jar.get(SIGN_DRAFT_COOKIE)?.value);
+  const draft = problem || typed?.unsent ? typed : undefined;
   // after a post the person is put where the answer is: the box to correct, or the sentence that says what happened
   const faulty = problem && req.status === "pending" ? signErrorField(error) : null;
   const marked = (field: "name" | "consent") => (faulty === field ? { autoFocus: true, "aria-invalid": true, "aria-describedby": "sign-problem" } : {});
@@ -216,12 +218,12 @@ export default async function Page({
               </>
             )}
             {/* declining cannot be taken back, so it is two presses with the consequence between them; this works with scripts off */}
-            <details className="ask">
+            <details className="ask" open={draft?.reason !== undefined}>
               <summary>Decline</summary>
               <p>Declining closes this request. It cannot be undone.</p>
               <label className="field">
                 Why are you declining? (optional)
-                <textarea name="reason" maxLength={500} rows={3} />
+                <textarea name="reason" maxLength={500} rows={3} defaultValue={draft?.reason} />
               </label>
               <button type="submit" name="intent" value="decline" formNoValidate className="linkish">
                 Yes, decline

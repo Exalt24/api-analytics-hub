@@ -19,6 +19,9 @@ const STATUS: Record<string, string> = {
 /** A run that ended in one of these did not do what was asked, so it is said as an error. */
 const UNFINISHED = new Set(["pending", "failed", "needs_fix"]);
 
+/** The largest whole number the database's carrier column holds. */
+const CARRIER_MAX = 2_147_483_647;
+
 /** The tracking number, email and carrier typed into a form, as the server takes them; an empty box is left out. */
 function typed(form: HTMLFormElement, order_id: string): NewShipment {
   const filled = new FormData(form);
@@ -28,7 +31,7 @@ function typed(form: HTMLFormElement, order_id: string): NewShipment {
   const carrier = value("carrier");
   if (!order_id) throw new ApiError(422, tracking_number ? "Give the order number." : "Give the order number and the tracking number.");
   if (!tracking_number) throw new ApiError(422, "Give the tracking number.");
-  if (carrier && !/^[1-9]\d{0,9}$/.test(carrier)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list.", ["carrier"]);
+  if (carrier && (!/^[1-9]\d{0,9}$/.test(carrier) || Number(carrier) > CARRIER_MAX)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list.", ["carrier"]);
   return { order_id, tracking_number, ...(email ? { email } : {}), ...(carrier ? { carrier: Number(carrier) } : {}) };
 }
 

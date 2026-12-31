@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { PORTAL_COOKIE, authorizePortal } from "@/lib/portal";
-import { SIGN_FORM_MAX_BYTES, declineRequest, isRequestId, isSameOrigin, readSignForm, seeOther, signDraftCookie, signErrorCode, signRequest } from "@/lib/esign";
+import { REASON_MAX, SIGN_FORM_MAX_BYTES, declineRequest, isRequestId, isSameOrigin, readSignForm, seeOther, signDraftCookie, signErrorCode, signRequest, type SignDraft } from "@/lib/esign";
 import { getDb } from "@/lib/server/db";
 
 /**
@@ -34,7 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     unchecked = true;
   }
 
-  const back = (params: Record<string, string>, draft: { name: string; agreed: boolean } | null = null) => {
+  const back = (params: Record<string, string>, draft: SignDraft | null = null) => {
     const response = seeOther(`/sign/${id}?${new URLSearchParams(params)}`);
     response.headers.append("Set-Cookie", signDraftCookie(id, draft));
     return response;
@@ -44,11 +44,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   // signed out, or the key no longer opens this portal: nothing was recorded, and that is said where the person signs in again, which leads back here
   if (!allowed && !unchecked) return seeOther(`/?error=${form.get("intent") === "decline" ? "4" : "3"}&next=${encodeURIComponent(`/sign/${id}`)}`);
 
-  const draft = { name: String(form.get("typed_name") ?? ""), agreed: form.get("consent") === "on" };
-  const refused = (status: number, message: string) => back({ error: signErrorCode(status, message) }, draft);
+  const declining = form.get("intent") === "decline";
+  const reason = String(form.get("reason") ?? "").trim().slice(0, REASON_MAX);
+  const draft = { name: String(form.get("typed_name") ?? ""), agreed: form.get("consent") === "on", ...(declining ? { reason } : {}) };
+  const refused = (status: number, message: string) => {
+    const error = signErrorCode(status, message);
+    return back({ error }, { ...draft, ...(error === "unreachable" ? { unsent: true } : {}) });
+  };
   if (unchecked) return refused(503, "");
-  if (form.get("intent") === "decline") {
-    const result = await declineRequest(key, id, caller, fetch, String(form.get("reason") ?? "").trim().slice(0, 500));
+  if (declining) {
+    const result = await declineRequest(key, id, caller, fetch, reason);
     return result.ok ? back({ done: "declined" }) : refused(result.status, result.message);
   }
   const read = readSignForm(form);
