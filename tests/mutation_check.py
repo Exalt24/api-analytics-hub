@@ -2336,6 +2336,13 @@ MUTATIONS = [
     ),
     (
         'r24_shopify',
+        'shopify: a query with its own caller retrying is retried twice over',
+        'data, _ = await self._graphql_once(query, variables)\n        return data',
+        'data, _ = await self._graphql(query, variables)\n        return data',
+        'two layers of asking again multiply',
+    ),
+    (
+        'r24_shopify',
         'shopify: a day past what the store serves is read again',
         'if end - CHANGED_REACH <= day < first)',
         'if first - CHANGED_REACH <= day < first)',
@@ -2484,10 +2491,10 @@ SCOPED_SUITE.update({key: "tests/test_gap24.py" for key in ("r24_shopify", "r24_
 SCOPED_SUITE.update({
     "aicopy": "tests/test_catalog_copy.py tests/test_catalog_copy_transport.py tests/test_report_insights.py",
     "apimain": "tests/test_api_rbac.py tests/test_live_use_db.py tests/test_observability_db.py tests/test_events_api_db.py tests/test_platforms_db.py",
-    "auth": "tests/test_api_rbac.py tests/test_access_limits_db.py tests/test_observability_db.py tests/test_platforms_db.py",
+    "auth": "tests/test_session_leak_and_roles.py tests/test_api_rbac.py tests/test_access_limits_db.py tests/test_observability_db.py tests/test_platforms_db.py",
     "base": "tests/test_shopify_connector.py tests/test_ga4_connector.py tests/test_connect_words.py",
     "crypto": "tests/test_crypto.py tests/test_platforms_db.py",
-    "db": "tests/test_api_rbac.py tests/test_gsc_sync_db.py tests/test_live_use_db.py",
+    "db": "tests/test_session_leak_and_roles.py tests/test_api_rbac.py tests/test_gsc_sync_db.py tests/test_live_use_db.py",
     "health": "tests/test_alert_policy.py tests/test_db_backup.py tests/test_inventory_alerts.py",
     "m004": "tests/test_observability_db.py tests/test_change_detection.py tests/test_live_use_db.py tests/test_older_rows_db.py",
     "obs": "tests/test_faults_are_said.py tests/test_obs.py tests/test_observability_db.py",

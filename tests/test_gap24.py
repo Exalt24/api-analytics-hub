@@ -198,3 +198,19 @@ def test_a_busy_platform_saves_nothing_when_no_token_was_renewed(client, world, 
     r = call(client, world, "post", "/api/platforms/odoo/connections", json={"credentials": {"base_url": "https://busy.odoo.com", "api_key": "typo"}})
     assert r.status_code == 424, r.text
     assert rows(world, "select count(*) from platform_connection") == before
+
+
+def test_a_query_whose_caller_asks_again_itself_is_asked_once():
+    asked, waits = [], []
+
+    def handler(request):
+        asked.append(1)
+        return httpx.Response(503, json={"errors": "down"})
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    connector = ShopifyConnector(shop_domain="test.myshopify.com", access_token="t", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), sleep=sleep)
+    with pytest.raises(RateLimited):
+        asyncio.run(connector.graphql("{ shop { name } }"))
+    assert (len(asked), waits) == (1, [])

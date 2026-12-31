@@ -341,8 +341,9 @@ class ShopifyConnector(Connector):
     # ------------------------------------------------------------------ public
 
     async def graphql(self, query: str, variables: Mapping[str, Any] | None = None) -> dict:
-        """One paced, error-classified query for a reader of another part of the Admin API (customer profiles, disputes): the same bucket tracking and error taxonomy as `fetch`, the data block returned."""
-        data, _ = await self._graphql(query, variables)
+        """One paced, error-classified query for a reader of another part of the Admin API (customer profiles, disputes): the same bucket tracking and error taxonomy as `fetch`, the data block returned.
+        Asked once: whoever asks here does its own waiting and asking again, and two layers of it would multiply."""
+        data, _ = await self._graphql_once(query, variables)
         return data
 
     async def verify(self) -> str:
