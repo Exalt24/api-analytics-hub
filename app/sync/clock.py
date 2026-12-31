@@ -18,7 +18,8 @@ log = logging.getLogger("hub")
 
 #: Seconds between two scheduled reads of one connection. A webhook brings an order in sooner than this.
 CADENCE_SECONDS = 3600
-#: Days re-read on each turn, today included, so a late refund or edit still lands.
+#: Days re-read on each turn, today included. The first turn of a day reads FIRST_WINDOW_DAYS instead, so a late refund, edit, cancellation or
+#: restated figure older than this still lands.
 WINDOW_DAYS = 3
 #: Days read the first time: two calendar months at their longest, so last month is whole on whatever day a store is connected. A platform that
 #: serves less is read as far as it goes.
@@ -33,13 +34,14 @@ ConnectorFor = Callable[[str, str], Awaitable[object]]
 
 
 def window_days(platform: str, last_read: date | None, today: date) -> int:
-    """How many days a turn reads, today included: the first time, two months; after that, the last few, and back over the days of a pause
-    or a disconnection, as far as the platform serves."""
+    """How many days a turn reads, today included: the first time and on the first turn of a day, two months; otherwise the last few. After a
+    pause or a disconnection it reads back over the missed days, as far as the platform serves."""
     reach = registry.max_backfill_days(platform)
     if last_read is None:
         return min(FIRST_WINDOW_DAYS, reach or FIRST_WINDOW_DAYS)
     missed = max((today - last_read).days, 0)
-    return min(WINDOW_DAYS + missed, reach or LONGEST_WINDOW_DAYS)
+    days = max(WINDOW_DAYS + missed, FIRST_WINDOW_DAYS) if missed else WINDOW_DAYS
+    return min(days, reach or LONGEST_WINDOW_DAYS)
 
 
 async def ensure_schedules(conn, cadence: int = CADENCE_SECONDS) -> None:
@@ -121,6 +123,8 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
             end = date.today() + timedelta(days=1)  # the first day NOT read, so today's orders are in
             last = row["last_succeeded_at"]
             days = window_days(row["platform"], last.astimezone().date() if last else None, date.today())
+            if hasattr(connector, "changed_since"):
+                connector.changed_since = last  # a platform that can say what changed also re-reads older days the window does not reach
             outcome = await SyncRunner(db).run_once(
                 tenant_id=tenant_id, connection_id=connection_id, connector=connector,
                 window_start=end - timedelta(days=days), window_end=end, trigger="schedule",

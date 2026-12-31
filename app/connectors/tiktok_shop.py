@@ -199,6 +199,7 @@ class TikTokShopConnector(Connector):
             self.refresh_count += 1
             if self._on_tokens is not None:
                 self._on_tokens({"access_token": access, "refresh_token": refresh, "access_token_expires_at": expires})
+            await self.keep_now()
 
     async def _call(self, method: str, path: str, query: Mapping[str, str], body: Mapping[str, Any] | None = None, *, shop: bool = True) -> tuple[dict, int, int]:
         """One signed call. A refused access token is renewed once and the call repeated once."""

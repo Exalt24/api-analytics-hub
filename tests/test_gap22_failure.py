@@ -3,10 +3,13 @@ locked an order, and a report marked as possibly sent before the mail server had
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 import threading
 from datetime import date
 from email.message import EmailMessage
+
+import pytest
 
 from app.fulfillment import service
 from app.fulfillment.errors import OrderStateError
@@ -154,6 +157,8 @@ def test_a_job_stopped_before_the_message_is_handed_over_sends_it_next_time(clie
     assert mail_job(sent.append, date(2026, 11, 2))[tenant].state == "sent" and len(sent) == 1
 
 
+# the ads world is skipped by its own module's mark, which does not travel with the fixture
+@pytest.mark.skipif(not os.environ.get("ANALYTICS_TEST_DSN"), reason="ANALYTICS_TEST_DSN is not set")
 def test_a_second_press_after_a_plain_refusal_says_the_same_again(ads_world):
     winning_sets(ads_world, new_campaign(ads_world, "Refused"), "Set R")
     made = plan(ads_world)

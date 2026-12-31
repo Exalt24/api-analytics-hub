@@ -55,6 +55,7 @@ query OrderLines($first: Int!, $after: String, $q: String!) {
       processedAt
       createdAt
       cancelledAt
+      test
       lineItems(first: 100) {
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -235,7 +236,7 @@ class ShopifyInventoryReader:
             page = data.get("orders") or {}
             for order in (page.get("nodes") or []):
                 orders += 1
-                if order.get("cancelledAt"):
+                if order.get("cancelledAt") or order.get("test"):
                     continue
                 items = order.get("lineItems") or {}
                 nodes = list(items.get("nodes") or [])

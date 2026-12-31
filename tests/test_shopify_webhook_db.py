@@ -476,3 +476,20 @@ def test_a_refund_is_kept_under_the_name_of_its_order(client, world, woken):
     # an order never heard of before keeps Shopify's number
     assert deliver(client, {"id": 901, "order_id": 7000000000001}, topic="refunds/create", delivery="d-other").status_code == 200
     assert rows("select order_id from shopify_delivery where webhook_id = 'd-other'") == [("7000000000001",)]
+
+
+def test_a_paid_order_is_kept_before_the_long_sync_it_wakes(client, woken, monkeypatch):
+    done: list[str] = []
+    kept = sale.record
+
+    async def record(*args):
+        done.append("sale")
+        return await kept(*args)
+
+    async def sync():
+        done.append("sync")
+
+    monkeypatch.setattr(sale, "record", record)
+    monkeypatch.setitem(client[2].state._state, "run_due", sync)
+    assert deliver(client, {**ORDER, "id": 77700}, topic="orders/paid").status_code == 200
+    assert done == ["sale", "sync"]

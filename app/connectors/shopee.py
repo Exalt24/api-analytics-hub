@@ -221,6 +221,7 @@ class ShopeeConnector(Connector):
             self.refresh_count += 1
             if self._on_tokens is not None:
                 self._on_tokens({"access_token": access, "refresh_token": new_refresh, "access_token_expires_at": self._expires_at})
+            await self.keep_now()
 
     def _classify_refresh(self, response: httpx.Response) -> Retry | None:
         try:

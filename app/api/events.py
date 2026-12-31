@@ -97,6 +97,7 @@ async def _rows(request: Request, principal: Principal, days: int) -> list[analy
         records = await conn.fetch(
             "select event_id, name, anonymous_id, user_id, occurred_at, channel, source, medium, campaign, click_id, value_minor, currency from tracked_event "
             "where occurred_at > now() - make_interval(days => $1::int) and ($3::date is null or occurred_at >= $3::date::timestamp at time zone 'UTC') "
+            "and props->>'test' is distinct from 'true' "  # a test order is not a sale""
             "order by occurred_at, event_id limit $2", days, MAX_ROWS, access_rules.first_day(principal))
     return analysis.rows_from_records(records)
 
