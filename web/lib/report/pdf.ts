@@ -19,9 +19,11 @@ const CHART_HEIGHT = 80;
 /** The Total row never stands alone on a page: it takes the last few days with it. */
 const KEEP_WITH_TOTAL = 4;
 
-/** The standard PDF fonts encode Latin-1 only. A tenant name with other characters would throw, so they become `?`. */
+/** The standard PDF fonts encode WinAnsi: Latin-1 plus curly quotes, dashes, the euro sign and a few more. A tenant name with anything else would throw, so it becomes `?`. */
+const NOT_WIN_ANSI = /[^\x20-\x7E\xA0-\xFF\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178]/g;
+
 export function pdfSafe(text: string): string {
-  return text.replace(/[^\x20-\x7E -ÿ]/g, "?");
+  return text.replace(NOT_WIN_ANSI, "?");
 }
 
 /** A single word wider than a line (a long file name with no spaces) is cut into pieces that fit, since word wrapping alone would leave it running off the page. */
