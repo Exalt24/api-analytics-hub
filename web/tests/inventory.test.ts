@@ -222,15 +222,17 @@ const deps = () => ({ db, today: () => PLAN_DAY });
   it("a key limited to reports from one month is not handed the revenue of every stored month", async () => {
     const admin = new pg.Client({ connectionString: adminDsn as string });
     await admin.connect();
-    const limit = (month: string | null) => admin.query("update api_key set reports_from = $2 where key_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')", [KEY_A, month]);
+    // a key of its own: the test files run side by side on one database, so limiting a shared key failed whichever export test ran meanwhile
+    const own = "aah_test_alpha_limited_plan_key_0009";
+    const hash = "encode(sha256(convert_to($1, 'UTF8')), 'hex')";
     try {
-      await limit("2026-12");
-      const held = await loadPlan(deps(), { apiKey: KEY_A });
+      await admin.query(`insert into api_key (tenant_id, key_hash, label, role, reports_from) values ($2, ${hash}, 'limited plan', 'viewer', '2026-12')`, [own, TENANT_A]);
+      const held = await loadPlan(deps(), { apiKey: own });
       expect(held.ok).toBe(true);
       if (!held.ok) return;
       expect(held.plan.lines.map((l) => [l.revenue, l.revenueValue])).toEqual(held.plan.lines.map(() => ["Not shown for this key", 0]));
     } finally {
-      await limit(null);
+      await admin.query(`delete from api_key where key_hash = ${hash}`, [own]);
       await admin.end();
     }
   });
