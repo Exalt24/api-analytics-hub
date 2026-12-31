@@ -178,7 +178,7 @@ The example files come from the free GoAffPro app on a Shopify development store
 `app/gbp_content/` keeps a 30 day post calendar for several Google Business Profiles, publishes a post only after a named person approves it, once, on its date, and sorts reviews into reply, queue or escalate. A fall in the average rating raises a notification, `health.py` lists what a listing is missing, and `citations.py` finds directory entries whose name, address or phone disagree. It is built and tested against a stand-in server written from Google's documentation; the limits, the policy rules and their sources are in [docs/GBP_CONTENT_SOURCES.md](docs/GBP_CONTENT_SOURCES.md).
 
 ```bash
-python scripts/gbp_content.py demo --out out/            # made up businesses and reviews; writes out/calendar.html
+python scripts/gbp_content.py demo --out out/            # sample businesses and reviews; writes out/calendar.html
 ```
 
 ## Order quantity limit (Shopify Function)

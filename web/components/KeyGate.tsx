@@ -317,7 +317,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
         </p>
       ) : null}
       {DEMO_VIEWER_KEY && (
-        <p className="muted small">The demo key reads made-up test orders. It cannot start a sync.</p>
+        <p className="muted small">The demo key reads sample test orders. It cannot start a sync.</p>
       )}
     </div>
   );

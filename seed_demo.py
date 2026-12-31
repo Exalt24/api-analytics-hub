@@ -67,7 +67,7 @@ async def main() -> int:
 
         tenant_id = uuid.uuid4()
         await conn.execute("select set_config('app.tenant_id', $1, false)", str(tenant_id))
-        await conn.execute("insert into tenant (id, slug, name) values ($1,$2,$3)", tenant_id, "demo", "Demo Agency Client (invented data)")
+        await conn.execute("insert into tenant (id, slug, name) values ($1,$2,$3)", tenant_id, "demo", "Demo Agency Client (sample data)")
 
         os.environ.setdefault("CREDENTIAL_KEYS", "1:" + gen_crypto_key())
         cipher = CredentialCipher()
