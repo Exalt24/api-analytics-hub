@@ -240,6 +240,26 @@ def test_a_removed_receipt_is_not_filed_and_a_disconnect_stops_promising(world):
     assert not filed_copies(world, "removed.png")
 
 
+def test_a_receipt_removed_while_it_is_being_filed_leaves_nothing_waiting(world, monkeypatch):
+    real = world.dropbox.answer
+    removed = []
+
+    def remove_then_fail(seen):
+        if seen.path.endswith("files/upload"):
+            if not removed:
+                rid = str(put(world, "select id from receipt where name = 'raced.png'")[0][0])
+                removed.append(world.call("POST", "/api/receipts/%s/remove" % rid).status_code)
+            return 500, {}, {"error_summary": "down/"}
+        return real(seen)
+
+    assert connect(world, "dropbox", lasting(world)).status_code == 201
+    monkeypatch.setattr(world.dropbox, "answer", remove_then_fail)
+    before = waiting(world)
+    world.textract.load(b"\x89PNG-raced", GOOD)
+    world.call("POST", "/api/receipts", json={"name": "raced.png", "content_base64": base64.b64encode(b"\x89PNG-raced").decode()})
+    assert removed == [200] and waiting(world) == before
+
+
 # ---------------------------------------------------------------------------------------------- F3: a press is not repeated by itself
 def sweep(world):
     return world.call("POST", "/api/comments/sweep")

@@ -99,7 +99,9 @@ async def _file(app_db, worker_db, tenant_id: str, receipt_id: str, sha: str, na
             await conn.execute("delete from receipt_unfiled where receipt_id = $1::uuid", receipt_id)
         else:
             await conn.execute(
-                "insert into receipt_unfiled (receipt_id, tenant_id, content, path, tries, next_try_at) values ($1::uuid, $2::uuid, $3, $4, 1, now() + make_interval(mins => ($5::int[])[1])) "
+                # nothing is held for a receipt removed while this ran; the update above holds its row, so a removal that comes now waits and then finds this one
+                "insert into receipt_unfiled (receipt_id, tenant_id, content, path, tries, next_try_at) "
+                "select id, $2::uuid, $3, $4, 1, now() + make_interval(mins => ($5::int[])[1]) from receipt where id = $1::uuid and removed_at is null "
                 "on conflict (receipt_id) do update set path = excluded.path, tries = receipt_unfiled.tries + 1, "
                 "next_try_at = now() + make_interval(mins => ($5::int[])[least(receipt_unfiled.tries + 1, cardinality($5::int[]))])",
                 receipt_id, tenant_id, data, path, FILE_AGAIN)
@@ -388,7 +390,8 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             await tools.set_problem(app_db, tenant_id, "dropbox", None)
     except Exception as exc:
         await tools.set_setting(app_db, tenant_id, "dropbox", "done", done)
-        said = why(getattr(exc, "vendor", "Dropbox"), exc, **({} if hasattr(exc, "vendor") and exc.vendor != "Dropbox" else {"replace": tools.dropbox_replace(dropbox.values)}))
+        vendor = getattr(exc, "vendor", "Dropbox")
+        said = why(vendor, exc, **({"replace": tools.dropbox_replace(dropbox.values)} if vendor == "Dropbox" else {}))
         # the clock reads the folder again every few minutes, so one that only needs waiting says so
         await tools.set_problem(app_db, tenant_id, "dropbox", ("The folder could not be read. %s%s" % (said, again(exc)))[:300])
         raise
