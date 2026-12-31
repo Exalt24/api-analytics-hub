@@ -6,7 +6,7 @@ import os
 import pathlib
 import uuid
 from contextlib import AsyncExitStack
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import psycopg
@@ -42,7 +42,7 @@ def test_a_key_with_no_limits_may_do_all_of_it():
 
 @pytest.mark.parametrize("days,allowed", [(1, True), (0, True), (-1, False)])
 def test_a_key_works_through_its_last_day(days, allowed):
-    last = (date.today() + timedelta(days=days)).isoformat()
+    last = (datetime.now(timezone.utc).date() + timedelta(days=days)).isoformat()
     assert access_rules.check(key(stops_on=last), access_rules.USE).allowed is allowed
 
 
@@ -116,7 +116,7 @@ def test_a_key_limited_to_recent_months_is_refused_older_ones(call):
 
 
 def test_a_key_past_its_last_day_no_longer_signs_in(call):
-    contractor = make(call, "contractor", stops_on=date.today().isoformat())
+    contractor = make(call, "contractor", stops_on=datetime.now(timezone.utc).date().isoformat())
     assert call("get", "/api/me", contractor).status_code == 200
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute("update api_key set stops_on = current_date - 2 where label = 'contractor'")

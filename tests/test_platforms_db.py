@@ -8,7 +8,7 @@ import os
 import sys
 import uuid
 from contextlib import AsyncExitStack
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -123,7 +123,7 @@ class FakePlatform:
             FakePlatform.mid_run.append(FakePlatform.stored_now())
             raise AuthRevoked("cut off after the renewal")
         self.window = (window_start, window_end)
-        yield FetchResult(points=[CanonicalPoint("orders", date.today(), 7)], api_calls=1)
+        yield FetchResult(points=[CanonicalPoint("orders", datetime.now(timezone.utc).date(), 7)], api_calls=1)
 
     def rotated_credentials(self):
         return {"api_key": "renewed-key"} if hasattr(self, "window") else {}

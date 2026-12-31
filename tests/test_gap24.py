@@ -56,7 +56,7 @@ def test_a_later_read_never_takes_a_counted_alert_off_its_day(client, world):
     rows(world, (ROOT / "migrations" / "027_ninjaone_metrics.sql").read_text(encoding="utf-8"))
     cid = _connection(client, world, "alerts")
     loop, _, app = client
-    end = date.today() + timedelta(days=1)
+    end = datetime.now(timezone.utc).date() + timedelta(days=1)
     then = datetime.now(timezone.utc) - timedelta(days=20)
     with FakeNinjaOne(client_id="c", client_secret="s") as server:
         server.add_device(1)
@@ -78,7 +78,7 @@ def test_a_later_read_never_takes_a_counted_alert_off_its_day(client, world):
         active = "select value_numeric from metric_snapshot where connection_id = %s and metric_key = 'nj_alerts_active' and observed_on = %s"
         server.alerts.clear()
         read()
-        assert rows(world, active, cid, date.today()) == [(0,)], "a gauge still follows the source down"
+        assert rows(world, active, cid, datetime.now(timezone.utc).date()) == [(0,)], "a gauge still follows the source down"
 
 
 class Stopped:

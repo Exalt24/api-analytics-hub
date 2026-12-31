@@ -689,7 +689,7 @@ def test_a_disconnected_store_does_not_end_the_days_read_beside_a_connected_one(
     tenant, key = account("swapped")
     old = add_store(tenant, "old-%s.myshopify.com" % tenant[:6], "Pop-up", month_rows=False)
     new = add_store(tenant, "new-%s.myshopify.com" % tenant[:6], "Main shop", month_rows=False)
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     start = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
     for cid, window_end, finished in ((old, start + timedelta(days=9), start + timedelta(days=9)), (new, today, today)):
         admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
@@ -798,7 +798,7 @@ def test_a_store_disconnected_after_its_last_sale_of_the_period_compared_with_is
     tenant, key = account("across")
     old = add_store(tenant, "old-%s.myshopify.com" % tenant[:6], "Pop-up", month_rows=False)
     new = add_store(tenant, "new-%s.myshopify.com" % tenant[:6], "Main shop", month_rows=False)
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     this = today.replace(day=1)
     before = (this - timedelta(days=1)).replace(day=1)
     for cid, window_end, finished in ((old, before + timedelta(days=19), before + timedelta(days=19)), (new, today, today)):

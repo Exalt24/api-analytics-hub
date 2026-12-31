@@ -12,7 +12,7 @@ import os
 import time
 import subprocess
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -235,7 +235,7 @@ def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(worl
     adset = world.ads.add_adset(campaign, daily_budget=1000)
     winner, loser = world.ads.add_ad(adset), world.ads.add_ad(adset)
     for back in range(1, 15):
-        day = (date.today() - timedelta(days=back)).isoformat()
+        day = (datetime.now(timezone.utc).date() - timedelta(days=back)).isoformat()
         world.ads.add_insight(winner, day, "10.00", purchases="2", value="60.00")
         world.ads.add_insight(loser, day, "10.00", purchases="0", value="0")
     policy = {"min_spend": 5000, "dead_spend": 3000, "budget_ceiling": 20000}
@@ -529,7 +529,7 @@ def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks
 
 
 def test_field_service_jobs_are_connected_as_platforms_and_synced_into_the_figures(world):
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     yesterday = (today - timedelta(days=1)).isoformat()
     world.sm8.add("job", date=yesterday, status="Completed", completion_date=yesterday + " 16:00:00", active=1)
     world.sm8.add("job", date=yesterday, status="Work Order", completion_date="0000-00-00 00:00:00", active=1)

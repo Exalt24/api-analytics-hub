@@ -6,7 +6,7 @@ import os
 import sys
 import uuid
 from contextlib import AsyncExitStack
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -58,7 +58,7 @@ def client():
             for query, clicks, shown, position in rows:
                 cur.execute("insert into search_top_row (tenant_id, connection_id, observed_on, dimension, key, clicks, impressions, position_milli) "
                             "values (%s, %s, %s, 'query', %s, %s, %s, %s)",
-                            (tenant, connection, date.today() - timedelta(days=2), query, clicks, shown, position))
+                            (tenant, connection, datetime.now(timezone.utc).date() - timedelta(days=2), query, clicks, shown, position))
     saved = dict(os.environ)
     os.environ["DATABASE_URL"] = DSN
     os.environ.setdefault("DASHBOARD_ORIGIN", "http://localhost:3000")

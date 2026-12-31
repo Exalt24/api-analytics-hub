@@ -9,7 +9,7 @@ import json
 import os
 import sys
 import uuid
-from datetime import date, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -267,7 +267,7 @@ def test_the_clock_syncs_what_is_due_once_and_waits_its_turn_after(client, world
     due(world)
     connector = _Connector()
     assert [o.status for o in clock(client, connector)] == ["succeeded"]
-    assert connector.windows[0][1] > date.today()          # today is inside the window
+    assert connector.windows[0][1] > datetime.now(timezone.utc).date()          # today is inside the window
     assert clock(client, connector) == [] and len(connector.windows) == 1
     assert rows("select last_succeeded_at is not null, consecutive_failures from sync_schedule where connection_id = %s", world["connection"]) == [(True, 0)]
 

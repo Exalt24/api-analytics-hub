@@ -75,7 +75,7 @@ class FakeShop:
 
     async def fetch(self, *, window_start, window_end, cursor=None):
         self.window = (window_start, window_end)
-        yield FetchResult(points=[CanonicalPoint("orders", date.today(), 41)], api_calls=1)
+        yield FetchResult(points=[CanonicalPoint("orders", datetime.now(timezone.utc).date(), 41)], api_calls=1)
 
     async def aclose(self):
         self.closed = True
@@ -272,7 +272,7 @@ def test_sync_now_runs_the_job_with_the_stored_credential(client, seeded, fake_s
     shop = fake_shop.made[-1]
     assert (shop.shop_domain, shop.access_token) == ("tenant-a.myshopify.com", "token-of-tenant-a")
     # the end date is the first day not pulled, so today is inside the window
-    assert shop.window == (date.today() - timedelta(days=6), date.today() + timedelta(days=1))
+    assert shop.window == (datetime.now(timezone.utc).date() - timedelta(days=6), datetime.now(timezone.utc).date() + timedelta(days=1))
     assert shop.closed
     assert _rows("select trigger, status, rows_written from sync_run where connection_id = %s", cid, tenant=tenant) == [("manual", "succeeded", 1)]
     assert _rows("select value_numeric from metric_snapshot where connection_id = %s and metric_key = 'orders'", cid, tenant=tenant) == [(41,)]

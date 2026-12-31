@@ -354,7 +354,7 @@ def test_a_run_whose_process_died_reads_as_stopped_and_the_next_sync_closes_it(c
     assert [r["status"] for r in dead].count("running") == 0
     assert any(r["status"] == "failed" and r["error_detail"] == "The sync stopped before it finished." for r in dead)
 
-    from datetime import date
+    from datetime import datetime, timezone
 
     from app.db import Database
     from app.sync.runner import SyncRunner
@@ -368,7 +368,7 @@ def test_a_run_whose_process_died_reads_as_stopped_and_the_next_sync_closes_it(c
         db = Database(dsn=DSN, max_size=2, role="sync_worker")
         await db.connect()
         try:
-            return await SyncRunner(db).run_once(tenant_id=world["a"], connection_id=world["ids"]["A-ok"], connector=_Nothing(), window_start=date.today(), window_end=date.today())
+            return await SyncRunner(db).run_once(tenant_id=world["a"], connection_id=world["ids"]["A-ok"], connector=_Nothing(), window_start=datetime.now(timezone.utc).date(), window_end=datetime.now(timezone.utc).date())
         finally:
             await db.close()
 

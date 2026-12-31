@@ -10,7 +10,7 @@ import dataclasses
 import json
 import logging
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.automations import tools
@@ -59,7 +59,7 @@ def _plan_row(row) -> dict[str, Any]:
 async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int, trigger: str) -> dict[str, Any]:
     """Read the last `days` complete days and keep the plan they give. Nothing is written to the ad account."""
     writer, account, _ = await _writer(worker_db, tenant_id)
-    until = date.today() - timedelta(days=1)
+    until = datetime.now(timezone.utc).date() - timedelta(days=1)
     since = until - timedelta(days=max(days, policy.dead_days) - 1)
 
     def work():

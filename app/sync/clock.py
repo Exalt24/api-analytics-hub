@@ -7,7 +7,7 @@ runs marks it due again, so the order that came in mid-run is read on the next t
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Awaitable, Callable
 
 from app.connectors.registry import registry
@@ -142,13 +142,13 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
         connector = None
         try:
             connector = await connector_for(tenant_id, connection_id)
-            end = date.today() + timedelta(days=1)  # the first day NOT read, so today's orders are in
+            end = datetime.now(timezone.utc).date() + timedelta(days=1)  # the first day NOT read, so today's orders are in
             last = row["last_succeeded_at"]
-            days = window_days(row["platform"], last.astimezone().date() if last else None, date.today())
+            days = window_days(row["platform"], last.astimezone(timezone.utc).date() if last else None, datetime.now(timezone.utc).date())
             day_metric = getattr(connector, "fills_unread_days", None)
-            if day_metric and last and await unread_days(db, connection_id, day_metric, date.today()):
+            if day_metric and last and await unread_days(db, connection_id, day_metric, datetime.now(timezone.utc).date()):
                 # older days are still owed, so the daily long reading is left out: its calls would be spent before they were reached
-                days = min(days, WINDOW_DAYS + max((date.today() - last.astimezone().date()).days, 0))
+                days = min(days, WINDOW_DAYS + max((datetime.now(timezone.utc).date() - last.astimezone(timezone.utc).date()).days, 0))
             if hasattr(connector, "changed_since"):
                 connector.changed_since = last  # a platform that can say what changed also re-reads older days the window does not reach
             outcome = await SyncRunner(db).run_once(
@@ -157,7 +157,7 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
             )
             outcomes.append(outcome)
             if day_metric and outcome.status == "succeeded":
-                gap = await unread_days(db, connection_id, day_metric, date.today())
+                gap = await unread_days(db, connection_id, day_metric, datetime.now(timezone.utc).date())
                 if gap:
                     outcomes.append(await SyncRunner(db).run_once(tenant_id=tenant_id, connection_id=connection_id, connector=connector,
                                                                   window_start=gap[0], window_end=gap[1], trigger="backfill"))

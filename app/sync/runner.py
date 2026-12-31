@@ -32,7 +32,7 @@ import os
 import socket
 import uuid
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from app import similar_queries
 from app.connectors.base import ConnectorError, ProtectedDataDenied
@@ -81,7 +81,7 @@ class SyncRunner:
         window_end: date | None = None,
         trigger: str = "schedule",
     ) -> RunOutcome:
-        end = window_end or date.today()
+        end = window_end or datetime.now(timezone.utc).date()
         start = window_start or (end - timedelta(days=7))
         wid = worker_id()
 

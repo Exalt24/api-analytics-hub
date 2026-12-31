@@ -13,7 +13,7 @@ import os
 import random
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -723,7 +723,7 @@ def test_random_worlds_agree_with_the_plain_rules_across_days_reruns_crashes_and
 # ----------------------------------------------------------------------------------------- the whole flow at 2,000 carriers
 
 def test_the_whole_flow_on_2000_generated_carriers_finds_exactly_what_the_generator_changed(conn, tmp_path):
-    manifest = generate(tmp_path, n=2000, change_rate=0.02, new_rate=0.005, flappers=5, day1=date.today() - timedelta(days=5))
+    manifest = generate(tmp_path, n=2000, change_rate=0.02, new_rate=0.005, flappers=5, day1=datetime.now(timezone.utc).date() - timedelta(days=5))
     assert load_companies(conn, tmp_path / "companies.csv") == manifest["companies"]
     d1, d2 = date.fromisoformat(manifest["snapshot_day1"]), date.fromisoformat(manifest["snapshot_day2"])
     base = apply_snapshot(conn, tmp_path / "carriers_day1.csv", d1)

@@ -132,7 +132,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
                   "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None, "current": str(r["id"]) == principal.key_id,
                   "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"], "last_used_at": r["last_used_at"].isoformat() if r["last_used_at"] else None,
                   # by the same clock that refuses the key at sign in (app/access_rules.py)
-                  "expired": bool(r["stops_on"] and r["stops_on"] < date.today())} for r in rows],
+                  "expired": bool(r["stops_on"] and r["stops_on"] < datetime.now(timezone.utc).date())} for r in rows],
     }
 
 
@@ -141,7 +141,7 @@ async def create_key(body: NewKey, request: Request, principal: Principal = Depe
     label = body.label.strip()
     if not label:
         raise _refuse(422, "Say who the key is for.")
-    if body.stops_on and body.stops_on < date.today():
+    if body.stops_on and body.stops_on < datetime.now(timezone.utc).date():
         raise _refuse(422, "That last day has already passed.")
     too_wide = access_rules.wider(principal, body.stops_on, body.downloads, body.reports_from)
     if too_wide:

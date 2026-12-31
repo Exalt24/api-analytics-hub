@@ -116,6 +116,10 @@ try {
     for (const format of ["csv", "xlsx", "pdf"]) {
       const name = `${format} export, summary ${summary ? "on" : "off"}`;
       await until(page, 100, () => button.isEnabled());
+      // the last answer was scrolled into view. A person scrolls back up by hand, which tells the page to stop holding its place; a
+      // scripted click alone does not, so for a second the page would pull the open menu out of the window.
+      await page.mouse.wheel(0, -5000);
+      await page.waitForTimeout(300);
       await page.getByRole("combobox", { name: "Format" }).click();
       await page.getByRole("option", { name: { csv: "CSV", xlsx: "Excel (.xlsx)", pdf: "PDF" }[format] }).click();
       if (((await toggle.getAttribute("aria-checked")) === "true") !== summary) await toggle.click();

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -40,7 +40,7 @@ def winning_sets(world, campaign, *names):
     for adset in sets:
         ad = world.ads.add_ad(adset)
         for back in range(1, 8):
-            world.ads.add_insight(ad, (date.today() - timedelta(days=back)).isoformat(), "10.00", purchases="2", value="60.00")
+            world.ads.add_insight(ad, (datetime.now(timezone.utc).date() - timedelta(days=back)).isoformat(), "10.00", purchases="2", value="60.00")
     return sets
 
 

@@ -5,7 +5,7 @@ contractor whose key ends with the month, a screen on a wall that shows numbers 
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
 
@@ -33,7 +33,7 @@ POLICIES = (
 def check(principal, action: str, today: date | None = None, **resource) -> Decision:
     subject = {"tenant_id": principal.tenant_id, "stops_on": principal.stops_on or NEVER, "downloads": principal.downloads,
                "reports_from": principal.reports_from or ALL_MONTHS}
-    return decide(POLICIES, action, subject, {"tenant_id": principal.tenant_id, **resource}, {"today": (today or date.today()).isoformat()})
+    return decide(POLICIES, action, subject, {"tenant_id": principal.tenant_id, **resource}, {"today": (today or datetime.now(timezone.utc).date()).isoformat()})
 
 
 def first_day(principal) -> date | None:

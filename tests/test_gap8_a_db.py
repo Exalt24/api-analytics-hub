@@ -14,7 +14,7 @@ import os
 import sys
 import time
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -87,7 +87,7 @@ def make_key(world, label: str, role: str = "viewer", key: str = "admin", **limi
 
 
 def test_a_key_limited_to_a_later_month_is_given_no_earlier_figure_anywhere(world):
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     first = today.replace(day=1)
     earlier = first - timedelta(days=1)
     for day, sales in ((earlier, 111), (today, 222)):
@@ -117,11 +117,11 @@ def test_a_key_limited_to_a_later_month_is_given_no_earlier_figure_anywhere(worl
 
 
 def test_a_limited_admin_key_makes_no_key_wider_than_itself(world):
-    last = (date.today() + timedelta(days=10)).isoformat()
+    last = (datetime.now(timezone.utc).date() + timedelta(days=10)).isoformat()
     contractor = make_key(world, "contractor", role="admin", stops_on=last, downloads=False, reports_from="2030-01")
     wider = (
         {}, {"downloads": False, "reports_from": "2030-01"}, {"stops_on": last, "reports_from": "2030-01"}, {"stops_on": last, "downloads": False},
-        {"stops_on": (date.today() + timedelta(days=11)).isoformat(), "downloads": False, "reports_from": "2030-01"},
+        {"stops_on": (datetime.now(timezone.utc).date() + timedelta(days=11)).isoformat(), "downloads": False, "reports_from": "2030-01"},
         {"stops_on": last, "downloads": False, "reports_from": "2029-12"},
     )
     for limits in wider:
@@ -465,7 +465,7 @@ def ad_account(world, connected):
     adset = world.ads.add_adset(campaign, daily_budget=2000, name="Cap buyers")
     winner, loser = world.ads.add_ad(adset, name="Blue cap photo"), world.ads.add_ad(adset, name="Red cap video")
     for back in range(1, 15):
-        day = (date.today() - timedelta(days=back)).isoformat()
+        day = (datetime.now(timezone.utc).date() - timedelta(days=back)).isoformat()
         world.ads.add_insight(winner, day, "10.00", purchases="2", value="60.00")
         world.ads.add_insight(loser, day, "10.00", purchases="0", value="0")
     return {"campaign": campaign, "adset": adset, "winner": winner, "loser": loser}

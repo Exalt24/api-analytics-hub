@@ -1,7 +1,7 @@
 """The fourth and fifth rounds' failure findings: a partly read Amazon window, a lost schedule row and an outage told as a rate limit."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -48,7 +48,7 @@ def test_days_a_partial_reading_left_out_are_asked_for_on_later_turns_until_none
     cid = _connection(client, world, "slow")
     loop, _, app = client
     db, connector = app.state.worker_db, NewestFirst(20)
-    end = date.today() + timedelta(days=1)
+    end = datetime.now(timezone.utc).date() + timedelta(days=1)
     first = end - timedelta(days=clock.FIRST_WINDOW_DAYS)
 
     async def connector_for(tenant_id, connection_id):
@@ -75,7 +75,7 @@ def test_days_a_partial_reading_left_out_are_asked_for_on_later_turns_until_none
     turn()
     assert rows(world, held, cid) == [(clock.FIRST_WINDOW_DAYS, first)]
     assert turn() == [(end - timedelta(days=clock.WINDOW_DAYS), end)], "nothing is owed, so nothing more is asked"
-    assert loop.run_until_complete(clock.unread_days(db, cid, "orders", date.today())) is None
+    assert loop.run_until_complete(clock.unread_days(db, cid, "orders", datetime.now(timezone.utc).date())) is None
 
 
 @needs_db
@@ -96,7 +96,7 @@ def test_a_connection_whose_schedule_was_lost_is_put_back_on_it(client, world):
 
 @needs_db
 def test_the_dashboard_compares_sales_only_over_days_amazon_holds_too(client, world):
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     ids = {}
     for platform, days in (("lazada", 90), ("amazon_sp_api", 40)):
         ids[platform] = str(rows(world, "insert into platform_connection (tenant_id, platform, external_account, credentials_enc) values (%s, %s, %s, ''::bytea) returning id",
@@ -112,8 +112,8 @@ def test_the_dashboard_compares_sales_only_over_days_amazon_holds_too(client, wo
 def test_a_partial_sync_pressed_by_hand_is_finished_back_to_its_first_day(client, world):
     cid = _connection(client, world, "byhand")
     loop, _, app = client
-    end = date.today() + timedelta(days=1)
+    end = datetime.now(timezone.utc).date() + timedelta(days=1)
     asked = end - timedelta(days=clock.LONGEST_HAND_DAYS)
     loop.run_until_complete(SyncRunner(app.state.worker_db).run_once(
         tenant_id=world["tenant"], connection_id=cid, connector=NewestFirst(20), window_start=asked, window_end=end, trigger="manual"))
-    assert loop.run_until_complete(clock.unread_days(app.state.worker_db, cid, "orders", date.today())) == (asked, end - timedelta(days=20))
+    assert loop.run_until_complete(clock.unread_days(app.state.worker_db, cid, "orders", datetime.now(timezone.utc).date())) == (asked, end - timedelta(days=20))
