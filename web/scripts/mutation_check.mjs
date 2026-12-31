@@ -248,6 +248,11 @@ const MUTANTS = [
   { name: "inventory_orders.input_service_level_of_one_allowed", tests: [T.invo], edits: [e("lib/inventory/input.ts", '.lt(1, "Under 1")', "")] },
   { name: "inventory_orders.input_zero_workbook_factor_allowed", tests: [T.invo], edits: [e("lib/inventory/input.ts", '.gt(0, "The promotion factor must be above 0")', '.gte(0, "The promotion factor must be above 0")')] },
   { name: "inventory_orders.inbound_late_not_said", tests: [T.invo], edits: [e("lib/inventory/format.ts", "line.inboundLate ? `, was due ${line.inboundExpectedOn}`", "line.inboundLate ? `, due ${line.inboundExpectedOn}`")] },
+  // ---- going to a section of Operations, and keeping an answered box on screen (tests/gap22-live.test.tsx)
+  { name: "arrival.again_on_each_key", tests: ["tests/gap22-live.test.tsx"], edits: [e("components/operations/shared.tsx", "  const arrived = given ?? own;\n", "  const arrived = own;\n")] },
+  { name: "arrival.over_typing", tests: ["tests/gap22-live.test.tsx"], edits: [e("components/operations/shared.tsx", " && !at.closest(\"nav.jumps\")) return;", " && false) return;")] },
+  { name: "arrival.past_a_failed_read", tests: ["tests/gap22-live.test.tsx"], edits: [e("components/operations/shared.tsx", "!began.current || waiting.length > 0) return;", "!began.current || !waiting.every((r) => r.failed)) return;")] },
+  { name: "arrival.box_left_above_the_window", tests: ["tests/gap22-live.test.tsx"], edits: [e("lib/focus.ts", "getBoundingClientRect().top < 0) held.scrollIntoView", "getBoundingClientRect().top < -1e9) held.scrollIntoView")] },
 ];
 
 // ---------------------------------------------------------------------------------------------

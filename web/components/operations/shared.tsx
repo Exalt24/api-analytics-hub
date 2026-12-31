@@ -15,7 +15,10 @@ type FirstRead = { failed: string | null; retry: () => void };
 const Board = createContext(null as null | ((id: string, read: FirstRead | null) => void));
 
 /** One line while the sections are first read, and one failure with a way to try again, however many of them it stopped. */
-export function FirstReads({ children }: { children: ReactNode }) {
+export function FirstReads({ arrived: given, children }: { arrived?: { current: boolean }; children: ReactNode }) {
+  // held by the page where it lives longer than one reading of it
+  const own = useRef(false);
+  const arrived = given ?? own;
   const [reads, setReads] = useState({} as Record<string, FirstRead>);
   const report = useCallback((id: string, read: FirstRead | null) => {
     setReads((all) => {
@@ -30,13 +33,16 @@ export function FirstReads({ children }: { children: ReactNode }) {
   const done = useRef(false);
   if (waiting.length > 0) began.current = true;
   else if (began.current) done.current = true;
-  const landed = useRef(false);
   useEffect(() => {
-    // a link to one section of the page is gone to once what stands above it has been read and has stopped growing
-    if (landed.current || !began.current || !waiting.every((r) => r.failed)) return;
-    landed.current = true;
+    // a link to one section of the page is gone to once what stands above it has been read and has stopped growing. Once: a change of key reads
+    // everything again with the same address, and must leave the person at the list they chose it from. A failed read keeps them by its sentence.
+    if (arrived.current || !began.current || waiting.length > 0) return;
+    arrived.current = true;
     const target = document.getElementById(window.location.hash.slice(1));
     if (!target || moved()) return;
+    // someone who has gone on to a box or another control while the lists were read is left there
+    const at = document.activeElement;
+    if (at?.matches("input, select, textarea, button, a[href], summary") && !at.closest("nav.jumps")) return;
     target.scrollIntoView?.();
     focusOn(target, false, true);
   });

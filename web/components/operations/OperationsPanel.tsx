@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { mayDownload, useAccount, type Account } from "@/lib/account";
 import { ApiError, api } from "@/lib/api";
@@ -28,6 +28,8 @@ export function OperationsPanel() {
   // a connected or removed tool changes what the other sections can do
   const [toolsChanged, setToolsChanged] = useState(0);
   const keyChanged = useCallback((key: string | null) => setApiKey(key), []);
+  // the section named in the address has been gone to; a change of key does not go there again
+  const arrived = useRef(false);
 
   useEffect(() => setApiKey(window.localStorage.getItem("apiKey")), []);
 
@@ -41,7 +43,7 @@ export function OperationsPanel() {
     <>
       <KeyGate onSet={keyChanged} next="Connect a tool, then use its section." account={account} readOnly="A viewer key can read these pages. Running anything needs an operator or admin key." />
       {seen ? (
-        <FirstReads key={apiKey}>
+        <FirstReads key={apiKey} arrived={arrived}>
           <nav aria-label="Sections of this page" className="jumps">
             {admin ? <a href="#tools-heading">Connected tools</a> : null}
             <a href="#shipments-heading">Shipments</a>

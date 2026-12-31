@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "@/app/page";
 import { InventoryPanel } from "@/components/InventoryPanel";
 import { MonthlyEmail } from "@/components/MonthlyEmail";
+import { FirstReads, useLoaded } from "@/components/operations/shared";
+import { intoView } from "@/lib/focus";
 import { lastMonths } from "@/lib/history";
 import type { KpiPoint } from "@/lib/api";
 import type { LineView, PlanView } from "@/lib/inventory/view";
@@ -156,3 +158,67 @@ describe("a monthly report that could not go out", () => {
     expect(host.querySelector('a[href="/reports"]')).not.toBeNull();
   });
 });
+
+describe("a link to one section of Operations", () => {
+  let answer: { ok: () => void; no: () => void };
+  const read = () => new Promise<number>((resolve, reject) => (answer = { ok: () => resolve(1), no: () => reject(new Error("down")) }));
+  const Section = () => {
+    useLoaded(read);
+    return (
+      <>
+        <input aria-label="Order number" />
+        <h2 id="shipments-heading">Shipments</h2>
+      </>
+    );
+  };
+  const page = (arrived: { current: boolean }, key = "a") => (
+    <FirstReads key={key} arrived={arrived}>
+      <Section />
+    </FirstReads>
+  );
+  const heading = () => host.querySelector("#shipments-heading");
+  beforeEach(() => window.history.replaceState(null, "", "#shipments-heading"));
+  afterEach(() => window.history.replaceState(null, "", window.location.pathname));
+
+  it("goes there once, and not again when another client's key is chosen", async () => {
+    const arrived = { current: false };
+    await mount(page(arrived));
+    await act(async () => answer.ok());
+    expect(document.activeElement).toBe(heading());
+    (document.activeElement as HTMLElement).blur();
+    await mount(page(arrived, "b"));
+    await act(async () => answer.ok());
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("leaves a person who is typing where they are", async () => {
+    await mount(page({ current: false }));
+    const box = host.querySelector("input")!;
+    box.focus();
+    await act(async () => answer.ok());
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("stays by the sentence when the read fails", async () => {
+    await mount(page({ current: false }));
+    await act(async () => answer.no());
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("a sentence brought into view", () => {
+  it("does not leave the box it answers above the window", () => {
+    host.innerHTML = '<input /><p>Refused.</p>';
+    const [box, said] = [host.querySelector("input")!, host.querySelector("p")!];
+    const shown: Element[] = [];
+    said.scrollIntoView = () => void shown.push(said);
+    box.scrollIntoView = () => void shown.push(box);
+    box.getBoundingClientRect = () => ({ top: -125 }) as DOMRect;
+    window.dispatchEvent(new MouseEvent("click"));
+    box.focus();
+    intoView(said);
+    expect(shown).toEqual([said, box]);
+  });
+});
+

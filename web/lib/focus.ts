@@ -41,7 +41,11 @@ export const moved = (): boolean => wandered;
 
 /** Brings words just drawn into view, unless the person has moved the page since their press. */
 export function intoView(element: Element | null | undefined): void {
-  if (!wandered) element?.scrollIntoView?.({ block: "nearest" });
+  if (wandered) return;
+  element?.scrollIntoView?.({ block: "nearest" });
+  // room kept at the bottom for a saved message elsewhere on the page can push the box being answered off the top of a short window
+  const held = typeof document === "undefined" ? null : document.activeElement;
+  if (element && held instanceof HTMLElement && held.matches("input, select, textarea") && held.getBoundingClientRect().top < 0) held.scrollIntoView?.({ block: "nearest" });
 }
 
 /** Shut a two press box once it has done its work, leaving a keyboard that was inside it on its name. */
