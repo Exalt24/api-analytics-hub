@@ -10,7 +10,7 @@ import base64
 
 import httpx
 
-from . import PublishError
+from . import NEVER_SENT, PublishError
 
 BASE = "https://api.pinterest.com/v5"
 
@@ -25,7 +25,8 @@ class PinterestClient:
         try:
             response = self._http.request(method, self.base + path, **kwargs)
         except httpx.HTTPError as e:
-            raise PublishError(f"no answer from Pinterest ({type(e).__name__})") from e
+            made = path == "/pins" and not isinstance(e, NEVER_SENT)
+            raise PublishError(f"no answer from Pinterest ({type(e).__name__})", None, made) from e
         if response.status_code >= 300:
             made = path == "/pins" and response.status_code >= 500
             raise PublishError(f"Pinterest answered {response.status_code} to {path}", response.status_code, made)

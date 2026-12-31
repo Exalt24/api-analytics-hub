@@ -211,7 +211,8 @@ test("a page moved on while a slow send is on its way is left where it was put",
   await box.fill("+15550100009");
   await box.press("Enter");
   const before = await page.evaluate(() => window.scrollY);
-  await page.keyboard.press("PageDown");
+  // by the wheel: Firefox does not scroll the page on PageDown while the box has the cursor
+  await page.mouse.wheel(0, 300);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 100);
   // the keyboard's scroll is over before the answer is let through
   await page.waitForTimeout(600);
@@ -221,3 +222,23 @@ test("a page moved on while a slow send is on its way is left where it was put",
   await page.waitForTimeout(400);
   expect(Math.abs((await page.evaluate(() => window.scrollY)) - moved)).toBeLessThanOrEqual(2);
 });
+
+const RECEIPT = {
+  id: "r1", name: "taxi.png", source: "upload", fields: { TOTAL: { amount: "4.00", confidence: 99 } }, problems: [],
+  status: "ok", filed_path: null, filed_link: null, filing_problem: null, vendor: "Taxi Co", receipt_date: "2026-12-20", currency: "USD", readable: true, created_at: "2026-12-30T00:00:00Z",
+};
+
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 800 }]) {
+  test(`reading the folder and downloading the receipts are two links apart, at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await stub(page, (path) => (path === "me" ? { role: "admin", downloads: true } : path === "receipts" ? { receipts: [RECEIPT], skipped: [] } : undefined));
+    await page.goto("/operations");
+    await signIn(page, "aah_browser_test_key");
+    const read = page.getByRole("button", { name: "Read the Dropbox folder now" });
+    const csv = page.getByRole("button", { name: "Download the receipts as CSV" });
+    await expect(csv).toBeVisible();
+    const [a, b] = [(await read.boundingBox())!, (await csv.boundingBox())!];
+    const apart = Math.max(b.x - (a.x + a.width), b.y - (a.y + a.height));
+    expect(apart).toBeGreaterThanOrEqual(8);
+  });
+}

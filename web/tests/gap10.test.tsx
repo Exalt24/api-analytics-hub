@@ -89,6 +89,20 @@ describe("publish", () => {
   });
 });
 
+describe("a post that may or may not be up", () => {
+  const post = { id: "p2", account_id: "a1", text: "Open late", title: "", image_url: "", link: "", publish_at: "2026-12-30T10:00:00+00:00", state: "unknown", result: "", url: null, detail: "", network: "bluesky", account: "alpha.bsky.social" };
+
+  it("can be posted again with its words once someone has looked", async () => {
+    calls.social.mockResolvedValue({ can_connect: true, networks: { bluesky: [] }, accounts: [{ id: "a1", network: "bluesky", account: "alpha.bsky.social", connected: true }], posts: [post], older: false });
+    calls.queuePost.mockResolvedValue({ id: "p3", state: "queued" });
+    await mount(<PublishPanel />);
+    await press(/^Post again if it is missing:/);
+    const again = host.querySelector<HTMLFormElement>('form[aria-label^="Post again if it is missing:"]') as HTMLFormElement;
+    await send(again);
+    expect(calls.queuePost).toHaveBeenCalledWith(expect.objectContaining({ account_id: "a1", text: "Open late" }));
+  });
+});
+
 describe("a shipment that failed", () => {
   it("is tried again in one press, with the number it has", async () => {
     calls.shipments.mockResolvedValue({ shipments: [{ order_id: "1001", tracking_number: "RR123", status: "failed", tracking_status: null, note: "17TRACK refused the key.", task_status: null, task_id: null, customer_told: false, told_number: null }] });

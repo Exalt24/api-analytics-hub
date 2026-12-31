@@ -25,6 +25,8 @@ class SocialStandIn:
         #: A status to answer with AFTER the post has been made, as a gateway that fails on the way back does; `token_status` fails before anything is made.
         self.answer_after_post: int | None = None
         self.token_status: int | None = None
+        #: Paths that get no answer at all: the connection is closed. A create call has made the post by then, any other call has done nothing.
+        self.lost: set[str] = set()
         self._tokens = 1
         stand = self
 
@@ -60,6 +62,9 @@ class SocialStandIn:
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 auth = self.headers.get("Authorization", "")
+                if self.path in stand.lost and self.path not in ("/xrpc/com.atproto.repo.createRecord", "/v5/pins"):
+                    self.close_connection = True
+                    return None
                 if self.path == "/xrpc/com.atproto.server.createSession":
                     asked = json.loads(raw)
                     if asked.get("password") != stand.app_password:
@@ -73,6 +78,9 @@ class SocialStandIn:
                     if auth != "Bearer access":
                         return self._say(401, {"error": "InvalidToken"})
                     stand.bluesky_records.append(json.loads(raw)["record"])
+                    if self.path in stand.lost:
+                        self.close_connection = True
+                        return None
                     if stand.answer_after_post:
                         return self._say(stand.answer_after_post, {"error": "UpstreamFailure"})
                     return self._say(200, {"uri": "at://did:plc:stand-in/app.bsky.feed.post/%d" % len(stand.bluesky_records)})
@@ -88,6 +96,9 @@ class SocialStandIn:
                     if auth != "Bearer pina" or stand.refuse_pins:
                         return self._say(403, {"code": 3, "message": "Not authorized to access the board"})
                     stand.pins.append(json.loads(raw))
+                    if self.path in stand.lost:
+                        self.close_connection = True
+                        return None
                     if stand.answer_after_post:
                         return self._say(stand.answer_after_post, {"code": 1, "message": "Something went wrong"})
                     return self._say(201, {"id": str(900 + len(stand.pins))})

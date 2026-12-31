@@ -151,7 +151,7 @@ export function signingOutcome(r: Dated): string {
 }
 
 /** A name two documents share is numbered by the order they were sent in, so that a document keeps its number once it is signed. */
-export function namedDocument(r: Pick<SigningSummary, "id" | "document_name">, all: readonly SigningSummary[]): string {
+export function namedDocument(r: Pick<SigningSummary, "id" | "document_name">, all: readonly Pick<SigningSummary, "id" | "document_name" | "created_at">[]): string {
   const same = all.filter((other) => other.document_name === r.document_name).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   const at = same.findIndex((other) => other.id === r.id);
   return same.length < 2 || at < 0 ? r.document_name : `${r.document_name} (${at + 1} of ${same.length})`;

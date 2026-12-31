@@ -187,8 +187,8 @@ async def publish_due(db) -> int:
                 result = await asyncio.to_thread(_send_bluesky, values, dict(row))
             state, published = "published", published + 1
         except PublishError as exc:
-            # no answer, or a server error from the call that makes the post: it may be up, so it is not called failed
-            state = "unknown" if exc.may_exist or (exc.status is None and "no answer" in str(exc)) else "failed"
+            # a lost answer or a server error from the call that makes the post: it may be up, so it is not called failed
+            state = "unknown" if exc.may_exist else "failed"
             detail = _in_words(row["network"], exc) + (", so the post may be up: check the network before posting it again" if exc.may_exist else "")
         except ValueError as exc:
             detail = str(exc)

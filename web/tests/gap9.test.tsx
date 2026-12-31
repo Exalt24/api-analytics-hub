@@ -398,7 +398,7 @@ describe("texting", () => {
 describe("signing", () => {
   it("names the signer in every button of a row", async () => {
     await mount(<SigningPanel />);
-    for (const name of ["Withdraw request for Retainer.txt, sent to Ana Reyes", "Yes, withdraw it: Retainer.txt, sent to Ana Reyes", "Download certificate for Retainer.txt, sent to Ben Cruz"]) expect(named(name), name).toBeDefined();
+    for (const name of ["Withdraw request for Retainer.txt (1 of 2), sent to Ana Reyes", "Yes, withdraw it: Retainer.txt (1 of 2), sent to Ana Reyes", "Download certificate for Retainer.txt (2 of 2), sent to Ben Cruz"]) expect(named(name), name).toBeDefined();
   });
 
   it("says a refused withdrawal and a failed download on the row that was pressed", async () => {
@@ -409,7 +409,7 @@ describe("signing", () => {
     const rows = [...host.querySelectorAll(".signing-list > li")];
     expect(rows[0].querySelector('[role="alert"]')?.textContent).toBe("The signer already declined this request.");
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    await press("Download document Retainer.txt, sent to Ben Cruz");
+    await press("Download document Retainer.txt (2 of 2), sent to Ben Cruz");
     expect(rows[1].querySelector('[role="alert"]')?.textContent).toContain("Could not reach the server");
   });
 

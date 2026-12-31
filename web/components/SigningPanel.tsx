@@ -9,7 +9,7 @@ import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { newKey } from "@/lib/send-key";
-import { signingDates } from "@/lib/esign";
+import { namedDocument, signingDates } from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
 import { useFailure } from "@/lib/failure";
 import { focusOn, held, intoView } from "@/lib/focus";
@@ -344,9 +344,8 @@ export function SigningPanel() {
           {rows && rows.length > 0 ? (
             <ul className="signing-list">
               {rows.map((row) => {
-                // a file sent again to the same person is numbered, so that the old request can be told from the corrected one
-                const same = rows.filter((other) => other.document_name === row.document_name && other.signer_name === row.signer_name);
-                const what = same.length < 2 ? row.document_name : `${row.document_name} (${same.indexOf(row) + 1} of ${same.length})`;
+                // a file sent again is numbered, so that the old request can be told from the corrected one: the same number the client's page gives
+                const what = namedDocument(row, rows);
                 return (
                 <li key={row.id}>
                   <strong>{what}</strong> ({STATUS[row.status]})

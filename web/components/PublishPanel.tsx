@@ -18,8 +18,8 @@ const UNREACHED = "Could not reach the server. Check your connection, then try a
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
 /** How many more earlier posts one press asks for; the server's first answer holds as many. */
 const MORE = 50;
-/** What a post that did not go out offers to do with its words. */
-const AGAIN: Record<string, string> = { failed: "Correct and post again", cancelled: "Post again" };
+/** What a post that did not go out, or may not have, offers to do with its words. */
+const AGAIN: Record<string, string> = { failed: "Correct and post again", cancelled: "Post again", unknown: "Post again if it is missing" };
 
 async function checkKey(): Promise<Account> {
   try {
