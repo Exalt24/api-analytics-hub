@@ -220,38 +220,42 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
               Read receipt
             </button>
           </form>
-          <button
-            type="button"
-            className="linkish"
-            onClick={() =>
-              void change.run("Reading the Dropbox folder", async () => {
-                const answer = await api.readInbox();
-                // the connection says how the folder was found, so it is read again either way
-                changed("tools");
-                if (answer.problem) throw new ApiError(424, answer.problem);
-                return `New receipts read from the folder: ${answer.read}.${answer.already_read ? ` Already read before: ${answer.already_read}.` : ""}${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
-              })
-            }
-          >
-            Read the Dropbox folder now
-          </button>
+          <p>
+            <button
+              type="button"
+              className="linkish"
+              onClick={() =>
+                void change.run("Reading the Dropbox folder", async () => {
+                  const answer = await api.readInbox();
+                  // the connection says how the folder was found, so it is read again either way
+                  changed("tools");
+                  if (answer.problem) throw new ApiError(424, answer.problem);
+                  return `New receipts read from the folder: ${answer.read}.${answer.already_read ? ` Already read before: ${answer.already_read}.` : ""}${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
+                })
+              }
+            >
+              Read the Dropbox folder now
+            </button>
+          </p>
         </>
       ) : null}
       {data ? <Finder label="Find a receipt" older={data.older} sought={sought} note="Older receipts are not listed; find one by its file name or who was paid." look={look} /> : null}
       {files && data && data.receipts.length > 0 ? (
-        <button
-          type="button"
-          className="linkish"
-          onClick={() =>
-            void change.run("Writing the file", async () => {
-              const { receipts } = await api.exportReceipts();
-              saveText(receiptsCsv(receipts), "receipts.csv", "text/csv; charset=utf-8");
-              return `${plural(receipts.length, "receipt")} written to receipts.csv.`;
-            })
-          }
-        >
-          Download the receipts as CSV
-        </button>
+        <p>
+          <button
+            type="button"
+            className="linkish"
+            onClick={() =>
+              void change.run("Writing the file", async () => {
+                const { receipts } = await api.exportReceipts();
+                saveText(receiptsCsv(receipts), "receipts.csv", "text/csv; charset=utf-8");
+                return `${plural(receipts.length, "receipt")} written to receipts.csv.`;
+              })
+            }
+          >
+            Download the receipts as CSV
+          </button>
+        </p>
       ) : null}
       {data && data.receipts.length === 0 ? <p className="empty">{sought ? "No receipt like that." : "No receipt has been read yet."}</p> : null}
       <ul className="signing-list" aria-label="Receipts read">
