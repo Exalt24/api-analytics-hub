@@ -362,6 +362,31 @@ def test_a_rate_limit_after_the_newest_week_keeps_that_week_and_says_so(server, 
     assert connector.partial_reason.startswith("Only the days from 8 October 2026 were read")
 
 
+@pytest.mark.parametrize("problem,why", [
+    ("gave up after 3 attempts: HTTP 429", "since Amazon limits how fast orders can be asked for."),
+    ("gave up after 3 attempts: HTTP 503", "since Amazon could not be reached for the rest."),
+    ("gave up after 3 attempts: transport failure (ConnectError)", "since Amazon could not be reached for the rest."),
+])
+def test_a_reading_that_ends_early_names_the_real_reason_and_the_first_day_it_holds(server, clock, problem, why):
+    clock.moment = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
+    connector = make(server, clock)
+    real = connector._get_orders
+    asked = []
+
+    async def stop(params):
+        asked.append(params)
+        if len(asked) > 1:
+            raise RateLimited(None, problem)
+        return await real(params)
+
+    connector._get_orders = stop
+    run(collect(connector, date(2026, 9, 24), date(2026, 10, 15)))
+    assert connector.read_from == date(2026, 10, 8) and why in connector.partial_reason
+    connector._get_orders = real
+    run(collect(connector, date(2026, 10, 8), date(2026, 10, 15)))
+    assert connector.read_from is None and connector.partial_reason is None
+
+
 def test_an_empty_window_and_a_cursor_are_refused(server, clock):
     with pytest.raises(ValueError):
         run(collect(make(server, clock), START, START))

@@ -45,12 +45,13 @@ def window_days(platform: str, last_read: date | None, today: date) -> int:
 
 
 async def ensure_schedules(conn, cadence: int = CADENCE_SECONDS) -> None:
-    """A schedule row for every active Shopify connection that has none. Other platforms get theirs when they are connected."""
+    """A schedule row for every active connection that can be read and has none: a Shopify store, and any platform that holds a credential.
+    Connecting puts the row on in a step of its own, so a database blip between the two is put right here."""
     await conn.execute(
         "insert into sync_schedule (connection_id, tenant_id, cadence_seconds) "
-        "select id, tenant_id, $1 from platform_connection where platform = 'shopify' and status = 'active' "
+        "select id, tenant_id, $1 from platform_connection where status = 'active' and (platform = 'shopify' or (platform = any($2::text[]) and octet_length(credentials_enc) > 0)) "
         "on conflict (connection_id) do nothing",
-        cadence,
+        cadence, registry.platforms(),
     )
 
 
@@ -96,6 +97,25 @@ async def _after(db, connection_id: str, outcome: RunOutcome | None) -> None:
             )
 
 
+#: How far back a day that was never read is still asked for.
+OLDEST_UNREAD_DAYS = 730
+
+
+async def unread_days(db, connection_id: str, metric: str, today: date) -> tuple[date, date] | None:
+    """The newest run of days before today that readings of this account asked for and never got, as [first, stop). For a platform that
+    writes a row of `metric` for every day it reads, a day without one was not read. None when every day since the first reading is held."""
+    async with db.unscoped() as conn:
+        found = await conn.fetchrow(
+            "with began as (select greatest(min(started_at)::date - $3::int, $2::date - $5::int) as first from sync_run "
+            "  where connection_id = $1::uuid and status in ('succeeded', 'partial') having count(*) > 0), "
+            "unread as (select d::date as day from began, generate_series(began.first::timestamp, ($2::date - 1)::timestamp, interval '1 day') d "
+            "  where not exists (select 1 from metric_snapshot m where m.connection_id = $1::uuid and m.metric_key = $4 and m.observed_on = d::date)) "
+            "select min(day) as first, max(day) + 1 as stop from (select day, day - (row_number() over (order by day))::int as block from unread) g "
+            "group by block order by block desc limit 1",
+            connection_id, today, FIRST_WINDOW_DAYS - 1, metric, OLDEST_UNREAD_DAYS)
+    return (found["first"], found["stop"]) if found else None
+
+
 async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[RunOutcome]:
     """Sync what is due, oldest first. `db` is a pool in the worker role."""
     async with db.unscoped() as conn:
@@ -123,6 +143,10 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
             end = date.today() + timedelta(days=1)  # the first day NOT read, so today's orders are in
             last = row["last_succeeded_at"]
             days = window_days(row["platform"], last.astimezone().date() if last else None, date.today())
+            day_metric = getattr(connector, "fills_unread_days", None)
+            if day_metric and last and await unread_days(db, connection_id, day_metric, date.today()):
+                # older days are still owed, so the daily long reading is left out: its calls would be spent before they were reached
+                days = min(days, WINDOW_DAYS + max((date.today() - last.astimezone().date()).days, 0))
             if hasattr(connector, "changed_since"):
                 connector.changed_since = last  # a platform that can say what changed also re-reads older days the window does not reach
             outcome = await SyncRunner(db).run_once(
@@ -130,6 +154,11 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
                 window_start=end - timedelta(days=days), window_end=end, trigger="schedule",
             )
             outcomes.append(outcome)
+            if day_metric and outcome.status == "succeeded":
+                gap = await unread_days(db, connection_id, day_metric, date.today())
+                if gap:
+                    outcomes.append(await SyncRunner(db).run_once(tenant_id=tenant_id, connection_id=connection_id, connector=connector,
+                                                                  window_start=gap[0], window_end=gap[1], trigger="backfill"))
         except Exception:  # noqa: BLE001  one broken connection must not stop the others; the failure is recorded below
             log.exception("scheduled sync failed", extra={"event": "scheduled_sync_failed"})
         finally:

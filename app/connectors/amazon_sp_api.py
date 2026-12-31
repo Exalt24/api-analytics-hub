@@ -23,7 +23,7 @@ retrier's cap and is handed back as `RateLimited` for the runner to own.
 
 THE WINDOW IS READ A WEEK AT A TIME, NEWEST FIRST, THEN WRITTEN. A day's total needs every order placed that day and a day can span pages,
 so a week counts only once all its pages are in; the points are yielded once. A day with no order in a week read is written as zeros. When the
-rate limit ends the reading, the weeks read are written, the run is partial and says from which day. A week with more orders than the burst
+rate limit ends the reading, the weeks read are written, the run is partial and says from which day; the clock asks for the days before on later turns. A week with more orders than the burst
 allows (about 2,000) cannot be read: the run fails as rate limited.
 
 MONEY. `OrderTotal.Amount` is a string, read as an exact decimal, with `OrderTotal.CurrencyCode`. A pending order has no `OrderTotal` yet: it
@@ -100,6 +100,8 @@ def _midnight(day: date) -> datetime:
 class AmazonSpApiConnector(Connector):
     platform = "amazon_sp_api"
     supported_metrics = SUPPORTED
+    #: Every day read gets a row of this, zero or not, so a day without one was never read and the clock asks for it again.
+    fills_unread_days = "amazon_orders"
 
     def __init__(
         self,
@@ -307,6 +309,8 @@ class AmazonSpApiConnector(Connector):
             raise ValueError("the window starts less than two minutes ago or later, so there is nothing to ask Amazon for yet")
         self.degraded_metrics: set[str] = set()
         self.partial_reason: str | None = None
+        #: The first day this reading holds; the run's window is recorded from here when the reading ends early.
+        self.read_from: date | None = None
         ids: set[str] = set()
         totals: dict[date, list[int]] = {}
         currencies: set[str] = set()
@@ -331,12 +335,14 @@ class AmazonSpApiConnector(Connector):
                 else:
                     if start < end:
                         raise UpstreamBroken("more than %d pages in one window" % MAX_PAGES)
-            except RateLimited:
+            except RateLimited as exc:
                 if read_from == window_end:
                     raise
                 self.degraded_metrics = set(SUPPORTED)
-                self.partial_reason = ("Only the days from %d %s were read, since Amazon limits how fast orders can be asked for. Earlier days keep their figures."
-                                       % (read_from.day, read_from.strftime("%B %Y")))
+                why = ("Amazon limits how fast orders can be asked for" if "HTTP 429" in str(exc) else "Amazon could not be reached for the rest")
+                self.partial_reason = ("Only the days from %d %s were read, since %s. The days before are asked for again on a later turn."
+                                       % (read_from.day, read_from.strftime("%B %Y"), why))
+                self.read_from = read_from
                 break
             read_from = last = first
         currency = next(iter(currencies), None)

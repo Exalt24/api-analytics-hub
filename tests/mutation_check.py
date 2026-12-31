@@ -72,6 +72,9 @@ TARGETS = {
     "r24_ninjaone": ROOT / "app" / "connectors" / "ninjaone.py",
     "r24_msgraph": ROOT / "app" / "connectors" / "msgraph.py",
     "r24_stored": ROOT / "app" / "connectors" / "stored.py",
+    "r25_clock": ROOT / "app" / "sync" / "clock.py",
+    "r25_runner": ROOT / "app" / "sync" / "runner.py",
+    "r25_amazon": ROOT / "app" / "connectors" / "amazon_sp_api.py",
     "r24_platforms": ROOT / "app" / "api" / "platforms.py",
     "aicopy": ROOT / "app" / "ai" / "catalog_copy.py",
     "crypto": ROOT / "app" / "crypto.py",
@@ -2335,6 +2338,48 @@ MUTATIONS = [
         'an order changed after its day left the window has that day read again',
     ),
     (
+        'r25_clock',
+        'sync: days a partial reading left out are never asked for again',
+        'if gap:\n',
+        'if False:\n',
+        'unread days are filled on later turns',
+    ),
+    (
+        'r25_clock',
+        'sync: the long reading spends the calls the older days need',
+        'days = min(days, WINDOW_DAYS + ',
+        'days = max(days, WINDOW_DAYS + ',
+        'older days come first while they are owed',
+    ),
+    (
+        'r25_clock',
+        'sync: a lost schedule row is never put back',
+        '(platform = any($2::text[]) and octet_length(credentials_enc) > 0)',
+        '(platform = any($2::text[]) and false)',
+        'a connection with a credential is on the schedule',
+    ),
+    (
+        'r25_runner',
+        'sync: a partial reading is recorded from the day asked, not the day read',
+        'window_start = coalesce($9::date, window_start)',
+        'window_start = coalesce(window_start, $9::date)',
+        'no report counts an unread day as read',
+    ),
+    (
+        'r25_amazon',
+        'amazon: an outage is told as a rate limit',
+        'if "HTTP 429" in str(exc) else',
+        'if True else',
+        'the words name what happened',
+    ),
+    (
+        'r25_amazon',
+        'amazon: a partial reading does not say from which day it holds',
+        '                self.read_from = read_from\n',
+        '',
+        'the run is recorded from that day',
+    ),
+    (
         'r24_shopify',
         'shopify: a query with its own caller retrying is retried twice over',
         'data, _ = await self._graphql_once(query, variables)\n        return data',
@@ -2488,6 +2533,7 @@ SCOPED_SUITE = {key: "tests/test_change_detection.py" for key in ("m005", "chang
 SCOPED_SUITE.update({key: "tests/test_gap22_failure.py tests/test_live_use_db.py" for key in ("r22_schedule", "r22_ads", "r22_fulfil", "r22_reports", "r22_service", "r22_main")})
 SCOPED_SUITE.update({key: "tests/test_gap23.py tests/test_platforms_db.py tests/test_shopify_webhook_db.py tests/test_events_api_db.py tests/test_inventory_reader.py" for key in ("r23_clock", "r23_shopify", "r23_shopee", "r23_lazada", "r23_tiktok", "r23_salesforce", "r23_stored", "r23_platforms", "r23_webhook", "r23_events", "r23_reader")})
 SCOPED_SUITE.update({key: "tests/test_gap24.py" for key in ("r24_shopify", "r24_runner", "r24_ninjaone", "r24_msgraph", "r24_busy", "r24_beat", "r24_stored", "r24_platforms")})
+SCOPED_SUITE.update({key: "tests/test_gap25.py tests/test_amazon_sp_api_connector.py" for key in ("r25_clock", "r25_runner", "r25_amazon")})
 SCOPED_SUITE.update({
     "aicopy": "tests/test_catalog_copy.py tests/test_catalog_copy_transport.py tests/test_report_insights.py",
     "apimain": "tests/test_api_rbac.py tests/test_live_use_db.py tests/test_observability_db.py tests/test_events_api_db.py tests/test_platforms_db.py",

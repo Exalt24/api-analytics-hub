@@ -125,7 +125,9 @@ class SyncRunner:
             degraded = sorted(getattr(connector, "degraded_metrics", set()) or [])
             status = "partial" if degraded else "succeeded"
             # a connector that stopped early says in words what it left out; the sync log shows it
-            await self._finish(run_id, token, status, rows, calls, waits, detail=getattr(connector, "partial_reason", None))
+            # a reading that ended early is recorded from the first day it holds, so no report counts the days before as read
+            await self._finish(run_id, token, status, rows, calls, waits, detail=getattr(connector, "partial_reason", None),
+                               began=getattr(connector, "read_from", None) if degraded else None)
             return RunOutcome(run_id, True, status, rows, calls, waits, degraded)
 
         except ProtectedDataDenied as exc:
@@ -255,7 +257,7 @@ class SyncRunner:
             )
 
     async def _finish(self, run_id, token, status, rows, calls, waits,
-                      code=None, detail=None) -> None:
+                      code=None, detail=None, began=None) -> None:
         """Close the run, but only if we still hold the claim.
 
         The claim_token in the WHERE clause is the important part: if the reaper
@@ -268,12 +270,12 @@ class SyncRunner:
                 update sync_run
                    set status = $3, rows_written = $4, api_calls = $5,
                        throttle_waits = $6, error_code = $7, error_detail = $8,
-                       finished_at = now()
+                       finished_at = now(), window_start = coalesce($9::date, window_start)
                  where id = $1::uuid and claim_token = $2::uuid
                    and status = 'running'
                 """,
                 run_id, token, status, rows, calls, waits, code,
-                (detail or None) and str(detail)[:2000],
+                (detail or None) and str(detail)[:2000], began,
             )
 
     async def _heartbeat(self, run_id: str, token: str) -> None:
