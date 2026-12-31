@@ -70,13 +70,28 @@ def test_a_keyword_is_the_whole_message_not_a_word_inside_one():
     assert reg.handle_inbound("t1", FROM, TO, "HELP") == "Help: reply STOP to end."
 
 
-def test_an_opt_out_is_per_sending_number_and_per_tenant():
+def test_a_stop_holds_for_every_number_of_the_campaign_and_for_one_tenant_only():
     reg = world()
     reg.link_number("t1", "c1", FROM_B)
     reg.handle_inbound("t1", FROM, TO, "STOP")
     assert check(reg).reason == "opted_out"
-    assert check(reg, frm=FROM_B).allowed                    # a different number of the same brand: the carrier opt-out was for FROM
-    assert reg.handle_inbound("t2", FROM, TO, "STOP") is None  # another tenant cannot opt anyone out of ours
+    assert check(reg, frm=FROM_B).reason == "opted_out"      # the person said stop to the campaign, not to one of its numbers
+    del reg.numbers[FROM]
+    assert check(reg, frm=FROM_B).reason == "opted_out"      # taking the number off does not lift it
+    assert reg.handle_inbound("t1", FROM_B, TO, "START") is None
+    assert check(reg, frm=FROM_B).allowed                    # their START to another number of the campaign does
+    assert reg.handle_inbound("t2", FROM_B, TO, "STOP") is None  # another tenant cannot opt anyone out of ours
+    assert check(reg, frm=FROM_B).allowed
+
+
+def test_a_stop_to_one_campaign_leaves_another_campaign_of_the_brand_alone():
+    reg = world()
+    reg.add_campaign(Campaign("t1", "c2", "b1", "billing", False, "Stopped.", "Help.", status=Status.APPROVED))
+    reg.link_number("t1", "c2", FROM_B)
+    reg.record_opt_in("t1", "c2", TO, NOON_UTC)
+    reg.handle_inbound("t1", FROM, TO, "STOP")
+    assert check(reg).reason == "opted_out"
+    assert check(reg, frm=FROM_B).allowed
 
 
 def test_no_recorded_opt_in_blocks_the_send():

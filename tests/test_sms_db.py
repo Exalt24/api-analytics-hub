@@ -51,7 +51,7 @@ def world():
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql", "067_sms_stop_campaign.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("texts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -179,6 +179,37 @@ def test_stop_is_obeyed_answered_once_and_start_undoes_it(client, world, smsc):
     smsc.send_inbound(THEIRS_PERSON, OURS, "START")
     turn(client)
     assert send(client, world, "after-start").status_code == 202
+
+
+def test_a_stop_holds_for_every_number_of_the_campaign_even_after_that_number_is_taken_off(client, world, smsc):
+    second, person = "+1" + "5550100112", "+1" + "5550200444"
+    post = lambda url, **body: call(client, world, "post", url, json=body)
+    text = lambda frm, key: post("/api/sms/messages", from_number=frm, to_number=person, text="Your visit is tomorrow.", key=key)
+    assert post("/api/sms/numbers", campaign_id="visits", number=second).status_code == 201
+    assert post("/api/sms/opt-ins", campaign_id="visits", recipient=person).status_code == 201
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("insert into sms_message (tenant_id, key, from_number, to_number, body, segments) values (%s, 'waiting-b', %s, %s, 'hello', 1)",
+                     (world["tenants"]["texts"], second, person))
+        smsc.send_inbound(person, OURS, "STOP")
+        conn.execute("update sms_message set not_before = now() + interval '1 hour' where key = 'waiting-b'")
+    turn(client)
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("update sms_message set not_before = now() where key = 'waiting-b'")
+    turn(client)
+    waiting = state(client, world, "waiting-b")
+    assert (waiting["state"], waiting["detail"]) == ("dead", "opted_out")
+    refused = text(second, "b-refused")
+    assert refused.status_code == 422 and "STOP" in refused.json()["detail"]
+    assert post("/api/sms/numbers/remove", number=OURS).status_code == 200
+    assert text(second, "b-removed").status_code == 422
+    row = next(c for c in call(client, world, "get", "/api/sms", params={"find": person}).json()["consents"] if c["campaign_id"] == "visits")
+    assert row["stopped_by"] == "reply"
+    assert post("/api/sms/opt-ins", campaign_id="visits", recipient=person).json()["stopped"] is True
+    smsc.send_inbound(person, second, "START")
+    turn(client)
+    assert text(second, "b-start-again").status_code == 202
+    turn(client)
+    assert post("/api/sms/numbers", campaign_id="visits", number=OURS).status_code == 201
 
 
 def test_a_stop_that_arrives_after_queueing_still_stops_the_text(client, world, smsc):
@@ -474,3 +505,26 @@ def test_a_brand_campaign_and_number_can_be_changed_and_taken_off(client, world,
     assert post("/api/sms/brands/typo/remove").status_code == 200
     assert [b["brand_id"] for b in over()["brands"]] == ["acme"]
     assert post("/api/sms/brands/typo/remove").status_code == 404
+
+
+def test_a_restart_in_the_middle_of_a_pass_leaves_all_but_the_texts_in_hand_queued(client, world, monkeypatch):
+    loop, _, app = client
+    tenant = world["tenants"]["texts"]
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        for n in range(25):
+            conn.execute("insert into sms_message (tenant_id, key, from_number, to_number, body, segments) values (%s, %s, %s, %s, 'hello', 1)",
+                         (tenant, "many-%02d" % n, OURS, THEIRS_PERSON))
+
+    class Killed(BaseException):
+        pass
+
+    def die():
+        raise Killed
+
+    monkeypatch.setattr(app.state.sms.dispatcher, "run_once", die)
+    with pytest.raises(Killed):
+        loop.run_until_complete(app.state.sms._send_due())
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        found = dict(conn.execute("select state, count(*) from sms_message where key like 'many-%%' group by state").fetchall())
+        assert found == {"sending": 10, "queued": 15}
+        conn.execute("update sms_message set state = 'dead' where key like 'many-%%'")

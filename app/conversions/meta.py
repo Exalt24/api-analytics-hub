@@ -1,7 +1,8 @@
 """A paid Shopify order, reported to Meta's Conversions API from the server.
 
 The event id is `purchase.<order id>`, the same as the store's checkout pixel sends, and Meta counts the sale once. Email and phone leave only as SHA-256 of the
-normalised value, which is what Meta asks for. Nothing here keeps the customer's details or writes them to a log.
+normalised value, which is what Meta asks for. Nothing here writes the customer's details to a log. The event as built (hashes, not the email or phone) is held
+on the delivery's row only until Meta takes it, so that a failed report can be sent again (app/conversions/resend.py).
 
 CONFIGURATION: META_CAPI_TOKEN and META_DATASET_ID switch it on. META_TEST_EVENT_CODE sends into Events Manager's test view; without one, META_CAPI_LIVE=1 is
 required, so a hub set up for a trial never reports into a real account by accident.
@@ -79,14 +80,25 @@ def configured() -> bool:
     return bool(os.environ.get("META_CAPI_TOKEN") and os.environ.get("META_DATASET_ID"))
 
 
-async def send_purchase(order: dict, client: httpx.AsyncClient | None = None, fbc: str | None = None) -> str:
-    """Send one sale. Returns what happened in words; raises ConversionSkipped or ConversionFailed."""
+def ready() -> None:
+    """Raise ConversionSkipped, with the reason, when this hub reports no sales."""
     if not configured():
         raise ConversionSkipped("no Meta dataset is set up here")
-    code = os.environ.get("META_TEST_EVENT_CODE", "")
-    if not code and os.environ.get("META_CAPI_LIVE") != "1":
+    if not os.environ.get("META_TEST_EVENT_CODE", "") and os.environ.get("META_CAPI_LIVE") != "1":
         raise ConversionSkipped("neither a test code nor live sending is switched on")
-    body: dict = {"data": [purchase_event(order, fbc)]}
+
+
+async def send_purchase(order: dict, client: httpx.AsyncClient | None = None, fbc: str | None = None) -> str:
+    """Send one sale. Returns what happened in words; raises ConversionSkipped or ConversionFailed."""
+    ready()
+    return await send_event(purchase_event(order, fbc), client)
+
+
+async def send_event(event: dict, client: httpx.AsyncClient | None = None) -> str:
+    """Send one event already built. Returns what happened in words; raises ConversionSkipped or ConversionFailed."""
+    ready()
+    code = os.environ.get("META_TEST_EVENT_CODE", "")
+    body: dict = {"data": [event]}
     if code:
         body["test_event_code"] = code
     own = client is None

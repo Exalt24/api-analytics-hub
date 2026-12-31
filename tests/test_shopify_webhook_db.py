@@ -39,6 +39,7 @@ from app.connectors.base import ConnectorError  # noqa: E402
 from app.conversions import meta, sale  # noqa: E402
 from app.db import Database  # noqa: E402
 from app.events import analysis  # noqa: E402
+from app.conversions import resend  # noqa: E402
 from app.sync.clock import PAUSE_AFTER, run_due  # noqa: E402
 
 SECRET = "shpss_test_secret"
@@ -52,7 +53,7 @@ def world():
     tenant, connection = str(uuid.uuid4()), None
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "032_tracked_events.sql", "038_shopify_deliveries.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "032_tracked_events.sql", "038_shopify_deliveries.sql", "068_sync_failure_spacing.sql", "070_conversion_retry.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'hooked', 'hooked')", (tenant,))
@@ -147,6 +148,31 @@ def test_a_paid_order_says_what_happened_to_the_sale(client, woken, monkeypatch)
     assert rows("select conversion, conversion_note from shopify_delivery where webhook_id = 'd-paid-on'") == [("sent", "Meta accepted it in test mode")]
 
 
+def test_a_sale_report_meta_did_not_take_is_sent_again_by_the_clock_until_it_is_taken(client, world, woken, monkeypatch):
+    for name, value in (("META_CAPI_TOKEN", "token"), ("META_DATASET_ID", "123"), ("META_TEST_EVENT_CODE", "TEST1")):
+        monkeypatch.setenv(name, value)
+    sent, down = [], [True]
+
+    async def post(event, client=None):
+        sent.append(event["event_id"])
+        if down[0]:
+            raise meta.ConversionFailed("Meta answered 500, code 2")
+        return "Meta accepted it in test mode"
+
+    monkeypatch.setattr(meta, "send_event", post)
+    again = lambda: client[0].run_until_complete(resend.run(client[2].state.worker_db))
+    deliver(client, {**ORDER, "id": 7100001}, topic="orders/paid", delivery="d-retry")
+    held = "select conversion, conversion_event is not null from shopify_delivery where webhook_id = 'd-retry'"
+    assert rows(held) == [("failed", True)]
+    assert again() == 0, "not again within the hour"
+    rows("update shopify_delivery set conversion_tried_at = now() - interval '2 hours' where webhook_id = 'd-retry' returning 1")
+    assert again() == 1 and rows(held) == [("failed", True)]
+    down[0] = False
+    rows("update shopify_delivery set conversion_tried_at = now() - interval '2 hours' where webhook_id = 'd-retry' returning 1")
+    assert again() == 1 and rows(held) == [("sent", False)]
+    assert again() == 0 and sent == ["purchase.7100001"] * 3, "the same event id each time, so Meta counts it once"
+
+
 def _click(world, visitor, fbclid, at="2026-12-30T20:00:00+08:00"):
     rows("insert into tracked_event (tenant_id, event_id, name, anonymous_id, occurred_at, channel, click_id_kind, click_id) "
          "values (%s, %s, 'page_view', %s, %s, 'paid_social', 'fbclid', %s) returning 1", world["tenant"], uuid.uuid4().hex, visitor, at, fbclid)
@@ -229,7 +255,7 @@ def clock(client, connector):
 
 
 def due(world):
-    rows_ = "update sync_schedule set next_run_at = now(), enabled = true, paused_reason = null, consecutive_failures = 0 where connection_id = %s"
+    rows_ = "update sync_schedule set next_run_at = now(), enabled = true, paused_reason = null, consecutive_failures = 0, last_failed_at = null where connection_id = %s"
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute(rows_, (world["connection"],))
 
@@ -287,9 +313,23 @@ def test_a_connection_that_keeps_failing_stops_and_says_why(client, world, woken
     deliver(client, ORDER, delivery="d-fail-seed")
     due(world)
     for _turn in range(PAUSE_AFTER):
-        rows("update sync_schedule set next_run_at = now() where connection_id = %s returning 1", world["connection"])
+        # half a cadence has passed since the failure before it
+        rows("update sync_schedule set next_run_at = now(), last_failed_at = last_failed_at - interval '31 minutes' where connection_id = %s returning 1", world["connection"])
         clock(client, _Connector(fail=True))
     assert rows("select enabled, paused_reason from sync_schedule where connection_id = %s", world["connection"]) == [(False, "it failed %d times in a row" % PAUSE_AFTER)]
+    due(world)
+
+
+def test_a_burst_of_failing_reads_in_a_short_outage_counts_once_and_the_next_order_is_still_read(client, world, woken):
+    deliver(client, ORDER, delivery="d-burst-seed")
+    due(world)
+    for _webhook in range(PAUSE_AFTER + 2):
+        rows("update sync_schedule set next_run_at = now() where connection_id = %s returning 1", world["connection"])
+        clock(client, _Connector(fail=True))
+    assert rows("select enabled, consecutive_failures, paused_reason from sync_schedule where connection_id = %s", world["connection"]) == [(True, 1, None)]
+    deliver(client, ORDER, delivery="d-burst-after")
+    assert [o.status for o in clock(client, _Connector())] == ["succeeded"]
+    assert rows("select consecutive_failures, last_failed_at from sync_schedule where connection_id = %s", world["connection"]) == [(0, None)]
     due(world)
 
 

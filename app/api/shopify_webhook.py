@@ -25,7 +25,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from app.api.auth import Principal, requires
 from app.automations import shipping, tools
 from app.connectors.shopify_webhooks import SHOP_HEADER, TOPIC_HEADER, WEBHOOK_ID_HEADER, WebhookRejected, verify_signature
-from app.conversions import meta, sale
+from app.conversions import meta, resend, sale
 from app.inventory import order_store
 from app.inventory import store as inventory_store
 from app.social import service as social_service
@@ -52,17 +52,15 @@ async def _paid(worker_db, app_db, connection_ids: list[str], tenant_ids: list[s
     try:
         if sale.said_no(order):
             raise meta.ConversionSkipped("the visitor said no to tracking")
+        # held before it is sent, so that a failed or cut off report can be sent again by the clock
+        await resend.hold(worker_db, webhook_id, order, fbc)
         result, note = "sent", await meta.send_purchase(order, fbc=fbc)
     except meta.ConversionSkipped as exc:
         result, note = "skipped", str(exc)
     except meta.ConversionFailed as exc:
         result, note = "failed", str(exc)
         log.warning("conversion not sent", extra={"event": "conversion_failed"})
-    async with worker_db.unscoped() as conn:
-        await conn.execute(
-            "update shopify_delivery set conversion = $3, conversion_note = $4 where webhook_id = $1 and connection_id = any($2::uuid[])",
-            webhook_id, connection_ids, result, note,
-        )
+    await resend.keep(worker_db, webhook_id, result, note)
 
 
 async def _shipped(worker_db, app_db, tenant_ids: list[str], fulfillment: dict) -> None:

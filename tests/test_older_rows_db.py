@@ -41,7 +41,7 @@ TENANT = str(uuid.uuid4())
 def read():
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "038_shopify_deliveries.sql", "042_shipments.sql",
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "038_shopify_deliveries.sql", "070_conversion_retry.sql", "042_shipments.sql", "069_shipment_news.sql",
                      "043_receipts.sql", "055_shipment_follow.sql",
                      "057_receipt_details.sql"):
             conn.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))

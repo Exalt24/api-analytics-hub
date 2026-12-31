@@ -88,6 +88,7 @@ def client(world, networks):
         return loop.run_until_complete(getattr(c, method)(url, headers={"Authorization": "Bearer " + world["keys"][role]}, **kw))
 
     call.turn = lambda: loop.run_until_complete(fastapi_app.state.run_due())
+    call.publish = lambda: loop.run_until_complete(service.publish_due(fastapi_app.state.worker_db))
     call.tick = lambda: loop.run_until_complete(c.post("/api/webhooks/tick", headers={"Authorization": "Bearer timer-secret"})).json()
     yield call
     loop.run_until_complete(stack.aclose())
@@ -419,3 +420,26 @@ def test_the_same_press_sends_a_post_that_never_went_out(client, networks):
     assert again["id"] != first["id"] and again["state"] == "queued" and "already" not in again
     assert client("post", "/api/social/posts", json=body).json() == {"id": again["id"], "state": "queued", "already": True}
     client("post", "/api/social/posts/%s/cancel" % again["id"])
+
+
+def test_a_restart_in_the_middle_of_publishing_leaves_the_posts_not_yet_tried_still_queued(client, networks, monkeypatch):
+    bsky = account(client, "bluesky")
+    soon = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    for n in range(3):
+        assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "batch %d" % n, "publish_at": soon}).status_code == 202
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("update social_post set publish_at = now() - interval '1 minute' where text like 'batch %'")
+
+    class Killed(BaseException):
+        pass
+
+    def die(*args):
+        raise Killed
+
+    monkeypatch.setattr(service, "_send_bluesky", die)
+    with pytest.raises(Killed):
+        client.publish()
+    states = sorted(p["state"] for p in posts(client) if p["text"].startswith("batch "))
+    assert states == ["queued", "queued", "sending"]
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("update social_post set state = 'cancelled' where text like 'batch %'")

@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import os
+import time
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -154,6 +155,40 @@ def test_a_shopify_fulfillment_is_registered_told_and_tasked_and_both_webhooks_k
     assert typed.status_code == 200 and typed.json()["status"] == "tracking", typed.text
     assert world.call("POST", "/api/shipments", key="operator", json={"order_id": "5002", "tracking_number": "RR000000005CN"}).json()["status"] == "unchanged"
     assert world.call("POST", "/api/shipments", key="viewer", json={"order_id": "5003", "tracking_number": "RR000000005CN"}).status_code == 403
+
+
+def test_a_status_17track_stopped_pushing_is_asked_about_and_an_older_push_or_message_changes_nothing(world, connected, monkeypatch):
+    first, right = "RR111111111CN", "RR222222222CN"
+    wrong = {"order_id": 5101, "status": "success", "tracking_number": first, "email": "late@example.test", "created_at": "2026-12-20T10:00:00+08:00",
+             "updated_at": "2026-12-20T10:00:00+08:00"}
+    held = lambda: shipments(world)["5101"]
+    shopify_delivery(world, "fulfillments/update", {**wrong, "tracking_number": right, "updated_at": "2026-12-20T11:00:00+08:00"}, "w-late-new")
+    world.until(lambda: shipments(world).get("5101", {}).get("task_id"))
+    # the message with the mistyped number arrives after the correction, as a retry does
+    assert shopify_delivery(world, "fulfillments/create", wrong, "w-late-old").status_code == 200
+    time.sleep(2)
+    assert held()["tracking_number"] == right and held()["told_number"] == right
+
+    # a failure that cannot be handled is said on the row; 17TRACK then delivers and its pushes are all lost
+    monkeypatch.setattr(world.clickup, "_comment", lambda tid, body: world.clickup._error(500, "down", "ECODE_1"))
+    world.track17.set_status(right, "DeliveryFailure", "DeliveryFailure_Other")
+    assert world.track17.push(right) == 500
+    assert held()["note"].startswith("A tracking status could not be handled yet") and held()["status"] == "tracking"
+    monkeypatch.undo()
+    world.track17.set_status(right, "Delivered", "Delivered_Other")
+    world.tick()
+    assert held()["status"] == "tracking", "news a moment old is not asked about"
+    world.rows("update shipment set updated_at = now() - interval '7 hours' where order_id = '5101' returning 1")
+    world.tick()
+    world.until(lambda: held()["status"] == "delivered")
+    assert held()["note"] is None or not held()["note"].startswith("A tracking status")
+    assert world.rows("select asked_at is not null from shipment where order_id = '5101'") == [(True,)]
+
+    world.track17.set_status(right, "DeliveryFailure", "DeliveryFailure_Other")
+    assert world.track17.push(right) == 200
+    assert (held()["status"], held()["tracking_status"]) == ("delivered", "Delivered")
+    # the ticks above took the other tools' turns, which the tests after this one count
+    world.rows("update tool_connection set next_run_at = now() returning 1")
 
 
 def test_a_receipt_uploaded_or_dropped_in_the_folder_is_read_checked_and_filed(world, connected):

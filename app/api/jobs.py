@@ -182,6 +182,7 @@ async def job_documents(job_id: str, request: Request, principal: Principal = De
 async def get_run(run_id: str, request: Request, principal: Principal = Depends(requires("read:jobs"))):
     db = request.app.state.db
     try:
+        await hitl.give_up_stale(db, principal.tenant_id, run_id)
         async with db.tenant(principal.tenant_id) as conn:
             r = await conn.fetchrow("select id::text, apply_url, state, filled, needs_review, detail, created_at, updated_at from application_run where id = $1::uuid", run_id)
     except Exception:

@@ -140,7 +140,7 @@ _CONSENTS = (
     "select * from ("
     "select i.recipient, i.campaign_id, i.time_zone, i.recorded_at as agreed_at, s.recorded_at as stopped_at, s.source as stopped_by "
     "from sms_opt_in i left join lateral (select o.recorded_at, o.source from sms_opt_out o where o.recipient = i.recipient and "
-    "(o.from_number = '*' or o.from_number in (select e164 from sms_number n where n.campaign_id = i.campaign_id)) "
+    "(o.from_number = '*' or i.campaign_id = any(o.campaigns) or o.from_number in (select e164 from sms_number n where n.campaign_id = i.campaign_id)) "
     "order by (o.source = 'reply') desc, o.recorded_at limit 1) s on true "
     "union all "
     "select o.recipient, null, null, null, min(o.recorded_at), max(o.source) filter (where o.source = 'staff') from sms_opt_out o "
@@ -270,7 +270,7 @@ async def record_opt_in(body: OptIn, request: Request, principal: Principal = De
         except asyncpg.ForeignKeyViolationError:
             raise HTTPException(404, "There is no such campaign.") from None
         stopped = await conn.fetchval(
-            "select exists (select 1 from sms_opt_out o where o.recipient = $2 and (o.from_number = '*' or o.from_number in "
+            "select exists (select 1 from sms_opt_out o where o.recipient = $2 and (o.from_number = '*' or $1 = any(o.campaigns) or o.from_number in "
             "(select e164 from sms_number where campaign_id = $1)))", body.campaign_id, body.recipient)
     return {"recipient": body.recipient, "stopped": stopped}
 

@@ -25,7 +25,8 @@ WINDOW_DAYS = 3
 FIRST_WINDOW_DAYS = 62
 #: The most one scheduled turn reads after a gap, for a platform that names no limit of its own.
 LONGEST_WINDOW_DAYS = 366
-#: After this many failures in a row the schedule stops and says why. A revoked token otherwise retries forever.
+#: After this many failures in a row the schedule stops and says why. A revoked token otherwise retries forever. A failure counts only when half a
+#: cadence has passed since the last counted one: every order webhook starts a read, so an outage of seconds in a busy store is still one failure.
 PAUSE_AFTER = 8
 
 ConnectorFor = Callable[[str, str], Awaitable[object]]
@@ -55,7 +56,7 @@ async def restart(conn, connection_id: str, tenant_id: str, cadence: int = CADEN
     """A connection just given a working credential: on the schedule, due now, and no longer paused for the old one's failures."""
     await conn.execute(
         "insert into sync_schedule (connection_id, tenant_id, cadence_seconds) values ($1::uuid, $2::uuid, $3) "
-        "on conflict (connection_id) do update set enabled = true, consecutive_failures = 0, paused_reason = null, next_run_at = now()",
+        "on conflict (connection_id) do update set enabled = true, consecutive_failures = 0, last_failed_at = null, paused_reason = null, next_run_at = now()",
         connection_id, tenant_id, cadence,
     )
 
@@ -65,7 +66,7 @@ async def recovered(db, connection_id: str) -> None:
     own, so a connection the clock never read still gets its first month from it. `db` is a pool in the worker role."""
     async with db.unscoped() as conn:
         await conn.execute(
-            "update sync_schedule set enabled = true, consecutive_failures = 0, paused_reason = null, "
+            "update sync_schedule set enabled = true, consecutive_failures = 0, last_failed_at = null, paused_reason = null, "
             "next_run_at = case when enabled then next_run_at else now() + make_interval(secs => cadence_seconds) end "
             "where connection_id = $1::uuid",
             connection_id,
@@ -82,13 +83,13 @@ async def _after(db, connection_id: str, outcome: RunOutcome | None) -> None:
             # someone else is reading it now: come back shortly, in case their window missed what woke us
             await conn.execute("update sync_schedule set next_run_at = now() + interval '30 seconds' where connection_id = $1::uuid", connection_id)
         elif outcome is not None and outcome.status in ("succeeded", "partial"):
-            await conn.execute("update sync_schedule set last_succeeded_at = now(), consecutive_failures = 0 where connection_id = $1::uuid", connection_id)
+            await conn.execute("update sync_schedule set last_succeeded_at = now(), consecutive_failures = 0, last_failed_at = null where connection_id = $1::uuid", connection_id)
         else:
             await conn.execute(
-                "update sync_schedule set consecutive_failures = consecutive_failures + 1, "
+                "update sync_schedule set consecutive_failures = consecutive_failures + 1, last_failed_at = now(), "
                 "enabled = consecutive_failures + 1 < $2, "
                 "paused_reason = case when consecutive_failures + 1 < $2 then paused_reason else 'it failed ' || $2::int || ' times in a row' end "
-                "where connection_id = $1::uuid",
+                "where connection_id = $1::uuid and (last_failed_at is null or last_failed_at <= now() - make_interval(secs => cadence_seconds / 2.0))",
                 connection_id, PAUSE_AFTER,
             )
 

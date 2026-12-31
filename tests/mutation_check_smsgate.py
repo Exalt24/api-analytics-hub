@@ -81,7 +81,8 @@ MUTATIONS = [
     ("smpp password in repr", "smpp.py", 'return "SmppClient(%s:%s system_id=%r bound=%s)" % (self.host, self.port, self.system_id, self.bound)', 'return "SmppClient(%s:%s %r %r)" % (self.host, self.port, self.system_id, self._password)', ["wrong_password"], "a repr lands in tracebacks"),
     ("smpp keepalive ignores idle time", "smpp.py", "return self.bound and self._clock() - self.last_activity >= interval", "return self.bound", ["keepalive_is_due"], "ping only when idle"),
     # -- tendlc
-    ("10dlc opt-out ignored", "tendlc.py", "if (tenant_id, from_number, to_number) in self.opt_outs or (tenant_id, EVERY_NUMBER, to_number) in self.opt_outs:", "if False:", ["stop_reply", "per_sending_number", "property"], "STOP must stop"),
+    ("10dlc opt-out ignored", "tendlc.py", "if self.stopped(tenant_id, from_number, to_number):", "if False:", ["stop_reply", "every_number", "property"], "STOP must stop"),
+    ("10dlc a stop only on the number it was sent to", "tendlc.py", "return any((tenant_id, n, to_number) in self.opt_outs for n, linked in self.numbers.items() if linked == owner)", "return (tenant_id, from_number, to_number) in self.opt_outs", ["every_number"], "STOP holds for the campaign"),
     ("10dlc opt-in not required", "tendlc.py", "if (tenant_id, campaign.campaign_id, to_number) not in self.opt_ins:", "if False:", ["no_recorded_opt_in", "property"], "consent is recorded or there is no send"),
     ("10dlc quiet hours end inclusive", "tendlc.py", "if not QUIET_START_HOUR <= local.hour < QUIET_END_HOUR:", "if not QUIET_START_HOUR <= local.hour <= QUIET_END_HOUR:", ["recipients_own_clock"], "9 p.m. is already too late"),
     ("10dlc quiet hours start late", "tendlc.py", "if not QUIET_START_HOUR <= local.hour < QUIET_END_HOUR:", "if not QUIET_START_HOUR + 1 <= local.hour < QUIET_END_HOUR:", ["recipients_own_clock"], "8 a.m. is the first allowed hour"),

@@ -9,6 +9,7 @@ import logging
 import asyncpg
 
 from app.automations import ads, comments, disputes, receipts, shipping, tools
+from app.conversions import resend
 from app.sync.clock import run_due
 
 log = logging.getLogger("hub")
@@ -41,6 +42,8 @@ async def run_all(worker_db, app_db, connector_for):
     outcomes = await run_due(worker_db, connector_for)
     steps = (
         ("shipments", lambda: shipping.retry_pending(app_db, worker_db)),
+        ("tracking", lambda: shipping.ask_again(app_db, worker_db)),
+        ("conversions", lambda: resend.run(worker_db)),
         ("tools", lambda: tool_turns(app_db, worker_db)),
         ("disputes", lambda: disputes.refresh_due(app_db, worker_db, connector_for)),
     )

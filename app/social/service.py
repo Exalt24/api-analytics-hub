@@ -166,12 +166,16 @@ async def publish_due(db) -> int:
     async with db.unscoped() as conn:
         await conn.execute("update social_post set state = 'unknown', detail = 'the server stopped while publishing it' "
                            "where state = 'sending' and claimed_at < now() - $1::interval", STALE_CLAIM)
-        rows = await conn.fetch(
-            "update social_post p set state = 'sending', claimed_at = now() from social_account a "
-            "where a.id = p.account_id and p.id in (select id from social_post where state = 'queued' and publish_at <= now() "
-            "order by publish_at limit $1 for update skip locked) returning p.*, a.network, a.credentials_enc, a.removed_at", BATCH)
     published = 0
-    for row in rows:
+    for _ in range(BATCH):
+        # one at a time, so that a restart leaves only the post in hand in doubt and the others still queued
+        async with db.unscoped() as conn:
+            row = await conn.fetchrow(
+                "update social_post p set state = 'sending', claimed_at = now() from social_account a "
+                "where a.id = p.account_id and p.id = (select id from social_post where state = 'queued' and publish_at <= now() "
+                "order by publish_at limit 1 for update skip locked) returning p.*, a.network, a.credentials_enc, a.removed_at")
+        if row is None:
+            break
         state, result, detail = "failed", "", ""
         try:
             if row["removed_at"] is not None or row["credentials_enc"] is None:

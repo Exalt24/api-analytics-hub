@@ -131,7 +131,7 @@ async def notify_resume_url(url: str | None, payload: dict[str, Any]) -> bool:
 
 async def run_application(db: Database, tenant_id: str, run_id: str, *, browser: dict[str, Any], files: dict[str, str] | None = None, submit: bool = False,
                           broker: Broker | None = None, suggest=None, discover_factory=None, board=None,
-                          typing_delay: tuple[int, int] | None = None) -> formfill.Outcome:
+                          typing_delay: tuple[int, int] | None = None, progress: dict[str, bool] | None = None) -> formfill.Outcome:
     """Open a fresh browser session, fill the form for `run_id`, and move the run to where the outcome says. `browser` is open_page's keyword arguments
     plus `mode`; `files` maps resume_file and cover_letter_file to paths."""
     async with db.tenant(tenant_id) as conn:
@@ -146,6 +146,8 @@ async def run_application(db: Database, tenant_id: str, run_id: str, *, browser:
     async with open_page(mode, **opts) as op:
         await op.page.goto(run["apply_url"])
         discover = discover_factory(op) if discover_factory else None
+        if progress is not None:
+            progress["filling"] = True  # from here on the form may have gone in
         outcome = await formfill.fill_form(op.page, kb, submit=submit, suggest=suggest, discover=discover, typing_delay=typing_delay)
     token = secrets.token_urlsafe(24) if outcome.state == "waiting_review" else None
     async with db.tenant(tenant_id) as conn:
@@ -227,7 +229,42 @@ async def resume_run(db: Database, message: dict[str, Any], **run_kwargs: Any) -
     if not await take_resume_token(db, message["tenant_id"], message["run_id"], message["token"]):
         log.info("resume skipped: the token was already used or is stale", extra={"event": "jobs_resume_skipped", "run": message["run_id"]})
         return None
-    return await run_application(db, message["tenant_id"], message["run_id"], **run_kwargs)
+    progress: dict[str, bool] = {}
+    try:
+        return await run_application(db, message["tenant_id"], message["run_id"], progress=progress, **run_kwargs)
+    except Exception as exc:
+        await _put_back(db, message, maybe_sent=bool(progress.get("filling") and run_kwargs.get("submit")), why=str(exc)[:200])
+        raise
+
+
+async def _put_back(db: Database, message: dict[str, Any], *, maybe_sent: bool, why: str) -> None:
+    """A resumed run that stopped with an error. Before the form was touched, or when nothing is submitted, it waits again with its token, so the queue's next
+    try really tries. Once a submitting fill had begun it ends here: a form is never sent a second time by itself."""
+    async with db.tenant(message["tenant_id"]) as conn:
+        if maybe_sent:
+            url = await conn.fetchval(
+                "update application_run set state='failed', detail=$2, updated_at=now() where id=$1::uuid and state='filling' returning coalesce(resume_url, '')",
+                message["run_id"], ("it stopped while filling the form, so it may have been submitted: check before applying again. " + why)[:500])
+        else:
+            url = None
+            await conn.execute(
+                "update application_run set state='waiting_review', resume_token=$2, detail=$3, updated_at=now() where id=$1::uuid and state='filling'",
+                message["run_id"], message["token"], ("it could not be filled: %s. If it is not tried again, send it to manual review." % why)[:500])
+    await notify_resume_url(url, {"run_id": message["run_id"], "state": "failed"})
+
+
+#: A run still filling after this long belongs to a server that stopped.
+FILL_LIMIT_MINUTES = 30
+
+
+async def give_up_stale(db: Database, tenant_id: str, run_id: str) -> None:
+    """End a run a stopped server left filling: nothing else would ever move it."""
+    async with db.tenant(tenant_id) as conn:
+        url = await conn.fetchval(
+            "update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() "
+            "where id=$1::uuid and state='filling' and updated_at < now() - make_interval(mins => $3) returning coalesce(resume_url, '')",
+            run_id, "the server stopped while filling it: check whether it was submitted before applying again", FILL_LIMIT_MINUTES)
+    await notify_resume_url(url, {"run_id": run_id, "state": "failed"})
 
 
 def outcome_summary(o: formfill.Outcome) -> dict[str, Any]:

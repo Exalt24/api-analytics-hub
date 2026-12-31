@@ -23,6 +23,8 @@ log = logging.getLogger("hub")
 
 #: The most texts one pass of the clock takes from the outbox.
 BATCH = 100
+#: Texts claimed at once. A restart leaves only these in doubt; the others of the pass stay queued.
+CHUNK = 10
 #: A row claimed longer ago than this was claimed by a process that stopped. Whether it left is not known, so it is never sent again by itself.
 STALE_CLAIM = timedelta(minutes=10)
 #: A text no provider has taken is kept this long, over a provider outage, and then given up as not sent: an old reminder does more harm than none.
@@ -70,8 +72,9 @@ async def load_registry(conn, tenant_id: str, now: datetime) -> tendlc.Registry:
         registry.numbers[r["e164"]] = (tenant_id, r["campaign_id"])
     for r in await conn.fetch("select campaign_id, recipient, recorded_at from sms_opt_in where tenant_id = $1::uuid", tenant_id):
         registry.opt_ins[(tenant_id, r["campaign_id"], r["recipient"])] = r["recorded_at"]
-    for r in await conn.fetch("select from_number, recipient from sms_opt_out where tenant_id = $1::uuid", tenant_id):
+    for r in await conn.fetch("select from_number, recipient, campaigns from sms_opt_out where tenant_id = $1::uuid", tenant_id):
         registry.opt_outs.add((tenant_id, r["from_number"], r["recipient"]))
+        registry.campaign_stops.update((tenant_id, c, r["recipient"]) for c in r["campaigns"])
     # what counts against today's cap: everything queued or gone today that was not refused
     day = now.astimezone(timezone.utc).date()
     for r in await conn.fetch(
@@ -186,7 +189,7 @@ class Gateway:
         for provider in self.providers:
             await asyncio.to_thread(provider.client.unbind)
 
-    async def _claim(self) -> tuple[list, list]:
+    async def _claim(self, limit: int = CHUNK) -> tuple[list, list]:
         """The texts given up as too old, and those claimed to be sent now, each with what may have changed since it was queued."""
         async with self.db.unscoped() as conn:
             await conn.execute(
@@ -197,18 +200,31 @@ class Gateway:
                 "update sms_message set state = 'sending', sent_at = now() where (tenant_id, key) in "
                 "(select tenant_id, key from sms_message where state = 'queued' and not_before <= now() order by not_before, created_at limit $1 for update skip locked) "
                 "returning *, "
-                "exists (select 1 from sms_opt_out o where o.tenant_id = sms_message.tenant_id and o.from_number = sms_message.from_number "
-                "and o.recipient = sms_message.to_number) as stopped, "
+                "exists (select 1 from sms_opt_out o where o.tenant_id = sms_message.tenant_id and o.recipient = sms_message.to_number "
+                "and (o.from_number = sms_message.from_number or exists (select 1 from sms_number n where n.tenant_id = sms_message.tenant_id "
+                "and n.e164 = sms_message.from_number and (n.campaign_id = any(o.campaigns) or exists (select 1 from sms_number other "
+                "where other.tenant_id = n.tenant_id and other.campaign_id = n.campaign_id and other.e164 = o.from_number))))) as stopped, "
                 "exists (select 1 from sms_opt_out o where o.tenant_id = sms_message.tenant_id and o.from_number = '*' and o.recipient = sms_message.to_number) as asked, "
                 "exists (select 1 from sms_number n join sms_opt_in i on i.tenant_id = n.tenant_id and i.campaign_id = n.campaign_id "
                 "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and i.recipient = sms_message.to_number) as agreed, "
                 "(select i.time_zone from sms_number n join sms_campaign c on c.tenant_id = n.tenant_id and c.campaign_id = n.campaign_id "
                 "join sms_opt_in i on i.tenant_id = n.tenant_id and i.campaign_id = n.campaign_id "
                 "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and i.recipient = sms_message.to_number and c.marketing) as marketing_zone",
-                BATCH)
+                limit)
         return old, rows
 
     async def _send_due(self) -> int:
+        """What is due, a few at a time, up to one pass's worth."""
+        sent = 0
+        for _ in range(BATCH // CHUNK):
+            claimed, held, went = await self._send_some()
+            sent += went
+            if claimed < CHUNK or held:
+                break
+        return sent
+
+    async def _send_some(self) -> tuple[int, bool, int]:
+        """One claim: how many texts it took, whether a provider made any of them wait, and how many went."""
         old, rows = await self._claim()
         for r in old:
             await self._refund(r, "it could not be sent in time")
@@ -234,7 +250,7 @@ class Gateway:
             self.dispatcher.enqueue(message)
             claimed.append((tenant, r["key"], message, r))
         if not claimed:
-            return 0
+            return len(rows), False, 0
         sent = await asyncio.to_thread(self.dispatcher.run_once)
         for tenant, key, message, row in claimed:
             await self._write(
@@ -242,7 +258,7 @@ class Gateway:
                 detail=message.detail, cost_minor=message.cost_minor, wait=max(0.0, message.not_before - self._clock()) if message.state == "queued" else 0.0)
             if message.state == "dead" and not message.part_ids:
                 await self._refund(row, message.detail or "it was never accepted by a carrier")
-        return sent
+        return len(rows), any(message.state == "queued" for _, _, message, _ in claimed), sent
 
     async def _refund(self, row, why: str) -> None:
         if not row["charged_minor"] or self.accounts is None:
@@ -324,12 +340,18 @@ class Gateway:
                                       tenant, inbound.source, inbound.destination, inbound.text.replace("\x00", ""))
             word = tendlc.said(inbound.text)
             if word in tendlc.STOP_WORDS:
-                await conn.execute("insert into sms_opt_out (tenant_id, from_number, recipient) values ($1::uuid, $2, $3) on conflict do nothing",
-                                   tenant, inbound.destination, inbound.source)
+                campaign = registry.numbers[inbound.destination][1]
+                await conn.execute(
+                    "insert into sms_opt_out (tenant_id, from_number, recipient, campaigns) values ($1::uuid, $2, $3, array[$4::text]) "
+                    "on conflict (tenant_id, from_number, recipient) do update set campaigns = sms_opt_out.campaigns || excluded.campaigns "
+                    "where not sms_opt_out.campaigns @> excluded.campaigns",
+                    tenant, inbound.destination, inbound.source, campaign)
             elif word in tendlc.START_WORDS:
                 # their own word also lifts what staff recorded for them
-                await conn.execute("delete from sms_opt_out where tenant_id = $1::uuid and from_number in ($2, $3) and recipient = $4",
-                                   tenant, inbound.destination, tendlc.EVERY_NUMBER, inbound.source)
+                await conn.execute(
+                    "delete from sms_opt_out where tenant_id = $1::uuid and recipient = $4 and (from_number in ($2, $3) or $5 = any(campaigns) "
+                    "or from_number in (select e164 from sms_number where tenant_id = $1::uuid and campaign_id = $5))",
+                    tenant, inbound.destination, tendlc.EVERY_NUMBER, inbound.source, registry.numbers[inbound.destination][1])
             if reply:
                 await conn.execute(
                     "insert into sms_message (tenant_id, key, from_number, to_number, body, segments) values ($1::uuid, $2, $3, $4, $5, $6) on conflict do nothing",

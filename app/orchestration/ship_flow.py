@@ -166,7 +166,7 @@ class ShipFlow:
         return next((oid for oid, st in self.state.orders.items() if st.get("tracking_number") == number), None)
 
     def on_tracking_event(self, event: Mapping[str, Any]) -> str:
-        """Act on a parsed notification (`track17.parse_event`). Returns what was done: delivered, problem, stopped, ignored, unknown_order or duplicate."""
+        """Act on a parsed notification (`track17.parse_event`). Returns what was done: delivered, problem, stopped, ignored, unknown_order, stale or duplicate."""
         order_id = self.order_for(event.get("tag"), event["number"])
         if order_id is None:
             return "unknown_order"
@@ -176,6 +176,8 @@ class ShipFlow:
         marker = "%s/%s" % (status, event.get("sub_status"))
         if marker in seen:
             return "duplicate"
+        if status != "Delivered" and any(m.startswith("Delivered/") for m in seen):
+            return "stale"  # a retry of an older push: nothing changes about a parcel after it arrived
         outcome = "ignored"
         task_id = st.get("task_id")
         if status == "Delivered":

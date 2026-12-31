@@ -12,7 +12,8 @@ Rules the gate enforces on every send, in this order, and the first failure is t
   1. The sending number belongs to the tenant that is sending.
   2. The number is linked to a Campaign, the Campaign is APPROVED and its Brand is VERIFIED. Traffic to a US number from an unregistered 10DLC
      number is refused here, because the carriers filter it and charge a surcharge for it (Twilio's page says both).
-  3. The recipient has not opted out from this number (STOP and its synonyms), and has a recorded opt-in for this campaign.
+  3. The recipient has not opted out (STOP and its synonyms) from this number or any number of its campaign, and has a recorded opt-in for this
+     campaign. A STOP holds for the whole campaign, and still holds after the number it was sent to is taken off it.
   4. A marketing campaign does not text a recipient before 8 a.m. or after 9 p.m. in the recipient's own time zone (the TCPA calling-hours rule).
   5. The brand's daily segment cap is not exceeded. A Sole Proprietor brand and a Low-Volume Standard brand have fixed daily caps on the vendor's page;
      a Standard brand's cap depends on its Trust Score and is configuration, never a number invented here.
@@ -114,6 +115,7 @@ class Registry:
     numbers: dict[str, tuple[str, str]] = field(default_factory=dict)          # e164 -> (tenant_id, campaign_id)
     opt_ins: dict[tuple[str, str, str], datetime] = field(default_factory=dict)  # (tenant, campaign, recipient) -> when
     opt_outs: set[tuple[str, str, str]] = field(default_factory=set)             # (tenant, sending number, recipient)
+    campaign_stops: set[tuple[str, str, str]] = field(default_factory=set)       # (tenant, campaign, recipient)
     used: dict[tuple[str, str, str], int] = field(default_factory=dict)          # (tenant, brand, UTC date) -> segments
 
     # -- registration
@@ -187,9 +189,12 @@ class Registry:
         key = (tenant_id, sending_number, sender)
         if word in STOP_WORDS:
             self.opt_outs.add(key)
+            self.campaign_stops.add((tenant_id, owner[1], sender))
             return campaign.opt_out_reply
         if word in START_WORDS:
-            self.opt_outs.discard(key)
+            for number in [n for n, linked in self.numbers.items() if linked == owner]:
+                self.opt_outs.discard((tenant_id, number, sender))
+            self.campaign_stops.discard((tenant_id, owner[1], sender))
             self.opt_outs.discard((tenant_id, EVERY_NUMBER, sender))
             return None
         if word in HELP_WORDS:
@@ -197,6 +202,12 @@ class Registry:
         return None
 
     # -- the gate
+    def stopped(self, tenant_id: str, from_number: str, to_number: str) -> bool:
+        """Whether this person asked to stop: this number, any number of its campaign, the campaign itself, or every number."""
+        owner = self.numbers[from_number]
+        if (tenant_id, owner[1], to_number) in self.campaign_stops or (tenant_id, EVERY_NUMBER, to_number) in self.opt_outs:
+            return True
+        return any((tenant_id, n, to_number) in self.opt_outs for n, linked in self.numbers.items() if linked == owner)
     def check_send(self, tenant_id: str, from_number: str, to_number: str, text: str, *, now: datetime, recipient_tz: str | None) -> Decision:
         owner = self.numbers.get(from_number)
         if owner is None or owner[0] != tenant_id:
@@ -206,7 +217,7 @@ class Registry:
         us_destination = to_number.startswith("+1")
         if us_destination and (campaign.status is not Status.APPROVED or brand.status is not Status.VERIFIED):
             return Decision(False, "campaign_not_approved" if campaign.status is not Status.APPROVED else "brand_not_verified")
-        if (tenant_id, from_number, to_number) in self.opt_outs or (tenant_id, EVERY_NUMBER, to_number) in self.opt_outs:
+        if self.stopped(tenant_id, from_number, to_number):
             return Decision(False, "opted_out")
         if (tenant_id, campaign.campaign_id, to_number) not in self.opt_ins:
             return Decision(False, "no_opt_in")
