@@ -200,9 +200,17 @@ function markRefused(form: HTMLFormElement, err: ApiError, errorId: string) {
 /** It stays on screen while its section is (`.said` in globals.css), so that the answer is seen wherever in a long list the button was. */
 export function Said({ change, loadError }: { change: Change; loadError?: string | null }) {
   const error = change.error ?? loadError;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const held = document.activeElement;
+    if (!box.current || !(held instanceof HTMLElement) || box.current.contains(held)) return;
+    const at = held.getBoundingClientRect();
+    const over = box.current.getBoundingClientRect();
+    if (at.bottom > over.top && at.top < over.bottom) window.scrollBy(0, at.bottom - over.top + 8);
+  }, [change.doing, change.done, error, change.missed]);
   if (!change.doing && !error && !change.done && !change.missed) return null;
   return (
-    <div className="said">
+    <div className="said" ref={box}>
       {change.doing ? <Waiting what={change.doing} /> : null}
       {error ? (
         <div className="error" role="alert" id={change.errorId}>

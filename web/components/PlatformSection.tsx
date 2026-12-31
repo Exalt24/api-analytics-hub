@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
 import { cleanKey } from "@/lib/clean-key";
 import { api, ApiError, errorText, unanswered, type PlatformAccount, type Platform } from "@/lib/api";
@@ -11,6 +11,7 @@ const UNREACHED = "Could not reach the server. Check your connection, then try a
 
 /** The boxes one platform asks for, drawn from what the server says, so a platform added there needs nothing here. */
 function Fields({ platform }: { platform: Platform }) {
+  const hints = useId();
   return (
     <>
       {platform.fields.map((f) => (
@@ -18,9 +19,13 @@ function Fields({ platform }: { platform: Platform }) {
           <label className="field">
             {f.label}
             {f.optional ? " (optional)" : ""}
-            <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" maxLength={4000} />
+            <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" maxLength={4000} aria-describedby={f.hint ? `${hints}-${f.key}` : undefined} />
           </label>
-          {f.hint ? <p className="muted small">{f.hint}</p> : null}
+          {f.hint ? (
+            <p className="muted small" id={`${hints}-${f.key}`}>
+              {f.hint}
+            </p>
+          ) : null}
         </div>
       ))}
     </>

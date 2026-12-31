@@ -43,7 +43,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
 type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean };
 type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "client" | "slug" | "agency" | "lost_slug" | "lost_agency" | `replace-${string}`;
-type Problem = { field: Field; text: string };
+type Problem = { field: Field; text: string; time?: number };
 type Part = "keys" | "store" | "client";
 /** Where the answer to a change is said (beside its form), and which box a refusal is about, when it is about one. */
 type Where = { at: Part; form?: HTMLFormElement; box?: (refusal: ApiError) => Field | null };
@@ -68,7 +68,7 @@ function Box({ name, text, problem, children }: { name: Field; text: string; pro
         {children(wrong ? { "aria-invalid": true, "aria-describedby": `access-problem-${name}` } : {})}
       </label>
       {wrong ? (
-        <p id={`access-problem-${name}`} className="bad small" role="alert">
+        <p key={problem.time} id={`access-problem-${name}`} className="bad small" role="alert">
           {problem.text}
         </p>
       ) : null}
@@ -90,6 +90,7 @@ export function AccessPanel() {
   const session = useRef(0);
   // the change on its way, told apart from another by its words and what was pressed or sent
   const running = useRef("");
+  const refusals = useRef(0);
   const [loading, setLoading] = useState(false);
   const [made, setMade] = useState(null as Made | null);
   const [client, setClient] = useState(null as Made | null);
@@ -231,7 +232,8 @@ export function AccessPanel() {
   /** Put the person back in the box that is wrong; its sentence is read with it. */
   function refuse(form: HTMLFormElement, field: Field, text: string) {
     setError(null);
-    setProblem({ field, text });
+    // numbered, so that the same sentence said again is a new line and is read out again
+    setProblem({ field, text, time: ++refusals.current });
     focusOn(form.elements.namedItem(field) as HTMLInputElement | null);
   }
 

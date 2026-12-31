@@ -74,6 +74,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     void change.run("Taking the products off their supplier", async () => {
       if (ticked.length === 0) throw new ApiError(422, "Tick the products to take off their supplier first.", ["product"]);
       const { products } = await api.clearSupplier(ticked);
+      // the button goes with the last supplied product, so the keyboard is put on the one beside it first
+      if (!data?.products.some((p) => p.supplier && !ticked.includes(p.id))) focusOn(form.current?.querySelector<HTMLElement>('button[type="submit"]'), true);
       form.current?.reset();
       setSought("");
       await changed();

@@ -201,11 +201,13 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       {campaigns.length > 0 ? (
         <ul className="signing-list" aria-label="Campaigns">
           {campaigns.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} data-focus-home>
               <strong>{c.name}</strong> ({STATE[c.status ?? ""] ?? "state unknown"}){c.spend_cap ? <span className="muted small"> Spend cap {money(c.spend_cap, currency)}</span> : null}
               {canWrite ? (
                 <details className="ask">
-                  <summary aria-label={`Change ${c.name}`}>Change</summary>
+                  <summary aria-label={`Change ${c.name}`} data-focus-target data-again-safe>
+                    Change
+                  </summary>
                   {c.status !== "PAUSED" ? (
                     <button type="button" className="linkish" aria-label={`Pause: ${c.name}`} onClick={() => void change.run("Pausing", async () => (await api.setAdStatus(c.id, "PAUSED"), `${c.name} is paused.`))}>
                       Pause

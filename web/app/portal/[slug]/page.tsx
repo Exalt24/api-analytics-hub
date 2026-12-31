@@ -170,6 +170,10 @@ export default async function Page({
                 <li key={query}>{query}</li>
               ))}
             </ul>
+          ) : typeof q === "string" && q.trim() ? (
+            <p className="empty" role="status">
+              Nothing like {q.trim()}.
+            </p>
           ) : null}
         </section>
       ) : null}

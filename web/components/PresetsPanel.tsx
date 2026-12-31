@@ -33,6 +33,8 @@ export function PresetsPanel({ account }: { account?: Account }) {
   const [name, setName] = useState("");
   const [find, setFind] = useState("");
   const [problem, setProblem] = useState("");
+  // counts the refusals, so that the same sentence said again is a new line and is read out again
+  const [refusals, setRefusals] = useState(0);
   const [done, setDone] = useState("");
   // The preset just deleted, kept so one press brings it back.
   const [removed, setRemoved] = useState(undefined as Preset | undefined);
@@ -89,10 +91,12 @@ export function PresetsPanel({ account }: { account?: Account }) {
     setDone("");
     setRemoved(undefined);
     if (!trimmed) {
+      setRefusals((n) => n + 1);
       setProblem("Give the preset a name.");
       return;
     }
     if (presets.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+      setRefusals((n) => n + 1);
       setProblem(`${trimmed} already exists. Pick another name.`);
       return;
     }
@@ -156,7 +160,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
             <form onSubmit={(e) => void onSave(e)} className="flex flex-col gap-2" noValidate>
               <Label htmlFor="preset-name">Preset name</Label>
               <div className="flex gap-2">
-                <Input id="preset-name" value={name} maxLength={60} aria-describedby="preset-limit" onChange={(e) => setName(e.target.value)} />
+                <Input id="preset-name" value={name} maxLength={60} aria-invalid={problem ? true : undefined} aria-describedby={problem ? "preset-refused preset-limit" : "preset-limit"} onChange={(e) => setName(e.target.value)} />
                 <Button type="submit" disabled={!store}>
                   Save preset
                 </Button>
@@ -166,7 +170,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
               </p>
               {supported ? undefined : <p className="text-muted-foreground text-sm">This browser cannot keep presets.</p>}
               {problem ? (
-                <p className="text-destructive text-sm" role="alert">
+                <p key={refusals} id="preset-refused" className="text-destructive text-sm" role="alert">
                   {problem}
                 </p>
               ) : undefined}

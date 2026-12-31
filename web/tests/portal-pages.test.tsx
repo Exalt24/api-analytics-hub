@@ -582,3 +582,12 @@ describe("a portal key with limits of its own", () => {
     expect(await sign()).toContain('value="sign"');
   });
 });
+
+describe("a portal search that matches nothing", () => {
+  it("says so, and says nothing before a search", async () => {
+    seen.search.mockResolvedValue({ top: [{ query: "bread", clicks: 2, impressions: 9 }], like: [] });
+    const searched = renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ q: "zzzz nothing" }) }));
+    expect(searched).toContain("zzzz nothing.");
+    expect(await home()).not.toContain("Nothing like");
+  });
+});

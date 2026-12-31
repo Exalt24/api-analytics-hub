@@ -159,3 +159,12 @@ describe("finding, skipping and clearing products", () => {
     expect(box.textContent).not.toContain("The plan is made.");
   });
 });
+
+describe("taking the last product off its supplier", () => {
+  it("leaves the keyboard on Save supplier, since the take-off button goes", async () => {
+    calls.clearSupplier.mockResolvedValue({ products: 1 });
+    box.querySelector<HTMLInputElement>('input[name="product"]')!.checked = true;
+    await press("Take the ticked products off their supplier");
+    expect(document.activeElement?.textContent).toBe("Save supplier");
+  });
+});

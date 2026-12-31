@@ -24,7 +24,7 @@ const STATUS = { pending: "Waiting", signed: "Signed", declined: "Declined", exp
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
 type Field = "file" | "name" | "email" | "days";
-type Problem = { field: Field; text: string };
+type Problem = { field: Field; text: string; time?: number };
 
 async function checkKey(): Promise<Account> {
   try {
@@ -84,6 +84,7 @@ export function SigningPanel() {
   const account = useAccount(apiKey, checkKey, rows);
   // the newest request: an answer to an older one, or to a key since signed out, is dropped
   const latest = useRef(0);
+  const refusals = useRef(0);
   const form = useRef(null as HTMLFormElement | null);
   // counts the changes of key: an answer asked for with an earlier one is dropped
   const session = useRef(0);
@@ -138,7 +139,8 @@ export function SigningPanel() {
 
   /** Put the person back in the box that is wrong; its sentence is read with it. */
   function refuse(next: Problem) {
-    setProblem(next);
+    // numbered, so that the same sentence said again is a new line and is read out again
+    setProblem({ ...next, time: ++refusals.current });
     focusOn(form.current?.elements.namedItem(next.field) as HTMLInputElement | undefined);
   }
 
@@ -302,7 +304,7 @@ export function SigningPanel() {
             </button>
           </form>
           {problem ? (
-            <p id="signing-problem" className="bad small" role="alert">
+            <p key={problem.time} id="signing-problem" className="bad small" role="alert">
               {problem.text}
             </p>
           ) : null}

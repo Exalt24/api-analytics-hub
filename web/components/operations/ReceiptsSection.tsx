@@ -30,7 +30,15 @@ const figures = (r: ReceiptRow) =>
 /** Who it was paid to, when, and in which money; what was not found is left out. */
 const paid = (r: ReceiptRow) => [r.vendor, r.receipt_date, r.currency].filter(Boolean).join(", ");
 
-function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean; change: Change; reload: () => Promise<unknown> }) {
+/** A file name, numbered when another receipt listed has the same one: a phone calls every picture image.jpg. */
+function receiptName(r: ReceiptRow, all: ReceiptRow[]): string {
+  const same = all.filter((other) => other.name === r.name);
+  if (same.length < 2) return r.name;
+  const told = [paid(r), r.fields.TOTAL?.amount].filter(Boolean).join(", ");
+  return `${r.name} (${same.indexOf(r) + 1} of ${same.length}${told ? `, ${told}` : ""})`;
+}
+
+function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: string; canRun: boolean; change: Change; reload: () => Promise<unknown> }) {
   function correct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
@@ -44,7 +52,7 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
         figures: Object.fromEntries(changed.map(([kind]) => [kind, value(kind)])),
         ...Object.fromEntries(details.map((key) => [key, value(key)])),
       });
-      return `${r.name} is saved${saved.status === "ok" ? " and its figures add up" : ""}.`;
+      return `${name} is saved${saved.status === "ok" ? " and its figures add up" : ""}.`;
     });
   }
 
@@ -57,13 +65,13 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
         if (err instanceof ApiError && err.status === 409) await reload();
         throw err;
       }
-      return `${r.name} is confirmed.`;
+      return `${name} is confirmed.`;
     });
   }
 
   return (
     <li data-focus-home>
-      <strong data-focus-target>{r.name}</strong> ({r.readable ? STATUS[r.status] : "Could not be read"}){paid(r) ? <div className="small">{paid(r)}</div> : null}
+      <strong data-focus-target>{name}</strong> ({r.readable ? STATUS[r.status] : "Could not be read"}){paid(r) ? <div className="small">{paid(r)}</div> : null}
       <div className="muted small">{figures(r)}</div>
       {r.problems.map((p) => (
         // a person who confirmed it has seen the warning: it stays as a note
@@ -77,7 +85,7 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
           {r.filed_link ? (
             <>
               {" "}
-              <a href={r.filed_link} rel="noreferrer" target="_blank">
+              <a href={r.filed_link} rel="noreferrer" target="_blank" aria-label={`Open the file: ${name}`}>
                 Open the file
               </a>
             </>
@@ -88,13 +96,13 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
       {canRun ? (
         <>
           {r.status === "needs_review" && r.readable ? (
-            <button type="button" className="linkish" aria-label={`I checked it, confirm ${r.name}`} onClick={confirm}>
+            <button type="button" className="linkish" aria-label={`I checked it, confirm ${name}`} onClick={confirm}>
               I checked it, confirm
             </button>
           ) : null}
           <details className="ask">
-            <summary aria-label={`Correct ${r.name}`}>Correct</summary>
-            <form className="signing-form" aria-label={`Correct ${r.name}`} onSubmit={correct} noValidate key={JSON.stringify([r.fields, r.vendor, r.receipt_date, r.currency])}>
+            <summary aria-label={`Correct ${name}`}>Correct</summary>
+            <form className="signing-form" aria-label={`Correct ${name}`} onSubmit={correct} noValidate key={JSON.stringify([r.fields, r.vendor, r.receipt_date, r.currency])}>
               <label className="field">
                 Paid to
                 <input name="vendor" autoComplete="off" maxLength={120} defaultValue={r.vendor ?? ""} />
@@ -119,9 +127,9 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
             </form>
           </details>
           <details className="ask">
-            <summary aria-label={`Remove ${r.name}`}>Remove</summary>
+            <summary aria-label={`Remove ${name}`}>Remove</summary>
             <p>It is taken off this list. A copy already filed in Dropbox stays there.</p>
-            <button type="button" className="linkish" aria-label={`Yes, remove it: ${r.name}`} onClick={() => void change.run("Removing", async () => (await api.removeReceipt(r.id), `${r.name} is removed.`))}>
+            <button type="button" className="linkish" aria-label={`Yes, remove it: ${name}`} onClick={() => void change.run("Removing", async () => (await api.removeReceipt(r.id), `${name} is removed.`))}>
               Yes, remove it
             </button>
           </details>
@@ -189,7 +197,7 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
       {data && data.receipts.length === 0 ? <p className="empty">{sought ? "No receipt like that." : "No receipt has been read yet."}</p> : null}
       <ul className="signing-list" aria-label="Receipts read">
         {data?.receipts.map((r) => (
-          <Receipt key={r.id} r={r} canRun={canRun} change={change} reload={reload} />
+          <Receipt key={r.id} r={r} name={receiptName(r, data.receipts)} canRun={canRun} change={change} reload={reload} />
         ))}
       </ul>
       {skipped.length > 0 ? (

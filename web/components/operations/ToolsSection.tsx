@@ -67,9 +67,13 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
                     <label className="field">
                       {f.label}
                       {f.optional ? " (optional)" : ""}
-                      <input type={f.secret ? "password" : "text"} name={f.key} autoComplete="off" maxLength={4000} />
+                      <input type={f.secret ? "password" : "text"} name={f.key} autoComplete="off" maxLength={4000} aria-describedby={f.hint ? `hint-${tool.tool}-${f.key}` : undefined} />
                     </label>
-                    {f.hint ? <p className="muted small">{f.hint}</p> : null}
+                    {f.hint ? (
+            <p className="muted small" id={`hint-${tool.tool}-${f.key}`}>
+              {f.hint}
+            </p>
+          ) : null}
                   </div>
                 ))}
                 <button type="submit" className="primary" aria-disabled={change.doing !== "" || undefined}>
