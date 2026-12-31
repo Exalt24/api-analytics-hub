@@ -3,7 +3,7 @@
     python scripts/send_monthly_reports.py
 
 Needs DATABASE_URL and the SMTP settings of app/report/schedule.py. Exit 0: everything due was sent or had been already. Exit 1: at least one send failed (it is tried
-again on the next run). Exit 2: it could not start.
+again on the next run) or may have gone out without the mail server saying so (it is not). Exit 2: it could not start.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ async def run() -> int:
     for o in outcomes:
         print("%s %s %s %s" % (o.tenant_id, o.month, o.state, o.detail))
     print("%d due" % len(outcomes))
-    return 1 if any(o.state == "failed" for o in outcomes) else 0
+    return 1 if any(o.state in ("failed", "unsure") for o in outcomes) else 0
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ MAIL IS PLAIN SMTP from the environment: SMTP_HOST, SMTP_PORT (587), SMTP_USER, 
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import re
@@ -37,11 +38,15 @@ class MailNotSet(Exception):
     """The environment does not say how to send mail."""
 
 
+class MaybeSent(Exception):
+    """The message was handed to the mail server and the line ended before it answered: it may well have arrived."""
+
+
 @dataclass(frozen=True)
 class Outcome:
     tenant_id: str
     month: str
-    #: sent, already_sent, busy or failed
+    #: sent, already_sent, busy, failed, or unsure (the mail server went quiet after taking the message)
     state: str
     detail: str = ""
 
@@ -72,12 +77,32 @@ def smtp_sender(env: Mapping[str, str] | None = None) -> Callable[[EmailMessage]
         message["From"] = sender
         context = ssl.create_default_context()
         client = smtplib.SMTP_SSL(host, port, timeout=30, context=context) if security == "ssl" else smtplib.SMTP(host, port, timeout=30)
-        with client:
+        handed: list[bool] = []
+        data = client.data
+
+        def hand_over(body):
+            handed.append(True)
+            return data(body)
+
+        client.data = hand_over
+        try:
             if security == "starttls":
                 client.starttls(context=context)
             if user:
                 client.login(user, password)
-            client.send_message(message)
+            try:
+                client.send_message(message)
+            except (smtplib.SMTPResponseException, smtplib.SMTPRecipientsRefused):
+                raise  # the server answered: it did not take the message
+            except OSError as exc:
+                if not handed:
+                    raise
+                raise MaybeSent(type(exc).__name__) from exc
+        finally:
+            # a goodbye that fails after the message was taken must not read as "not sent"
+            with contextlib.suppress(OSError):
+                client.quit()
+            client.close()
 
     return send
 
@@ -154,7 +179,7 @@ async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessa
             if failed is not None:
                 await _note_problem(db, tenant_id, month, "The %s report did not go out on %s: %s. The server tries again every day."
                                     % (month_name(month), today.isoformat(), plain_reason(failed, month)))
-            elif outcome.state == "sent":
+            elif outcome.state in ("sent", "unsure"):
                 await _note_problem(db, tenant_id, month, outcome.detail or None)
         except Exception:  # noqa: BLE001  the outcome stands and the next account is still sent; the job's own output has it
             log.exception("the report problem could not be kept", extra={"event": "report_problem_unsaved", "tenant_id": tenant_id})
@@ -189,7 +214,13 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             keys.append(run_key)
         if not decks:
             raise first_failure
-        send(report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out))
+        try:
+            send(report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out))
+        except MaybeSent:
+            # sending it again could put a second copy in the client's inbox, so a person decides
+            await mark_keys_delivered(db, tenant_id, keys)
+            return Outcome(tenant_id, month, "unsure", "The %s report may have gone out on %s: the mail server stopped answering before it said it had it. "
+                                                       "It is not sent again by itself, so ask whether it arrived." % (month_name(month), today.isoformat()))
         await mark_keys_delivered(db, tenant_id, keys)
     detail = "The %s report went out. %s" % (month_name(month), " ".join(left_out)) if left_out else ""
     return Outcome(tenant_id, month, "sent", detail)

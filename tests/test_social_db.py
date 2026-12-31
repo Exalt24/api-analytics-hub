@@ -407,3 +407,15 @@ def test_the_same_key_queues_a_post_once(client, networks):
     client.turn()
     assert [p["text"] for p in posts(client)].count("pressed twice") == 1
     assert [r["text"] for r in networks.bluesky_records].count("pressed twice") == 1
+
+
+def test_the_same_press_sends_a_post_that_never_went_out(client, networks):
+    """Failed or cancelled means nothing is on the network, so saying "already queued" would lose the post."""
+    body = {"account_id": account(client, "bluesky"), "text": "second chance", "key": "web-again-1",
+            "publish_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()}
+    first = client("post", "/api/social/posts", json=body).json()
+    assert client("post", "/api/social/posts/%s/cancel" % first["id"]).status_code == 200
+    again = client("post", "/api/social/posts", json=body).json()
+    assert again["id"] != first["id"] and again["state"] == "queued" and "already" not in again
+    assert client("post", "/api/social/posts", json=body).json() == {"id": again["id"], "state": "queued", "already": True}
+    client("post", "/api/social/posts/%s/cancel" % again["id"])

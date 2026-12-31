@@ -36,7 +36,7 @@ from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
 from app.report.monthly import ReportError
-from app.report.schedule import MailNotSet, smtp_sender
+from app.report.schedule import MailNotSet, MaybeSent, smtp_sender
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
 from app.report.service import EXTRA_PLATFORMS
 
@@ -215,6 +215,8 @@ async def test_schedule(request: Request, principal: Principal = Depends(require
         send = smtp_sender()
         _TESTED[principal.tenant_id] = time.monotonic()
         await asyncio.to_thread(send, message)
+    except MaybeSent:
+        raise HTTPException(424, "The mail server stopped answering, so the test may or may not have arrived. Check the inbox before sending another.")
     except MailNotSet:
         _TESTED.pop(principal.tenant_id, None)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This server cannot send mail yet.") from None

@@ -352,3 +352,11 @@ def test_the_same_key_makes_one_signing_request(client, seeded):
     assert [r["id"] for r in listed].count(first.json()["id"]) == 1
     other = create(client, seeded, key="web-twice-1", signer="Someone Else")
     assert other.status_code == 422 and "another request" in other.json()["detail"]
+
+
+def test_the_same_boxes_after_a_withdrawal_make_a_new_request(client, seeded):
+    first = create(client, seeded, key="web-again-2").json()
+    assert call(client, "post", "/api/esign/requests/%s/withdraw" % first["id"], seeded["keys"]["a_operator"]).status_code == 200
+    again = create(client, seeded, key="web-again-2").json()
+    assert again["id"] != first["id"] and again["status"] == "pending"
+    assert create(client, seeded, key="web-again-2").json()["id"] == again["id"]

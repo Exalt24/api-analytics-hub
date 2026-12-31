@@ -93,6 +93,20 @@ describe("a post whose answer was lost", () => {
   });
 });
 
+describe("a post that may already be out", () => {
+  it("keeps the words and leaves the next press to the person", async () => {
+    calls.social.mockResolvedValue(social);
+    calls.queuePost.mockResolvedValueOnce({ id: "p1", already: true, state: "unknown" }).mockResolvedValueOnce({ id: "p2" });
+    await mount(<PublishPanel />);
+    await send(form("Write a post"), { text: "Open late" });
+    expect(text()).toContain("may already be on");
+    expect((form("Write a post").querySelector('[name="text"]') as HTMLTextAreaElement).value).toBe("Open late");
+    await send(form("Write a post"));
+    const [first, second] = calls.queuePost.mock.calls.map(([body]) => body.key);
+    expect(second).not.toBe(first);
+  });
+});
+
 describe("a signing request whose answer was lost", () => {
   it("is sent again under the same key, and says so", async () => {
     calls.signing.mockResolvedValueOnce({ requests: [] }).mockRejectedValue(new TypeError("Failed to fetch"));

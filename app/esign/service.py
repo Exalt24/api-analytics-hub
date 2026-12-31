@@ -166,6 +166,12 @@ async def create_request(db, tenant_id: str, *, actor: str, document: bytes, doc
     digest = sha256_hex(document)
     rid = str(uuid.uuid4())
     async with db.tenant(tenant_id) as conn:
+        # a request that was withdrawn, declined or ran out is over, so the same boxes pressed again make a new one
+        while send_key is not None:
+            over = await conn.fetchval("select status from esign_request where tenant_id = $1::uuid and send_key = $2", tenant_id, send_key)
+            if over not in ("withdrawn", "declined", "expired"):
+                break
+            send_key += "~"
         made = await conn.fetchval(
             """insert into esign_request (id, tenant_id, document_name, document, document_sha256, signer_name, signer_email, consent_version, created_by, created_at, expires_at, send_key)
                values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (tenant_id, send_key) where send_key is not null do nothing returning id""",

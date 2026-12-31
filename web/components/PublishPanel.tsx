@@ -322,6 +322,11 @@ export function PublishPanel() {
     if (pending.current.text !== text) pending.current = { text, key: newKey() };
     const answer = await api.queuePost({ ...post, key: pending.current.key });
     pending.current = { text: "", key: "" };
+    // the words stay in the boxes; the next press is a post of its own, made by someone who has looked
+    if (answer.already && answer.state === "unknown") {
+      throw new ApiError(409, `That post may already be on ${to}, so it was not sent again. Look there, and press Post again only if it is missing.`);
+    }
+    if (answer.already && answer.state === "published") return `That post is already on ${to}, so it was not sent twice.`;
     if (answer.already) return `That post was already queued for ${to}, so it was not queued twice.`;
     return post.publish_at ? `The post is scheduled for ${to}.` : `The post is on its way to ${to}.`;
   }

@@ -553,3 +553,40 @@ def test_a_send_that_fails_is_said_on_the_page_in_plain_words_until_one_succeeds
         "The October 2026 report did not go out on 2026-11-02: the mail server could not be reached or did not accept the message. The server tries again every day.")
     assert mail_job(lambda message: None, date(2026, 11, 3))[tenant].state == "sent"
     assert call(client, "get", "/api/reports/schedule", key).json()["problem"] is None
+
+
+@pytest.mark.parametrize("breaks_at, raised", [("data", "MaybeSent"), ("login", "SMTPServerDisconnected"), ("quit", None)])
+def test_a_line_lost_after_the_message_was_handed_over_is_not_called_unsent(monkeypatch, breaks_at, raised):
+    """Sent again the next day it would land twice; a goodbye that fails after the handover is not a failure at all."""
+    class Server:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def _drop(self, where):
+            if breaks_at == where:
+                raise smtplib.SMTPServerDisconnected("gone")
+
+        def login(self, *args):
+            self._drop("login")
+
+        def data(self, body):
+            self._drop("data")
+
+        def send_message(self, message):
+            self.data(b"")
+
+        def quit(self):
+            self._drop("quit")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(schedule.smtplib, "SMTP", Server)
+    send = schedule.smtp_sender({"SMTP_HOST": "127.0.0.1", "SMTP_FROM": "a@example.com", "SMTP_SECURITY": "none", "SMTP_USER": "a", "SMTP_PASSWORD": "b"})
+    message = schedule.report_mail(to="b@example.com", account="A", month="2026-11", decks=[(None, b"x")])
+    if raised is None:
+        send(message)
+    else:
+        with pytest.raises(Exception) as caught:
+            send(message)
+        assert type(caught.value).__name__ == raised

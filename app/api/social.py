@@ -168,11 +168,19 @@ def _wake(request: Request, background: BackgroundTasks, when: datetime, now: da
 
 @router.post("/posts", status_code=status.HTTP_202_ACCEPTED)
 async def queue(body: NewPost, request: Request, background: BackgroundTasks, principal: Principal = Depends(requires("write:sync"))):
+    key = body.key
+
     async def held():
-        if body.key is None:
+        """The post this press already made. One that failed or was cancelled never went out, so the press is free to make another."""
+        nonlocal key
+        if key is None:
             return None
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
-            return await conn.fetchrow("select id, state from social_post where tenant_id = $1::uuid and send_key = $2", principal.tenant_id, body.key)
+            while True:
+                row = await conn.fetchrow("select id, state from social_post where tenant_id = $1::uuid and send_key = $2", principal.tenant_id, key)
+                if row is None or row["state"] not in ("failed", "cancelled"):
+                    return row
+                key += "~"
 
     # asked before anything else is judged: a second press is answered even when its time has since gone by
     if before := await held():
@@ -184,7 +192,7 @@ async def queue(body: NewPost, request: Request, background: BackgroundTasks, pr
         post_id = await conn.fetchval(
             "insert into social_post (tenant_id, account_id, text, title, image_url, link, publish_at, send_key) values ($1::uuid, $2, $3, $4, $5, $6, $7, $8) "
             "on conflict (tenant_id, send_key) where send_key is not null do nothing returning id",
-            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when, body.key)
+            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when, key)
     if post_id is None:
         before = await held()
         return {"id": str(before["id"]), "state": before["state"], "already": True}
