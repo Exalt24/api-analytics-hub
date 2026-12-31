@@ -254,7 +254,7 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str
     values = clean(tool, typed)
     cipher = CredentialCipher()
     async with app_db.tenant(tenant_id) as conn:
-        earlier = await conn.fetchrow("select id, hook_token from tool_connection where tool = $1", name)
+        earlier = await conn.fetchrow("select id, hook_token, account from tool_connection where tool = $1", name)
     row_id = str(earlier["id"]) if earlier else str(uuid.uuid4())
     token = earlier["hook_token"] if earlier else secrets.token_urlsafe(24)
     if name == "clickup" and earlier and public_url() and not values.get("webhook_secret"):
@@ -279,11 +279,15 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str
     finally:
         await asyncio.to_thread(client.close)
     sealed = seal(cipher, tenant_id, row_id, name, values)
+    # another folder, ad account or Page starts clean: what was kept for the old one (how far a folder was read, a currency, reply rules) is not its own
+    moved = bool(earlier) and tool.account(values).rstrip("/").lower() != str(earlier["account"]).rstrip("/").lower()
     # two statements, not an upsert: `excluded.credentials_enc` would need the request role to read the column it may only write
     async with app_db.tenant(tenant_id) as conn:
         if earlier:
-            await conn.execute("update tool_connection set account = $2, credentials_enc = $3, problem = $4, next_run_at = now() where tool = $1",
-                               name, tool.account(values), sealed, problem)
+            await conn.execute("update tool_connection set account = $2, credentials_enc = $3, problem = $4, next_run_at = now(), "
+                               "settings = case when $5 then '{}'::jsonb else settings end where tool = $1", name, tool.account(values), sealed, problem, moved)
+            if moved and name == "meta_page":
+                await conn.execute("update page_comment set status = 'closed', closed_by = 'another page was connected' where status = 'open'")
         else:
             await conn.execute("insert into tool_connection (id, tenant_id, tool, account, credentials_enc, hook_token, problem) values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)",
                                row_id, tenant_id, name, tool.account(values), sealed, token, problem)

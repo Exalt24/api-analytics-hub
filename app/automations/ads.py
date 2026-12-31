@@ -44,6 +44,10 @@ async def _writer(worker_db, tenant_id: str) -> tuple[MetaAdsWriter, str, dict[s
     return found.client(), found.values["ad_account_id"], found.settings
 
 
+#: A plan or a write of the ad account connected now. With none connected, everything held is shown.
+_OWN = "(account is null or account = coalesce((select account from tool_connection where tool = 'meta_ads'), account))"
+
+
 def _plan_row(row) -> dict[str, Any]:
     return {"id": str(row["id"]), "since": row["since"].isoformat(), "until": row["day"].isoformat(), "currency": row["currency"], "policy": json.loads(row["policy"]),
             "stats": json.loads(row["stats"]), "actions": json.loads(row["actions"]), "notes": json.loads(row["notes"]), "campaigns": json.loads(row["campaigns"]),
@@ -70,8 +74,8 @@ async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int
     stats = [{**dataclasses.asdict(s), "first_day": s.first_day.isoformat(), "roas_bp": s.roas_bp} for s in plan.stats]
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow(
-            "insert into ad_plan (tenant_id, since, day, currency, policy, stats, actions, notes, campaigns, trigger, names) "
-            "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb) returning *",
+            "insert into ad_plan (tenant_id, since, day, currency, policy, stats, actions, notes, campaigns, trigger, names, account) "
+            "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, (select account from tool_connection where tool = 'meta_ads')) returning *",
             tenant_id, since, until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
             json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger, json.dumps(names))
     return _plan_row(row)
@@ -122,10 +126,10 @@ async def _currency(app_db, worker_db, tenant_id: str) -> str | None:
 
 async def overview(app_db, tenant_id: str, worker_db=None) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
-        row = await conn.fetchrow("select * from ad_plan order by created_at desc limit 1")
-        writes = await conn.fetch("select kind, object_id, before, after, outcome, detail, at from ad_write order by id desc limit 50")
+        row = await conn.fetchrow("select * from ad_plan where " + _OWN + " order by created_at desc limit 1")
+        writes = await conn.fetch("select kind, object_id, before, after, outcome, detail, at from ad_write where " + _OWN + " order by id desc limit 50")
         changes = await conn.fetch("select kind, object_id, after, detail from ad_write where outcome in ('APPLIED', 'ALREADY') "
-                                   "and kind in ('CREATE_CAMPAIGN', 'SET_STATUS', 'SPEND_CAP', 'REMOVE_SPEND_CAP') and ($1::timestamptz is null or at > $1) order by id",
+                                   "and kind in ('CREATE_CAMPAIGN', 'SET_STATUS', 'SPEND_CAP', 'REMOVE_SPEND_CAP') and ($1::timestamptz is null or at > $1) and " + _OWN + " order by id",
                                    None if row is None else row["created_at"])
         daily = await conn.fetchval("select coalesce((settings ->> 'daily')::boolean, false) from tool_connection where tool = 'meta_ads'")
     plan = None if row is None else _plan_row(row)
@@ -161,7 +165,8 @@ async def daily_plan(app_db, worker_db, tenant_id: str) -> None:
 async def _record(app_db, tenant_id: str, plan_id: str | None, row: AuditRow, actor: str) -> None:
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute(
-            "insert into ad_write (tenant_id, plan_id, key, kind, object_id, before, after, outcome, detail, actor) values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)",
+            "insert into ad_write (tenant_id, plan_id, key, kind, object_id, before, after, outcome, detail, actor, account) "
+            "values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, (select account from tool_connection where tool = 'meta_ads'))",
             tenant_id, plan_id, row.key, row.kind, row.object_id, row.before, row.after, row.outcome, row.detail[:400], actor)
 
 
@@ -196,13 +201,13 @@ def _problems(rows: list[AuditRow], names: dict[str, dict[str, str]]) -> list[st
 async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, confirm: bool) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("select *, created_at < now() - make_interval(hours => $2) as stale, "
-                                  "exists (select 1 from ad_plan n where n.created_at > p.created_at) as superseded from ad_plan p where id = $1::uuid", plan_id, PLAN_HOURS)
+                                  "exists (select 1 from ad_plan n where n.created_at > p.created_at) as superseded, not " + _OWN + " as moved from ad_plan p where id = $1::uuid", plan_id, PLAN_HOURS)
     if row is None:
         raise LookupError("no such plan")
     actions = [Action(**a) for a in json.loads(row["actions"])]
     if not confirm:
         return {"dry_run": True, "would_write": [dataclasses.asdict(a) for a in actions]}
-    if row["stale"] or row["superseded"]:
+    if row["stale"] or row["superseded"] or row["moved"]:
         raise Refused("That plan is out of date. Make a new one and read it before applying.")
     async with app_db.tenant(tenant_id) as conn:
         if not await conn.fetchval("update ad_plan set lease_until = now() + interval '5 minutes' where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1", plan_id):

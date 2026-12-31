@@ -128,15 +128,17 @@ async def set_aside(conn: asyncpg.Connection, connection_ids: Sequence[str]) -> 
 
 
 async def relink_order_lines(conn: asyncpg.Connection) -> int:
-    """Give an order line that lost its product (its store was removed with its figures, then connected again) that product back, found by SKU, or by name when it has none.
+    """Give an order line that lost its product (deleted in the shop and added again, or its store removed with its figures and connected again) the product that
+    answers now, found by SKU, or by name when it has none.
 
     Only when exactly one product answers and the order has no other line for it. Without this the goods already on order are offered for ordering a second time."""
     if not await conn.fetchval("select to_regclass('inventory_purchase_order_line') is not null"):
         return 0
     lost = await conn.fetch(
-        """select l.id, l.order_id, l.sku, l.description, to_jsonb(l) ->> 'store_account' as store_account
+        """select l.id, l.order_id, l.sku, l.description, coalesce(to_jsonb(l) ->> 'store_account', c.external_account) as store_account
              from inventory_purchase_order_line l join inventory_purchase_order o on o.id = l.order_id
-            where l.variant_id is null and o.status = any($1::text[]) order by l.id""", ["draft", *orders.OPEN_STATUSES])
+             left join inventory_variant g on g.id = l.variant_id left join platform_connection c on c.id = g.connection_id
+            where (l.variant_id is null or to_jsonb(g) ->> 'gone_at' is not null) and o.status = any($1::text[]) order by l.id""", ["draft", *orders.OPEN_STATUSES])
     if not lost:
         return 0
     variants = await live_variants(conn)

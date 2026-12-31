@@ -230,8 +230,11 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
     names = [name for read, name in zip(reads, names) if read.connection_id in kept]
     reads = [read for read in reads if read.connection_id in kept]
     async with db.tenant(principal.tenant_id) as conn:
-        if took_over and str(shops[0]["id"]) in kept:
-            await store.set_aside(conn, [cid for cid, sold_in in held.items() if cid and sold_in != currency])
+        first = str(shops[0]["id"])
+        # the plan is in the first store's money: a connected store that got in while it could not be read, in another, leaves again
+        if first in kept and (took_over or anchor == first):
+            connected = {str(shop["id"]) for shop in shops} - {first}
+            await store.set_aside(conn, [cid for cid, sold_in in held.items() if cid in connected and sold_in and sold_in != currency])
         as_of, _ = await _plan(conn, principal.tenant_id)
     # what the stores returned just now, not how many rows the plan has
     return {"as_of": as_of, "variants": sum(len(read.variants) for read in reads), "store": " and ".join(names), "not_read": not_read}

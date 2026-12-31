@@ -354,3 +354,22 @@ def test_closing_a_jira_issue_closes_the_ledger_ticket_through_the_receiver_scri
             states = [r[0] for r in db.execute("select state from tickets")]
         assert states == ["closed"], states
         said("ticket", {"made": made.stdout.strip(), "after": states, "server": rest.strip()})
+
+
+def test_another_folder_or_ad_account_starts_clean(world, connected):
+    def save(tool, **changed):
+        answer = world.call("POST", "/api/tools/%s" % tool, json={"fields": {**TOOL_FIELDS[tool], **changed}})
+        assert answer.status_code == 201, answer.text
+
+    def kept(tool):
+        return world.rows("select settings from tool_connection where tool = %s and tenant_id = %s", tool, world.tenant)[0][0]
+
+    world.rows("update tool_connection set settings = %s::jsonb where tool in ('dropbox', 'meta_ads') and tenant_id = %s", json.dumps({"cursor": "held", "currency": "USD"}), world.tenant)
+    save("dropbox")
+    save("meta_ads")
+    assert kept("dropbox")["cursor"] == "held" and kept("meta_ads")["currency"] == "USD", "the same folder and account keep what they had"
+    world.rows("insert into ad_plan (tenant_id, since, day, policy, trigger, account) values (%s, current_date, current_date, '{}', 'person', 'act_1234567')", world.tenant)
+    save("dropbox", inbox_folder="/scans")
+    save("meta_ads", ad_account_id="act_7654321")
+    assert kept("dropbox") == {} and kept("meta_ads") == {}
+    assert world.call("GET", "/api/ads").json()["plan"] is None, "the other account's plan is not shown"

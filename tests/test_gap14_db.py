@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from test_gap11_db import DAY, client, connect, world  # noqa: F401  the fixtures are used by name
 from test_gap12_db import empty, sale, shops, stock, with_db
-from test_gap13_db import read_and_name
+from test_gap13_db import lines, read_and_name
 from inventory_fixtures import DSN, admin_rows, needs_db
 
 pytestmark = needs_db
@@ -136,3 +136,32 @@ def test_a_klaviyo_key_is_tried_when_it_is_saved():
 def test_an_ad_account_id_is_taken_as_the_access_page_shows_it():
     typed = {"access_token": "t", "ad_account_id": "act_1111"}
     assert tools.clean(tools.TOOLS["meta_ads"], typed)["ad_account_id"] == "1111"
+
+
+def test_a_product_added_again_takes_its_open_order_line(world, client, monkeypatch):
+    tenant = world[0]
+    empty(tenant)
+    one = connect(tenant, "shopify", "relist.myshopify.com")
+    answers = {one: ([stock(7, "Mop", "MOP", 10)], [sale(7, 7, 112, 4000)])}
+    shops(monkeypatch, answers)
+    read_and_name(tenant, client)
+    made = client("post", "/api/inventory/orders", json={"supplier": "Acme"}).json()
+    assert client("post", "/api/inventory/orders/%s/status" % made["id"], json={"to": "ordered"}).status_code == 200
+    answers[one] = ([stock(8, "Mop", "MOP", 10)], [sale(8, 8, 112, 4000)])
+    assert client("post", "/api/inventory/stock").status_code == 200
+    assert client("get", "/api/inventory/orders/%s" % made["id"]).json()["lines"][0]["gone"] is False
+    assert lines(tenant)[0][2] is False, "the goods are already on order"
+
+
+def test_a_store_in_another_currency_leaves_when_the_first_is_back(world, client, monkeypatch):
+    tenant = world[0]
+    empty(tenant)
+    main, popup = connect(tenant, "shopify", "base.myshopify.com"), connect(tenant, "shopify", "side.myshopify.com")
+    answers = {main: ([stock(9, "Bag", "BAG", 10)], [sale(9, 9, 112, 4000, "USD")]), popup: ([stock(10, "Peg", "PEG", 10)], [sale(10, 10, 112, 400, "EUR")])}
+    shops(monkeypatch, answers)
+    assert client("post", "/api/inventory/stock").status_code == 200
+    admin_rows("update platform_connection set status = 'revoked' where id = %s", (main,))
+    assert client("post", "/api/inventory/stock").status_code == 200
+    admin_rows("update platform_connection set status = 'active' where id = %s", (main,))
+    assert client("post", "/api/inventory/stock").status_code == 200
+    assert [r[0] for r in admin_rows("select sku from inventory_variant where tenant_id = %s and gone_at is null order by 1", (tenant,))] == ["BAG"]
