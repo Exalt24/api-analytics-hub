@@ -123,6 +123,7 @@ export interface InventoryPlanLineTable {
 }
 
 export interface InventoryVariantTable {
+  gone_at: Date | null;
   id: Generated<string>;
   tenant_id: string;
   sku: string | null;

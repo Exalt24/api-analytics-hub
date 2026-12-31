@@ -214,6 +214,10 @@ export default async function Page({
             <details className="ask">
               <summary>Decline</summary>
               <p>Declining closes this request. It cannot be undone.</p>
+              <label className="field">
+                Why are you declining? (optional)
+                <textarea name="reason" maxLength={500} rows={3} />
+              </label>
               <button type="submit" name="intent" value="decline" formNoValidate className="linkish">
                 Yes, decline
               </button>

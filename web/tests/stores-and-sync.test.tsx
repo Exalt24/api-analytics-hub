@@ -56,7 +56,7 @@ const mount = async (node: React.ReactNode) => {
   await act(async () => root.render(node));
   await act(async () => undefined);
 };
-const named = (name: string) => [...host.querySelectorAll("button, summary")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name) as HTMLElement | undefined;
+const named = (name: string) => [...host.querySelectorAll("button, summary")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name || b.textContent === name) as HTMLElement | undefined;
 const press = async (name: string) => {
   expect(named(name), name).toBeDefined();
   await act(async () => named(name)?.click());
@@ -100,7 +100,7 @@ describe("a store that was connected with the wrong token", () => {
     await mount(<AccessPanel />);
     await press("Disconnect north.myshopify.com");
     expect(host.textContent).toContain("Figures already saved are kept.");
-    await press("Yes, disconnect it");
+    await press("Yes, disconnect it: north.myshopify.com");
     expect(server.disconnectStore).toHaveBeenCalledWith("c1");
     expect(host.querySelector('[aria-label="Connected stores"]')).toBeNull();
   });
@@ -121,7 +121,7 @@ describe("the dashboard with more than one store", () => {
     expect(rows()).toEqual(["North", "South"]);
     expect(host.textContent).toContain("The store could not be reached.");
     expect(host.textContent).not.toContain("transport failure");
-    expect(host.textContent).toContain("Old (shopify, disconnected)");
+    expect(host.textContent).toContain("Old (Shopify, disconnected)");
     expect(named("Sync all now")).toBeDefined();
     await put("header select", "c2");
     await act(async () => undefined);

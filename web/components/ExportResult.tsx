@@ -39,7 +39,7 @@ export function ExportResult() {
             <AlertDescription>
               {lastExport.summary.source === "ai"
                 ? "Summary written by the model. Every figure matched the data."
-                : `Summary from a plain template. ${lastExport.summary.fallbackReason ?? ""}`}
+                : `Summary from a plain template.${lastExport.summary.fallbackReason ? ` ${lastExport.summary.fallbackReason.charAt(0).toUpperCase()}${lastExport.summary.fallbackReason.slice(1)}.` : ""}`}
             </AlertDescription>
           ) : undefined}
         </Alert>

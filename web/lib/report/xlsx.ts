@@ -27,7 +27,7 @@ export async function buildXlsx(data: ReportData, summary?: ReportSummary): Prom
   if (data.unfinished) info.addRow({ field: "Month to date", value: data.unfinished.note });
   if (data.partial) info.addRow({ field: "Part month", value: data.partial });
   if (summary) {
-    info.addRow({ field: "Summary source", value: summary.source === "ai" ? "ai" : `template${summary.fallbackReason ? `: ${summary.fallbackReason}` : ""}` });
+    info.addRow({ field: "Summary source", value: summary.source });
     info.addRow({ field: "Headline", value: summary.headline });
     summary.highlights.forEach((h, i) => info.addRow({ field: `Highlight ${i + 1}`, value: h }));
   }

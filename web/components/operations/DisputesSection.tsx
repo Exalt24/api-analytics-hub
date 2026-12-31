@@ -45,18 +45,18 @@ function inBox(kind: string, value: string | number | undefined, currency: strin
   return String(value);
 }
 
-function Held({ item, change }: { item: DisputeItem; change: Change }) {
+function Held({ item, name, change }: { item: DisputeItem; name: string; change: Change }) {
   const held = Object.entries(item.facts);
   if (held.length === 0) return null;
   return (
-    <ul className="small" aria-label={`Facts held for order ${orderName(item)}`}>
+    <ul className="small" aria-label={`Facts held for order ${name}`}>
       {held.map(([key, value]) => (
         <li key={key}>
           {HELD_AS[key] ?? key}: {shown(key, value, item.currency)}{" "}
           <button
             type="button"
             className="linkish"
-            aria-label={`Copy ${HELD_AS[key] ?? key} for order ${orderName(item)}`}
+            aria-label={`Copy ${HELD_AS[key] ?? key} for order ${name}`}
             onClick={() =>
               void change.run("Copying", async () => {
                 try {
@@ -77,9 +77,14 @@ function Held({ item, change }: { item: DisputeItem; change: Change }) {
   );
 }
 
-function Dispute({ item, evidence, change, canRun }: { item: DisputeItem; evidence: Record<string, string>; change: Change; canRun: boolean }) {
+/** The order, numbered when another dispute waiting is on the same one, so their controls are told apart. */
+function disputeName(item: DisputeItem, all: DisputeItem[]): string {
+  const same = all.filter((other) => orderName(other) === orderName(item));
+  return same.length < 2 ? orderName(item) : `${orderName(item)}, dispute ${same.indexOf(item) + 1} of ${same.length}`;
+}
+
+function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; name: string; evidence: Record<string, string>; change: Change; canRun: boolean }) {
   const [bad, setBad] = useState(null as { key: string; text: string } | null);
-  const name = orderName(item);
   const note = `fact-${item.dispute_id.replace(/\W/g, "-")}`;
 
   function refuse(form: HTMLFormElement, key: string, text: string): string {
@@ -136,7 +141,7 @@ function Dispute({ item, evidence, change, canRun }: { item: DisputeItem; eviden
       {item.ready ? <div className="small">The evidence list is complete.</div> : null}
       {item.missing.length ? <div className="bad small">Still needed: {item.missing.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
       {item.have.length ? <div className="muted small">Held: {item.have.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
-      <Held item={item} change={change} />
+      <Held item={item} name={name} change={change} />
       {canRun ? (
         <details className="ask">
           <summary aria-label={`Add or change facts for order ${name}`}>Add or change facts</summary>
@@ -237,7 +242,7 @@ export function DisputesSection({ canRun }: { canRun: boolean }) {
       {data && data.queue.length > 0 ? <h3 className="sub-heading">Waiting for evidence</h3> : null}
       <ul className="signing-list" aria-label="Disputes waiting for evidence">
         {data?.queue.map((item) => (
-          <Dispute key={`${item.connection_id} ${item.dispute_id}`} item={item} evidence={data.evidence} change={change} canRun={canRun} />
+          <Dispute key={`${item.connection_id} ${item.dispute_id}`} item={item} name={disputeName(item, data.queue)} evidence={data.evidence} change={change} canRun={canRun} />
         ))}
       </ul>
       <Others heading="Under review by the bank" disputes={(data?.others ?? []).filter((d) => d.status === "UNDER_REVIEW")} />

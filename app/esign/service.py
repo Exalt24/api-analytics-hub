@@ -129,7 +129,7 @@ def _view(req: asyncpg.Record, status: str, signature: asyncpg.Record | None, en
     return {
         "id": str(req["id"]), "document_name": req["document_name"], "document_sha256": req["document_sha256"], "document_bytes": req["document_bytes"],
         "signer_name": req["signer_name"], "signer_email": req["signer_email"], "status": status, "created_at": fmt_time(req["created_at"]),
-        "expires_at": fmt_time(req["expires_at"]), "declined_at": _stamp((ended or {}).get("declined")), "withdrawn_at": _stamp((ended or {}).get("withdrawn")), "consent_version": req["consent_version"], "consent_text": consent_text(req["consent_version"]),
+        "expires_at": fmt_time(req["expires_at"]), "declined_at": _stamp((ended or {}).get("declined")), "decline_reason": (ended or {}).get("reason"), "withdrawn_at": _stamp((ended or {}).get("withdrawn")), "consent_version": req["consent_version"], "consent_text": consent_text(req["consent_version"]),
         "signature": None if signature is None else {"id": str(signature["id"]), "signed_at": fmt_time(signature["signed_at"]), "signature_hash": signature["signature_hash"],
                                                      "signer_name_typed": signature["signer_name_typed"]},
     }
@@ -197,6 +197,7 @@ async def list_requests(db, tenant_id: str, *, now: datetime | None = None) -> l
     async with db.tenant(tenant_id) as conn:
         rows = await conn.fetch("""select r.id, r.document_name, r.document_sha256, r.signer_name, r.signer_email, r.status, r.created_at, r.expires_at, s.signed_at,
                                           (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'declined') as declined_at,
+                                          (select e.detail ->> 'reason' from esign_event e where e.request_id = r.id and e.kind = 'declined' limit 1) as decline_reason,
                                           (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'withdrawn') as withdrawn_at,
                                           (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'viewed' and e.detail ->> 'role' = 'viewer') as opened_at,
                                           (select k.label from esign_event e join api_key k on k.id::text = e.actor and k.tenant_id = $1::uuid
@@ -204,7 +205,7 @@ async def list_requests(db, tenant_id: str, *, now: datetime | None = None) -> l
                                      from esign_request r left join esign_signature s on s.request_id = r.id order by r.created_at desc, r.id""", tenant_id)
     return [{"id": str(r["id"]), "document_name": r["document_name"], "document_sha256": r["document_sha256"], "signer_name": r["signer_name"], "signer_email": r["signer_email"],
              "status": "expired" if r["status"] == "pending" and now >= r["expires_at"] else r["status"],
-             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"]), "signed_at": _stamp(r["signed_at"]), "declined_at": _stamp(r["declined_at"]), "withdrawn_at": _stamp(r["withdrawn_at"]),
+             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"]), "signed_at": _stamp(r["signed_at"]), "declined_at": _stamp(r["declined_at"]), "decline_reason": r["decline_reason"], "withdrawn_at": _stamp(r["withdrawn_at"]),
              "opened_at": _stamp(r["opened_at"]), "signed_with": r["signed_with"]}
             for r in rows]
 
@@ -218,7 +219,9 @@ async def view_request(db, tenant_id: str, request_id: str, *, actor: str, role:
         status = "expired" if await _expire_if_due(conn, req, now) else req["status"]
         await _append(conn, tenant_id, rid, "viewed", actor, {"what": "request", "role": role}, now)
         sig = await conn.fetchrow("select * from esign_signature where request_id = $1::uuid", rid)
-        ended = {r["kind"]: r["at"] for r in await conn.fetch("select kind, at from esign_event where request_id = $1::uuid and kind in ('declined', 'withdrawn')", rid)}
+        rows = await conn.fetch("select kind, at, detail ->> 'reason' as reason from esign_event where request_id = $1::uuid and kind in ('declined', 'withdrawn')", rid)
+        ended = {r["kind"]: r["at"] for r in rows}
+        ended["reason"] = next((r["reason"] for r in rows if r["kind"] == "declined"), None)
     return _view(req, status, sig, ended)
 
 
@@ -291,7 +294,7 @@ async def sign(db, tenant_id: str, request_id: str, *, actor: str, typed_name: s
     raise AssertionError("unreachable")
 
 
-async def decline(db, tenant_id: str, request_id: str, *, actor: str, now: datetime | None = None) -> str:
+async def decline(db, tenant_id: str, request_id: str, *, actor: str, reason: str | None = None, now: datetime | None = None) -> str:
     """The signer declines. Returns the status, 'declined'; asking again changes nothing. A signed request cannot be declined, an expired one is refused."""
     rid, now = _uuid(request_id), _now(now)
     expired = False
@@ -308,7 +311,8 @@ async def decline(db, tenant_id: str, request_id: str, *, actor: str, now: datet
             raise RequestWithdrawn("the sender withdrew this request")
         expired = await _expire_if_due(conn, req, now)
         if not expired:
-            await _append(conn, tenant_id, rid, "declined", actor, {}, now)
+            why = " ".join((reason or "").split())
+            await _append(conn, tenant_id, rid, "declined", actor, {"reason": why} if why else {}, now)
             await conn.execute("update esign_request set status = 'declined' where id = $1::uuid and status = 'pending'", rid)
             return "declined"
     if expired:

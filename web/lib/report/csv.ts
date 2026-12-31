@@ -40,7 +40,7 @@ export function buildCsv(data: ReportData, summary?: ReportSummary): string {
   if (summary) {
     lines.push(words("summary", summary.headline));
     for (const h of summary.highlights) lines.push(words("summary", h));
-    lines.push(words("summary_source", summary.source, summary.fallbackReason ?? ""));
+    lines.push(words("summary_source", summary.source, ""));
   }
   if (data.attachment) {
     // the name only: the storage path holds the tenant id and means nothing to a reader

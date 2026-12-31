@@ -485,7 +485,7 @@ export function PublishPanel() {
                       <summary aria-label={`Disconnect ${a.account}`}>Disconnect</summary>
                       <form onSubmit={(e) => change(e, "accounts", "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
                         <p className="muted small">Its waiting posts are cancelled.</p>
-                        <button type="submit" className="primary">
+                        <button type="submit" className="primary" aria-label={`Disconnect it: ${a.account}`}>
                           Disconnect it
                         </button>
                       </form>
@@ -520,10 +520,17 @@ export function PublishPanel() {
                   </select>
                 </label>
                 {(data.networks[network] ?? []).map((f) => (
-                  <label className="field" key={`${network}-${f.key}`}>
-                    {f.label}
-                    <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" maxLength={1000} />
-                  </label>
+                  <div className="field-box" key={`${network}-${f.key}`}>
+                    <label className="field">
+                      {f.label}
+                      <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" maxLength={1000} aria-describedby={f.hint ? `social-hint-${f.key}` : undefined} />
+                    </label>
+                    {f.hint ? (
+                      <p className="muted small" id={`social-hint-${f.key}`}>
+                        {f.hint}
+                      </p>
+                    ) : null}
+                  </div>
                 ))}
                 <button type="submit" className="primary">
                   Connect

@@ -188,7 +188,12 @@ export function useChange(after: () => Promise<unknown>): Change {
 /** The first of the named fields this form has. A section that asks for something itself names none: the box that lacks it is found here. */
 function markRefused(form: HTMLFormElement, err: ApiError, errorId: string) {
   for (const name of err.fields) if (markBox(form, name, errorId)) return;
-  if (err.status !== 422 || !/^(Give|Write|Each) /.test(err.message)) return;
+  if (err.status !== 422) return;
+  // a sentence that starts with a box's own label ("Date: ...") is about that box
+  const head = /^([A-Z][A-Za-z ]*): /.exec(err.message)?.[1];
+  const headed = head ? [...form.querySelectorAll<HTMLInputElement>("input, textarea, select")].find((one) => one.closest("label")?.textContent?.trim().startsWith(head)) : undefined;
+  if (headed && markBox(form, headed.name, errorId)) return;
+  if (!/^(Give|Write|Each) /.test(err.message)) return;
   const boxes = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].filter((box) => box.type !== "checkbox" && box.type !== "radio");
   const lacking = (box: HTMLInputElement | HTMLTextAreaElement) =>
     (!box.value.trim() && !box.closest("label")?.textContent?.includes("(optional)")) ||

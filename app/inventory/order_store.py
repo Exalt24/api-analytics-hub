@@ -78,7 +78,7 @@ async def find_line(conn: asyncpg.Connection, order_id: str, ref: str) -> int:
 def _view(o: asyncpg.Record, lines: Sequence[asyncpg.Record], as_of: date | None) -> dict[str, Any]:
     line_views = [{"id": int(l["id"]), "variant_id": str(l["variant_id"]) if l["variant_id"] else None, "sku": l["sku"], "description": l["description"],
                    "quantity_ordered": l["quantity_ordered"], "quantity_received": l["quantity_received"], "quantity_open": orders.open_quantity(l["quantity_ordered"], l["quantity_received"]),
-                   "over_received": l["over_received"], "unit_cost_minor": l["unit_cost_minor"], "currency": l["currency"].strip() if l["currency"] else None} for l in lines]
+                   "over_received": l["over_received"], "gone": bool(l.get("gone")), "unit_cost_minor": l["unit_cost_minor"], "currency": l["currency"].strip() if l["currency"] else None} for l in lines]
     open_units = sum(l["quantity_open"] for l in line_views)
     costed = [l for l in line_views if l["unit_cost_minor"] is not None]
     return {
@@ -94,13 +94,18 @@ def _view(o: asyncpg.Record, lines: Sequence[asyncpg.Record], as_of: date | None
     }
 
 
+#: An order line, with whether its product has since left the shop (read through to_jsonb, so a database without that column says no).
+_LINES = ("select l.*, to_jsonb(v) ->> 'gone_at' is not null as gone from inventory_purchase_order_line l "
+          "left join inventory_variant v on v.id = l.variant_id ")
+
+
 async def list_orders(conn: asyncpg.Connection, *, statuses: Sequence[str] | None = None, as_of: date | None = None) -> list[dict[str, Any]]:
     """The tenant's orders, newest first, each with its lines, its open units, whether it is late on `as_of`, and the moves a person can make from its status."""
     if statuses:
         rows = await conn.fetch("select * from inventory_purchase_order where status = any($1::text[]) order by created_at desc, id", list(statuses))
     else:
         rows = await conn.fetch("select * from inventory_purchase_order order by created_at desc, id")
-    lines = await conn.fetch("select * from inventory_purchase_order_line where order_id = any($1::uuid[]) order by order_id, sku, id", [r["id"] for r in rows])
+    lines = await conn.fetch(_LINES + "where l.order_id = any($1::uuid[]) order by l.order_id, l.sku, l.id", [r["id"] for r in rows])
     by_order: dict[Any, list[asyncpg.Record]] = {}
     for l in lines:
         by_order.setdefault(l["order_id"], []).append(l)
@@ -111,7 +116,7 @@ async def get_order(conn: asyncpg.Connection, order_id: str, *, as_of: date | No
     o = await conn.fetchrow("select * from inventory_purchase_order where id = $1::uuid", order_id)
     if o is None:
         raise orders.NotFound("no such purchase order")
-    lines = await conn.fetch("select * from inventory_purchase_order_line where order_id = $1::uuid order by sku, id", order_id)
+    lines = await conn.fetch(_LINES + "where l.order_id = $1::uuid order by l.sku, l.id", order_id)
     view = _view(o, lines, as_of)
     view["events"] = [{"kind": e["kind"], "from_status": e["from_status"], "to_status": e["to_status"], "detail": json.loads(e["detail"]) if isinstance(e["detail"], str) else e["detail"],
                        "by": e["by_whom"], "at": e["created_at"]} for e in await conn.fetch("select * from inventory_po_event where order_id = $1::uuid order by id", order_id)]
@@ -128,6 +133,13 @@ _LATE_ROWS = """select o.id, o.supplier_name, o.status, o.ordered_on, o.expected
                  where o.status = any($1::text[]) and o.expected_on is not null and o.expected_on < $2
                  group by o.id having sum(greatest(l.quantity_ordered - l.quantity_received, 0)) > 0
                  order by o.expected_on, o.id"""
+
+
+async def adopt_unowned(conn, connection_id: str) -> None:
+    """Products and sales read before each said which store it came from belong to the only store the account has, so disconnecting it takes them along."""
+    if await conn.fetchval("select count(*) = 1 and bool_or(id = $1::uuid) from platform_connection where platform = 'shopify'", connection_id):
+        await conn.execute("update inventory_variant set connection_id = $1::uuid where connection_id is null", connection_id)
+        await conn.execute("update inventory_order_line set connection_id = $1::uuid where connection_id is null", connection_id)
 
 
 async def keep_line_store(conn, connection_id: str) -> None:

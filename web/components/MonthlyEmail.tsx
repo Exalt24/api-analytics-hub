@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Waiting } from "@/components/Waiting";
+import { MISSED } from "@/components/Answer";
 import { announce } from "@/lib/announce";
 import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
@@ -31,6 +32,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   // counts the refusals, so that the same sentence said again is a new line and is read out again
   const [refusals, setRefusals] = useState(0);
   const [saved, setSaved] = useState("");
+  const [missed, setMissed] = useState(false);
+  const fetching = useRef("");
   // what is being done, in the words said while it is waited for
   const [busy, setBusy] = useState("");
   const keyNow = useRef(apiKey);
@@ -87,8 +90,18 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   const several = (state.decks?.length ?? 0) > 1 ? state.decks! : [null];
 
   async function deck(store: { connection_id: string; name: string } | null) {
-    if (busy) return;
-    setBusy("Getting the deck");
+    const wanted = store?.connection_id ?? "";
+    if (busy) {
+      // the same button twice is one press; another store's is answered, so that nobody leaves with one deck for two
+      if (fetching.current !== wanted) {
+        setMissed(true);
+        announce(MISSED);
+      }
+      return;
+    }
+    fetching.current = wanted;
+    setMissed(false);
+    setBusy(`Getting the ${store ? `${store.name} ` : ""}deck`);
     setError("");
     setSaved("");
     try {
@@ -210,6 +223,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         ))
         : null}
       {busy ? <Waiting what={busy} /> : null}
+      {missed ? <p className="bad small">{MISSED}</p> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}
       {error ? (

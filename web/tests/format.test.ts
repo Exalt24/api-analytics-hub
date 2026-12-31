@@ -185,15 +185,15 @@ describe("the three formats hold the same data", () => {
     expect(pdf.text).toContain("????");
   });
 
-  it("every format carries the summary, its source and the reason for a fallback", async () => {
+  it("every format carries the summary and its source, and no setup reason", async () => {
     const summary = { source: "template" as const, headline: "Stored figures for October 2026", highlights: ["Orders totalled 38 over 3 days with data."], fallbackReason: "no model key is configured" };
     const csv = readCsv(buildCsv(data, summary));
-    expect(csv).toContainEqual(["summary_source", "template", "no model key is configured", "", "", ""]);
+    expect(csv).toContainEqual(["summary_source", "template", "", "", "", ""]);
     expect(csv).toContainEqual(["summary", "Orders totalled 38 over 3 days with data.", "", "", "", ""]);
     const { sheets } = await readXlsx(await buildXlsx(data, summary));
-    expect(sheets.Summary).toContainEqual(["Summary source", "template: no model key is configured"]);
+    expect(sheets.Summary).toContainEqual(["Summary source", "template"]);
     const pdf = await readPdf(await buildPdf(data, summary));
-    expect(pdf.lines.join("\n")).toContain("AI summary not used: no model key is configured");
+    expect(pdf.lines.join("\n")).not.toContain("no model key is configured");
   });
 
   it("every format names the attached source document", async () => {

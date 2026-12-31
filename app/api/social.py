@@ -75,7 +75,7 @@ async def overview(request: Request, past: int = Query(default=PAST, ge=1, le=50
         over = await conn.fetch(_POSTS + "where p.state not in ('queued', 'sending') order by p.publish_at desc, p.created_at desc limit $1", past + 1)
     return {
         "can_connect": _cipher() is not None,
-        "networks": {name: [{"key": k, "label": label, "secret": secret} for k, label, secret in fields] for name, fields in service.FIELDS.items()},
+        "networks": {name: [{"key": k, "label": label, "secret": secret, "hint": hint} for k, label, secret, hint in fields] for name, fields in service.FIELDS.items()},
         "accounts": [{"id": str(r["id"]), "network": r["network"], "account": r["account"], "connected": r["connected"]} for r in accounts],
         "posts": [{**dict(r), "id": str(r["id"]), "account_id": str(r["account_id"]), "publish_at": r["publish_at"].isoformat(),
                    "url": _post_url(r["network"], r["result"])} for r in [*waiting, *over[:past]]],
@@ -85,7 +85,7 @@ async def overview(request: Request, past: int = Query(default=PAST, ge=1, le=50
 
 @router.post("/accounts", status_code=status.HTTP_201_CREATED)
 async def connect(body: NewAccount, request: Request, principal: Principal = Depends(requires("write:connections"))):
-    wanted = [k for k, _, _ in service.FIELDS[body.network]]
+    wanted = [k for k, *_ in service.FIELDS[body.network]]
     values = {k: str(body.fields.get(k, "")).strip() for k in wanted}
     if set(body.fields) - set(wanted) or not all(values.values()) or any(len(v) > 1000 for v in values.values()):
         raise HTTPException(422, "Fill in every field for this network.")

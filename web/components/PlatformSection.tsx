@@ -199,7 +199,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                 <details className="ask">
                   <summary aria-label={`Disconnect ${c.account}`}>Disconnect</summary>
                   <p>Syncing stops and the credentials are removed. Figures already saved are kept.</p>
-                  <button type="button" className="linkish" aria-disabled={busy} onClick={() => disconnect(c, i)}>
+                  <button type="button" className="linkish" aria-disabled={busy} aria-label={`Yes, disconnect it: ${c.account}`} onClick={() => disconnect(c, i)}>
                     Yes, disconnect it
                   </button>
                   <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>

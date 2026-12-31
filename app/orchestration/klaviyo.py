@@ -18,7 +18,7 @@ from typing import Any, Callable, Iterable
 import httpx
 
 from . import http
-from .errors import ApiError
+from .errors import ApiError, AuthError
 
 DEFAULT_BASE = "https://a.klaviyo.com"
 #: The revision the saved pages are written for (the version picker read "v2026-10-15"). A caller may pass another.
@@ -48,6 +48,14 @@ class KlaviyoClient:
         if body is not None:
             kwargs["json"] = body
         return http.send(self._client, method, path, sleep=self._sleep, max_retries=self._max_retries, max_wait=self._max_wait, idempotent=idempotent, **kwargs)
+
+    def check_key(self) -> None:
+        """GET /api/accounts. A key Klaviyo does not know answers 401; one without `accounts:read` answers 403, which still shows it is a key."""
+        try:
+            self._send("GET", "/api/accounts", idempotent=True)
+        except AuthError as exc:
+            if exc.status != 403:
+                raise
 
     # -- events
     def track_event(self, metric: str, profile: dict[str, Any], *, properties: dict[str, Any] | None = None, value: float | None = None, value_currency: str | None = None,

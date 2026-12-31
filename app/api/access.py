@@ -245,6 +245,8 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
         found = await _store(conn, connection_id, any_platform=True)
         # a database without the stock planning tables has no plan to keep or to work out again
         planned = await conn.fetchval("select exists (select 1 from information_schema.columns where table_name = 'inventory_variant' and column_name = 'connection_id')")
+        if planned:
+            await order_store.adopt_unowned(conn, str(found))
         kept = not remove_figures and (await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
                                        or planned and await conn.fetchval("select exists (select 1 from inventory_variant where connection_id = $1::uuid)", found))
         dropped = await order_store.drop_draft_lines(conn, str(found), "api key %s" % principal.key_id[:8]) if planned else 0

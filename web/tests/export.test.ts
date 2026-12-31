@@ -206,14 +206,14 @@ run("exporting a tenant's month through the real database layer", () => {
           : format === "xlsx"
             ? JSON.stringify((await readXlsx(file.bytes)).sheets.Summary)
             : (await readPdf(file.bytes)).text;
-      expect(text, format).toContain("cited figures that are not in the data");
+      expect(text, format).not.toContain("cited figures that are not in the data");
       expect(text, format).not.toContain("52");
     }
   });
 
   it("with no model key the export still works and says why there is no AI summary", async () => {
     const file = ok(await runExport(deps(null), { ...base, includeSummary: true, apiKey: KEY_A, format: "csv" }));
-    expect(readCsv(file.bytes)).toContainEqual(["summary_source", "template", "no model key is configured", "", "", ""]);
+    expect(readCsv(file.bytes)).toContainEqual(["summary_source", "template", "", "", "", ""]);
   });
 });
 

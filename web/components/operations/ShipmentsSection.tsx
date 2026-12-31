@@ -26,7 +26,7 @@ function typed(form: HTMLFormElement, order_id: string): NewShipment {
   const email = value("email");
   const carrier = value("carrier");
   if (!order_id || !tracking_number) throw new ApiError(422, "Give the order number and the tracking number.");
-  if (carrier && !/^[1-9]\d{0,9}$/.test(carrier)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list.");
+  if (carrier && !/^[1-9]\d{0,9}$/.test(carrier)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list.", ["carrier"]);
   return { order_id, tracking_number, ...(email ? { email } : {}), ...(carrier ? { carrier: Number(carrier) } : {}) };
 }
 

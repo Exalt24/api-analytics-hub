@@ -118,6 +118,10 @@ class CreateRequest(BaseModel):
     key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,80}$")
 
 
+class DeclineBody(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
 class SignBody(BaseModel):
     typed_name: str = Field(max_length=1000)
     consent: bool
@@ -188,9 +192,9 @@ async def sign(request_id: str, body: SignBody, request: Request, principal: Pri
 
 
 @router.post("/api/esign/requests/{request_id}/decline")
-async def decline(request_id: str, request: Request, principal: Principal = Depends(requires("sign:esign"))):
+async def decline(request_id: str, request: Request, body: DeclineBody | None = None, principal: Principal = Depends(requires("sign:esign"))):
     try:
-        return {"status": await service.decline(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id)}
+        return {"status": await service.decline(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id, reason=body.reason if body else None)}
     except EsignError as exc:
         raise refuse(exc) from None
 

@@ -230,7 +230,10 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
             void change.run("Reading the comments", async () => {
               const { outcomes } = await api.sweepComments();
               const acted = [outcomes.REPLIED ? `replied to ${outcomes.REPLIED}` : "", outcomes.HIDDEN ? `hidden ${outcomes.HIDDEN}` : ""].filter(Boolean).join(", ");
-              return `Comments waiting for you: ${outcomes.QUEUED ?? 0} new.${acted ? ` Done by the rules: ${acted}.` : ""}`;
+              const held = data?.queue.length ?? 0;
+              const found = outcomes.QUEUED ?? 0;
+              const said = found || !held ? `Comments waiting for you: ${found} new.` : `No new comments. ${held} still ${held === 1 ? "waits" : "wait"} for you.`;
+              return `${said}${acted ? ` Done by the rules: ${acted}.` : ""}`;
             })
           }
         >

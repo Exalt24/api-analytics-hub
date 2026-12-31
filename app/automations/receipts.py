@@ -277,7 +277,8 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
         except ConflictError as exc:
             if exc.tag != "path":
                 raise
-            await tools.set_problem(app_db, tenant_id, "dropbox", "The folder to read is not there yet.")
+            count["problem"] = "The folder to read is not there yet."
+            await tools.set_problem(app_db, tenant_id, "dropbox", count["problem"])
             return count
         for entry in listing.entries:
             path = str(entry.get("path_lower") or "")

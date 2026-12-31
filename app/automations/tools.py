@@ -88,7 +88,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
     Tool("klaviyo", "Klaviyo", "records Order Shipped and Order Delivered for the customer's flows",
          (_field("api_key", "Private API key", "needs events write"),),
          lambda v: KlaviyoClient(v["api_key"], **_addresses("klaviyo")),
-         lambda v: "Klaviyo"),
+         lambda v: "Klaviyo",
+         lambda c, v: c.check_key()),
     Tool("clickup", "ClickUp", "keeps one task per shipped order",
          (_field("token", "API token"), _field("list_id", "List id", "the list the tasks go in", secret=False),
           _field("team_id", "Workspace id", "with a public address set on this server, the hub registers its own webhook", secret=False, optional=True),
@@ -109,7 +110,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          lambda v: TextractClient(access_key=v["access_key"], secret_key=v["secret_key"], region=v["region"], **_addresses("textract")),
          lambda v: "%s in %s" % (v["access_key"], v["region"]), _textract_check),
     Tool("meta_ads", "Meta ads (write)", "ranks ads and, when you confirm, pauses or scales them",
-         (_field("access_token", "Access token", "ads_management"), _field("ad_account_id", "Ad account id", "digits only, without act_", secret=False)),
+         (_field("access_token", "Access token", "ads_management"), _field("ad_account_id", "Ad account id", "with or without the act_ prefix", secret=False)),
          lambda v: MetaAdsWriter(v["access_token"], **_addresses("meta_ads")),
          lambda v: "act_%s" % v["ad_account_id"],
          lambda c, v: _first(c.iter_campaigns(v["ad_account_id"]))),
@@ -142,6 +143,8 @@ def clean(tool: Tool, typed: dict[str, str]) -> dict[str, str]:
     if missing:
         raise BadFields("Give %s." % ", ".join(missing))
     values = {k: v for k, v in values.items() if v}
+    if tool.name == "meta_ads":
+        values["ad_account_id"] = values["ad_account_id"].removeprefix("act_")
     if tool.name == "meta_ads" and not values["ad_account_id"].isdigit():
         raise BadFields("The ad account id is digits only.")
     if tool.name == "dropbox":

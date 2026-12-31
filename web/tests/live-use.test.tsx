@@ -67,7 +67,7 @@ const mount = async (node: React.ReactNode) => {
   await act(async () => root.render(node));
   await act(async () => undefined);
 };
-const named = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+const named = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name || b.textContent === name);
 const press = async (name: string) => {
   expect(named(name), name).toBeDefined();
   await act(async () => named(name)?.click());

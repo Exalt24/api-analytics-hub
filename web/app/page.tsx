@@ -10,6 +10,7 @@ import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
 import { PausedSyncs } from "@/components/PausedSyncs";
+import { PLATFORM_NAMES } from "@/lib/platforms";
 import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { WindowPicker } from "@/components/WindowPicker";
 import { SiteNav } from "@/components/SiteNav";
@@ -270,7 +271,7 @@ export default function Page() {
               {selected && !connections.some((c) => c.id === selected) ? <option value={selected}>One connection (name not loaded)</option> : null}
               {connections.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {nameOf(c)} ({c.status === "revoked" ? `${c.platform}, disconnected` : c.platform})
+                  {nameOf(c)} ({PLATFORM_NAMES[c.platform] ?? c.platform}{c.status === "revoked" ? ", disconnected" : ""})
                 </option>
               ))}
             </select>

@@ -153,7 +153,7 @@ test.describe("Reports page on the built dashboard", () => {
     const pdf = await readPdf(bytes);
     const flat = pdf.lines.join("\n");
     expect(flat).toContain("Source: plain template");
-    expect(flat).toContain("AI summary not used: the model's summary cited figures that are not in the data; tried 2 times");
+    expect(flat).not.toContain("cited figures that are not in the data");
     expect(flat).not.toContain("40%");
     expect(flat).not.toContain("61");
     expect(flat).toMatch(/Orders totalled 120 over 2 days with data\./);

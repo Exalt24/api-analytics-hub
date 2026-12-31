@@ -34,7 +34,7 @@ export type StoreDelivery = { received_at: string; topic: string; order_id: stri
 /** Social publishing as the server holds it (app/api/social.py). */
 export type Social = {
   can_connect: boolean;
-  networks: Record<string, { key: string; label: string; secret: boolean }[]>;
+  networks: Record<string, { key: string; label: string; secret: boolean; hint?: string }[]>;
   /** `connected` is false for an account the server holds no way to sign in with. */
   accounts: { id: string; network: string; account: string; connected?: boolean }[];
   /** Every post still to go out, soonest first, then the newest of the others; `older` says whether there are more of those. */
@@ -124,6 +124,7 @@ export type SigningRow = {
   expires_at: string;
   signed_at?: string | null;
   declined_at?: string | null;
+  decline_reason?: string | null;
   withdrawn_at?: string | null;
   /** When the client first opened it, and the label of the key that signed it. */
   opened_at?: string | null;
@@ -490,7 +491,7 @@ export const api = {
   dismissSkipped: (id: string) => request<{ dismissed: string }>(`/api/receipts/skipped/${id}/dismiss`, { method: "POST" }),
   unhideComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/unhide`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   addReceipt: (name: string, content_base64: string) => request<ReceiptRow & { already_read?: boolean }>("/api/receipts", { method: "POST", body: JSON.stringify({ name, content_base64 }) }),
-  readInbox: () => request<{ read: number; skipped: number }>("/api/receipts/inbox", { method: "POST" }),
+  readInbox: () => request<{ read: number; skipped: number; problem?: string }>("/api/receipts/inbox", { method: "POST" }),
   confirmReceipt: (id: string, seen: Record<string, string>) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST", body: JSON.stringify({ seen }) }),
   ads: () => request<AdsState>("/api/ads"),
   newAdPlan: (policy: AdPolicy, days: number, daily: boolean) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily }) }),

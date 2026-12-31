@@ -84,6 +84,8 @@ class FakeKlaviyo(FakeHTTP):
             body = json.loads(seen.body.decode("utf-8")) if seen.body else {}
         except ValueError:
             return self._errors(400, "Invalid input.", "The body is not JSON.")
+        if seen.method == "GET" and seen.path == "/api/accounts":
+            return 200, {}, {"data": []}
         if seen.method == "POST" and seen.path == "/api/events":
             return self._event(body)
         if seen.method == "POST" and seen.path == "/api/profile-import":

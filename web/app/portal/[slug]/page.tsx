@@ -155,7 +155,7 @@ export default async function Page({
               </li>
             ))}
           </ul>
-          <form className="controls" method="get" action="/">
+          <form className="controls" method="get" action="/#searches">
             <label className="field">
               Searches like
               <input type="search" name="q" defaultValue={typeof q === "string" ? q : ""} maxLength={300} />
@@ -171,7 +171,7 @@ export default async function Page({
               ))}
             </ul>
           ) : typeof q === "string" && q.trim() ? (
-            <p className="empty" role="status">
+            <p className="empty" role="status" tabIndex={-1} autoFocus>
               Nothing like {q.trim()}.
             </p>
           ) : null}

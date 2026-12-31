@@ -929,14 +929,17 @@ type NewPromo = { sku?: string; startsOn: string; endsOn: string; factor: number
 /** The message of a refused field, tied to it, and focus on it. */
 function useProblem(form: RefObject<HTMLFormElement | null>, id: string) {
   // COPY-OK: code, not screen text
-  const [problem, setProblem] = useState<Problem | undefined>(undefined);
+  // counted, so that the same sentence refused again is a new line and is read out again
+  const [refused, setRefused] = useState<{ problem?: Problem; n: number }>({ n: 0 });
+  const problem = refused.problem;
+  const setProblem = useCallback((next: Problem | undefined) => setRefused((was) => ({ problem: next, n: next ? was.n + 1 : was.n })), []);
   useEffect(() => {
     // COPY-OK: a selector in code, not screen text
     if (problem) focusOn(form.current?.querySelector<HTMLInputElement>(`[name="${problem.field}"]`));
   }, [form, problem]);
   const marks = (field: string) => (problem?.field === field ? { "aria-invalid": true, "aria-describedby": id } : {});
   const message = problem ? (
-    <p className="inv-note bad" role="alert" id={id}>
+    <p className="inv-note bad" role="alert" id={id} key={refused.n}>
       {problem.text}
     </p>
   ) : undefined;

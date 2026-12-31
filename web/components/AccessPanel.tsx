@@ -421,6 +421,7 @@ export function AccessPanel() {
                             announce(`The key of ${k.label} is revoked.`);
                           }, "No answer came back. Check in the list whether the key is revoked.", { at: "keys" })
                         }
+                        aria-label={`Yes, revoke it: ${k.label}`}
                       >
                         Yes, revoke it
                       </button>
@@ -491,7 +492,7 @@ export function AccessPanel() {
                     <details className="ask">
                       <summary aria-label={`Disconnect ${s.shop}`}>Disconnect</summary>
                       <p>Syncing stops and the token is removed. Figures already saved are kept.</p>
-                      <button type="button" className="linkish" aria-disabled={busy || undefined} onClick={() => disconnect(s)}>
+                      <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Yes, disconnect it: ${s.shop}`} onClick={() => disconnect(s)}>
                         Yes, disconnect it
                       </button>
                       <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>

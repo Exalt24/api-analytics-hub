@@ -496,6 +496,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                 <th scope="row">
                   {l.description}
                   {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
+                  {l.gone ? <div className="bad small">No longer in the store.</div> : undefined}
                 </th>
                 <td data-label={order.status === "draft" ? "To order" : "Ordered"}>
                   {editable ? (

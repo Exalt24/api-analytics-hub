@@ -78,6 +78,19 @@ describe("the monthly deck", () => {
     expect(host.textContent).toContain("Name the store the report is for.");
   });
 
+  it("answers a press for the second store's deck while the first is on its way", async () => {
+    server.downloadDeck.mockReturnValue(new Promise(() => undefined));
+    server.mailSchedule.mockResolvedValue({ ...schedule, stores: 2, decks: [{ connection_id: "a", name: "Big Store" }, { connection_id: "b", name: "Small Store" }] });
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    await press(/deck for Big Store$/);
+    expect(host.textContent).toContain("Getting the Big Store deck");
+    await press(/deck for Big Store$/);
+    expect(host.textContent).not.toContain("was not taken");
+    await press(/deck for Small Store$/);
+    expect(host.textContent).toContain("That press was not taken");
+    expect(server.downloadDeck).toHaveBeenCalledTimes(1);
+  });
+
   it("says a test is being sent, not saved", async () => {
     server.testMail.mockReturnValue(new Promise(() => undefined));
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);

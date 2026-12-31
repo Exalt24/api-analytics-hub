@@ -185,6 +185,7 @@ export function ReceiptsSection({ canRun }: { canRun: boolean }) {
             onClick={() =>
               void change.run("Reading the Dropbox folder", async () => {
                 const answer = await api.readInbox();
+                if (answer.problem) throw new ApiError(424, answer.problem);
                 return `New receipts read from the folder: ${answer.read}.${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
               })
             }

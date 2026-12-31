@@ -88,6 +88,7 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
                 <button
                   type="button"
                   className="linkish"
+                  aria-label={`Yes, disconnect it: ${tool.label}`}
                   onClick={() => void change.run("Disconnecting", async () => (await api.disconnectTool(tool.tool), `${tool.label} is disconnected.`))}
                 >
                   Yes, disconnect it

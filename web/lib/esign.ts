@@ -33,6 +33,7 @@ export type SigningSummary = {
   signer_email?: string;
   signed_at?: string | null;
   declined_at?: string | null;
+  decline_reason?: string | null;
   withdrawn_at?: string | null;
   /** The address of the sign page on the client's portal, or null when the portals are not set up. The hub sends no email. */
   client_link?: string | null;
@@ -138,14 +139,15 @@ export function signErrorField(code: unknown): "name" | "consent" | null {
   return code === "consent_missing" ? "consent" : null;
 }
 
-type Dated = Pick<SigningSummary, "status" | "expires_at" | "signed_at" | "declined_at" | "withdrawn_at">;
+type Dated = Pick<SigningSummary, "status" | "expires_at" | "signed_at" | "declined_at" | "withdrawn_at" | "decline_reason">;
 
 /** What became of a request and when: "Due ...", "Signed ...", "Declined ...". Empty when the date is not known. */
 export function signingOutcome(r: Dated): string {
   if (r.status === "pending") return `Due ${utcStamp(r.expires_at)}.`;
   if (r.status === "expired") return `Expired ${utcStamp(r.expires_at)}.`;
   const [word, at] = r.status === "signed" ? ["Signed", r.signed_at] : r.status === "declined" ? ["Declined", r.declined_at] : ["Withdrawn", r.withdrawn_at];
-  return at ? `${word} ${utcStamp(at)}.` : "";
+  const why = r.status === "declined" && r.decline_reason ? ` Reason given: ${r.decline_reason}` : "";
+  return at ? `${word} ${utcStamp(at)}.${why}` : why.trim();
 }
 
 /** When a request was sent and what became of it, for a list. */
@@ -256,9 +258,10 @@ export function signRequest(key: string, id: string, form: SignForm, caller: Cal
   );
 }
 
-export function declineRequest(key: string, id: string, caller: Caller, fetchImpl: Fetch = fetch): Promise<Result<string>> {
+export function declineRequest(key: string, id: string, caller: Caller, fetchImpl: Fetch = fetch, reason = ""): Promise<Result<string>> {
   if (!isRequestId(id)) return Promise.resolve({ ok: false, status: 404, message: refusalMessage(404, undefined) });
-  return send(fetchImpl, `${esignBase()}/api/esign/requests/${id}/decline`, { method: "POST", headers: headers(key, caller) }, (b) => (b as { status: string }).status);
+  const why = reason ? { headers: { ...headers(key, caller), "Content-Type": "application/json" }, body: JSON.stringify({ reason }) } : { headers: headers(key, caller) };
+  return send(fetchImpl, `${esignBase()}/api/esign/requests/${id}/decline`, { method: "POST", ...why }, (b) => (b as { status: string }).status);
 }
 
 /** A file from the backend, or why there is none: the status it gave, and 0 when it gave no answer. */

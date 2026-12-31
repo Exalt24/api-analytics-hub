@@ -26,11 +26,14 @@ log = logging.getLogger("hub")
 BATCH = 20
 STALE_CLAIM = timedelta(minutes=10)
 
-#: What each network asks for when it is connected: (field, label, secret).
-FIELDS: dict[str, tuple[tuple[str, str, bool], ...]] = {
-    "bluesky": (("handle", "Handle", False), ("app_password", "App password", True)),
-    "pinterest": (("board_id", "Board id", False), ("client_id", "App id", False), ("client_secret", "App secret", True),
-                  ("refresh_token", "Refresh token", True)),
+#: What each network asks for when it is connected: (field, label, secret, where the value comes from).
+FIELDS: dict[str, tuple[tuple[str, str, bool, str], ...]] = {
+    "bluesky": (("handle", "Handle", False, "such as yourname.bsky.social"),
+                ("app_password", "App password", True, "made in Bluesky under Settings, App passwords; not your sign-in password")),
+    "pinterest": (("board_id", "Board id", False, "the board's number, from the list of boards your Pinterest app can read"),
+                  ("client_id", "App id", False, "on your app's page at developers.pinterest.com"),
+                  ("client_secret", "App secret", True, "the app secret key on the same page"),
+                  ("refresh_token", "Refresh token", True, "given when you allow the app on your Pinterest account, with boards:read and pins:write")),
 }
 #: The field that names the account.
 NAMED_BY = {"bluesky": "handle", "pinterest": "board_id"}

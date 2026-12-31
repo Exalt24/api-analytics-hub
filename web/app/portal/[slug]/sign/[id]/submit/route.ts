@@ -48,7 +48,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const refused = (status: number, message: string) => back({ error: signErrorCode(status, message) }, draft);
   if (unchecked) return refused(503, "");
   if (form.get("intent") === "decline") {
-    const result = await declineRequest(key, id, caller);
+    const result = await declineRequest(key, id, caller, fetch, String(form.get("reason") ?? "").trim().slice(0, 500));
     return result.ok ? back({ done: "declined" }) : refused(result.status, result.message);
   }
   const read = readSignForm(form);
