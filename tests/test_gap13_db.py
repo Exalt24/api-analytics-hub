@@ -74,7 +74,7 @@ def test_an_order_keeps_its_goods_when_the_store_is_removed_and_connected_again(
     made = client("post", "/api/inventory/orders", json={"supplier": "Acme"}).json()
     assert client("post", "/api/inventory/orders/%s/status" % made["id"], json={"to": "ordered"}).status_code == 200
     assert client("post", "/api/access/connections/%s/disconnect?remove_figures=true" % one).status_code == 200
-    again = connect(tenant, "shopify", "again.myshopify.com")
+    again = connect(tenant, "shopify", "one.myshopify.com")
     answers[again] = read
     read_and_name(tenant, client)
     assert admin_rows("select count(*) from inventory_purchase_order_line where order_id = %s and variant_id is not null", (made["id"],))[0][0] == 1

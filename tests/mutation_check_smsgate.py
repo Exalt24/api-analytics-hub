@@ -94,7 +94,7 @@ MUTATIONS = [
     ("10dlc daily cap never applied", "tendlc.py", "if us_destination and cap is not None:", "if False:", ["sole_proprietor_daily_cap", "standard_brand_has_no_local_cap"], "the vendor's cap"),
     ("10dlc segments not counted", "tendlc.py", "self.used[key] = self.used.get(key, 0) + n_segments", "self.used[key] = self.used.get(key, 0) + 1", ["sole_proprietor_daily_cap"], "the cap is in segments"),
     ("10dlc day not reset", "tendlc.py", 'day = now.astimezone(timezone.utc).date().isoformat()\n            if self.used.get', 'day = "x"\n            if self.used.get', ["sole_proprietor_daily_cap"], "each day starts at zero"),
-    ("10dlc keyword matched inside a sentence", "tendlc.py", "word = text.strip().upper()", "word = text.strip().upper().split(\" \")[0]", ["keyword_is_the_whole_message"], "carriers read the whole message"),
+    ("10dlc keyword matched inside a sentence", "tendlc.py", "word = said(text)", "word = said(text).split(\" \")[0]", ["keyword_is_the_whole_message"], "carriers read the whole message"),
     ("10dlc inbound opt-out across tenants", "tendlc.py", "        owner = self.numbers.get(sending_number)\n        if owner is None or owner[0] != tenant_id:\n            return None", "        owner = self.numbers.get(sending_number)\n        if owner is None:\n            return None", ["per_sending_number_and_per_tenant", "property"], "another tenant cannot opt anyone out"),
     ("10dlc campaign limit off by one", "tendlc.py", "if have >= limit:", "if have > limit:", ["sole_proprietor_has_one_campaign"], "one campaign for a sole proprietor"),
     ("10dlc tax id limit off by one", "tendlc.py", "if len(same) >= BRANDS_PER_TAX_ID:", "if len(same) > BRANDS_PER_TAX_ID:", ["one_tax_id"], "five brands per tax id"),
