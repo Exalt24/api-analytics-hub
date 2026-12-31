@@ -92,3 +92,17 @@ def test_a_connection_whose_schedule_was_lost_is_put_back_on_it(client, world):
     loop.run_until_complete(put_back())
     scheduled = "select count(*) from sync_schedule where connection_id = %s"
     assert rows(world, scheduled, cid) == [(1,)] and rows(world, scheduled, bare) == [(0,)]
+
+
+@needs_db
+def test_the_dashboard_compares_sales_only_over_days_amazon_holds_too(client, world):
+    today = date.today()
+    ids = {}
+    for platform, days in (("lazada", 90), ("amazon_sp_api", 40)):
+        ids[platform] = str(rows(world, "insert into platform_connection (tenant_id, platform, external_account, credentials_enc) values (%s, %s, %s, ''::bytea) returning id",
+                                 world["tenant"], platform, "shop-" + platform)[0][0])
+        for back in (1, days):
+            rows(world, "insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric) values (%s, %s, 'orders', %s, 1) returning 1",
+                 world["tenant"], ids[platform], today - timedelta(days=back))
+    answer = call(client, world, "get", "/api/kpis?days=30").json()
+    assert answer["store_from"] == (today - timedelta(days=40)).isoformat()

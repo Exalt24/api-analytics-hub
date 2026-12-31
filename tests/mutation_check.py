@@ -73,6 +73,7 @@ TARGETS = {
     "r24_msgraph": ROOT / "app" / "connectors" / "msgraph.py",
     "r24_stored": ROOT / "app" / "connectors" / "stored.py",
     "r25_clock": ROOT / "app" / "sync" / "clock.py",
+    "r25_main": ROOT / "app" / "api" / "main.py",
     "r25_runner": ROOT / "app" / "sync" / "runner.py",
     "r25_amazon": ROOT / "app" / "connectors" / "amazon_sp_api.py",
     "r24_platforms": ROOT / "app" / "api" / "platforms.py",
@@ -2380,6 +2381,13 @@ MUTATIONS = [
         'the run is recorded from that day',
     ),
     (
+        'r25_main',
+        'dashboard: amazon is left out of the days sales are compared over',
+        'SALES_PLATFORMS = (*STORE_PLATFORMS, "amazon_sp_api")',
+        'SALES_PLATFORMS = (*STORE_PLATFORMS,)',
+        'sales are compared only over days every sales source holds',
+    ),
+    (
         'r24_shopify',
         'shopify: a query with its own caller retrying is retried twice over',
         'data, _ = await self._graphql_once(query, variables)\n        return data',
@@ -2533,7 +2541,7 @@ SCOPED_SUITE = {key: "tests/test_change_detection.py" for key in ("m005", "chang
 SCOPED_SUITE.update({key: "tests/test_gap22_failure.py tests/test_live_use_db.py" for key in ("r22_schedule", "r22_ads", "r22_fulfil", "r22_reports", "r22_service", "r22_main")})
 SCOPED_SUITE.update({key: "tests/test_gap23.py tests/test_platforms_db.py tests/test_shopify_webhook_db.py tests/test_events_api_db.py tests/test_inventory_reader.py" for key in ("r23_clock", "r23_shopify", "r23_shopee", "r23_lazada", "r23_tiktok", "r23_salesforce", "r23_stored", "r23_platforms", "r23_webhook", "r23_events", "r23_reader")})
 SCOPED_SUITE.update({key: "tests/test_gap24.py" for key in ("r24_shopify", "r24_runner", "r24_ninjaone", "r24_msgraph", "r24_busy", "r24_beat", "r24_stored", "r24_platforms")})
-SCOPED_SUITE.update({key: "tests/test_gap25.py tests/test_amazon_sp_api_connector.py" for key in ("r25_clock", "r25_runner", "r25_amazon")})
+SCOPED_SUITE.update({key: "tests/test_gap25.py tests/test_amazon_sp_api_connector.py" for key in ("r25_clock", "r25_runner", "r25_amazon", "r25_main")})
 SCOPED_SUITE.update({
     "aicopy": "tests/test_catalog_copy.py tests/test_catalog_copy_transport.py tests/test_report_insights.py",
     "apimain": "tests/test_api_rbac.py tests/test_live_use_db.py tests/test_observability_db.py tests/test_events_api_db.py tests/test_platforms_db.py",
