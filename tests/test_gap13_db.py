@@ -156,13 +156,13 @@ def test_a_disconnected_stores_products_leave_the_draft_orders(world, client, mo
     tenant = world[0]
     empty(tenant)
     one, two = connect(tenant, "shopify", "main.myshopify.com"), connect(tenant, "shopify", "outlet.myshopify.com")
-    shops(monkeypatch, {one: ([stock(1, "Tee", "TEE", 10)], [sale(1, 1, 112, 4000)]), two: ([stock(2, "Rye", "RYE", 10)], [sale(2, 2, 112, 4000)])})
+    shops(monkeypatch, {one: ([stock(1, "Mug", "MUG", 10)], [sale(1, 1, 112, 4000)]), two: ([stock(2, "Jam", "JAM", 10)], [sale(2, 2, 112, 4000)])})
     read_and_name(tenant, client)
     made = client("post", "/api/inventory/orders", json={"supplier": "Acme"}).json()
     assert len(made["lines"]) == 2, made
     gone = client("post", "/api/access/connections/%s/disconnect" % two).json()
     assert gone["draft_lines_removed"] == 1, gone
-    assert [r[0] for r in admin_rows("select sku from inventory_purchase_order_line where order_id = %s", (made["id"],))] == ["TEE"]
+    assert [r[0] for r in admin_rows("select sku from inventory_purchase_order_line where order_id = %s", (made["id"],))] == ["MUG"]
     gone = client("post", "/api/access/connections/%s/disconnect" % one).json()
     assert gone["draft_lines_removed"] == 1, gone
     assert admin_rows("select status from inventory_purchase_order where id = %s", (made["id"],))[0][0] == "cancelled"
