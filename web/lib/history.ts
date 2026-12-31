@@ -36,3 +36,8 @@ export function syncReach(month: string, today: string | null | undefined): numb
   const days = Math.round((now - Date.parse(`${month}-01T00:00:00Z`)) / 86_400_000) + 1;
   return Math.min(Math.max(days, 1), SYNC_MAX_DAYS);
 }
+
+/** The twelve months up to the one `now` falls in, newest first. */
+export function lastMonths(now: Date): string[] {
+  return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+}

@@ -183,7 +183,7 @@ async def month_stores(conn, first: date, end: date, connection_id: str | None =
     return await conn.fetch(
         "select id, coalesce(display_name, external_account) as label, status = 'active' as active from platform_connection c "
         "where platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) and (status = 'active' or (status = 'revoked' and exists "
-        "(select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $3 and m.observed_on < $4))) "
+        "(select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $3 and m.observed_on < $4 and m.value_numeric <> 0))) "
         "order by (status = 'active') desc, created_at, id",
         connection_id, list(STORE_PLATFORMS), first, end,
     )

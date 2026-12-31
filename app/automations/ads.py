@@ -257,11 +257,23 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         if not await conn.fetchval("update ad_plan set lease_until = now() + interval '5 minutes' where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1", plan_id):
             raise Refused("That plan is being applied now.")
         # this plan's own writes, and the raises any plan of this account made for the same days
-        earlier = [AuditRow(**{**dict(r), "at": r["at"].isoformat()}) for r in await conn.fetch(
-            "select key, kind, object_id, before, after, outcome, detail, at from ad_write where key = any($1::text[]) and (plan_id = $2::uuid or kind = 'SCALE_ADSET') and " + _OWN + " order by id",
-            [a.key for a in actions], plan_id)]
+        found = await conn.fetch(
+            "select key, kind, object_id, before, after, outcome, detail, at, plan_id::text as plan_id, at < now() - interval '5 minutes' as old from ad_write "
+            "where key = any($1::text[]) and (plan_id = $2::uuid or kind = 'SCALE_ADSET') and " + _OWN + " order by id", [a.key for a in actions], plan_id)
+    earlier = [AuditRow(**{k: v for k, v in {**dict(r), "at": r["at"].isoformat()}.items() if k not in ("plan_id", "old")}) for r in found]
+    # a send with nothing recorded after it was never answered; one that was refused has the refusal after it
+    last = {r["key"]: r for r in found}
+    unanswered = {key for key, r in last.items() if r["outcome"] == "SENDING"}
+    unsure = unanswered | {r.key for r in earlier if r.outcome == "UNKNOWN"}
     done = False
     try:
+        for key in unanswered:
+            r = last[key]
+            # written down now, so that whatever this apply records next does not read as Meta's answer to it
+            if r["plan_id"] == plan_id or r["old"]:
+                lost = AuditRow(key, r["kind"], r["object_id"], r["before"], r["after"], "UNKNOWN", "the server stopped before Meta's answer was recorded", r["at"].isoformat())
+                await _record(app_db, tenant_id, r["plan_id"], lost, actor)
+                earlier.append(lost)
         writer, _, _ = await _writer(worker_db, tenant_id)
         loop = asyncio.get_running_loop()
         audit = _StoredAudit(earlier, lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor), loop).result(timeout=30))
@@ -276,7 +288,7 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update ad_plan set lease_until = null, applied_at = case when $2 then now() else applied_at end where id = $1::uuid", plan_id, done)
     return {"dry_run": False, "writes": [dataclasses.asdict(r) for r in result.rows], "skipped": result.skipped, "stopped_by": result.stopped_by,
-            "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]), {r.key for r in earlier if r.outcome in ("UNKNOWN", "SENDING")})}
+            "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]), unsure)}
 
 
 def _in_place(landed, writer) -> bool:

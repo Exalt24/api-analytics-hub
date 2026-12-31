@@ -261,7 +261,7 @@ export type DisputeDesk = {
 /** The account's monthly report email (app/api/reports.py). */
 export type MailSchedule = { email: string; day_of_month: number; enabled: boolean };
 /** `stores`: how many the email covers. `problem`: what stopped the last send, or what it left out. */
-export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; decks?: { connection_id: string; name: string }[]; problem?: string | null; stale_month?: string | null };
+export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; decks?: { connection_id: string; name: string }[]; problem?: string | null; stale_month?: string | null; stale_decks?: { connection_id: string; name: string }[] };
 
 export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number; key?: string };
 
@@ -438,6 +438,7 @@ export const api = {
   signingDocument: (id: string) => request<Blob>(`/api/esign/requests/${id}/document`, undefined, (res) => res.blob()),
   withdrawSigning: (id: string) => request<{ status: string }>(`/api/esign/requests/${id}/withdraw`, { method: "POST" }),
   mailSchedule: () => request<MailScheduleState>("/api/reports/schedule"),
+  deckStores: (month: string) => request<{ decks: { connection_id: string; name: string }[] }>(`/api/reports/monthly/${month}/stores`),
   // `seen` is the setting the page showed: saving over a newer one is refused
   saveMailSchedule: (body: MailSchedule & { seen: MailSchedule | null }) => request<MailSchedule>("/api/reports/schedule", { method: "POST", body: JSON.stringify(body) }),
   access: () => request<Access>("/api/access"),

@@ -635,7 +635,8 @@ def test_each_stores_deck_is_downloaded_by_itself_from_the_figures_held_now(clie
     admin_rows("update metric_snapshot set value_numeric = 9 where connection_id = %s and metric_key = 'orders'", (first,))
     assert get().content != before.content
     second = add_store(tenant, "deck-two.myshopify.com", "Two", month_rows=False)
-    assert get().json()["detail"] == "Choose which store's deck to download."
+    # a second store with nothing for the month leaves one deck to give, so no choice is asked for
+    assert get().status_code == 200
     assert get("?connection_id=%s" % first).status_code == 200
     assert get("?connection_id=%s" % second).json()["detail"] == "No deck for October 2026: nothing was synced for October 2026."
     assert get("?connection_id=%s" % uuid.uuid4()).status_code == 404
@@ -693,6 +694,8 @@ def test_a_disconnected_store_does_not_end_the_days_read_beside_a_connected_one(
     for cid, window_end, finished in ((old, start + timedelta(days=9), start + timedelta(days=9)), (new, today, today)):
         admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
                    "values (%s, %s, 'manual', %s, %s, 'succeeded', %s) returning 1", (tenant, cid, start, window_end, "%s 09:00+00" % finished))
+    admin_rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) "
+               "values (%s, %s, 'net_sales', %s, 25, 'EUR') returning 1", (tenant, old, start))
     admin_rows("update platform_connection set status = 'revoked' where id = %s returning 1", (old,))
     got = call(client, "get", "/api/kpis?month=%s" % start.strftime("%Y-%m"), key).json()
     assert got["read_to"] == today.isoformat()
@@ -801,6 +804,8 @@ def test_a_store_disconnected_after_its_last_sale_of_the_period_compared_with_is
     for cid, window_end, finished in ((old, before + timedelta(days=19), before + timedelta(days=19)), (new, today, today)):
         admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
                    "values (%s, %s, 'manual', %s, %s, 'succeeded', %s) returning 1", (tenant, cid, before, window_end, "%s 09:00+00" % finished))
+    admin_rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) "
+               "values (%s, %s, 'net_sales', %s, 25, 'EUR') returning 1", (tenant, old, before))
     admin_rows("update platform_connection set status = 'revoked' where id = %s returning 1", (old,))
     got = call(client, "get", "/api/kpis?month=%s" % this.strftime("%Y-%m"), key).json()
     assert got["disconnected"] == [{"label": "Pop-up", "last": (before + timedelta(days=18)).isoformat()}]

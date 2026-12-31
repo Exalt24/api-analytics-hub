@@ -15,11 +15,13 @@ states.decide what the event is against the order's current status, and either a
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 import secrets
 import uuid
+import weakref
 from dataclasses import dataclass
 
 import asyncpg
@@ -154,8 +156,21 @@ async def cancel_order(db: Database, tenant_id: str, order_id: str, *, actor: st
         return _view(updated)
 
 
+#: One lock for each order being sent, so that "sending" on record only ever means a send that was cut off. It holds within one server process.
+_BEING_SENT: "weakref.WeakValueDictionary[tuple[int, str], asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
 async def submit_order(db: Database, client: PartnerClient, tenant_id: str, order_id: str, *, actor: str) -> SubmitResult:
     """Send an order to the partner. Safe to call again: an order already sent returns as it is, and a send repeated after a crash carries the same Idempotency-Key."""
+    at = (id(asyncio.get_running_loop()), order_id)
+    lock = _BEING_SENT.get(at)
+    if lock is None:
+        lock = _BEING_SENT[at] = asyncio.Lock()
+    async with lock:
+        return await _submit_order(db, client, tenant_id, order_id, actor=actor)
+
+
+async def _submit_order(db: Database, client: PartnerClient, tenant_id: str, order_id: str, *, actor: str) -> SubmitResult:
     async with db.tenant(tenant_id) as conn:
         order = await _lock(conn, tenant_id, order_id)
         if order is None:

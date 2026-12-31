@@ -48,6 +48,12 @@ def venv_python() -> Path:
 PY = venv_python()
 
 TARGETS = {
+    "r22_schedule": ROOT / "app" / "report" / "schedule.py",
+    "r22_ads": ROOT / "app" / "automations" / "ads.py",
+    "r22_fulfil": ROOT / "app" / "fulfillment" / "service.py",
+    "r22_reports": ROOT / "app" / "api" / "reports.py",
+    "r22_service": ROOT / "app" / "report" / "service.py",
+    "r22_main": ROOT / "app" / "api" / "main.py",
     "aicopy": ROOT / "app" / "ai" / "catalog_copy.py",
     "crypto": ROOT / "app" / "crypto.py",
     "auth": ROOT / "app" / "api" / "auth.py",
@@ -2218,6 +2224,69 @@ MUTATIONS = [
         '    if False:',
         'a payment of another amount than we asked for is held, never credited',
     ),
+    (
+        'r22_schedule',
+        'monthly email: marked as handed over before the mail server is reached',
+        '    if not getattr(send, "tells_when_handing_over", False):',
+        '    if True:',
+        'a job stopped while the mail server is being reached sends the report on the next run',
+    ),
+    (
+        'r22_schedule',
+        'monthly email: a disconnected store that stops part way is not said',
+        '            last = await _read_to(lock, s["id"], end, today)',
+        '            last = None',
+        'a store disconnected in the middle of the month is said in the mail and on the page',
+    ),
+    (
+        'r22_schedule',
+        'monthly email: a later failure drops the warning about a short report',
+        '    return (row["problem_month"], said) if " went out" in said else None',
+        '    return None',
+        'the warning about a short report stays while an older month keeps failing',
+    ),
+    (
+        'r22_ads',
+        'ads: a refused send still counts as never answered',
+        '    unanswered = {key for key, r in last.items() if r["outcome"] == "SENDING"}',
+        '    unanswered = {r["key"] for r in found if r["outcome"] == "SENDING"}',
+        'a second press after a plain refusal says the same again',
+    ),
+    (
+        'r22_fulfil',
+        'partner order: two presses of send run at once',
+        '    async with lock:\n        return await _submit_order(',
+        '    if True:\n        return await _submit_order(',
+        'two refused presses leave the order cancellable',
+    ),
+    (
+        'r22_reports',
+        'deck download: a store with no figures asks which deck',
+        '                connection_id = held[0]["connection_id"]',
+        '                pass',
+        'a store connected since does not ask which deck of an older month',
+    ),
+    (
+        'r22_reports',
+        'reports page: a store already disconnected is said to have been since',
+        '                then = all(',
+        '                then = False and all(',
+        'one disconnected before the send is not said to have been disconnected since',
+    ),
+    (
+        'r22_service',
+        'deck: a closed store with only zero days gets one',
+        ' and m.value_numeric <> 0))) ',
+        '))) ',
+        'a closed store with only zero days gets no deck',
+    ),
+    (
+        'r22_main',
+        'dashboard: a closed store with only zero days holds back the change',
+        ' and m.value_numeric <> 0) group by c.id ',
+        ') group by c.id ',
+        'a store that sold nothing in either period holds back no comparison',
+    ),
 ]
 
 
@@ -2236,6 +2305,7 @@ BASELINE_TIMEOUT_SECONDS = 1800
 #: The change detection guards live in code that nothing else imports, so their mutants run only the suite that can see them (about 30 seconds instead of 60). The baseline and the final
 #: check still run everything.
 SCOPED_SUITE = {key: "tests/test_change_detection.py" for key in ("m005", "changes", "cli")}
+SCOPED_SUITE.update({key: "tests/test_gap22_failure.py tests/test_live_use_db.py" for key in ("r22_schedule", "r22_ads", "r22_fulfil", "r22_reports", "r22_service", "r22_main")})
 #: The report guards run the report's own test files (space separated), which see all of them in a few seconds.
 SCOPED_SUITE.update({key: "tests/test_monthly_report.py tests/test_report_insights.py tests/test_report_deck.py tests/test_report_service_db.py tests/test_report_cli.py tests/test_report_web.py tests/test_report_web_deck.py tests/test_report_paid.py tests/test_report_search.py tests/test_report_sources_deck.py" for key in ("report", "insights", "deck")})
 #: The GA4 connector's guards run its own tests (a real HTTP server on the loopback address, a few seconds) and the registry's.

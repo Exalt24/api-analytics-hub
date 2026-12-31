@@ -240,6 +240,7 @@ async function readGoneNote(trx: TenantTx, month: string, today?: string): Promi
     from sync_run r join platform_connection c on c.id = r.connection_id
     where r.status in ('succeeded', 'partial') and c.platform in (${sql.join(STORE_PLATFORMS)}) and c.status = 'revoked'
       and exists (select 1 from platform_connection where platform in (${sql.join(STORE_PLATFORMS)}) and status <> 'revoked')
+      and exists (select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= ${before}::date and m.value_numeric <> 0)
     group by c.id having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= ${before}::date
       and max(least(r.finished_at::date, r.window_end + 1)) - 1 < least(${end}::date, coalesce(${today ?? null}::date, current_date)) - 1
     order by 1

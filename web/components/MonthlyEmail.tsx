@@ -6,6 +6,7 @@ import { MISSED } from "@/components/Answer";
 import { announce } from "@/lib/announce";
 import { focusOn, held } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
+import { lastMonths } from "@/lib/history";
 import { monthName } from "@/lib/report/format";
 import { saveBlob } from "@/lib/report/download";
 
@@ -33,6 +34,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   const [refusals, setRefusals] = useState(0);
   const [saved, setSaved] = useState("");
   const [missed, setMissed] = useState(false);
+  const [other, setOther] = useState(null as { month: string; stores: ({ connection_id: string; name: string } | null)[] } | null);
+  const picked = useRef("");
   const fetching = useRef("");
   // what is being done, in the words said while it is waited for
   const [busy, setBusy] = useState("");
@@ -49,6 +52,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     setBadAddress(false);
     setSaved("");
     setUnread("");
+    setOther(null);
     if (!apiKey) return;
     let current = true;
     api
@@ -88,6 +92,25 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
 
   // several stores have a deck each, so their sales are never added together
   const several = (state.decks?.length ?? 0) > 1 ? state.decks! : [null];
+  // the month of a corrected deck had its own stores, which need not be this month's
+  const then = (state.stale_decks?.length ?? 0) > 1 ? state.stale_decks! : [null];
+  // any of the last twelve months can be asked for again, not only the one just ended
+  const offered = lastMonths(today).filter((m) => m <= reported);
+  const months = other ? [other.month] : stale && stale !== reported ? [reported, stale] : [reported];
+  const storesOf = (month: string) => (other?.month === month ? other.stores : month === stale ? then : several);
+
+  function pick(month: string) {
+    picked.current = month;
+    setSaved("");
+    setError("");
+    if (month === reported) return setOther(null);
+    setOther({ month, stores: [null] });
+    // the month's own stores; if they cannot be read, the server still answers for a month with one
+    void Promise.resolve()
+      .then(() => api.deckStores(month))
+      .then(({ decks }) => picked.current === month && decks.length > 1 && setOther({ month, stores: decks }))
+      .catch(() => {});
+  }
 
   async function deck(store: { connection_id: string; name: string } | null, month: string) {
     const wanted = `${month} ${store?.connection_id ?? ""}`;
@@ -214,9 +237,21 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         </p>
       ) : null}
       {schedule?.enabled && mailSet ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
+      {writer ? (
+        <label className="field">
+          Month of the deck
+          <select value={other?.month ?? reported} onChange={(e) => pick(e.target.value)}>
+            {offered.map((m) => (
+              <option key={m} value={m}>
+                {monthName(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {writer || lastSent
-        ? (stale && stale !== reported ? [reported, stale] : [reported]).flatMap((month) =>
-          several.map((store) => {
+        ? months.flatMap((month) =>
+          storesOf(month).map((store) => {
             const which = `${month === stale ? "corrected " : ""}${monthName(month)}`;
             return (
               <p key={`${month} ${store?.connection_id ?? ""}`}>

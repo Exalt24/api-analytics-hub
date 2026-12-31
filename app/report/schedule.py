@@ -10,6 +10,7 @@ MAIL IS PLAIN SMTP from the environment: SMTP_HOST, SMTP_PORT (587), SMTP_USER, 
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import os
@@ -72,7 +73,7 @@ def smtp_sender(env: Mapping[str, str] | None = None) -> Callable[[EmailMessage]
     port = int(env.get("SMTP_PORT") or (465 if security == "ssl" else 587))
     user, password = env.get("SMTP_USER", ""), env.get("SMTP_PASSWORD", "")
 
-    def send(message: EmailMessage) -> None:
+    def send(message: EmailMessage, before_data: Callable[[], None] | None = None) -> None:
         del message["From"]
         message["From"] = sender
         context = ssl.create_default_context()
@@ -81,6 +82,8 @@ def smtp_sender(env: Mapping[str, str] | None = None) -> Callable[[EmailMessage]
         data = client.data
 
         def hand_over(body):
+            if before_data is not None:
+                before_data()
             handed.append(True)
             return data(body)
 
@@ -104,6 +107,8 @@ def smtp_sender(env: Mapping[str, str] | None = None) -> Callable[[EmailMessage]
                 client.quit()
             client.close()
 
+    # the caller can be told the moment the message itself is handed over, after the connection and the login
+    send.tells_when_handing_over = True
     return send
 
 
@@ -203,6 +208,20 @@ async def _owed(db: Database, tenant_id: str, month: str, day_of_month: int) -> 
     return owed
 
 
+async def _said_before(db: Database, tenant_id: str, sent_earlier: set[str]) -> tuple[str, str] | None:
+    """What an earlier run kept about a report that went out, for a month this run found already sent."""
+    try:
+        async with db.tenant(tenant_id) as conn:
+            row = await conn.fetchrow("select problem_month, problem from report_schedule")
+    except Exception:  # noqa: BLE001  the page then says only what failed
+        return None
+    if row is None or row["problem_month"] not in sent_earlier:
+        return None
+    head, found, tail = (row["problem"] or "").partition("for three months. ")
+    said = tail if found else head
+    return (row["problem_month"], said) if " went out" in said else None
+
+
 async def _send_months(db: Database, tenant_id: str, email: str, months: list[str], send: Callable[[EmailMessage], None], today: date) -> list[Outcome]:
     """Each month due for one account, and then what the Reports page says about them: the oldest that failed, or else what there was to say about one that went."""
     done: list[Outcome] = []
@@ -228,6 +247,8 @@ async def _send_months(db: Database, tenant_id: str, email: str, months: list[st
             # a later month with nothing to say does not take away what an earlier one in this run had
             if outcome.detail or note is None or note[1] is None:
                 note = (month, outcome.detail or None)
+    if problem and not (note and note[1]):
+        note = await _said_before(db, tenant_id, {o.month for o in done if o.state == "already_sent"}) or note
     # a month that cannot go out does not hide what there is to say about one that went
     said = problem or note
     if problem and note and note[1]:
@@ -238,6 +259,12 @@ async def _send_months(db: Database, tenant_id: str, email: str, months: list[st
         except Exception:  # noqa: BLE001  the outcome stands and the next account is still sent; the job's own output has it
             log.exception("the report problem could not be kept", extra={"event": "report_problem_unsaved", "tenant_id": tenant_id})
     return done
+
+
+async def _read_to(conn, connection_id, end: date, today: date) -> date | None:
+    """The last day a store was read in full, when that leaves days of the month before `end` unread; None when the month was read to its end."""
+    until = await conn.fetchval("select max(least(finished_at::date, window_end + 1)) from sync_run where connection_id = $1 and status in ('succeeded', 'partial')", connection_id)
+    return until - timedelta(days=1) if until is not None and until < min(end, today - timedelta(days=1)) else None
 
 
 async def behind(conn, month: str, today: date, said: list[str]) -> list[str]:
@@ -274,6 +301,17 @@ async def _sending(db: Database, tenant_id: str, keys: list[str], on: bool) -> N
         pass
 
 
+async def _hand_to_mail(db: Database, tenant_id: str, keys: list[str], send: Callable[..., None], message: EmailMessage) -> None:
+    """Send, with the runs marked from the moment the message is handed over: a job stopped while the mail server is still being reached leaves no mark, so the
+    next run sends it."""
+    if not getattr(send, "tells_when_handing_over", False):
+        await _sending(db, tenant_id, keys, True)
+        send(message)
+        return
+    loop = asyncio.get_running_loop()
+    await asyncio.to_thread(send, message, lambda: asyncio.run_coroutine_threadsafe(_sending(db, tenant_id, keys, True), loop).result(timeout=30))
+
+
 async def _half_sent(db: Database, tenant_id: str, month: str) -> list[str]:
     try:
         async with db.tenant(tenant_id) as conn:
@@ -303,8 +341,14 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
         wanted = [(key, {}, None)] if len(stores) < 2 else [("%s:%s" % (key, s["id"]), {"connection_id": str(s["id"])}, s["label"]) for s in stores]
         decks, keys, left_out = [], [], []
         first_failure: ReportError | None = None
-        if len(stores) > 1:
-            left_out.extend("%s is disconnected. Its deck holds the sales saved for %s." % (s["label"], month_name(month)) for s in stores if not s["active"])
+        complete: list[str] = []  # worth saying, though nothing is missing for it
+        for s in [s for s in stores if not s["active"]]:
+            last = await _read_to(lock, s["id"], end, today)
+            if last is not None:
+                left_out.append("%s is disconnected. Its sales are here to %d %s, so the %s figures are missing days." % (s["label"], last.day, last.strftime("%B"), month_name(month)))
+            elif len(stores) > 1:
+                complete.append("%s is disconnected. Its deck holds the sales saved for %s." % (s["label"], month_name(month)))
+                left_out.append(complete[-1])
         for run_key, named, label in wanted:
             try:
                 state, run = await claim(db, tenant_id, run_key, month)
@@ -327,9 +371,8 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             left_out.extend(line for line in stopped if line not in left_out)
         left_out.extend(await behind(lock, month, today, left_out))
         message = report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out)
-        await _sending(db, tenant_id, keys, True)
         try:
-            send(message)
+            await _hand_to_mail(db, tenant_id, keys, send, message)
         except MaybeSent:
             # sending it again could put a second copy in the client's inbox, so a person decides
             await mark_keys_delivered(db, tenant_id, keys)
@@ -339,5 +382,7 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             await _sending(db, tenant_id, keys, False)
             raise
         await mark_keys_delivered(db, tenant_id, keys)
-    detail = "The %s report went out. %s" % (month_name(month), " ".join(left_out)) if left_out else ""
+    # the Reports page takes "went out." for a report that was short of something
+    went = "went out" if any(line not in complete for line in left_out) else "went out complete"
+    detail = "The %s report %s. %s" % (month_name(month), went, " ".join(left_out)) if left_out else ""
     return Outcome(tenant_id, month, "sent", detail)

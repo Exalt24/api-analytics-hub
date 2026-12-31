@@ -11,6 +11,8 @@ import { TrendChart } from "@/components/TrendChart";
 import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
 import { DisputesDue } from "@/components/DisputesDue";
+import { StockShort } from "@/components/StockShort";
+import { MailProblem } from "@/components/MailProblem";
 import { PausedSyncs } from "@/components/PausedSyncs";
 import { PLATFORM_NAMES } from "@/lib/platforms";
 import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
@@ -28,7 +30,7 @@ import {
   type SyncRun,
 } from "@/lib/api";
 import { announce } from "@/lib/announce";
-import { dayWords, firstDayStored, daysIn, spanWords, syncReach, SYNC_MAX_DAYS } from "@/lib/history";
+import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, SYNC_MAX_DAYS } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
@@ -52,11 +54,6 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 function isView(v: unknown): v is View {
   const x = v as View;
   return typeof x === "object" && x !== null && WINDOWS.includes(x.days) && (x.selected === null || typeof x.selected === "string") && (x.month === undefined || x.month === null || MONTH.test(x.month));
-}
-
-/** The twelve months up to the one `now` falls in, newest first. */
-function lastMonths(now: Date): string[] {
-  return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
 }
 
 async function checkKey(): Promise<Account> {
@@ -362,6 +359,8 @@ export default function Page() {
       <PausedSyncs connections={connections} nameOf={nameOf} mayResume={mayWrite(account)} onResumed={() => void load()} />
 
       {apiKey && account.state === "ok" ? <DisputesDue apiKey={apiKey} /> : null}
+      {apiKey && account.state === "ok" ? <StockShort apiKey={apiKey} /> : null}
+      {apiKey && account.state === "ok" ? <MailProblem apiKey={apiKey} /> : null}
 
       {error ? (
         <div className="error">
@@ -448,14 +447,19 @@ export default function Page() {
                 title={title}
                 days={chartDays}
                 values={series(from, metric.key)}
-                before={series(from, metric.key, true)}
+                // bars for a store the later days do not hold would draw the fall the sentence above does not claim
+                before={gone ? [] : series(from, metric.key, true)}
                 format={(v) => (metric.kind === "money" ? formatMoney(v, currency) : formatCount(v))}
                 today={today}
               />
             ))}
           </div>
           <p className="muted small">
-            {behind ? "The pale bars are the same days one period earlier." : "No earlier figures are stored to show behind these."}
+            {gone
+              ? "No earlier days are drawn behind these, since the two periods do not hold the same stores."
+              : behind
+                ? "The pale bars are the same days one period earlier."
+                : "No earlier figures are stored to show behind these."}
             {chartDays.includes(today) ? " Today's bar is an outline, since the day is not over." : ""}
           </p>
         </section>

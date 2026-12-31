@@ -130,6 +130,13 @@ async def _stores(conn, month: str) -> list[dict]:
     return [{"connection_id": str(r["id"]), "name": r["label"]} for r in await month_stores(conn, first, end)]
 
 
+async def _with_figures(conn, month: str, stores: list[dict]) -> list[dict]:
+    """Those of `stores` that have saved figures in `month`: a store connected since is not part of that month."""
+    first, end = month_bounds(*parse_month(month))
+    held = {str(r["connection_id"]) for r in await conn.fetch("select distinct connection_id from metric_snapshot where observed_on >= $1 and observed_on < $2", first, end)}
+    return [s for s in stores if s["connection_id"] in held]
+
+
 async def _never_read(conn, month: str, today: date, said: str) -> list[str]:
     """The accounts the sent report was short of (`said` names them) that have since been disconnected: their missing days were never read and are not going to be."""
     first, end = month_bounds(*parse_month(month))
@@ -157,6 +164,10 @@ async def monthly_download(month: str, request: Request, connection_id: str | No
         stores = await _stores(conn, month)
         ids = [s["connection_id"] for s in stores]
         if connection_id is None and len(ids) > 1:
+            held = await _with_figures(conn, month, stores)
+            if len(held) == 1:
+                connection_id = held[0]["connection_id"]
+        if connection_id is None and len(ids) > 1:
             raise HTTPException(status_code=422, detail="Choose which store's deck to download.")
         if connection_id is not None and connection_id not in ids:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no such store")
@@ -177,6 +188,18 @@ async def monthly_download(month: str, request: Request, connection_id: str | No
         except ReportError as exc:
             raise HTTPException(status_code=422, detail="No deck for %s: %s." % (month_name(month), plain_reason(exc, month))) from None
     return Response(bytes(deck), media_type=PPTX, headers={"Content-Disposition": 'attachment; filename="monthly_report_%s.pptx"' % month})
+
+
+@router.get("/api/reports/monthly/{month}/stores")
+async def monthly_stores(month: str, request: Request, principal: Principal = Depends(requires("read:report"))):
+    """The stores with a deck of an earlier month, which need not be the ones connected now."""
+    try:
+        parse_month(month)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+    access_rules.require(principal, access_rules.DOWNLOAD_REPORT, month=month)
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        return {"decks": await _with_figures(conn, month, await _stores(conn, month))}
 
 
 @router.post("/api/reports/monthly/{month}/delivered")
@@ -241,8 +264,11 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
                 lost = await _never_read(conn, month, today, tail)
                 decks_then = await _stores(conn, month)
             if lost:
-                tail = ("The %s report went out before everything was read, so the copy sent is short. %s %s since been disconnected, so the missing days were never read. "
-                        "Connect %s again and run a sync to fill them." % (month_name(month), " and ".join(lost), "has" if len(lost) == 1 else "have", "it" if len(lost) == 1 else "them"))
+                # one already disconnected when the report was sent is not said to have been disconnected since
+                then = all("%s is disconnected." % label in tail for label in lost)
+                verb = ("is" if len(lost) == 1 else "are") if then else ("has since been" if len(lost) == 1 else "have since been")
+                tail = ("The %s report went out before everything was read, so the copy sent is short. %s %s disconnected, so the missing days were never read. "
+                        "Connect %s again and run a sync to fill them." % (month_name(month), " and ".join(lost), verb, "it" if len(lost) == 1 else "them"))
             elif await _read_since(request.app.state.db, principal.tenant_id, month, decks_then):
                 said = "The %s report went out before everything was read, so the copy sent is short. It has been read since: " % month_name(month)
                 # a key that cannot build a deck is only ever given the copy that was sent
@@ -252,8 +278,12 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
                 else:
                     tail = said + "someone with an admin or operator key can download the corrected deck and send it."
         problem = head + tail
+    stale_decks: list[dict] = []
+    if stale_month:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            stale_decks = await _with_figures(conn, stale_month, await _stores(conn, stale_month))
     return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": connected, "decks": decks,
-            "problem": problem, "stale_month": stale_month}
+            "problem": problem, "stale_month": stale_month, "stale_decks": stale_decks}
 
 
 async def _read_since(db, tenant_id: str, month: str, stores: list[dict]) -> bool:

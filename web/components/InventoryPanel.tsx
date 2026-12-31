@@ -82,6 +82,12 @@ function outdated(line: LineView): boolean {
   return (line.inboundCancelled ?? 0) > line.orderedSince;
 }
 
+/** Whole days since the plan was made, when that is more than one. */
+function planAge(asOf: string): number | undefined {
+  const days = Math.floor((Date.now() - Date.parse(asOf)) / 86_400_000);
+  return days > 1 ? days : undefined;
+}
+
 /** The oldest stock reading behind the plan, when it is more than a day older than the plan. */
 function staleRead(lines: LineView[], asOf: string): string | undefined {
   const oldest = lines.flatMap((l) => (l.stockReadOn ? [l.stockReadOn] : [])).sort()[0];
@@ -611,6 +617,12 @@ export function InventoryPanel() {
           <p className="sub" data-testid="plan-date">
             Plan for {plan.asOf}, {plan.tenantName}. {plan.alerts.length === 0 ? "No alerts raised so far." : null}
           </p>
+          {planAge(plan.asOf) ? (
+            <p className="inv-note bad">
+              This plan is {planAge(plan.asOf)} days old, so cover and run out dates are counted from {plan.asOf} and the shop has moved since.
+              {writer ? " Read stock from the store to make a new one." : ""}
+            </p>
+          ) : null}
           {staleRead(plan.lines, plan.asOf) ? (
             <p className="inv-note bad">
               Stock was last read on {staleRead(plan.lines, plan.asOf)}, so what has sold or arrived in the shop since is not in these figures.

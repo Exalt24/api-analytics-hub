@@ -367,7 +367,8 @@ async def kpis(
         gone = await conn.fetch(
             "select coalesce(c.display_name, c.external_account) as label, max(least(r.finished_at::date, r.window_end + 1)) - 1 as last from sync_run r "
             "join platform_connection c on c.id = r.connection_id where r.status in ('succeeded', 'partial') and c.platform = any($1::text[]) and c.status = 'revoked' "
-            "and $4::uuid is null and exists (select 1 from platform_connection where platform = any($1::text[]) and status <> 'revoked') group by c.id "
+            "and $4::uuid is null and exists (select 1 from platform_connection where platform = any($1::text[]) and status <> 'revoked') "
+            "and exists (select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $2::date and m.value_numeric <> 0) group by c.id "
             "having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= $2::date and max(least(r.finished_at::date, r.window_end + 1)) - 1 < $3::date - 1 order by 1",
             list(STORE_PLATFORMS), compared_from, shown_to, connection_id)
         # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
