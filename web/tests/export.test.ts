@@ -58,7 +58,7 @@ run("exporting a tenant's month through the real database layer", () => {
     expect(readCsv(file.bytes)).toEqual([
       ["date", "orders", "gross_sales", "refunds", "average_order_value", "currency"],
       ["2026-10-01", "15", "1234.56", "10.00", "82.30", "USD"],
-      ["2026-10-02", "8", "987.65", "0.00", "123.45", "USD"],
+      ["2026-10-02", "8", "987.65", "0.00", "123.46", "USD"], // 987.65 over 8 is 123.456
       ["2026-10-03", "15", "1500.00", "25.50", "100.00", "USD"],
       ["total", "38", "3722.21", "35.50", "97.95", "USD"],
     ]);
@@ -80,7 +80,7 @@ run("exporting a tenant's month through the real database layer", () => {
     expect(sheets.Daily).toEqual([
       ["Date", "Orders", "Gross sales (USD)", "Refunds (USD)", "Avg order value (USD)"],
       ["2026-10-01", 15, 1234.56, 10, 82.3],
-      ["2026-10-02", 8, 987.65, 0, 123.45],
+      ["2026-10-02", 8, 987.65, 0, 123.46],
       ["2026-10-03", 15, 1500, 25.5, 100],
       ["Total", 38, 3722.21, 35.5, 97.95],
     ]);

@@ -10,6 +10,7 @@
  * combines and the reducer obeys that, rather than every caller remembering.
  */
 
+import { averageMinor } from "@/lib/average";
 import { HALF_A_MONTH, daysIn, firstDayStored } from "@/lib/history";
 import { csvCell } from "@/lib/report/csv";
 import { plainAmount } from "@/lib/report/format";
@@ -74,6 +75,8 @@ export type Totals = Record<
 >;
 
 const sumOf = (points: readonly KpiPoint[]): number => points.reduce((a, p) => a + p.value_numeric, 0);
+/** An order value in minor units, rounded as the exports and the monthly deck round it. */
+const orderValue = (gross: number, orders: number): number => Number(averageMinor(BigInt(gross), BigInt(orders)));
 /**
  * The currencies money is really held in. A day without a sale is stored as zero in the store's currency, and nothing in one currency adds to any
  * other, so zeros only name a currency when there is nothing else, and then always the same one, so that one row does not mix two signs.
@@ -110,7 +113,7 @@ export function combine(points: readonly KpiPoint[]): KpiPoint[] {
     const gross = combined.get(`${p.observed_on} gross_sales`);
     const orders = combined.get(`${p.observed_on} orders`);
     if (gross && orders && orders.value_numeric > 0) {
-      combined.set(`${p.observed_on} avg_order_value`, { ...p, value_numeric: Math.floor(gross.value_numeric / orders.value_numeric), currency: gross.currency });
+      combined.set(`${p.observed_on} avg_order_value`, { ...p, value_numeric: orderValue(gross.value_numeric, orders.value_numeric), currency: gross.currency });
     }
   }
   return [...combined.values()];
@@ -172,13 +175,7 @@ export function totals(points: KpiPoint[]): Totals {
         (a, r) => a + r.value_numeric,
         0,
       );
-      out[spec.key] = {
-        // Integer division, matching the connector: an average of minor units is
-        // still minor units, and carrying a fraction of a cent into the UI would
-        // disagree with the stored figure for no benefit.
-        value: orders > 0 ? Math.floor(gross / orders) : null,
-        currency,
-      };
+      out[spec.key] = { value: orders > 0 ? orderValue(gross, orders) : null, currency };
     }
   }
   return out;
@@ -200,7 +197,7 @@ export function byDay(points: KpiPoint[]): {
     const gross = row.gross_sales;
     const orders = row.orders;
     if (gross && orders && orders.value_numeric > 0) {
-      row.avg_order_value = { ...gross, metric_key: "avg_order_value", value_numeric: Math.floor(gross.value_numeric / orders.value_numeric) };
+      row.avg_order_value = { ...gross, metric_key: "avg_order_value", value_numeric: orderValue(gross.value_numeric, orders.value_numeric) };
     } else if (orders?.value_numeric === 0) {
       // no order, no order value, whatever an earlier sync stored for the day
       delete row.avg_order_value;

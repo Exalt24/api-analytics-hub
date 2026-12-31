@@ -66,7 +66,7 @@ describe("the three formats hold the same data", () => {
     expect(readCsv(buildCsv(data))).toEqual([
       ["date", "orders", "gross_sales", "refunds", "average_order_value", "currency"],
       ["2026-10-01", "15", "1234.56", "10.00", "82.30", "USD"],
-      ["2026-10-02", "8", "987.65", "", "123.45", "USD"],
+      ["2026-10-02", "8", "987.65", "", "123.46", "USD"],
       ["2026-10-03", "15", "1500.00", "25.50", "100.00", "USD"],
       ["total", "38", "3722.21", "35.50", "97.95", "USD"],
     ]);
@@ -115,7 +115,7 @@ describe("the three formats hold the same data", () => {
     expect(flat).toContain("Avg order value $97.95");
     expect(flat).toContain("Gross sales by day");
     expect(flat).toContain("2026-10-01 15 $1,234.56 $10.00 $82.30");
-    expect(flat).toContain("2026-10-02 8 $987.65 - $123.45");
+    expect(flat).toContain("2026-10-02 8 $987.65 - $123.46");
     expect(flat).toContain("Total 38 $3,722.21 $35.50 $97.95");
   });
 

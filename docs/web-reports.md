@@ -26,7 +26,7 @@ Open `http://localhost:3000/reports`, paste a key, pick a month. The export runs
 
 ## What is exported
 
-Daily rows and month totals of the `delta` metrics whose unit is a count or an amount of money (orders, gross sales, refunds, spend, and so on). Gauges such as customers and average order value are left out, because a month total of a gauge means nothing. Two connections that report the same metric on the same day are added into one row. Money stays an integer in minor units until it is printed, by integer division, so a total past 2^53 is still exact.
+Daily rows and month totals of the `delta` metrics whose unit is a count or an amount of money (orders, gross sales, refunds, spend, and so on). Gauges such as customers and average order value are left out, because a month total of a gauge means nothing. Two connections that report the same metric on the same day are added into one row. Money stays an integer in minor units until it is printed, by integer division, so a total past 2^53 is still exact. The average order value is gross sales over orders, rounded half up to the minor unit: the same rule in the dashboard, the CSV, the Excel file, the PDF, the monthly deck and the figure a sync stores for a day.
 
 - CSV: one row for each day and one column for each figure (`date, orders, gross_sales, refunds, net_sales, ..., average_order_value, currency`), then a `total` row. A figure held in two currencies gets a column for each, named `gross_sales_USD` and so on, and has no average order value. Rows dated `summary`, `summary_source` and `source_document` carry the prose. A text cell that starts with `=`, `+`, `-` or `@` gets a leading apostrophe.
 - Excel: sheets Summary, Totals and Daily. Numbers are numbers, money has two decimals shown.

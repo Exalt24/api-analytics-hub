@@ -86,7 +86,7 @@ def deadline_queue(disputes: Iterable[Dispute], *, now: datetime, soon_hours: in
 
 
 # ------------------------------------------------------------------------------------- evidence checklists
-#: key -> what to gather. A key is also the name of a field of `OrderFacts`, so a checklist can be compared with what an order holds.
+#: key -> what to gather. `OrderFacts.holds` says which of them an order holds.
 EVIDENCE = {
     "order_confirmation": "the order confirmation with the date, items and amount",
     "tracking": "the carrier tracking number for every shipment",
@@ -135,35 +135,43 @@ def evidence_checklist(reason: str | None) -> Checklist:
 
 @dataclass(frozen=True)
 class OrderFacts:
-    """What the shop already holds about the disputed order. Every field may be empty; an empty one is a gap in the packet, never a guess."""
+    """What the shop already holds about the disputed order. Every field may be empty; an empty one is a gap in the packet, never a guess.
+
+    An item is HELD only when the thing itself is here: the tracking numbers, the carrier's delivery report, the two check results, the address, the policy link. The order
+    confirmation, the refund record and the messages are documents this module is never given. A date, an amount or a count about one of them is NOTED, and the item stays missing."""
     ordered_at: str | None = None
     tracking_numbers: tuple[str, ...] = ()
-    delivered_at: str | None = None
+    delivered_at: str | None = None  #: a delivery date a person typed: a note, not proof
+    delivery_reported: str | None = None  #: when the carrier's "delivered" reached the hub, once every parcel followed for the order has one
     avs_result: str | None = None
     cvv_result: str | None = None
     customer_ip: str | None = None
     refunded_total: int = 0  #: minor units
-    customer_messages: int = 0
+    customer_messages: int = 0  #: how many there are, not the messages
     policy_url: str | None = None
 
     def holds(self, key: str) -> bool:
-        if key == "order_confirmation":
-            return bool(self.ordered_at)
+        if key in ("order_confirmation", "refund_record", "customer_messages"):
+            return False
         if key == "tracking":
             return bool(self.tracking_numbers)
         if key == "delivery_proof":
-            return bool(self.delivered_at)
+            return bool(self.delivery_reported)
         if key == "avs_cvv":
             return bool(self.avs_result) and bool(self.cvv_result)
         if key == "customer_ip":
             return bool(self.customer_ip)
-        if key == "refund_record":
-            return self.refunded_total > 0
-        if key == "customer_messages":
-            return self.customer_messages > 0
         if key == "policy_url":
             return bool(self.policy_url)
         raise KeyError(key)
+
+    def noted(self, key: str) -> bool:
+        """True when something is recorded ABOUT an item that is not itself held."""
+        if self.holds(key):
+            return False
+        about = {"order_confirmation": self.ordered_at, "delivery_proof": self.delivered_at, "refund_record": self.refunded_total > 0,
+                 "customer_messages": self.customer_messages > 0}
+        return bool(about.get(key))
 
 
 @dataclass(frozen=True)
@@ -174,7 +182,7 @@ class EvidencePacket:
     contact_customer_first: bool
     have: tuple[str, ...]
     missing: tuple[str, ...]
-    ready: bool  #: nothing on the list is missing; an empty list (a bank side claim) is never ready, there is nothing of ours to send
+    noted: tuple[str, ...]  #: the missing items something is recorded about. There is no "complete": every list names a document that is attached outside this desk
 
 
 def evidence_packet(dispute: Dispute, facts: OrderFacts) -> EvidencePacket:
@@ -182,7 +190,7 @@ def evidence_packet(dispute: Dispute, facts: OrderFacts) -> EvidencePacket:
     lst = evidence_checklist(dispute.reason)
     have = tuple(k for k in lst.keys if facts.holds(k))
     missing = tuple(k for k in lst.keys if not facts.holds(k))
-    return EvidencePacket(dispute.id, lst.reason, lst.known, lst.contact_customer_first, have, missing, bool(lst.keys) and not missing)
+    return EvidencePacket(dispute.id, lst.reason, lst.known, lst.contact_customer_first, have, missing, tuple(k for k in missing if facts.noted(k)))
 
 
 # ------------------------------------------------------------------------------------------------ stats

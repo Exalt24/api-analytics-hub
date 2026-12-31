@@ -575,6 +575,21 @@ def test_a_date_and_a_link_are_checked_and_a_fact_can_be_changed_and_removed(wor
     assert "order_confirmation" in item["missing"] and item["typed"]["ordered_at"] == "last tuesday", item
 
 
+def test_typed_dates_and_counts_are_noted_and_only_the_carrier_s_report_is_proof_of_delivery(world, disputed):
+    dispute_id = desk(world)["queue"][0]["dispute_id"]
+    typed = {"ordered_at": "2026-12-01", "delivered_at": "2026-12-08", "customer_messages": 1}
+    assert facts(world, dispute_id, **typed).status_code == 200
+    item = desk(world)["queue"][0]
+    documents = {"order_confirmation", "delivery_proof", "customer_messages"}
+    assert documents <= set(item["missing"]) and documents <= set(item["noted"]) and not documents & set(item["have"]), item
+    put(world, "update shipment set delivered_at = now() where tracking_number = %s", "RR121212121CN")
+    item = desk(world)["queue"][0]
+    assert "delivery_proof" in item["have"] and "delivery_proof" not in item["noted"], item
+    assert item["facts"]["delivery_reported"] and item["facts"]["delivered_at"] == "2026-12-08", item
+    put(world, "update shipment set delivered_at = null where tracking_number = %s", "RR121212121CN")
+    assert facts(world, dispute_id, ordered_at="", delivered_at="", customer_messages="").status_code == 200
+
+
 def test_a_store_that_refuses_is_said_in_words(world, disputed, monkeypatch):
     monkeypatch.setattr(world.shopify, "token", "revoked")
     assert read_store(world)["problem"] == "Shopify refused the store's token. Replace it on the Access page."

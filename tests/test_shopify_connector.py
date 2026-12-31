@@ -306,7 +306,7 @@ def test_average_order_value_stays_an_integer_in_minor_units():
     pages = asyncio.run(collect(conn))
     aov = next(p for page in pages for p in page.points if p.metric_key == "avg_order_value")
     assert isinstance(aov.value_numeric, int)
-    assert aov.value_numeric == 3002 // 3
+    assert aov.value_numeric == 1001  # 3002 / 3 is 1000.67, rounded half up as the monthly report rounds it
 
 
 def test_distinct_customers_are_counted_once_per_day():

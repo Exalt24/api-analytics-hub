@@ -516,8 +516,9 @@ def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks
     facts = {"connection_id": world.store, "dispute_id": item["dispute_id"], "facts": {"ordered_at": "2026-12-01", "customer_messages": 2}}
     assert world.call("POST", "/api/disputes/facts", key="operator", json=facts).status_code == 200
     after = world.call("GET", "/api/disputes").json()["queue"][0]
-    assert len(after["missing"]) < len(item["missing"])
-    said("after the typed facts", after["missing"])
+    # a date and a count are notes about the documents, which are still to be attached
+    assert after["missing"] == item["missing"] and after["noted"] == ["order_confirmation", "customer_messages"], after
+    said("after the typed facts", after["noted"])
     assert world.call("GET", "/api/disputes", key="other").json()["queue"] == []
 
     world.shopify.add_dispute(order, amount="20.00", type="INQUIRY", evidence_due_by=due)

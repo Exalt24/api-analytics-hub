@@ -240,10 +240,12 @@ export type DisputeItem = {
   evidence_due_by: string | null;
   bucket: string;
   hours_left: number | null;
-  ready: boolean;
   contact_customer_first: boolean;
+  /** The items the thing itself was given for. */
   have: string[];
   missing: string[];
+  /** The missing items a date, an amount or a count was typed about. An API that is not yet updated sends none. */
+  noted?: string[];
   /** What a person typed, as typed. */
   typed: Record<string, string | number>;
   /** What the packet holds, typed or followed. */

@@ -65,7 +65,7 @@ def demo_points(seed: int = SEED) -> list[CanonicalPoint]:
             CanonicalPoint("gross_sales", day, gross, CURRENCY),
             CanonicalPoint("refunds", day, refunds, CURRENCY),
             CanonicalPoint("net_sales", day, net, CURRENCY),
-            CanonicalPoint("avg_order_value", day, gross // orders, CURRENCY),
+            CanonicalPoint("avg_order_value", day, (2 * gross + orders) // (2 * orders), CURRENCY),  # half up, like every other order value
             CanonicalPoint("customers", day, buyers),
         ]
         day += timedelta(days=1)
