@@ -39,6 +39,7 @@ pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable
 from app.api.auth import generate_key, hash_key  # noqa: E402
 from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # noqa: E402
 from app.social import service  # noqa: E402
+from app.api import social as social_api  # noqa: E402
 from social_stand_in import SocialStandIn  # noqa: E402
 
 
@@ -119,6 +120,9 @@ def test_a_wrong_password_is_refused_at_connect_and_nothing_is_kept(client, netw
     assert connect(client, "bluesky", handle="shop.bsky.social", app_password="app-pass").status_code == 201
     stored = client("get", "/api/social").json()
     assert [a["account"] for a in stored["accounts"]] == ["shop.bsky.social"] and "app-pass" not in json.dumps(stored)
+    # the same profile typed with its @ and in capitals is the same account, not a second one
+    assert connect(client, "bluesky", handle="@Shop.Bsky.social", app_password="app-pass").status_code == 201
+    assert [a["account"] for a in client("get", "/api/social").json()["accounts"]] == ["shop.bsky.social"]
     assert client("get", "/api/social", role="other").json()["accounts"] == []
     assert client("post", "/api/social/posts", role="viewer", json={"account_id": account(client, "bluesky"), "text": "no"}).status_code == 403
 
@@ -420,6 +424,26 @@ def test_the_same_press_sends_a_post_that_never_went_out(client, networks):
     assert again["id"] != first["id"] and again["state"] == "queued" and "already" not in again
     assert client("post", "/api/social/posts", json=body).json() == {"id": again["id"], "state": "queued", "already": True}
     client("post", "/api/social/posts/%s/cancel" % again["id"])
+
+
+@pytest.mark.parametrize("typed, kept", [
+    ("www.example.com/new-roast", "https://www.example.com/new-roast"), ("  example.com ", "https://example.com"), ("HTTP://example.com/a", "HTTP://example.com/a"),
+    ("example.com:8443/a", "https://example.com:8443/a"), ("", ""),
+])
+def test_a_link_typed_without_its_scheme_is_given_one(typed, kept):
+    assert social_api._web_address(typed) == kept
+
+
+@pytest.mark.parametrize("typed", ["new-roast", "not a link.com", "mailto:hello@example.com", "javascript:alert(1)", "ftp://example.com/a", "https://[bad", "https://localhost"])
+def test_what_is_no_web_address_is_refused(typed):
+    with pytest.raises(social_api.HTTPException) as refused:
+        social_api._web_address(typed)
+    assert refused.value.status_code == 422 and "link is a web address" in refused.value.detail
+
+
+@pytest.mark.parametrize("typed, kept", [("@Demo-store.invalid", "demo-store.invalid"), ("demo-store.invalid", "demo-store.invalid"), ("did:plc:AbC", "did:plc:AbC")])
+def test_a_handle_has_one_spelling(typed, kept):
+    assert social_api._handle(typed) == kept
 
 
 def test_a_restart_in_the_middle_of_publishing_leaves_the_posts_not_yet_tried_still_queued(client, networks, monkeypatch):

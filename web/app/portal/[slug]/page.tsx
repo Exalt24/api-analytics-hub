@@ -162,6 +162,8 @@ export default async function Page({
             ))}
           </ul>
           <form className="controls" method="get" action="/#searches">
+            {/* the month chosen below is kept while searching */}
+            {report && typeof month === "string" ? <input type="hidden" name="month" value={report.month} /> : null}
             <label className="field">
               Searches like
               <input type="search" name="q" defaultValue={typeof q === "string" ? q : ""} maxLength={300} />
@@ -187,6 +189,7 @@ export default async function Page({
       ) : (
         <>
           <form className="controls" method="get" action="/#figures">
+            {typeof q === "string" && q.trim() ? <input type="hidden" name="q" value={q} /> : null}
             <label className="field">
               Month
               <select name="month" defaultValue={report.month}>
@@ -204,6 +207,7 @@ export default async function Page({
           <p className="sub">
             {today.startsWith(report.month) ? `${monthName(report.month)} so far, latest day ${summary.latestDay}.` : `${monthName(report.month)}.`}
             {report.partial ? ` This month holds ${report.partial}.` : ""}
+            {report.late ? ` ${report.late}` : ""}
             {report.comparison?.previous.length ? ` Each change is against ${report.comparison.against}.` : ""}
             {report.comparison?.unread ? ` ${report.comparison.unread}` : ""}
             {report.comparison?.days && report.comparison.previous.length ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}

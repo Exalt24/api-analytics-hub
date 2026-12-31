@@ -412,6 +412,26 @@ def test_who_agreed_is_listed_and_staff_can_record_and_take_back_a_stop(client, 
     assert call(client, world, "get", "/api/sms", role="other", params={"find": ""}).json()["consents"] == []
 
 
+def test_a_reply_that_asks_to_stop_in_other_words_is_marked_until_it_is_recorded(client, world, smsc):
+    person = "+15550100066"
+    for words in ("Can I pick it up at 5?", "Stop please"):
+        smsc.send_inbound(person, OURS, words)
+    turn(client)
+
+    def marked():
+        replies = call(client, world, "get", "/api/sms", params={"find": "0100066"}).json()["inbound"]
+        return {r["body"]: r["asks_to_stop"] for r in replies}
+
+    assert marked() == {"Can I pick it up at 5?": False, "Stop please": True}
+    assert call(client, world, "post", "/api/sms/opt-outs", role="operator", json={"recipient": person}).status_code == 201
+    assert marked()["Stop please"] is False, "recorded, so nobody is asked again"
+    assert call(client, world, "post", "/api/sms/opt-outs/remove", json={"recipient": person}).status_code == 200
+    assert marked()["Stop please"] is True
+    smsc.send_inbound(person, OURS, "Start.")
+    turn(client)
+    assert marked()["Stop please"] is False, "they have since asked to start again"
+
+
 def test_a_number_written_with_spaces_brackets_and_dashes_is_taken(client, world, smsc):
     post = lambda url, **body: call(client, world, "post", url, json=body)
     plain = "+12025550141"

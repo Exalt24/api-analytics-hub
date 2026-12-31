@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.smsgate.tendlc import Brand, BrandType, Campaign, ComplianceError, Registry, Status  # noqa: E402
+from app.smsgate.tendlc import Brand, BrandType, Campaign, ComplianceError, Registry, Status, may_ask_to_stop  # noqa: E402
 
 NOON_UTC = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)       # 7 a.m. in New York, 6 a.m. in Chicago, 4 a.m. in Los Angeles
 FROM = "+1" + "555" + "010" + "0111"
@@ -227,3 +227,12 @@ def test_property_tenants_never_cross_and_refusals_never_spend_the_cap(seed):
             reg.record_sent(t, frm, to, d.segments, now=now)
     for (tenant, brand, _day), used in reg.used.items():
         assert used > 0 and brand == "b" and tenant in tenants
+
+
+@pytest.mark.parametrize("words, asks", [
+    ("Stop please", True), ("Please STOP texting me", True), ("unsubscribe me", True), ("I want to cancel", True), ("opt-out", True),
+    ("Don\u2019t text me again", True), ("do not message this number", True), ("remove me from your list", True),
+    ("Can I pick it up at 5?", False), ("HELP", False), ("Thanks, see you at the weekend", False), ("We are unstoppable", False),
+])
+def test_words_that_may_ask_to_stop_are_picked_out_whole(words, asks):
+    assert may_ask_to_stop(words) is asks

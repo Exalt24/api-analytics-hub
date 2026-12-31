@@ -100,8 +100,9 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
     y -= 24;
   }
   draw(`Monthly report for ${monthName(data.month)} (${data.month})`, text, 11);
-  if (data.unfinished) draw(`Month to date: ${data.unfinished.note}.`, bold);
-  if (data.partial) draw(`Part month: ${data.partial}.`, bold);
+  if (data.unfinished) paragraph(`Month to date: ${data.unfinished.note}.`, bold);
+  if (data.partial) paragraph(`Part month: ${data.partial}.`, bold);
+  if (data.late) paragraph(data.late);
 
   if (summary) {
     heading("Summary");
@@ -114,7 +115,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   const against = data.comparison;
   if (against?.previous.length) draw(`Change is against ${against.against}.`, text, 9);
   if (against?.days && against.previous.length) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
-  if (against?.unread) draw(against.unread, text, 9);
+  if (against?.unread) paragraph(against.unread);
   const moved = (metricKey: string, currency: string | null, total: bigint, unit: Unit): string => {
     const change = columnChange({ metricKey, currency }, against);
     if (!change) return "";
@@ -123,7 +124,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   };
   for (const t of data.totals) {
     const value = displayAmount(t.total, t.unit, t.currency);
-    draw(`${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} days${moved(t.metricKey, t.currency, t.total, t.unit)}`, mono);
+    draw(`${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} ${t.daysWithData === 1 ? "day" : "days"}${moved(t.metricKey, t.currency, t.total, t.unit)}`, mono);
   }
   const average = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
   if (average) {

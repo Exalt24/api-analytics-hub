@@ -7,6 +7,7 @@ import type { LanguageModel } from "ai";
 import { AuthError, requireReportDownload, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db } from "@/lib/server/db";
 import { dayWords } from "@/lib/history";
+import { monthName } from "@/lib/report/format";
 import { NoDataError, readMonthlySnapshot } from "@/lib/report/data";
 import { buildCsv } from "@/lib/report/csv";
 import { buildPdf } from "@/lib/report/pdf";
@@ -89,7 +90,9 @@ export async function runExport(deps: ExportDeps, raw: unknown, onlyFormat?: For
     if (err instanceof NoDataError) {
       // a month before anything is stored cannot be had by running a sync again, so it is not suggested
       const tooEarly = err.began && `${req.month}-31` < err.began;
-      return { ok: false, code: "no_data", message: tooEarly ? `No stored data for ${req.month}: the stored figures begin on ${dayWords(err.began as string)}. Pick that month or a later one.` : `No stored data for ${req.month}. Run a sync or pick another month.` };
+      const named = monthName(req.month);
+      if (err.noStore) return { ok: false, code: "no_data", message: `No store is connected to this account yet, so there is nothing stored for ${named}.` };
+      return { ok: false, code: "no_data", message: tooEarly ? `No stored data for ${named}: the stored figures begin on ${dayWords(err.began as string)}. Pick that month or a later one.` : `No stored data for ${named}. Run a sync or pick another month.` };
     }
     return { ok: false, code: "failed", message: "The export failed. Try again." };
   }

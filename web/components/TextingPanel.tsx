@@ -313,7 +313,7 @@ export function TextingPanel() {
       <summary aria-label={name}>{label}</summary>
       <p className="muted small">{warning}</p>
       {/* named for what it takes away, so that several open at once are told apart */}
-      <button type="button" className="linkish" aria-label={`${yes}: ${name.replace(/^(Remove|Undo the|Unlink) /, "")}`} onClick={onYes}>
+      <button type="button" className="linkish" aria-label={`${yes}: ${name.replace(/^(Remove|Undo the|Unlink|Record a) /, "")}`} onClick={onYes}>
         {yes}
       </button>
     </details>
@@ -438,12 +438,22 @@ export function TextingPanel() {
               <>
                 <h3>Replies received</h3>
                 <ul className="signing-list" aria-label="Replies">
-                  {data.inbound.map((m, i) => (
-                    <li key={`${m.received_at}-${i}`}>
-                      <strong>{m.from_number}</strong> {m.body}
-                      <div className="muted small">{utcStamp(m.received_at)}</div>
-                    </li>
-                  ))}
+                  {data.inbound.map((m, i) => {
+                    const at = `reply:${m.from_number}:${m.received_at}`;
+                    return (
+                      <li key={`${m.received_at}-${i}`}>
+                        <strong>{m.from_number}</strong> {m.body}
+                        <div className="muted small">{utcStamp(m.received_at)}</div>
+                        {m.asks_to_stop ? <p className="notice small">This reply may be asking you to stop.</p> : null}
+                        {m.asks_to_stop && maySend
+                          ? confirm("Record a stop", `Record a stop for ${m.from_number}, reply of ${utcStamp(m.received_at)}`, "Nothing more is sent to this number.", "Yes, record it", () =>
+                              change(at, "Recording the request", null, async () => (await api.recordStop(m.from_number), `The request of ${m.from_number} is recorded. Nothing more is sent to them.`)),
+                            )
+                          : null}
+                        <Answer answer={answer} at={at} />
+                      </li>
+                    );
+                  })}
                 </ul>
                 {data.older_replies ? older("replies", REPLIES) : null}
               </>
@@ -453,7 +463,7 @@ export function TextingPanel() {
           <section aria-labelledby="consent-heading">
             <h2 id="consent-heading">Who agreed</h2>
             <p className="muted small">
-              {data.opt_ins} recorded, {data.opt_outs} stopped. A reply of STOP is obeyed by itself.
+              {data.opt_ins} recorded, {data.opt_outs} stopped. A reply of STOP is obeyed by itself; other words that may ask to stop are marked under Replies received.
             </p>
             <form className="signing-form" aria-label="Find a number" onSubmit={search} noValidate>
               <label className="field">
@@ -506,7 +516,7 @@ export function TextingPanel() {
                       const zone = read(form, "zone");
                       const answer = await api.recordOptIn({ campaign_id, recipient: read(form, "recipient"), ...(zone ? { time_zone: zone } : {}) });
                       const said = `${answer.recipient} is recorded on ${campaign_id}.`;
-                      return answer.stopped ? `${said} They asked to stop before, so nothing is sent until that is lifted.` : said;
+                      return answer.stopped ? `${said} They asked to stop before, so nothing is sent until they text START to your number. A stop your team recorded is undone under Who agreed.` : said;
                     })}
                     noValidate
                   >

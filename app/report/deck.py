@@ -197,6 +197,11 @@ def _definitions(report: MonthlyReport) -> str:
 
 # ---------------------------------------------------------------- charts
 
+def _lone_days(values: Sequence[float | None]) -> list[int]:
+    return [i for i, v in enumerate(values)
+            if v is not None and (i == 0 or values[i - 1] is None) and (i == len(values) - 1 or values[i + 1] is None)]
+
+
 def _daily_chart(slide, report: MonthlyReport, metric: str, series_name: str, axis_title: str,
                  number_format: str, alt: str, *, compare: bool, top, height, left=MARGIN, width=BODY_W,
                  source: tuple[MonthStats, MonthStats | None] | None = None, currency: str | None = None,
@@ -262,6 +267,8 @@ def _daily_chart(slide, report: MonthlyReport, metric: str, series_name: str, ax
         plot_series.format.line.color.rgb = color
         plot_series.format.line.width = Pt(2.5)
         plot_series.marker.style = XL_MARKER_STYLE.NONE
+    # a day with no day either side has no line to it, so without a dot of its own it is not drawn at all
+    dot_specs += [(i, _lone_days(vals), color) for i, (name, vals, color) in enumerate(series) if not name.lower().endswith("day with no data")]
     for s_index, idxs, dot_color in dot_specs:
         for i in idxs:
             marker = chart.plots[0].series[s_index].points[i].marker

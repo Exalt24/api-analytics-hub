@@ -5,6 +5,7 @@ import asyncio
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -91,6 +92,10 @@ async def connect(body: NewAccount, request: Request, principal: Principal = Dep
         raise HTTPException(422, "Fill in every field for this network.")
     if _cipher() is None:
         raise HTTPException(409, "This server has no usable credential key, so no account can be kept.")
+    if body.network == "bluesky":
+        values[service.NAMED_BY["bluesky"]] = _handle(values[service.NAMED_BY["bluesky"]])
+        if not values[service.NAMED_BY["bluesky"]]:
+            raise HTTPException(422, "Fill in every field for this network.")
     try:
         kept = await asyncio.to_thread(service.check_account, body.network, values)
     except PublishError as exc:
@@ -100,6 +105,11 @@ async def connect(body: NewAccount, request: Request, principal: Principal = Dep
         raise HTTPException(424, "The network could not be reached. Try again in a moment.") from None
     tenant, name = principal.tenant_id, values[service.NAMED_BY[body.network]]
     async with request.app.state.db.tenant(tenant) as conn:
+        # an account kept under another spelling of the same handle is the same account
+        if body.network == "bluesky":
+            await conn.execute(
+                "update social_account set account = $1 where id = (select id from social_account where network = 'bluesky' and lower(ltrim(account, '@')) = $1 "
+                "order by (account = $1) desc, (removed_at is null) desc limit 1) and account <> $1", name)
         account_id = str(await conn.fetchval(
             "insert into social_account (tenant_id, network, account) values ($1::uuid, $2, $3) "
             "on conflict (tenant_id, network, account) do update set removed_at = null returning id", tenant, body.network, name))
@@ -119,6 +129,28 @@ async def remove(account_id: uuid.UUID, request: Request, principal: Principal =
     return {"removed": True}
 
 
+def _web_address(typed: str) -> str:
+    """The link as it is posted. One typed as "www.example.com" goes out as dead text, so it gets its https://."""
+    link = typed.strip()
+    if not link:
+        return ""
+    if not re.match(r"https?://", link, re.I) and not re.match(r"(mailto|tel|data|javascript):|[^/]*://", link, re.I):
+        link = "https://" + link
+    try:
+        parts = urlsplit(link)
+        sound = parts.scheme.lower() in ("http", "https") and "." in (parts.hostname or "") and not any(c.isspace() for c in link)
+    except ValueError:
+        sound = False
+    if not sound:
+        raise HTTPException(422, "The link is a web address, such as https://www.example.com/page.")
+    return link
+
+
+def _handle(typed: str) -> str:
+    """One profile, one name: a handle is the same with or without its @ and in any capitals."""
+    return typed if typed.startswith("did:") else typed.lstrip("@").lower()
+
+
 def _when(asked: datetime | None, now: datetime) -> datetime:
     """The time a post is to go out: now when none is given."""
     when = asked or now
@@ -134,7 +166,9 @@ def _when(asked: datetime | None, now: datetime) -> datetime:
 
 
 async def _sendable(request: Request, tenant_id: str, body: NewPost) -> None:
-    """Refuse now what would only fail at the publishing time. The picture is fetched with no database connection held."""
+    """Refuse now what would only fail at the publishing time, and give a bare link its https://. The picture is fetched with no database connection
+    held."""
+    body.link = _web_address(body.link)
     async with request.app.state.db.tenant(tenant_id) as conn:
         account = await conn.fetchrow("select network, credentials_enc is not null as connected from social_account where id = $1 and removed_at is null",
                                       body.account_id)

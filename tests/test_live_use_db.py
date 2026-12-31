@@ -49,7 +49,8 @@ from test_report_service_db import _seed  # noqa: E402
 MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "006_ga4_metrics.sql", "007_meta_metrics.sql", "008_search_metrics.sql",
               "009_report_runs.sql", "016_esign.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql", "035_esign_withdraw.sql",
               "036_report_schedule.sql", "039_report_schedule_problem.sql", "053_key_limits.sql",
-              "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql", "066_variant_listed_on.sql")
+              "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql", "066_variant_listed_on.sql",
+              "068_sync_failure_spacing.sql")
 CREDENTIAL_KEYS = "1:" + base64.urlsafe_b64encode(b"k" * 32).decode().rstrip("=")
 AGENCY = "agency-secret-for-tests-only"
 DOCUMENT = b"%PDF-1.4\nService agreement.\n%%EOF\n"
@@ -553,6 +554,23 @@ def test_two_stores_get_a_deck_each_and_one_with_nothing_is_named(client, world)
     assert read["problem"] == "The October 2026 report went out. No report for New shop: nothing was synced for October 2026."
     assert mail_job(sent.append, date(2026, 11, 3))[tenant].state == "already_sent" and len(sent) == 1
     assert admin_rows("select count(*) from report_run where tenant_id = %s and delivered_at is null and status = 'done'", (tenant,))[0][0] == 0
+
+
+def test_a_store_that_stopped_being_read_is_said_in_the_mail_and_on_the_reports_page(client, world):
+    admin_rows("delete from report_schedule")
+    tenant, key = account("lapsed")
+    stopped = add_store(tenant, "lapsed.myshopify.com", "Kape shop")
+    current = add_store(tenant, "current.myshopify.com", "Fresh shop")
+    for cid, finished, window_end in ((stopped, "2026-10-20 09:00+00", "2026-10-20"), (current, "2026-11-01 09:00+00", "2026-10-31")):
+        admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+                   "values (%s, %s, 'manual', '2026-10-01', %s, 'succeeded', %s)", (tenant, cid, window_end, finished))
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month) values (%s, 'lapsed@example.com', 1)", (tenant,))
+    sent: list = []
+    assert mail_job(sent.append, date(2026, 11, 2))[tenant].state == "sent"
+    line = "Kape shop was last read in full for 19 October, so the October figures are missing days. Reconnect it and run a sync."
+    words = " ".join(sent[0].get_body().get_content().split())
+    assert line in words and "Fresh shop was last read" not in words
+    assert call(client, "get", "/api/reports/schedule", key).json()["problem"] == "The October 2026 report went out. " + line
 
 
 def test_a_send_that_fails_is_said_on_the_page_in_plain_words_until_one_succeeds(client, world):

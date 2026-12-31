@@ -420,7 +420,14 @@ export default function Page() {
       ) : null}
       {month && lateFigures.length > 0 && rows.length > 0 ? (
         <p className="muted small">
-          {lateFigures.map((f) => `${f.label} is stored from ${dayWords(f.from)} only.`).join(" ")}
+          {/* one sentence for each day accounts begin on, not one for each figure they feed */}
+          {[...new Set(lateFigures.map((f) => f.from))]
+            .map((from) => {
+              const labels = lateFigures.filter((f) => f.from === from).map((f) => f.label);
+              const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+              return `${list} ${labels.length === 1 ? "is" : "are"} stored from ${dayWords(from)} only.`;
+            })
+            .join(" ")}
           {syncLine(lateFigures.map((f) => f.from).sort().at(-1)!)}
         </p>
       ) : null}

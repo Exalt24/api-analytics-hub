@@ -35,6 +35,7 @@ const read = (form: HTMLFormElement, name: string) => String(new FormData(form).
 const BOXES: Record<string, string> = { text: "text", title: "title", image_url: "image", link: "link", publish_at: "at", account_id: "account" };
 /** Tried in this order: "Write something or give an image" is about the text. */
 const NAMED: [RegExp, string][] = [
+  [/the link is/i, "link"],
   [/already passed|within a year/i, "at"], [/write something|characters|write (the|a|some) /i, "text"], [/image/i, "image"], [/title/i, "title"],
   [/connect that account|not connected/i, "account"],
 ];
@@ -525,7 +526,7 @@ export function PublishPanel() {
                   <div className="field-box" key={`${network}-${f.key}`}>
                     <label className="field">
                       {f.label}
-                      <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" maxLength={1000} aria-describedby={f.hint ? `social-hint-${f.key}` : undefined} />
+                      <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={1000} aria-describedby={f.hint ? `social-hint-${f.key}` : undefined} />
                     </label>
                     {f.hint ? (
                       <p className="muted small" id={`social-hint-${f.key}`}>

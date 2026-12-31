@@ -37,6 +37,7 @@ export function buildCsv(data: ReportData, summary?: ReportSummary): string {
   const lines: string[] = [row(header), ...rows.map((r) => figures(r.date, r.cells)), figures("total", totals)];
   if (data.unfinished) lines.push(words("note", data.unfinished.note));
   if (data.partial) lines.push(words("note", data.partial));
+  if (data.late) lines.push(words("note", data.late));
   if (summary) {
     lines.push(words("summary", summary.headline));
     for (const h of summary.highlights) lines.push(words("summary", h));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCsv, csvCell } from "@/lib/report/csv";
-import { compareMonths, computeTotals, foldDaily, type DailyRow, type ReportData } from "@/lib/report/data";
+import { compareMonths, computeTotals, lateWords, partMonth, readThroughDay, foldDaily, type DailyRow, type ReportData } from "@/lib/report/data";
 import { displayAmount, monthBounds, monthName, plainAmount } from "@/lib/report/format";
 import { buildPdf, pdfSafe } from "@/lib/report/pdf";
 import { buildXlsx } from "@/lib/report/xlsx";
@@ -204,5 +204,29 @@ describe("the three formats hold the same data", () => {
     expect(summary).toContainEqual(["Source document", "shopify-export.pdf"]);
     expect(summary.flat().join("\n")).not.toContain("tenants/");
     expect((await readPdf(await buildPdf(withDoc))).lines.join("\n")).toContain("shopify-export.pdf");
+  });
+});
+
+describe("the days a month was read", () => {
+  it("does not call a store that is read up to date stopped", () => {
+    expect(partMonth("2026-10", "2026-10-09", "2026-01-01", "2026-10-09")).toBeUndefined();
+    expect(partMonth("2026-10", "2026-11-05", "2026-01-01", "2026-11-01")).toBeUndefined();
+    expect(partMonth("2026-10", "2026-11-05", "2026-01-01", null)).toBeUndefined();
+    expect(readThroughDay("2026-10", "2026-12-01")).toBe(31);
+  });
+
+  it("names the last day read, in a finished month and a running one", () => {
+    expect(partMonth("2026-11", "2026-12-05", "2026-01-01", "2026-11-21")).toBe("1 to 20 November only: the store has not been read in full after 20 November 2026");
+    expect(partMonth("2026-11", "2026-11-25", "2026-11-02", "2026-11-21")).toBe(
+      "2 to 20 November only: the stored figures begin on 2 November 2026, and the store has not been read in full after 20 November 2026",
+    );
+    expect(partMonth("2026-12", "2026-12-05", "2026-01-01", "2026-11-21")).toBe("no sales figures: the store has not been read in full after 20 November 2026");
+  });
+
+  it("names each figure an account that began later feeds", () => {
+    expect(lateWords([])).toBeUndefined();
+    expect(lateWords([{ label: "Ad spend", first: "2026-10-31" }, { label: "Clicks", first: "2026-10-31" }])).toBe(
+      "Ad spend and Clicks are not whole before 31 October 2026: an account reporting them is read from that day.",
+    );
   });
 });

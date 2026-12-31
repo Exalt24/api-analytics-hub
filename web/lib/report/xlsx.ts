@@ -27,6 +27,7 @@ export async function buildXlsx(data: ReportData, summary?: ReportSummary): Prom
   info.addRow({ field: "Month name", value: monthName(data.month) });
   if (data.unfinished) info.addRow({ field: "Month to date", value: data.unfinished.note });
   if (data.partial) info.addRow({ field: "Part month", value: data.partial });
+  if (data.late) info.addRow({ field: "Part figures", value: data.late });
   if (summary) {
     info.addRow({ field: "Summary source", value: summary.source });
     info.addRow({ field: "Headline", value: summary.headline });

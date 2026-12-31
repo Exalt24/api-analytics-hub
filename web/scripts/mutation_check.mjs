@@ -94,7 +94,10 @@ const MUTANTS = [
   { name: "data.gauges_included", tests: [T.iso], edits: [e("lib/report/data.ts", '    .where("m.kind", "=", "delta")\n', "")] },
   { name: "data.month_end_inclusive", tests: [T.iso], edits: [e("lib/report/data.ts", '.where("s.observed_on", "<", end)', '.where("s.observed_on", "<=", end)')] },
   { name: "data.fold_overwrites", tests: [T.iso], edits: [e("lib/report/data.ts", "if (seen) seen.value += r.value;", "if (seen) seen.value = r.value;")] },
-  { name: "data.empty_month_exported", tests: [T.iso, T.exp], edits: [e("lib/report/data.ts", "if (daily.length === 0) throw new NoDataError(month, began);", "")] },
+  { name: "data.empty_month_exported", tests: [T.iso, T.exp], edits: [e("lib/report/data.ts", "if (daily.length === 0) throw new NoDataError(month, began, !(await hasStore(trx)));", "")] },
+    { name: "data.unread_days_compared", tests: [T.exp], edits: [e("lib/report/data.ts", "if (cut) through = readThrough;", "")] },
+    { name: "data.late_account_not_said", tests: [T.exp], edits: [e("lib/report/data.ts", "return lateWords(found.rows.filter(", "return lateWords([].filter(")] },
+    { name: "data.no_store_told_to_sync", tests: [T.exp], edits: [e("lib/report/export.ts", "if (err.noStore) return", "if (false) return")] },
 
   // ---- the export and its input (lib/report/export.ts, input.ts)
   { name: "export.foreign_attachment_allowed", tests: [T.exp], edits: [e("lib/report/export.ts", "if (req.attachment && !req.attachment.objectKey.startsWith(`tenants/${principal.tenantId}/`)) {", "if (false) {")] },

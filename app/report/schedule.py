@@ -26,7 +26,7 @@ import asyncpg
 from app.db import Database
 from app.report.monthly import ReportError
 from app.report.runs import RunInProgress, build, claim, mark_keys_delivered
-from app.report.service import STORE_PLATFORMS, load_inputs
+from app.report.service import PAID_PLATFORMS, STORE_PLATFORMS, load_inputs
 
 log = logging.getLogger("hub")
 
@@ -184,6 +184,26 @@ async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessa
     return done
 
 
+async def _behind(conn, month: str, today: date, said: list[str]) -> list[str]:
+    """One line for each store or ad account not read in full to the end of `month`: the deck only marks the days missing, and only a person can
+    reconnect it. A first unread day of yesterday or later is a sync that has not had its turn yet. An account `said` names already is not named twice."""
+    end = (date(int(month[:4]), int(month[5:]), 1) + timedelta(days=32)).replace(day=1)
+    rows = await conn.fetch(
+        "select coalesce(c.display_name, c.external_account) as label, max(least(r.finished_at::date, r.window_end + 1)) as until "
+        "from platform_connection c join sync_run r on r.connection_id = c.id and r.status in ('succeeded', 'partial') "
+        "where c.status <> 'revoked' and c.platform = any($1::text[]) group by c.id "
+        "having max(least(r.finished_at::date, r.window_end + 1)) < least($2::date, $3::date) order by 1",
+        list(STORE_PLATFORMS) + list(PAID_PLATFORMS), end, today - timedelta(days=1))
+    lines = []
+    for r in rows:
+        if any(r["label"] in line for line in said):
+            continue
+        last = r["until"] - timedelta(days=1)
+        lines.append("%s was last read in full for %d %s, so the %s figures are missing days. Reconnect it and run a sync."
+                     % (r["label"], last.day, last.strftime("%B"), month_name(month).split(" ")[0]))
+    return lines
+
+
 async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: Callable[[EmailMessage], None], today: date) -> Outcome:
     key = "schedule:%s:%s" % (tenant_id, month)
     async with db.tenant(tenant_id) as lock:
@@ -219,6 +239,7 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             except ReportError:
                 continue
             left_out.extend(line for line in stopped if line not in left_out)
+        left_out.extend(await _behind(lock, month, today, left_out))
         try:
             send(report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out))
         except MaybeSent:

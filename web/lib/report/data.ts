@@ -37,6 +37,9 @@ export type Comparison = { against: string; current: TotalRow[]; previous: Total
 /** An account whose first stored or asked day is this many days into the earlier month still counts as read for it. */
 const LATE_START_DAYS = 3;
 
+/** The platforms that are stores (app/api/main.py STORE_PLATFORMS; tests/test_dashboard_stub_shape.py holds the two together). */
+export const STORE_PLATFORMS = ["shopify", "lazada", "shopee", "tiktok_shop"];
+
 /** A month that is still running. `partialDay` is today, when figures for it are already stored. */
 export type Unfinished = { note: string; partialDay?: string };
 
@@ -46,8 +49,10 @@ export type ReportData = {
   tenantSlug?: string;
   comparison?: Comparison;
   unfinished?: Unfinished;
-  /** Set for the month the stored figures begin in: which of its days are in it. */
+  /** Set when the month holds only some of its days: the stored figures began in it, or the store has not been read in full since a day in it. */
   partial?: string;
+  /** A sentence naming the figures of an account read only from part way through the month. */
+  late?: string;
   month: string;
   daily: DailyRow[];
   totals: TotalRow[];
@@ -62,6 +67,8 @@ export class NoDataError extends Error {
     month: string,
     /** The first day anything is stored for, when there is anything. */
     readonly began?: string | null,
+    /** True when the account has no store connected at all. */
+    readonly noStore = false,
   ) {
     super(`no stored data for ${month}`);
     this.name = "NoDataError";
@@ -126,13 +133,17 @@ export function unfinishedMonth(month: string, daily: readonly DailyRow[], today
  * month before, so that a part month is never read as a drop. When the stored figures begin part way through the month before, only the
  * days both months have are compared, and nothing when less than half of it is there. Undefined when either side has no figures.
  */
-export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRow[], today?: string, began?: string | null, late: ReadonlySet<string> = new Set()): Comparison | undefined {
+export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRow[], today?: string, began?: string | null, late: ReadonlySet<string> = new Set(), readThrough = 31): Comparison | undefined {
   const last = monthBefore(month);
   const from = firstDayStored(last, began);
   if (from > HALF_A_MONTH) return undefined;
   const running = today?.slice(0, 7) === month;
   let through = running ? Number(today.slice(8)) - 1 : 31;
-  if (from > 1) through = Math.min(through, daysIn(last), daysIn(month));
+  // days the store was not read in full are no days to compare: a lapsed connection would read as a fall in sales
+  const cut = readThrough < Math.min(through, daysIn(month));
+  if (cut) through = readThrough;
+  if (from > 1 || cut) through = Math.min(through, daysIn(last), daysIn(month));
+  if (through < from) return undefined;
   const dayOf = (r: DailyRow): number => Number(r.date.slice(8));
   const kept = (r: DailyRow): boolean => dayOf(r) >= from && dayOf(r) <= through;
   const current = daily.filter(kept);
@@ -143,11 +154,11 @@ export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRo
   const before = monthName(last);
   const first = through === 1 ? "the first day" : `the first ${through} days`;
   return {
-    against: from > 1 ? `${spanWords(last, from, through)}, when the stored figures begin` : running ? `${first} of ${before}` : before,
+    against: from > 1 ? `${spanWords(last, from, through)}, when the stored figures begin` : cut ? spanWords(last, from, through) : running ? `${first} of ${before}` : before,
     current: computeTotals(current),
     previous: computeTotals(previous),
-    ...(running || from > 1 ? { days: spanWords(month, from, through) } : {}),
-    ...(from > 1 ? { why: "history" as const } : {}),
+    ...(running || from > 1 || cut ? { days: spanWords(month, from, through) } : {}),
+    ...(from > 1 || cut ? { why: "history" as const } : {}),
     ...(left.length ? { unread: `No change is shown for ${left.join(", ")}: an account reporting them was not read for all of ${before}.` } : {}),
   };
 }
@@ -162,14 +173,86 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: 
   if (!tenant) throw new Error("tenant not visible to this transaction");
   const daily = await readDaily(trx, month);
   const began = await readBegan(trx);
-  if (daily.length === 0) throw new NoDataError(month, began);
+  if (daily.length === 0) throw new NoDataError(month, began, !(await hasStore(trx)));
   const last = monthBefore(month);
   const late = await readLate(trx, month, `${last}-${String(firstDayStored(last, began)).padStart(2, "0")}`);
-  const comparison = compareMonths(month, daily, await readDaily(trx, last), today, began, late);
+  const until = await readUntil(trx, month);
+  const through = readThroughDay(month, until);
+  const comparison = compareMonths(month, daily, await readDaily(trx, last), today, began, late, through);
   const unfinished = unfinishedMonth(month, daily, today, began);
+  const partial = partMonth(month, today, began, until);
+  const lateNote = await readLateNote(trx, month, began);
+  return {
+    tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily),
+    ...(comparison ? { comparison } : {}), ...(unfinished ? { unfinished } : {}), ...(partial ? { partial } : {}), ...(lateNote ? { late: lateNote } : {}),
+  };
+}
+
+/** The last day of `month` the stores were read in full, 0 when none of it was. `until` is the first day not read; null when no sync says. */
+export function readThroughDay(month: string, until: string | null): number {
+  if (until === null || until.slice(0, 7) > month) return daysIn(month);
+  return until.slice(0, 7) < month ? 0 : Number(until.slice(8)) - 1;
+}
+
+/** Which days the month holds, when not all of those that have passed. */
+export function partMonth(month: string, today: string | undefined, began: string | null | undefined, until: string | null): string | undefined {
+  const running = today?.slice(0, 7) === month;
+  const passed = running ? Number(today.slice(8)) - 1 : daysIn(month);
   const from = firstDayStored(month, began);
-  const partial = from > 1 && began ? `${spanWords(month, from, today?.startsWith(month) ? Number(today.slice(8)) : daysIn(month))} only: the stored figures begin on ${dayWords(began)}` : undefined;
-  return { tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily), ...(comparison ? { comparison } : {}), ...(unfinished ? { unfinished } : {}), ...(partial ? { partial } : {}) };
+  const full = readThroughDay(month, until);
+  const stopped = until !== null && full < passed;
+  if (from <= 1 && !stopped) return undefined;
+  const lastRead = stopped ? dayWords(new Date(Date.parse(`${until}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)) : "";
+  if (stopped && full < from) return `no sales figures: the store has not been read in full after ${lastRead}`;
+  const why = [from > 1 && began ? `the stored figures begin on ${dayWords(began)}` : "", stopped ? `the store has not been read in full after ${lastRead}` : ""];
+  return `${spanWords(month, from, stopped ? full : running ? Number(today.slice(8)) : daysIn(month))} only: ${why.filter(Boolean).join(", and ")}`;
+}
+
+async function hasStore(trx: TenantTx): Promise<boolean> {
+  const found = await sql<{ one: number }>`select 1 as one from platform_connection where platform in (${sql.join(STORE_PLATFORMS)}) and status <> 'revoked' limit 1`.execute(trx);
+  return found.rows.length > 0;
+}
+
+/**
+ * The first day not read in full from every store, as the dashboard works it out (app/api/main.py): a day is read in full by a successful sync made
+ * after it. A store disconnected before the month has nothing in it and is left out. Null when no store has been synced.
+ */
+async function readUntil(trx: TenantTx, month: string): Promise<string | null> {
+  const { start } = monthBounds(month);
+  const found = await sql<{ until: string | null }>`
+    select to_char(min(until), 'YYYY-MM-DD') as until from (
+      select max(least(r.finished_at::date, r.window_end + 1)) as until from sync_run r join platform_connection c on c.id = r.connection_id
+      where r.status in ('succeeded', 'partial') and c.platform in (${sql.join(STORE_PLATFORMS)})
+      group by c.id having c.status <> 'revoked' or max(r.finished_at)::date > ${start}::date) stores
+  `.execute(trx);
+  return found.rows[0]?.until ?? null;
+}
+
+/** The figures of `month` that an account read only from part way through it feeds: their totals do not hold the whole month. */
+async function readLateNote(trx: TenantTx, month: string, began: string | null): Promise<string | undefined> {
+  const { start, end } = monthBounds(month);
+  const found = await sql<{ label: string; first: string }>`
+    with read_from as (
+      select s.connection_id, least(min(s.observed_on), (select min(r.window_start) from sync_run r where r.connection_id = s.connection_id and r.status in ('succeeded', 'partial'))) as first
+      from metric_snapshot s group by s.connection_id)
+    select m.label as label, to_char(max(f.first), 'YYYY-MM-DD') as first from metric_snapshot s
+    join read_from f on f.connection_id = s.connection_id join metric m on m.key = s.metric_key
+    where s.observed_on >= ${start} and s.observed_on < ${end} and m.kind = 'delta' and m.unit in (${sql.join([...EXPORT_UNITS])})
+    group by m.label having max(f.first) > ${start}::date + ${LATE_START_DAYS}::int order by 2, 1
+  `.execute(trx);
+  // what begins with the stored figures themselves is said by the part month line
+  return lateWords(found.rows.filter((r) => began === null || r.first > began));
+}
+
+/** One sentence for each day accounts begin on, naming every figure they feed. */
+export function lateWords(rows: ReadonlyArray<{ label: string; first: string }>): string | undefined {
+  const byDay = new Map<string, string[]>();
+  for (const r of rows) byDay.set(r.first, [...(byDay.get(r.first) ?? []), r.label]);
+  const said = [...byDay].map(([day, labels]) => {
+    const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+    return `${list} ${labels.length === 1 ? "is" : "are"} not whole before ${dayWords(day)}: an account reporting ${labels.length === 1 ? "it" : "them"} is read from that day.`;
+  });
+  return said.length ? said.join(" ") : undefined;
 }
 
 /** The first day any exported figure is stored for, or null when there is none. */

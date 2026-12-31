@@ -178,8 +178,12 @@ async def overview(request: Request, find: str = Query(default="", max_length=60
         consents = await conn.fetch(_CONSENTS, digits, CONSENTS)
         messages = await conn.fetch("select key, from_number, to_number, body, segments, state, detail, created_at from sms_message "
                                     "where $1 = '' or position($1 in to_number) > 0 order by created_at desc, key limit $2", digits, texts + 1)
-        inbound = await conn.fetch("select from_number, to_number, body, received_at from sms_inbound "
-                                   "where $1 = '' or position($1 in from_number) > 0 order by id desc limit $2", digits, replies + 1)
+        # `answered` is a reply a person need not be asked about: the number is stopped, or it has since texted a word that starts again
+        inbound = await conn.fetch(
+            "select i.from_number, i.to_number, i.body, i.received_at, "
+            "exists(select 1 from sms_opt_out o where o.recipient = i.from_number) or exists(select 1 from sms_inbound s "
+            "where s.from_number = i.from_number and s.id > i.id and btrim(upper(s.body), ' .!,') = any($3::text[])) as answered "
+            "from sms_inbound i where $1 = '' or position($1 in i.from_number) > 0 order by i.id desc limit $2", digits, replies + 1, sorted(tendlc.START_WORDS))
     return {
         "can_send": request.app.state.sms is not None,
         "brands": [dict(r) for r in brands],
@@ -189,7 +193,8 @@ async def overview(request: Request, find: str = Query(default="", max_length=60
         "opt_outs": stopped,
         "consents": [_consent(r) for r in consents],
         "messages": [{**dict(r), "created_at": r["created_at"].isoformat()} for r in messages[:texts]],
-        "inbound": [{**dict(r), "received_at": r["received_at"].isoformat()} for r in inbound[:replies]],
+        "inbound": [{"from_number": r["from_number"], "to_number": r["to_number"], "body": r["body"], "received_at": r["received_at"].isoformat(),
+                     "asks_to_stop": not r["answered"] and tendlc.may_ask_to_stop(r["body"])} for r in inbound[:replies]],
         "older_texts": len(messages) > texts,
         "older_replies": len(inbound) > replies,
     }

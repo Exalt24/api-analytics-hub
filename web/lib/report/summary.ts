@@ -100,6 +100,34 @@ export function unclearHighlights(highlights: ReadonlyArray<{ metricKey: string;
     .map((h) => h.text);
 }
 
+/**
+ * The model copies figures as it was given them, bare: "1404.00". In the reader's report they are written as the rest of the report writes them,
+ * "$1,404.00". Run after the guard, which checked the figures themselves.
+ */
+export function written(sentence: string, data: ReportData): string {
+  const figures = new Map<string, { shown: string; currency: string | null }>();
+  const year = data.month.slice(0, 4);
+  for (const [value, unit, currency] of [
+    ...data.totals.map((t) => [t.total, t.unit, t.currency] as const),
+    ...data.daily.map((r) => [r.value, r.unit, r.currency] as const),
+  ]) {
+    const plain = plainAmount(value, unit, currency);
+    const shown = displayAmount(value, unit, currency);
+    // a count that reads as the report's own year is left alone, so that "October 2026" stays one
+    if (plain !== shown && plain !== year) figures.set(plain, { shown, currency: unit === "minor_currency" ? currency : null });
+  }
+  if (figures.size === 0) return sentence;
+  const longest = [...figures.keys()].sort((a, b) => b.length - a.length).map((f) => f.replace(/\./g, "\\."));
+  const found = new RegExp(`(?<![\\d.,])(?:([A-Z]{3}) |\\$ ?)?(${longest.join("|")})(?: ([A-Z]{3})\\b)?(?!\\d|[.,]\\d)`, "g");
+  return sentence.replace(found, (whole, before: string | undefined, plain: string, after: string | undefined) => {
+    const figure = figures.get(plain) as { shown: string; currency: string | null };
+    const codes = [before, after].filter(Boolean);
+    // a currency the figure does not have is the model's own words, so the sentence is left as it was checked
+    if (codes.some((code) => code !== figure.currency)) return whole;
+    return figure.shown;
+  });
+}
+
 /** The data as the model sees it: the same plain figures the guard will accept. */
 export function dataForPrompt(data: ReportData): string {
   const lines: string[] = [`Report month: ${monthName(data.month)} (${data.month})`, "", "Month totals:"];
@@ -182,7 +210,7 @@ export async function generateSummary(
       const unclear = unclearHighlights(out.highlights, data);
       if (unclear.length === 0) {
         return {
-          summary: { source: "ai", headline: out.headline, highlights: out.highlights.map((h) => h.text) },
+          summary: { source: "ai", headline: written(out.headline, data), highlights: out.highlights.map((h) => written(h.text, data)) },
           attempts,
           refused,
           detail: "",

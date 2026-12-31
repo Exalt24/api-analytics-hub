@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
-import { MAX_ATTEMPTS, DEFAULT_MODEL, SUMMARY_DEADLINE_MS, dataForPrompt, generateSummary, modelFromEnv, templateSummary, unclearHighlights, type SummaryOutcome } from "@/lib/report/summary";
+import { MAX_ATTEMPTS, DEFAULT_MODEL, SUMMARY_DEADLINE_MS, dataForPrompt, written, generateSummary, modelFromEnv, templateSummary, unclearHighlights, type SummaryOutcome } from "@/lib/report/summary";
 import { sampleData } from "./report-data";
 
 const data = sampleData();
@@ -243,5 +243,16 @@ describe("modelFromEnv", () => {
     }
     const both = modelFromEnv({ ...full, ANTHROPIC_API_KEY: "test-key-not-real" });
     expect(typeof both === "object" && both !== null && "modelId" in both ? both.modelId : "").toBe(DEFAULT_MODEL);
+  });
+});
+
+describe("figures in the model's words", () => {
+  it("are written as the rest of the report writes them, and nothing else is touched", () => {
+    const data = sampleData();
+    expect(written("Gross sales totalled 3722.21 USD over 3 days.", data)).toBe("Gross sales totalled $3,722.21 over 3 days.");
+    expect(written("Gross sales totalled USD 3722.21 over 3 days.", data)).toBe("Gross sales totalled $3,722.21 over 3 days.");
+    expect(written("Gross sales reached $3722.21, with 1500.00 on 3 October 2026.", data)).toBe("Gross sales reached $3,722.21, with $1,500.00 on 3 October 2026.");
+    expect(written("Refunds came to 35.50, and orders to 38.", data)).toBe("Refunds came to $35.50, and orders to 38.");
+    expect(written("Already written: $3,722.21 and 13722.215.", data)).toBe("Already written: $3,722.21 and 13722.215.");
   });
 });

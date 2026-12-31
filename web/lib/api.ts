@@ -60,7 +60,7 @@ export type Texting = {
   /** Who agreed and who stopped, newest first; a stop with no agreement has no campaign. */
   consents: { recipient: string; campaign_id: string | null; time_zone: string | null; agreed_at: string | null; stopped_at: string | null; stopped_by: "reply" | "staff" | null }[];
   messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string }[];
-  inbound: { from_number: string; to_number: string; body: string; received_at: string }[];
+  inbound: { from_number: string; to_number: string; body: string; received_at: string; asks_to_stop?: boolean }[];
   /** Whether there are more texts or replies than were asked for. */
   older_texts?: boolean;
   older_replies?: boolean;

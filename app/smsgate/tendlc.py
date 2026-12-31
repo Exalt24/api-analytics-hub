@@ -35,6 +35,8 @@ from . import segments
 STOP_WORDS = frozenset({"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT", "OPT OUT"})
 START_WORDS = frozenset({"START", "YES", "UNSTOP"})
 HELP_WORDS = frozenset({"HELP", "INFO"})
+#: A reply holding one of these among other words is not obeyed by itself ("stop by at five" is no opt-out); it is marked for a person to read.
+_MAY_ASK_TO_STOP = re.compile(r"\b(STOP(ALL|PED|PING)?|UNSUBSCRIBE|CANCEL|QUIT|REVOKE|OPTOUT|OPT OUT|REMOVE ME|(DO NOT|DON ?T) (TEXT|MESSAGE))\b")
 
 QUIET_START_HOUR, QUIET_END_HOUR = 8, 21  # allowed from 08:00 up to, not including, 21:00 local
 #: In place of a sending number: the person asked, by phone or mail, to be texted by none of them.
@@ -44,6 +46,10 @@ EVERY_NUMBER = "*"
 def said(text: str) -> str:
     """The words of a reply as one keyword is compared: no punctuation around or between them, one space, capitals."""
     return " ".join(re.findall(r"\w+", text or "")).upper()
+
+
+def may_ask_to_stop(text: str) -> bool:
+    return bool(_MAY_ASK_TO_STOP.search(said(text)))
 
 
 class BrandType(Enum):
