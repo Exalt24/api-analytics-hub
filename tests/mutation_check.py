@@ -2364,7 +2364,7 @@ MUTATIONS = [
     (
         'r23_platforms',
         'connect: a spent token is dropped when the platform is busy',
-        '            if not connector.rotated_credentials():\n                raise HTTPException(424, "The platform is busy',
+        '            if not getattr(connector, "rotated_credentials", dict)():\n                raise HTTPException(424, "The platform is busy',
         '            if True:\n                raise HTTPException(424, "The platform is busy',
         'keeps the new one',
     ),

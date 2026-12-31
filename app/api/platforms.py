@@ -74,11 +74,11 @@ async def _checked(platform: str, typed: dict[str, str]) -> tuple[str, dict[str,
             if not exc.retryable or isinstance(exc, AuthExpired):
                 raise HTTPException(422, "The platform did not accept that: %s" % exc) from None
             # a renewal that went through has spent the token that was typed: the new one is kept, and the first sync checks the rest
-            if not connector.rotated_credentials():
+            if not getattr(connector, "rotated_credentials", dict)():
                 raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None
         except Exception:  # noqa: BLE001  a network or parse failure here is the platform not answering, and nothing is kept
             log.exception("could not check a new connection", extra={"event": "connect_check_failed", "platform": platform})
-            if not connector.rotated_credentials():
+            if not getattr(connector, "rotated_credentials", dict)():
                 # not a 5xx: this server answered, and it knows that nothing was saved
                 raise HTTPException(424, "The platform could not be reached, so nothing was saved.") from None
         # a check can renew a single use token, and the one to keep is the newest
