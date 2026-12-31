@@ -15,7 +15,7 @@ export DATABASE_URL="postgresql://analytics:analytics@127.0.0.1:5433/analytics"
 python scripts/monthly_report.py --month 2026-10 --tenant <tenant uuid> --dump
 ```
 
-`--connection <uuid>` names the store and is needed when a tenant has more than one active store connection (two would be added into one doubled total, so the command refuses instead). `--web-connection <uuid>`, `--paid-connection <uuid>` and `--search-connection <uuid>` do the same for a website, an ad account and a search property: a tenant with one active connection of a kind gets it automatically, with two it must name one, and an id that is not an active connection of that kind for this tenant is refused. `--out` names the deck, `--no-model` forces the template narrative, `--data-note` prints a line on the title slide, and `--as-of YYYY-MM-DD` treats that date as today. Without it, today is the UTC date, because the connector buckets every order by its UTC day. Exit 0 means a deck was written. Exit 2 means the report could not be produced, with the reason on stderr.
+`--connection <uuid>` names the store and is needed when a tenant has more than one active store connection (two would be added into one doubled total, so the command refuses instead). `--web-connection <uuid>`, `--paid-connection <uuid>` and `--search-connection <uuid>` pick a website, an ad account and a search property. Unnamed, several ad accounts are added together, and of several websites or properties the oldest is used and the report says so. An id that is not an active connection of that kind for this tenant is refused. `--out` names the deck, `--no-model` forces the template narrative, `--data-note` prints a line on the title slide, and `--as-of YYYY-MM-DD` treats that date as today. Without it, today is the UTC date, because the connector buckets every order by its UTC day. Exit 0 means a deck was written. Exit 2 means the report could not be produced, with the reason on stderr.
 
 The narrative is written by a model only when `GROQ_API_KEY` or `LLM_API_KEY` is set in the environment (the provider and model are the Groq values in `app/ai/catalog_copy.py`, and the command has no flag to change them) and `--no-model` is absent. With no key the template writes it. Which writer ran, and why a model's text was refused if it was, is printed by the command, kept in the deck file's comments property and shown by `--dump`. It is not printed on any slide.
 
@@ -79,7 +79,7 @@ A month with no website rows and no covering run has no figures, shown as "n/a" 
 
 ## The paid media source
 
-**Which connection.** A `meta` connection is the ad account; a tenant has one, or names one with `--paid-connection` (or `paid_connection_id` in the request). The days are classified from the ad account's own sync runs, never the store's: a day with a row is data, a day with none that a succeeded or partial run covers is quiet (the account delivered nothing), a day with none and no covering run is missing and drawn as a gap. A failed run is not coverage.
+**Which connection.** Every connected ad account (Meta, Google Ads, TikTok) is added into one set of figures, over the days all of them can speak for; purchases are left out when the platforms differ, and accounts billed in different currencies are not added, which the report says. One account can be named with `--paid-connection` (or `paid_connection_id` in the request). The days are classified from the ad account's own sync runs, never the store's: a day with a row is data, a day with none that a succeeded or partial run covers is quiet (the account delivered nothing), a day with none and no covering run is missing and drawn as a gap. A failed run is not coverage.
 
 | Figure | How it is computed |
 |---|---|
@@ -99,7 +99,7 @@ A month with no website rows and no covering run has no figures, shown as "n/a" 
 
 ## The search source
 
-**Which connection.** A `gsc` connection is the property, named with `--search-connection` when a tenant has more than one. Days are classified from its own runs, as above. A day with no data is left out of a date query, so a quiet day has no row.
+**Which connection.** A `gsc` connection is the property. With more than one and none named, the oldest is used and the report says which; `--search-connection` picks another. The website connection (`--web-connection`) works the same way. Days are classified from its own runs, as above. A day with no data is left out of a date query, so a quiet day has no row.
 
 | Figure | How it is computed |
 |---|---|

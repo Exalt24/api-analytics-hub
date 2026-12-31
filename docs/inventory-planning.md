@@ -23,6 +23,10 @@ python scripts/inventory_plan.py digest --state s.json   the shortages and late 
 
 Run `sync` daily (a stock history only exists for the days a sync ran), then `plan`, then `alerts`. Every command runs as the request role with the tenant set, so row level security scopes it. The `/inventory` page reads the stored plan and never calls Shopify.
 
+## Setting it up from the page
+
+The first plan needs no command line. **Read stock from the store** on the Inventory page takes today's snapshot and the recent orders and works the plan out, and **Suppliers and lead times** adds a supplier, names it for the ticked products and takes its minimum order, pack size and unit cost. The commands above do the same and also hold the lead time deviation and promotions for one variant.
+
 ## What is read from Shopify
 
 `app/inventory/reader.py` sends two queries through the existing `ShopifyConnector` transport, which paces itself from the cost bucket each response reports. It never sends a mutation. For each product variant it reads the names, SKU, whether stock is tracked, the unit cost when the shop holds one, and for each location the `available`, `on_hand`, `committed` and `incoming` quantities (scope `read_inventory`). For orders it reads each line's variant, the quantity still standing after order edits and the unit price after line discounts, on the day the platform attributes the order to (`processedAt`, UTC). A cancelled order is skipped.
@@ -83,7 +87,7 @@ Money is an integer in minor units with its currency beside it; a line with no u
 
 The expected arrival date is the day the order was placed plus the supplier's lead time at that moment (a later change of the lead time does not move an order already placed), unless a date is given, and it can be edited while the order is open. Each status move, each change of the date and each receipt is an event in an append only history with who made it.
 
-A receipt is recorded for a line. More than was ordered is refused unless it is explicitly accepted, and then the line is flagged; what is received is never reduced, and the open quantity (ordered less received) is never negative. The order becomes received when every line is in full, otherwise partly received. A cancelled partly received order keeps what arrived and stops counting the rest as inbound.
+A receipt is recorded for a line. More than was ordered is refused unless it is explicitly accepted, and then the line is flagged; a receipt only ever adds, and the open quantity (ordered less received) is never negative. A delivery typed on the wrong line or with the wrong number is taken back off that line with **Correct** (`migrations/053_receipt_correction.sql`): the first receipt stays in the history, the correction is recorded beside it, and the order's status follows the new counts. The order becomes received when every line is in full, otherwise partly received. A cancelled partly received order keeps what arrived and stops counting the rest as inbound.
 
 ![The Purchase orders section of the Inventory page: an open order marked late with its receive boxes, and a received order below it](inventory-orders.png)
 
