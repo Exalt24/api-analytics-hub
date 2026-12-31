@@ -17,7 +17,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import access_rules
 from app.api.auth import Principal, requires
+from app.connectors import stored
+from app.connectors.base import ConnectorError
 from app.inventory import alerts, order_store, orders, store, workbook
+from app.inventory.reader import ShopifyInventoryReader
+from app.inventory.sync import sync_tenant
 
 router = APIRouter()
 
@@ -148,6 +152,76 @@ async def recalculate_plan(request: Request, principal: Principal = Depends(requ
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     return {"as_of": as_of, "variants": variants}
+
+
+NO_STORE_FOR_STOCK = "No Shopify store is connected to this account, so there is no stock to read. Connect one on the Access page."
+
+
+async def _plan(conn, tenant_id: str) -> tuple[date, int]:
+    """The plan worked out again, or for the first time."""
+    try:
+        return await store.recalculate(conn, tenant_id, _today())
+    except LookupError:
+        _, rows = await store.make_plan(conn, tenant_id, _today())
+        return _today(), len(rows)
+
+
+@router.post("/api/inventory/stock")
+async def read_stock(request: Request, principal: Principal = Depends(requires("write:inventory"))):
+    """Read the connected store's stock and recent orders, store them, and work the plan out."""
+    db = request.app.state.db
+    async with db.tenant(principal.tenant_id) as conn:
+        shop = await conn.fetchrow("select id, external_account from platform_connection where platform = 'shopify' and status = 'active' order by created_at, id limit 1")
+    if shop is None:
+        raise HTTPException(status_code=409, detail=NO_STORE_FOR_STOCK)
+    try:
+        connector = await stored.stored_connector(request.app.state.worker_db, principal.tenant_id, str(shop["id"]))
+    except stored.Unreadable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    try:
+        await sync_tenant(db, principal.tenant_id, ShopifyInventoryReader(connector), today=_today())
+    except ConnectorError as exc:
+        raise HTTPException(status_code=424, detail="The stock of %s could not be read: %s. The store's token needs to read products, inventory and orders." % (shop["external_account"], exc)) from None
+    except (ValueError, LookupError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    finally:
+        await connector.aclose()
+    async with db.tenant(principal.tenant_id) as conn:
+        as_of, variants = await _plan(conn, principal.tenant_id)
+    return {"as_of": as_of, "variants": variants, "store": shop["external_account"]}
+
+
+@router.get("/api/inventory/suppliers")
+async def suppliers(request: Request, principal: Principal = Depends(requires("read:inventory"))):
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        return await store.setup(conn)
+
+
+class SupplierBody(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    lead_time_days: int = Field(ge=0, le=730)
+    products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
+    moq: int | None = Field(default=None, ge=1, le=1_000_000)
+    pack_size: int | None = Field(default=None, ge=1, le=1_000_000)
+    unit_cost_minor: int | None = Field(default=None, ge=0, le=10**12)
+    currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
+
+
+@router.post("/api/inventory/suppliers")
+async def save_supplier(body: SupplierBody, request: Request, principal: Principal = Depends(requires("write:inventory"))):
+    """Add a supplier or change its lead time, name it for the chosen products, and work the plan out again."""
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(status_code=422, detail="Give the supplier a name.")
+    if (body.unit_cost_minor is None) != (body.currency is None):
+        raise HTTPException(status_code=422, detail="Give the unit cost and its currency together.")
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        supplier_id = await store.upsert_supplier(conn, principal.tenant_id, name=name, lead_time_days=body.lead_time_days)
+        named = await store.assign_many(conn, supplier_id, [str(p) for p in body.products], moq=body.moq, pack_size=body.pack_size,
+                                        unit_cost_minor=body.unit_cost_minor, currency=body.currency) if body.products else 0
+        if await conn.fetchval("select exists (select 1 from inventory_variant)"):
+            await _plan(conn, principal.tenant_id)
+    return {"name": name, "lead_time_days": body.lead_time_days, "products": named}
 
 
 @router.post("/api/inventory/late-check")

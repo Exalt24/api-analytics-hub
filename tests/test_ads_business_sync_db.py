@@ -289,7 +289,7 @@ def test_the_metric_table_knows_the_new_keys_with_their_unit_and_kind_and_applyi
     assert got == {
         "ad_conversions": ("milli_count", "delta"), "ad_conversion_value": ("minor_currency", "delta"), "ad_leads": ("count", "delta"),
         "payments": ("count", "delta"), "payments_total": ("minor_currency", "delta"), "payments_refunded": ("minor_currency", "delta"),
-        "invoices": ("count", "delta"), "invoiced_amount": ("minor_currency", "delta"), "invoice_open_balance": ("minor_currency", "gauge"),
+        "invoices": ("count", "delta"), "invoiced_amount": ("minor_currency", "delta"), "invoice_open_balance": ("minor_currency", "delta"),
         "work_orders": ("count", "delta"), "work_order_revenue": ("minor_currency", "delta")}
     with pytest.raises(psycopg.errors.CheckViolation):
         sql("insert into metric (key, label, unit, kind) values ('bogus', 'Bogus', 'furlongs', 'delta')")

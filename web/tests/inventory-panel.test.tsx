@@ -17,6 +17,7 @@ const server = vi.hoisted(() => ({
   createOrderAction: vi.fn(),
   moveOrderAction: vi.fn(),
   receiveOrderAction: vi.fn(),
+  correctReceiptAction: vi.fn(),
   setExpectedDateAction: vi.fn(),
   addPromoAction: vi.fn(),
   removePromoAction: vi.fn(),
@@ -147,6 +148,22 @@ describe("what the planner reads", () => {
     expect(server.removePromoAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", promoId: "p1" });
     // on the notice, with Undo one Tab on: the top of the page is dozens of Shift+Tab presses from here
     expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["DIV", "Promotion removed.UndoDismiss"]);
+  });
+});
+
+describe("a receipt typed wrongly", () => {
+  it("is taken back off its line, with the count the screen showed", async () => {
+    const received = order({ status: "partly_received", nextStatuses: ["cancelled"], lines: [{ id: 1, sku: "SOCK", description: "Wool Sock", ordered: 100, received: 40, open: 60, overReceived: false, unitCost: null }] });
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [received] });
+    server.correctReceiptAction.mockResolvedValue({ ok: true, orders: [order({})] });
+    await mount();
+    await fill('input[name="back"]', "50");
+    await press("Take back");
+    expect(server.correctReceiptAction).not.toHaveBeenCalled();
+    expect(alerts()).toContain("Take back from 1 to 40 of SOCK.");
+    await fill('input[name="back"]', "40");
+    await press("Take back");
+    expect(server.correctReceiptAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", orderId: "o1", lineId: 1, quantity: 40, received: 40 });
   });
 });
 

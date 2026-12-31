@@ -23,6 +23,7 @@ import {
   moveOrderSchema,
   orderListSchema,
   planRequestSchema,
+  correctionSchema,
   receiptSchema,
   workbookRequestSchema,
   type OrderStatus,
@@ -291,6 +292,17 @@ export async function receiveOrder(deps: OrdersDeps, raw: unknown): Promise<Orde
       // COPY-OK: SQL, not screen text
       await sql`select (inventory_po_receive_seen(${req.orderId}::uuid, ${l.lineId}, ${l.quantity}, ${l.received}, ${req.allowOver}, ${by}, ${req.on ?? null}::date)).id`.execute(trx);
     }
+  });
+}
+
+/** Take back units a receipt put on the wrong line, or counted twice. The receipt stays in the order's history and the correction is written beside it. */
+export async function correctReceipt(deps: OrdersDeps, raw: unknown): Promise<OrdersResult> {
+  const parsed = correctionSchema.safeParse(raw);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  const req = parsed.data;
+  return change(deps, req.apiKey, async (trx, by) => {
+    // COPY-OK: SQL, not screen text
+    await sql`select (inventory_po_correct(${req.orderId}::uuid, ${req.lineId}, ${req.quantity}, ${req.received}, ${by})).id`.execute(trx);
   });
 }
 

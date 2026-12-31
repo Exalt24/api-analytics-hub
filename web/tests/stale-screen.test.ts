@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createOrderSchema, editOrderSchema, expectedDateSchema, moveOrderSchema, receiptSchema } from "@/lib/inventory/input";
+import { createOrderSchema, editOrderSchema, expectedDateSchema, correctionSchema, moveOrderSchema, receiptSchema } from "@/lib/inventory/input";
 import { CALLS } from "@/lib/server/calls";
 
 const base = { apiKey: "aah_some_key_1", orderId: "11111111-1111-4111-8111-111111111111" };
@@ -15,6 +15,7 @@ const CARRIES: Record<string, { schema: { safeParse: (raw: unknown) => { success
   moveOrder: { schema: moveOrderSchema, shown: { ...base, to: "ordered", seen: "s" }, bare: { ...base, to: "ordered" } },
   setExpectedDate: { schema: expectedDateSchema, shown: { ...base, expectedOn: "2026-12-01", seen: "s" }, bare: { ...base, expectedOn: "2026-12-01" } },
   receiveOrder: { schema: receiptSchema, shown: { ...base, lines: [{ lineId: 1, quantity: 1, received: 0 }] }, bare: { ...base, lines: [{ lineId: 1, quantity: 1 }] } },
+  correctReceipt: { schema: correctionSchema, shown: { ...base, lineId: 1, quantity: 1, received: 1 }, bare: { ...base, lineId: 1, quantity: 1 } },
   editOrder: { schema: editOrderSchema, shown: { ...base, lines: [{ lineId: 1, quantity: 2, seen: 1 }] }, bare: { ...base, lines: [{ lineId: 1, quantity: 2 }] } },
 };
 
@@ -49,6 +50,9 @@ const BACKEND: Record<string, string> = {
   connectStore: NEW,
   replaceStoreToken: "the screen shows no token to be out of date, and the backend refuses a store that is no longer connected",
   disconnectStore: ONE,
+  removeStore: ONE,
+  readStock: "reads what the store says now, not what was shown",
+  saveSupplier: "sets the one supplier named, and only the products ticked, whatever they were",
   connectPlatform: NEW,
   connectSocial: NEW,
   removeSocial: ONE,

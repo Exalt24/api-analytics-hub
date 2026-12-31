@@ -373,9 +373,9 @@ def test_a_tenant_with_no_website_gets_the_store_only_deck_with_seven_slides(wor
     assert run(_inputs(world, "c")).web is None
 
 
-def test_two_websites_with_no_name_are_refused_and_naming_one_works(world, tmp_path):
-    with pytest.raises(ReportError, match="2 active website connections, name one with --web-connection"):
-        run(_inputs(world, "d"))
+def test_two_websites_with_no_name_use_the_oldest_and_say_so_and_naming_one_works(world, tmp_path):
+    unnamed = run(_inputs(world, "d"))
+    assert unnamed.web.label == "d site one" and any("d site one only" in note for note in unnamed.notes)
     inputs = run(_inputs(world, "d", web_connection_id=str(world["d_web1"])))
     assert inputs.web is not None and inputs.web.label == "d site one" and inputs.label == "d store"
 

@@ -211,6 +211,12 @@ def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(worl
     assert not [w for w in again["writes"] if w["outcome"] == "APPLIED" and w["at"] > applied.json()["writes"][-1]["at"]], "nothing is written twice"
     said("applied", applied.json()["writes"])
 
+    # switched back on by hand, the same ad is paused again by a new plan: what an earlier plan wrote does not stand for this one
+    world.ads.ads[loser]["status"] = "ACTIVE"
+    second = world.call("POST", "/api/ads/plans", key="operator", json={"policy": policy, "daily": True}).json()
+    assert world.call("POST", "/api/ads/plans/%s/apply" % second["id"], json={"confirm": True}).status_code == 200
+    assert world.ads.ads[loser]["status"] == "PAUSED"
+
     paused = world.call("POST", "/api/ads/objects/%s/status" % campaign, json={"status": "PAUSED", "confirm": True})
     capped = world.call("POST", "/api/ads/campaigns/%s/spend-cap" % campaign, json={"amount": 600000, "confirm": True})
     assert paused.status_code == capped.status_code == 200, (paused.text, capped.text)
@@ -230,6 +236,7 @@ def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world
     post = world.page.add_post("New mugs")
     price = world.page.add_comment(post, "how much is it?")
     spam = world.page.add_comment(post, "cheap followers http://spam.example", from_id="9002")
+    broken = world.page.add_comment(post, "my mug arrived in pieces", from_id="9004")
     rules = {"reply_rules": [{"name": "price", "keywords": ["how much"], "reply": "Prices are on the product page."}], "hide_links": True}
     assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": True}).status_code == 422
     assert world.call("POST", "/api/comments/rules", json={"rules": rules}).status_code == 200
@@ -241,6 +248,7 @@ def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world
     assert swept.status_code == 200, swept.text
     queue = {c["comment_id"]: c for c in world.call("GET", "/api/comments").json()["queue"]}
     assert queue[price]["suggested"] == "reply" and queue[spam]["suggested"] == "hide"
+    assert queue[broken]["reason"] == "no rule covers it", "a complaint no keyword covers waits for a person"
     assert not world.page.replies_by_page(price) and not world.page.comments[spam]["is_hidden"], "nothing was written to the Page"
     said("swept", swept.json())
 

@@ -26,6 +26,7 @@ log = logging.getLogger("hub")
 MAX_BYTES = 5 * 1024 * 1024
 READABLE = (".png", ".jpg", ".jpeg", ".pdf", ".tif", ".tiff")
 _UNSAFE = re.compile(r"[^A-Za-z0-9._ -]+")
+_GROUPED = re.compile(r"-?\d{1,3}(,\d{3})+(\.\d*)?")
 _AMOUNT = re.compile(r"-?\d{1,12}(\.\d{1,3})?")
 #: The figures a person can correct, by the name the form gives each.
 FIGURES = {"SUBTOTAL": "Subtotal", "DISCOUNT": "Discount", "TAX": "Tax", "TOTAL": "Total"}
@@ -177,7 +178,12 @@ def _corrected(figures: dict[str, str], vendor: str | None, receipt_date: str | 
     for kind, typed in figures.items():
         if kind not in FIGURES:
             raise Refused("Unknown figure: %s." % kind[:40])
-        text = typed.strip().replace(",", "")
+        text = typed.strip()
+        # a comma is taken only as a thousands mark: "42,50" read without it would be a hundred times too large
+        if _GROUPED.fullmatch(text):
+            text = text.replace(",", "")
+        if "," in text:
+            raise Refused("%s: write the decimals after a full stop, like 42.50." % FIGURES[kind])
         if text and not _AMOUNT.fullmatch(text):
             raise Refused("%s: write an amount like 86.00." % FIGURES[kind])
         amounts[kind] = text or None

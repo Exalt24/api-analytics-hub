@@ -397,7 +397,14 @@ function givenName(res: Response, otherwise: string): string {
   }
 }
 
+export type StockProduct = { id: string; product_title: string; variant_title: string; sku: string | null; supplier: string | null };
+export type StockSetupView = { suppliers: { name: string; lead_time_days: number }[]; products: StockProduct[] };
+export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string };
+
 export const api = {
+  stockSetup: () => request<StockSetupView>("/api/inventory/suppliers"),
+  readStock: () => request<{ as_of: string; variants: number; store: string }>("/api/inventory/stock", { method: "POST" }),
+  saveSupplier: (body: SupplierBody) => request<{ name: string; lead_time_days: number; products: number }>("/api/inventory/suppliers", { method: "POST", body: JSON.stringify(body) }),
   me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>
     request<KpiResponse>(
@@ -456,6 +463,7 @@ export const api = {
     request<{ shop: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, access_token, ...(name ? { name } : {}) }) }),
   replaceStoreToken: (id: string, access_token: string) => request<{ id: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify({ access_token }) }),
   disconnectStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
+  removeStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect?remove_figures=true`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
   newClientKey: (slug: string, agency_key: string) =>

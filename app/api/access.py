@@ -235,11 +235,13 @@ async def replace_token(connection_id: str, body: NewToken, request: Request, pr
 
 
 @router.post("/api/access/connections/{connection_id}/disconnect")
-async def disconnect_store(connection_id: str, request: Request, principal: Principal = Depends(requires("write:connections"))):
-    """Stop reading a store or an account and forget its token. Saved figures are never removed here."""
+async def disconnect_store(connection_id: str, request: Request, remove_figures: bool = False, principal: Principal = Depends(requires("write:connections"))):
+    """Stop reading a store or an account and forget its token.
+
+    Saved figures are kept unless `remove_figures` asks for them to go, for an account connected by mistake."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         found = await _store(conn, connection_id, any_platform=True)
-        kept = await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
+        kept = not remove_figures and await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:

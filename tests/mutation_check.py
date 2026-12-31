@@ -1555,10 +1555,10 @@ MUTATIONS = [
     ),
     (
         "service",
-        "two websites are summed instead of refused",
+        "a second website or property is left out without saying so",
         "    if len(found) > 1:",
         "    if False:",
-        "two websites, ad accounts or properties would be added into one doubled total",
+        "the report would show one website's figures as if they were all of them",
     ),
     (
         "service",

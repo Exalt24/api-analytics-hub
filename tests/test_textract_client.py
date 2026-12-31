@@ -127,6 +127,12 @@ def test_low_confidence_and_missing_totals_are_problems():
     assert reconcile({"TOTAL": (Decimal("1.00"), 99.0)}) == ["the reader found no SUBTOTAL"]
 
 
+def test_a_decimal_comma_on_a_receipt_is_read_as_decimals_not_thousands():
+    printed = ["42,50", "1.234,50", "1,234.50", "12,345", "4,2,5"]
+    got = [TextractClient.summary({"ExpenseDocuments": [{"SummaryFields": [field("TOTAL", text)]}]}).get("TOTAL") for text in printed]
+    assert [None if g is None else str(g[0]) for g in got] == ["42.50", "1234.50", "1234.50", "12345", None]
+
+
 def test_summary_skips_a_field_that_is_not_a_number_and_keeps_the_first_of_a_repeated_type():
     doc = {"ExpenseDocuments": [{"SummaryFields": [field("TOTAL", "$1,086.50"), field("TOTAL", "9.99"), field("TAX", "n/a")]}]}
     assert TextractClient.summary(doc) == {"TOTAL": (Decimal("1086.50"), 99.0)}

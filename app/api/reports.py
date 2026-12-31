@@ -14,7 +14,7 @@ other gets 409 with `Retry-After`. The key for another month is refused with 422
 
 STATUSES. 200 built or replayed. 400 a month or key that is not well formed (and 422 for a body that is not an object). 401 and 403 as
 everywhere. 404 no deck for that month. 409 the same key is being built right now. 422 the report cannot honestly be produced, with the
-reason in `detail`: no store connection, two ad accounts and none named, two currencies in a month. 500 anything else, which says
+reason in `detail`: no store connection, two stores and none named, two currencies in a month. 500 anything else, which says
 nothing about the cause: the log has it.
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ from app.report.adspend_service import load_view
 from app.report.monthly import ReportError
 from app.report.schedule import MailNotSet, MaybeSent, smtp_sender
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
-from app.report.service import EXTRA_PLATFORMS
+from app.report.service import STORE_PLATFORMS
 
 log = logging.getLogger("hub")
 router = APIRouter()
@@ -162,7 +162,7 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             row = await conn.fetchrow("select email, day_of_month, enabled from report_schedule")
             last = await conn.fetchval("select max(month) from report_run where delivered_at is not null")
-            stores = await conn.fetchval("select count(*) from platform_connection where status = 'active' and platform <> all($1::text[])", list(EXTRA_PLATFORMS))
+            stores = await conn.fetchval("select count(*) from platform_connection where status = 'active' and platform = any($1::text[])", list(STORE_PLATFORMS))
     except asyncpg.UndefinedTableError:
         return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None, "stores": 0, "problem": None}
     try:

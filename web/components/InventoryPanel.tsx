@@ -6,6 +6,7 @@ import { addPromoAction, createOrderAction, downloadWorkbookAction, exportOrderA
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
+import { StockSetup } from "@/components/StockSetup";
 import { Waiting } from "@/components/Waiting";
 import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
@@ -582,8 +583,9 @@ export function InventoryPanel() {
       {loading && !plan ? <Waiting what="Loading the stored plan" /> : undefined}
       {noPlan ? (
         <div className="empty">
-          <p>{NO_PLAN} Press Check again once they have.</p>
-          <button type="button" className="primary" onClick={again}>
+          <p>{NO_PLAN}{writer ? "" : " Ask someone with an operator or admin key to do it, then press Check again."}</p>
+          {writer ? <StockSetup changed={again} /> : null}
+          <button type="button" className="linkish" onClick={again}>
             Check again
           </button>
         </div>
@@ -605,6 +607,7 @@ export function InventoryPanel() {
               <button type="button" disabled={!ready} aria-disabled={recalculating || undefined} onClick={() => void recalculate()}>
                 {recalculating ? "Recalculating" : "Recalculate plan"}
               </button>
+              <StockSetup changed={() => (key ? load(key) : undefined)} />
             </div>
           ) : null}
           {plan.alerts.length > 0 ? (

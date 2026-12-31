@@ -43,11 +43,11 @@ async function base64Of(file: File): Promise<string> {
 }
 
 /** The link as text a person can select, with a button that copies it. */
-function ClientLink({ link, who }: { link: string; who: string }) {
+function ClientLink({ link, who, what }: { link: string; who: string; what: string }) {
   return (
     <span className="client-link">
       <code>{link}</code>{" "}
-      <CopyButton text={link} label={`Copy link for ${who}`} done="Link copied." failed="Copy failed. Select the link and copy it.">
+      <CopyButton text={link} label={`Copy link for ${who}, ${what}`} done="Link copied." failed="Copy failed. Select the link and copy it.">
         Copy link
       </CopyButton>
     </span>
@@ -319,7 +319,7 @@ export function SigningPanel() {
               {made.client_link ? (
                 <>
                   <span>Send them this link. They also need a viewer key.</span>
-                  <ClientLink link={made.client_link} who={made.signer_name} />
+                  <ClientLink link={made.client_link} who={made.signer_name} what={made.document_name} />
                 </>
               ) : (
                 <span>No link yet: client portals are not set up on this server.</span>
@@ -344,7 +344,7 @@ export function SigningPanel() {
                     {row.status === "pending" && row.opened_at !== undefined ? (row.opened_at ? ` Opened ${utcStamp(row.opened_at)}.` : " Not opened yet.") : ""}
                     {row.signed_with ? ` Signed with the key ${row.signed_with}.` : ""}
                   </div>
-                  {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} /> : null}
+                  {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} what={row.document_name} /> : null}
                   {mayDownload(account) ? (
                     <>
                       <button type="button" className="linkish" aria-label={`Download document ${row.document_name}, sent to ${row.signer_name}`} onClick={() => void document_(row)}>

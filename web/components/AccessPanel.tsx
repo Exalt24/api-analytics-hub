@@ -315,9 +315,9 @@ export function AccessPanel() {
     }, "No answer came back, so the token may have been saved. Press Sync now on the dashboard to see.");
   }
 
-  function disconnect(store: Store) {
+  function disconnect(store: Store, remove = false) {
     void change("Disconnecting the store", async (here) => {
-      const answer = await api.disconnectStore(store.id);
+      const answer = await (remove ? api.removeStore : api.disconnectStore)(store.id);
       if (!here()) return;
       setConnected("");
       setReplaced("");
@@ -490,6 +490,10 @@ export function AccessPanel() {
                       <p>Syncing stops and the token is removed. Figures already saved are kept.</p>
                       <button type="button" className="linkish" aria-disabled={busy || undefined} onClick={() => disconnect(s)}>
                         Yes, disconnect it
+                      </button>
+                      <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>
+                      <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Disconnect ${s.shop} and delete its figures`} onClick={() => disconnect(s, true)}>
+                        Disconnect and delete its figures
                       </button>
                     </details>
                   </li>

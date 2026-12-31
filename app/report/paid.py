@@ -142,6 +142,8 @@ class PaidReport:
     currency: str | None = None
     #: days of this month that were looked at and may still change
     provisional: list[date] = field(default_factory=list)
+    #: the ad platforms behind the figures, as a slide names them
+    platforms: tuple[str, ...] = ("Meta",)
 
     def kpi(self, key: str) -> KpiRow:
         return next(k for k in self.kpis if k.key == key)
@@ -198,6 +200,7 @@ def build_paid(
     label: str = "",
     covered: Sequence[tuple[date, date]] = (),
     as_of: date | None = None,
+    platforms: tuple[str, ...] = ("Meta",),
 ) -> PaidReport:
     """The ad KPI table for the month of `report`, from stored ad rows."""
     rows = list(rows)
@@ -218,13 +221,14 @@ def build_paid(
         PAID_ORDER, PAID_LABELS, cur, prev, cur_values, cur_exact, prev_values, prev_exact,
         lambda key, value, signed=False: show_paid(key, value, currency, signed=signed),
         per_day_keys=PAID_TOTAL_KEYS, per_day_currency=currency)
-    return PaidReport(label, cur, prev, kpis, currency, provisional_days(cur, today, LAG_DAYS) if cur.has_baseline else [])
+    return PaidReport(label, cur, prev, kpis, currency, provisional_days(cur, today, LAG_DAYS) if cur.has_baseline else [], platforms)
 
 
 def attach_paid(report: MonthlyReport, rows: Iterable[Mapping], *, label: str = "",
-                covered: Sequence[tuple[date, date]] = (), as_of: date | None = None) -> MonthlyReport:
+                covered: Sequence[tuple[date, date]] = (), as_of: date | None = None,
+                platforms: tuple[str, ...] = ("Meta",)) -> MonthlyReport:
     """Put the ad figures on the report. The store's own figures are not touched."""
-    report.paid = build_paid(rows, report, label=label, covered=covered, as_of=as_of)
+    report.paid = build_paid(rows, report, label=label, covered=covered, as_of=as_of, platforms=platforms)
     return report
 
 

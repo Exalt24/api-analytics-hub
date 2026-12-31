@@ -208,7 +208,8 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         if not await conn.fetchval("update ad_plan set lease_until = now() + interval '5 minutes' where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1", plan_id):
             raise Refused("That plan is being applied now.")
         earlier = [AuditRow(**{**dict(r), "at": r["at"].isoformat()}) for r in await conn.fetch(
-            "select key, kind, object_id, before, after, outcome, detail, at from ad_write where key = any($1::text[]) order by id", [a.key for a in actions])]
+            "select key, kind, object_id, before, after, outcome, detail, at from ad_write where plan_id = $2::uuid and key = any($1::text[]) order by id",
+            [a.key for a in actions], plan_id)]
     done = False
     try:
         writer, _, _ = await _writer(worker_db, tenant_id)

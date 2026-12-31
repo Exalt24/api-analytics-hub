@@ -45,3 +45,6 @@ insert into metric (key, label, unit, kind) values
     ('work_orders',          'Work orders',           'count',          'delta'),
     ('work_order_revenue',   'Work order revenue',    'minor_currency', 'delta')
 on conflict (key) do nothing;
+
+-- Open balances are stored by invoice date, so a period's figure is the sum of its days, not the newest day's.
+update metric set label = 'Unpaid on invoices in period', kind = 'delta' where key = 'invoice_open_balance';

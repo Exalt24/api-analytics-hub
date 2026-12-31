@@ -16,7 +16,7 @@ from typing import Any, Iterable
 from app.automations import tools
 from app.automations.words import why
 from app.orchestration.errors import OrchestrationError
-from app.orchestration.meta_page_comments import HIDE, LEAVE, REPLY, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
+from app.orchestration.meta_page_comments import HIDE, LEAVE, NO_RULE, REPLY, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
 
 log = logging.getLogger("hub")
 
@@ -132,6 +132,11 @@ def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     if (bot.ledger.get(comment.id, HIDE) or {}).get("state") == "unhidden":
         return "LEFT"  # a person showed it again
     d = decide(comment, bot.rules, bot.client.page_id)
+    if d.reason == NO_RULE and not any(bot.ledger.get(comment.id, action) for action in (REPLY, HIDE, "DELETE")):
+        # a complaint no keyword covers must not vanish: a person reads it, in either mode
+        if not bot.queue.add(comment, "no rule covers it"):
+            return "ALREADY_DONE"
+        return "QUEUED"
     if auto:
         bot.ledger.notes[comment.id] = {"message": comment.message[:4000], "reply": d.reply}
         out = bot.process(comment)

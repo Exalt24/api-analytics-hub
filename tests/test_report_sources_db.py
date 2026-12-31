@@ -245,11 +245,10 @@ def test_a_store_only_tenant_gets_the_seven_slide_deck_exactly_as_before(world, 
 
 # ---------------------------------------------------------------- the refusals
 
-def test_two_ad_accounts_or_two_properties_with_no_name_are_refused_and_naming_one_works(world):
-    with pytest.raises(ReportError, match="2 active paid media connections, name one with --paid-connection"):
-        run(_inputs(world, "d"))
-    with pytest.raises(ReportError, match="2 active search connections, name one with --search-connection"):
-        run(_inputs(world, "d", paid_connection_id=str(world["d_ads1"])))
+def test_two_ad_accounts_or_two_properties_with_no_name_still_make_a_report_and_naming_one_works(world):
+    unnamed = run(_inputs(world, "d"))
+    assert unnamed.search.label == "d search one" and any("d search one only" in note for note in unnamed.notes)
+    assert unnamed.label == "tenant-d store"
     inputs = run(_inputs(world, "d", paid_connection_id=str(world["d_ads1"]), search_connection_id=str(world["d_search2"])))
     assert inputs.paid.label == "d ads one" and inputs.search.label == "d search two" and inputs.label == "tenant-d store"
 

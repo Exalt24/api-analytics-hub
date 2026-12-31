@@ -18,6 +18,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import re
 import time
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
@@ -54,6 +55,17 @@ def sign_v4(*, method: str, host: str, path: str, headers: dict[str, str], body:
     if session_token:
         out["X-Amz-Security-Token"] = session_token
     return out
+
+
+def _plain_number(printed: str) -> str:
+    """A printed amount with a full stop for its decimals. "42,50" and "1.234,50" are read as printed in much of the world; taking their commas out would make them a
+    hundred times too large. A comma that is neither a thousands mark nor a decimal one is left in, so the figure is skipped."""
+    text = printed.replace("$", "").strip()
+    if re.fullmatch(r"-?\d{1,3}(,\d{3})+(\.\d*)?", text):
+        return text.replace(",", "")
+    if re.fullmatch(r"-?(\d+|\d{1,3}(\.\d{3})+),\d{1,2}", text):
+        return text.replace(".", "").replace(",", ".")
+    return text
 
 
 class TextractClient:
@@ -102,7 +114,7 @@ class TextractClient:
                 kind = field.get("Type", {}).get("Text")
                 value = field.get("ValueDetection", {})
                 try:
-                    amount = Decimal(str(value.get("Text", "")).replace(",", "").replace("$", "").strip())
+                    amount = Decimal(_plain_number(str(value.get("Text", ""))))
                 except InvalidOperation:
                     continue
                 if kind and kind not in out:

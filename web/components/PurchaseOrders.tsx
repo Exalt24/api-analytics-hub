@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { editOrderAction, loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
+import { correctReceiptAction, editOrderAction, loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
 import { DAY, orderRef, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView, OrdersResult } from "@/lib/inventory/orders";
@@ -203,7 +203,7 @@ function question(step: Step, supplier: string, units: number): string {
     case "cancelled":
       return "Cancel this order? It cannot be reopened.";
     case "receipt":
-      return `Record ${plural(units, "unit")} as received? This cannot be taken back.`;
+      return `Record ${plural(units, "unit")} as received?`;
   }
 }
 
@@ -421,6 +421,26 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     setFocus(order.id);
   }
 
+  /** Units recorded on the wrong line, or counted twice, come off again. True when they did. */
+  async function takeBack(line: OrderView["lines"][number], typed: string): Promise<boolean> {
+    if (!apiKey || busy) return false;
+    setLocalError(undefined);
+    const quantity = Number(typed.trim());
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > line.received) {
+      setLocalError({ box: line.id, text: `Take back from 1 to ${line.received} of ${line.sku ?? line.description}.` });
+      return false;
+    }
+    setBusy("Correcting");
+    const outcome = await apply(
+      () => correctReceiptAction({ apiKey: key, orderId: order.id, lineId: line.id, quantity, received: line.received }),
+      `${label}: ${plural(quantity, "unit")} of ${line.sku ?? line.description} taken back. Press Recalculate plan to update the suggested quantities.`,
+      "No answer came back. Check the Received column before correcting again.",
+    );
+    setBusy("");
+    setFocus(order.id);
+    return outcome !== "refused";
+  }
+
   async function saveDate() {
     if (busy) return;
     setLocalError(undefined);
@@ -511,6 +531,26 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                 <td data-label="Received">
                   {l.received}
                   {l.overReceived ? <span className="muted"> accepted over</span> : undefined}
+                  {writer && l.received > 0 && order.status !== "cancelled" ? (
+                    <details className="ask">
+                      <summary aria-label={`Correct the received count of ${l.sku ?? l.description}`}>Correct</summary>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const form = e.currentTarget;
+                          void takeBack(l, String(new FormData(form).get("back") ?? "")).then((done) => done && form.reset());
+                        }}
+                        noValidate
+                      >
+                        <label>
+                          Units to take back <input className="inv-qty" name="back" inputMode="numeric" autoComplete="off" />
+                        </label>
+                        <button type="submit" className="linkish" disabled={!ready} aria-disabled={busy !== "" || undefined}>
+                          Take back
+                        </button>
+                      </form>
+                    </details>
+                  ) : undefined}
                 </td>
                 <td data-label={cancelled ? "Not coming" : "Open"}>{l.open}</td>
                 {writer && order.canReceive ? (

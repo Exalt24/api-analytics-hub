@@ -55,6 +55,25 @@ async def assign_supplier(conn: asyncpg.Connection, ref: str, supplier: str | No
     return str(variant["id"])
 
 
+async def setup(conn: asyncpg.Connection) -> dict:
+    """The suppliers and the products they can be named for, as the screen that sets them up shows them."""
+    suppliers = await conn.fetch("select name, lead_time_days from inventory_supplier order by name")
+    variants = await conn.fetch(
+        """select v.id, v.product_title, v.variant_title, v.sku, s.name as supplier, v.moq, v.pack_size, v.unit_cost_minor, v.currency
+             from inventory_variant v left join inventory_supplier s on s.id = v.supplier_id order by v.product_title, v.variant_title, v.id""")
+    return {"suppliers": [dict(r) for r in suppliers], "products": [{**dict(r), "id": str(r["id"])} for r in variants]}
+
+
+async def assign_many(conn: asyncpg.Connection, supplier_id: str, variant_ids: Sequence[str], *, moq: int | None, pack_size: int | None,
+                      unit_cost_minor: int | None, currency: str | None) -> int:
+    """Name one supplier for several products. A figure left out keeps what the product already had."""
+    done = await conn.fetch(
+        """update inventory_variant set supplier_id = $1::uuid, moq = coalesce($3, moq), pack_size = coalesce($4, pack_size),
+               unit_cost_minor = coalesce($5, unit_cost_minor), currency = coalesce($6, currency), updated_at = now() where id = any($2::uuid[]) returning id""",
+        supplier_id, list(variant_ids), moq, pack_size, unit_cost_minor, currency)
+    return len(done)
+
+
 async def upsert_variants(conn: asyncpg.Connection, tenant_id: str, variants: Sequence[VariantStock]) -> dict[str, str]:
     """Add or refresh the variants the shop reports. The supplier, minimum order quantity and pack size a person set are never overwritten; a cost the shop reports replaces ours,
     one it does not report leaves ours. Returns variant gid -> variant id."""

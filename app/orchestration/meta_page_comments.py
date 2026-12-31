@@ -46,6 +46,7 @@ POST_FIELDS = "id,message,created_time"
 COMMENT_FIELDS = "id,message,created_time,from,parent,is_hidden,can_comment"
 
 REPLY, HIDE, REVIEW, LEAVE = "REPLY", "HIDE", "REVIEW", "LEAVE"
+NO_RULE = "no rule applies"
 
 
 @dataclass(frozen=True)
@@ -277,7 +278,7 @@ def decide(comment: PageComment, rules: RuleSet, page_id: str) -> Decision:
         return Decision(REPLY, "intent %s" % matched[0].name, rule=matched[0].name, reply=matched[0].reply)
     if "?" in comment.message:
         return Decision(REVIEW, "a question no rule covers")
-    return Decision(LEAVE, "no rule applies")
+    return Decision(LEAVE, NO_RULE)
 
 
 # --------------------------------------------------------------------------------------------- ledger and queue

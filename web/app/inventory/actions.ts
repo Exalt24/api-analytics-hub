@@ -13,6 +13,7 @@ export const createOrderAction = (raw: unknown) => call<OrdersResult>("createOrd
 export const moveOrderAction = (raw: unknown) => call<OrdersResult>("moveOrder", raw);
 export const setExpectedDateAction = (raw: unknown) => call<OrdersResult>("setExpectedDate", raw);
 export const receiveOrderAction = (raw: unknown) => call<OrdersResult>("receiveOrder", raw);
+export const correctReceiptAction = (raw: unknown) => call<OrdersResult>("correctReceipt", raw);
 export const editOrderAction = (raw: unknown) => call<OrdersResult>("editOrder", raw);
 export const exportOrderAction = (raw: unknown, stop?: AbortSignal) => call<ExportActionResult>("exportOrder", raw, stop);
 export const recalculatePlanAction = (raw: unknown) => call<RecalculateResult>("recalculatePlan", raw);

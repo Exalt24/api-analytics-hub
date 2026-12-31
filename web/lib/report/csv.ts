@@ -20,13 +20,15 @@ function row(cells: string[], numericAt: number[] = []): string {
 }
 
 // One row for each day and one column for each figure, then the month's totals on a row dated `total`. A column is named for its metric,
-// with the currency added when a metric is held in two. The rows dated note (a month not over), summary, summary_source and source_document carry the prose.
+// with the currency added to a money column when the file holds two, since the `currency` column can then name neither. The rows dated note (a month not over), summary, summary_source and source_document carry the prose.
 export function buildCsv(data: ReportData, summary?: ReportSummary): string {
   const { columns, rows, totals } = wide(data.daily, data.totals);
   const currencies = [...new Set(columns.flatMap((c) => (c.unit === "minor_currency" && c.currency ? [c.currency] : [])))];
   const shared = currencies.length === 1 ? currencies[0] : "";
   const name = (column: (typeof columns)[number]): string =>
-    columns.filter((c) => c.metricKey === column.metricKey).length > 1 && column.currency ? `${column.metricKey}_${column.currency}` : column.metricKey;
+    column.currency && (currencies.length > 1 ? column.unit === "minor_currency" : columns.filter((c) => c.metricKey === column.metricKey).length > 1)
+      ? `${column.metricKey}_${column.currency}`
+      : column.metricKey;
   const header = ["date", ...columns.map(name), "currency"];
   const figures = (date: string, cells: (bigint | undefined)[]): string =>
     row([date, ...cells.map((v, i) => (v === undefined ? "" : plainAmount(v, columns[i].unit, columns[i].currency))), shared], columns.map((_, i) => i + 1));

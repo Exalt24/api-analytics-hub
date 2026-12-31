@@ -26,7 +26,7 @@ import asyncpg
 from app.db import Database
 from app.report.monthly import ReportError
 from app.report.runs import RunInProgress, build, claim, mark_keys_delivered
-from app.report.service import EXTRA_PLATFORMS
+from app.report.service import STORE_PLATFORMS
 
 log = logging.getLogger("hub")
 
@@ -136,8 +136,6 @@ def plain_reason(exc: Exception, month: str) -> str:
             return "nothing was synced for %s" % month_name(month)
         if "currenc" in text:
             return "the sales of that month are held in more than one currency"
-        if "name one with" in text:
-            return "this account has two website, ad or search connections and the email cannot choose between them"
         if "no active" in text:
             return "no store is connected to this account"
         return "the stored figures could not be made into a report"
@@ -196,7 +194,7 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             return Outcome(tenant_id, month, "already_sent")
         account = await lock.fetchval("select name from tenant")
         stores = await lock.fetch("select id, coalesce(display_name, external_account) as label from platform_connection "
-                                  "where status = 'active' and platform <> all($1::text[]) order by created_at, id", list(EXTRA_PLATFORMS))
+                                  "where status = 'active' and platform = any($1::text[]) order by created_at, id", list(STORE_PLATFORMS))
         # one store keeps the account's own key; with several each has a deck of its own, so their sales are never added together
         wanted = [(key, {}, None)] if len(stores) < 2 else [("%s:%s" % (key, s["id"]), {"connection_id": str(s["id"])}, s["label"]) for s in stores]
         decks, keys, left_out = [], [], []

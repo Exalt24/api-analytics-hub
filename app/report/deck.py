@@ -642,8 +642,11 @@ def _extra_kpi_rows(report: MonthlyReport) -> list[list[str]]:
 def _extra_kpi_footer(report: MonthlyReport) -> list[str]:
     parts = []
     if report.paid is not None:
-        parts.append("Ad rows: Meta, in the ad account's currency%s, purchases in a %s window." % (
-            " (%s)" % report.paid.currency if report.paid.currency else "", WINDOW_TEXT))
+        money = " (%s)" % report.paid.currency if report.paid.currency else ""
+        if report.paid.platforms == ("Meta",):
+            parts.append("Ad rows: Meta, in the ad account's currency%s, purchases in a %s window." % (money, WINDOW_TEXT))
+        else:
+            parts.append("Ad rows: %s, added together, in the ad accounts' currency%s." % (" and ".join(report.paid.platforms), money))
     if report.search is not None:
         parts.append("Search rows: Search Console, Pacific time, a lower position is nearer the top.")
     return [" ".join(parts)] if parts else []
@@ -692,10 +695,15 @@ def _paid_slide(prs, report: MonthlyReport) -> None:
         extra.append("Provisional days (a click can lead to a purchase after the day is over): %s." % days_text(paid.provisional))
     if any(k.per_day is not None for k in paid.kpis):
         extra.append("Per reported day divides a total by the days with ad delivery plus the days with none.")
+    money = " (%s)" % paid.currency if paid.currency else ""
+    if paid.platforms == ("Meta",):
+        source = ("Source: Meta Marketing API, in the ad account's currency%s and time zone; store days follow UTC. Purchases are Meta's own count in a %s window, not the store's orders."
+                  % (money, WINDOW_TEXT))
+    else:
+        source = ("Source: %s, added together, in the ad accounts' currency%s and time zones; store days follow UTC."
+                  % (" and ".join(paid.platforms), money))
     _footer(slide, _source_footer(
-        paid, "no ad delivery",
-        "Source: Meta Marketing API, in the ad account's currency%s and time zone; store days follow UTC. Purchases are Meta's own count in a %s window, not the store's orders."
-        % (" (%s)" % paid.currency if paid.currency else "", WINDOW_TEXT),
+        paid, "no ad delivery", source,
         "Top chart: ad spend. Bottom chart: clicks.", extra))
 
 

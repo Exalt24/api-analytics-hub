@@ -88,6 +88,15 @@ export const receiptSchema = z.object({
   on: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
 });
 
+/** Units taken back off a line that was recorded wrongly. `received` is what the screen showed, as on a receipt. */
+export const correctionSchema = z.object({
+  apiKey: KEY,
+  orderId: ORDER_ID,
+  lineId: z.number().int().positive(),
+  quantity: z.number().int("Take back whole units").positive("Take back at least 1").max(1_000_000),
+  received: z.number().int().min(0),
+});
+
 /** The plan workbook. The promotion is all or nothing: a factor with both dates, or none of the three, so that no date or factor is quietly left unused. */
 export const workbookFormSchema = z.object({
   apiKey: KEY,

@@ -90,4 +90,4 @@ export function inboundText(line: { incoming: number; inboundSource: "orders" | 
 }
 
 /** Said where there is no plan yet. Sync now does not read stock, so it must not be offered as the way to get one. */
-export const NO_PLAN = "There is no stock plan for this account yet. Sync now on the dashboard reads orders and sales, not stock. The person who runs this server loads the stock and makes the first plan, so ask them.";
+export const NO_PLAN = "There is no stock plan for this account yet. Sync now on the dashboard reads orders and sales, not stock. Reading the stock from the store makes the first plan.";

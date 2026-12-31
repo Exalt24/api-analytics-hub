@@ -145,13 +145,13 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
     );
   }
 
-  function disconnect(connection: PlatformAccount, place: number) {
+  function disconnect(connection: PlatformAccount, place: number, remove = false) {
     change(
       `account:${connection.id}`,
       null,
       "Disconnecting",
       async () => {
-        const answer = await api.disconnectStore(connection.id);
+        const answer = await (remove ? api.removeStore : api.disconnectStore)(connection.id);
         return answer.figures_kept ? `${connection.account} is disconnected. Its saved figures are kept.` : `${connection.account} is removed.`;
       },
       "No answer came back. Check in the list whether it is still connected.",
@@ -196,6 +196,10 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                   <p>Syncing stops and the credentials are removed. Figures already saved are kept.</p>
                   <button type="button" className="linkish" aria-disabled={busy} onClick={() => disconnect(c, i)}>
                     Yes, disconnect it
+                  </button>
+                  <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>
+                  <button type="button" className="linkish" aria-disabled={busy} aria-label={`Disconnect ${c.account} and delete its figures`} onClick={() => disconnect(c, i, true)}>
+                    Disconnect and delete its figures
                   </button>
                 </details>
                 <Answer answer={answer} at={`account:${c.id}`} />

@@ -157,7 +157,8 @@ export function useChange(after: () => Promise<unknown>): Change {
     try {
       const said = await work();
       setDone(said);
-      announce(said);
+      // an empty answer is a refusal the section has already spoken: announcing "" would cancel it before it is heard
+      if (said) announce(said);
       await after();
       return true;
     } catch (err) {
