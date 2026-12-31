@@ -38,7 +38,7 @@ async def main() -> int:
             await conn.execute(path.read_text(encoding="utf-8"))
         tenant_id = uuid.uuid4()
         await conn.execute("select set_config('app.tenant_id', $1, false)", str(tenant_id))
-        await conn.execute("insert into tenant (id, slug, name) values ($1, $2, $3)", tenant_id, "price-watch-demo", "Price watch demo (invented data)")
+        await conn.execute("insert into tenant (id, slug, name) values ($1, $2, $3)", tenant_id, "price-watch-demo", "Price watch demo (sample data)")
         counts = await load_demo(conn, str(tenant_id))
     finally:
         await conn.close()

@@ -103,8 +103,14 @@ export function portalCookie(key: string | null): string {
  * blank tab. `message` and `again` are the caller's own fixed text and checked values, never anything typed by a visitor.
  */
 export function refusalPage(status: number, message: string, again: string): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Client portal</title></head><body><main><h1>Client portal</h1><p>${message}</p>${again === "/" ? `<p><a href="/">${status === 401 ? "Sign in" : "Back to the portal"}</a></p>` : `<p><a href="${again}">Try again</a></p><p><a href="/">Back to the portal</a></p>`}</main></body></html>`;
+  // COPY-OK: the page's markup; the words in it are its short heading, sentence and links
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Client portal</title></head><body><main><h1>Client portal</h1><p>${message}</p>${status === 401 || again === "/" ? `<p><a href="${again}">${status === 401 ? "Sign in" : "Back to the portal"}</a></p>` : `<p><a href="${again}">Try again</a></p><p><a href="/">Back to the portal</a></p>`}</main></body></html>`;
   return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+/** For a download asked for after the session ended: sign in, and be brought back to the document's page. */
+export function signInFirst(id: string): Response {
+  return refusalPage(401, "Sign in with your viewer key first.", `/?next=${encodeURIComponent(`/sign/${id}`)}`);
 }
 
 /** The months that have figures, newest first, and the latest day among them. */

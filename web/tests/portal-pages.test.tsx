@@ -241,6 +241,40 @@ describe("what the sign page takes from its address", () => {
     expect(answer.headers.get("set-cookie")).toContain("Dana");
   });
 
+  it("keeps the reason, the name and the tick of a decline that could not be sent, with Decline still open", async () => {
+    const reason = "The price on page 2 is not what we agreed.";
+    for (const failure of ["the signing service", "the key check"]) {
+      if (failure === "the signing service") vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED")));
+      else seen.access.mockRejectedValueOnce(new Error("database down"));
+      const answer = await post({ ...fields, intent: "decline", reason });
+      vi.unstubAllGlobals();
+      expect(answer.headers.get("location"), failure).toBe(`/sign/${ID}?error=unreachable`);
+      const cookie = answer.headers.get("set-cookie") ?? "";
+      expect(Number(/Max-Age=(\d+)/.exec(cookie)?.[1])).toBeGreaterThanOrEqual(600);
+      seen.draft = decodeURIComponent(/sign_draft=([^;]*)/.exec(cookie)?.[1] ?? "");
+      seen.open.mockResolvedValue(request("pending"));
+      // with the refusal on screen, and again on "Try again" or Back, whose address carries no error
+      for (const html of [await sign({ error: "unreachable" }), await sign()]) {
+        expect(html).toContain(`>${reason}</textarea>`);
+        expect(html).toContain('value="Dana Whitfeld"');
+        expect(html).toContain('checked=""');
+        expect(html).toContain('<details class="ask" open="">');
+      }
+    }
+  });
+
+  it("keeps a long reason in any script inside what a browser stores for one cookie", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED")));
+    const reason = "价".repeat(500);
+    const answer = await post({ ...fields, typed_name: "名".repeat(200), intent: "decline", reason });
+    vi.unstubAllGlobals();
+    const cookie = answer.headers.get("set-cookie") ?? "";
+    expect(cookie.length).toBeLessThan(4096);
+    seen.draft = decodeURIComponent(/sign_draft=([^;]*)/.exec(cookie)?.[1] ?? "");
+    seen.open.mockResolvedValue(request("pending"));
+    expect(await sign()).toContain(`>${reason}</textarea>`);
+  });
+
   it("forgets what was typed once the signature is taken", async () => {
     seen.sign.mockResolvedValue({ ok: true, value: { replayed: false } });
     const answer = await post(fields);
@@ -432,8 +466,22 @@ describe("a signing service that is down", () => {
     expect((await get(certificate, `/sign/${ID}/certificate`)).headers.get("content-disposition")).toBe('attachment; filename="certificate-Retainer-Ana-Reyes.txt"');
     seen.certificate.mockResolvedValue({ ok: false, status: 409 });
     expect((await get(certificate, `/sign/${ID}/certificate`)).status).toBe(409);
-    seen.key = "";
-    expect((await get(certificate, `/sign/${ID}/certificate`)).status).toBe(404);
+  });
+
+  it("tells a person whose session ended to sign in, on the document link and on the certificate's, with the way back to the document", async () => {
+    for (const ended of ["no cookie", "a key that no longer works"]) {
+      seen.key = ended === "no cookie" ? "" : "aah_revoked_key";
+      if (ended !== "no cookie") seen.access.mockResolvedValue({ ok: false, status: 401, message: "revoked" });
+      for (const [route, path] of [[document, `/sign/${ID}/document`], [document, `/sign/${ID}/document?view=1`], [certificate, `/sign/${ID}/certificate`], [certificate, `/sign/${ID}/certificate?format=json`]] as const) {
+        const answer = await get(route, path);
+        expect(answer.status, `${ended} ${path}`).toBe(401);
+        const body = await answer.text();
+        expect(body).toContain("Sign in with your viewer key first.");
+        expect(body).toContain(`<a href="/?next=%2Fsign%2F${ID}">Sign in</a>`);
+      }
+    }
+    expect(seen.document).not.toHaveBeenCalled();
+    expect(seen.certificate).not.toHaveBeenCalled();
   });
 });
 

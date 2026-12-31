@@ -24,15 +24,17 @@ DOCUMENTS = [
     ("Sample renewal letter.txt", "Sample Client Two", "client.two@example.com", "pending", 2),
     ("Sample change order.txt", "Sample Client Three", "client.three@example.com", "declined", 9),
 ]
+BODY = "{name}\n\nA sample document for {signer}. Nothing in it is a real agreement.\n"
+SIGNING_TABLES = ("esign_request", "esign_signature", "esign_event")
 TEXTS = [
     ("demo-1", ASHA, "Your sample order 1043 shipped today. Reply STOP to stop these texts.", "delivered", "", 3),
     ("demo-2", BEN, "Your sample order 1051 is ready for pickup. Reply STOP to stop these texts.", "delivered", "", 2),
     ("demo-3", CARLA, "Your sample order 1057 shipped today. Reply STOP to stop these texts.", "undelivered", "the carrier could not reach this number", 1),
 ]
 POSTS = [
-    ("bluesky", "Invented demo post: the winter collection is in.", "", "published", "", -5),
-    ("pinterest", "", "Invented demo Pin: gift guide", "failed", "the network refused the image address", -2),
-    ("bluesky", "Invented demo post: the spring preview opens soon.", "", "queued", "", 360),
+    ("bluesky", "Sample post: the winter collection is in.", "", "published", "", -5),
+    ("pinterest", "", "Sample Pin: gift guide", "failed", "the network refused the image address", -2),
+    ("bluesky", "Sample post: the spring preview opens soon.", "", "queued", "", 360),
 ]
 
 
@@ -51,19 +53,38 @@ class _SameConnection:
 async def seed_signing(conn, tenant_id: str, now: datetime) -> int:
     if await conn.fetchval("select count(*) from esign_request"):
         return 0
+    return await _sign_documents(conn, tenant_id, now)
+
+
+async def _sign_documents(conn, tenant_id: str, now: datetime) -> int:
     db = _SameConnection(conn)
     for name, signer, email, state, days in DOCUMENTS:
         made = now - timedelta(days=days)
-        body = f"{name}\n\nAn invented document for {signer}. Nothing in it is a real agreement.\n".encode("utf-8")
+        body = BODY.format(name=name, signer=signer).encode("utf-8")
         request = await service.create_request(db, tenant_id, actor="demo-admin", document=body, document_name=name, signer_name=signer, signer_email=email,
                                                expires_at=made + timedelta(days=364), now=made)
         if state == "signed":
             await service.sign(db, tenant_id, request["id"], actor="demo-viewer", typed_name=signer, consent=True, consent_version=CURRENT_VERSION,
-                               document_sha256=request["document_sha256"], user_agent="invented", client_addr="192.0.2.10", pii_key=b"invented-demo-pii-key-not-a-secret",
+                               document_sha256=request["document_sha256"], user_agent="sample", client_addr="192.0.2.10", pii_key=b"invented-demo-pii-key-not-a-secret",
                                now=made + timedelta(days=1))
         if state == "declined":
             await service.decline(db, tenant_id, request["id"], actor="demo-viewer", now=made + timedelta(days=1))
     return len(DOCUMENTS)
+
+
+async def redo_signing(conn, tenant_id: str) -> int:
+    """The sample documents an earlier version wrote are made again in today's words. A signing record is append only, so its triggers are off for
+    this one transaction, which only the database's owner can do; a request whose document is not one of those is not touched."""
+    earlier = "position(convert_to('An invented document', 'UTF8') in document) > 0"
+    if not await conn.fetchval("select exists (select 1 from esign_request where %s)" % earlier):
+        return 0
+    async with conn.transaction():
+        for table in SIGNING_TABLES:
+            await conn.execute("alter table %s disable trigger user" % table)
+        await conn.execute("delete from esign_request where %s" % earlier)  # its signature and audit rows go with it
+        for table in SIGNING_TABLES:
+            await conn.execute("alter table %s enable trigger user" % table)
+        return await _sign_documents(conn, tenant_id, datetime.now(timezone.utc))
 
 
 async def seed_texting(conn, tenant_id: str, now: datetime) -> int:
@@ -72,8 +93,8 @@ async def seed_texting(conn, tenant_id: str, now: datetime) -> int:
     await conn.execute("insert into sms_brand (tenant_id, brand_id, type, status) values ($1::uuid, 'demo-brand', 'low_volume_standard', 'verified')", tenant_id)
     await conn.execute(
         "insert into sms_campaign (tenant_id, campaign_id, brand_id, use_case, marketing, opt_out_reply, help_reply, status) values "
-        "($1::uuid, 'order-updates', 'demo-brand', 'Order updates', false, 'You will get no more texts from the invented demo store.', "
-        "'Invented demo store. Reply STOP to stop.', 'approved')", tenant_id)
+        "($1::uuid, 'order-updates', 'demo-brand', 'Order updates', false, 'You will get no more texts from the sample store.', "
+        "'Sample store. Reply STOP to stop.', 'approved')", tenant_id)
     # a number belongs to one tenant in the whole system, so another demo database sharing this one is left alone
     await conn.execute("insert into sms_number (e164, tenant_id, campaign_id) values ($1, $2::uuid, 'order-updates') on conflict (e164) do nothing", OUR_NUMBER, tenant_id)
     for recipient in (ASHA, BEN, CARLA):
@@ -95,7 +116,7 @@ async def seed_publishing(conn, tenant_id: str, now: datetime) -> int:
     if await conn.fetchval("select count(*) from social_account"):
         return 0
     accounts = {}
-    for network, account in (("bluesky", "demo-store.invalid"), ("pinterest", "invented-demo-store")):
+    for network, account in (("bluesky", "demo-store.invalid"), ("pinterest", "sample-store")):
         accounts[network] = await conn.fetchval("insert into social_account (tenant_id, network, account) values ($1::uuid, $2, $3) returning id", tenant_id, network, account)
     for network, text, title, state, detail, days in POSTS:
         await conn.execute("insert into social_post (tenant_id, account_id, text, title, state, detail, publish_at) values ($1::uuid, $2, $3, $4, $5, $6, $7)",

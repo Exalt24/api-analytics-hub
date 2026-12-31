@@ -1,5 +1,5 @@
 import { fetchCertificate, isRequestId } from "@/lib/esign";
-import { refusalPage } from "@/lib/portal";
+import { refusalPage, signInFirst } from "@/lib/portal";
 import { portalKey } from "@/lib/server/portal-key";
 
 /** The signer's own copy of the completion certificate: text to read and keep, or with ?format=json the data that can be checked again. */
@@ -10,7 +10,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const format = new URL(request.url).searchParams.get("format") === "json" ? ("json" as const) : ("text" as const);
   const later = () => refusalPage(503, "The certificate could not be fetched just now.", `/sign/${id}/certificate?format=${format}`);
   const { key, access } = await portalKey(slug);
-  if (!access.ok) return access.status === 503 ? later() : notFound();
+  // answered before the request is looked up, so it is the same for every id and names none that exists
+  if (!access.ok) return access.status === 503 ? later() : signInFirst(id);
   const upstream = await fetchCertificate(key, id, format);
   if (!upstream.ok) {
     if (upstream.status === 409) return refusalPage(409, "There is a certificate once the document is signed.", `/sign/${id}`);

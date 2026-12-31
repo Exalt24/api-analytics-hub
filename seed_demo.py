@@ -25,7 +25,7 @@ import asyncpg
 
 from app.api.auth import generate_key, hash_key
 from app.crypto import CredentialCipher, generate_key as gen_crypto_key
-from seed_demo_desks import seed_desks
+from seed_demo_desks import redo_signing, seed_desks
 from seed_demo_features import seed_features
 from seed_demo_inventory import seed_inventory
 
@@ -76,7 +76,7 @@ async def main() -> int:
         await conn.execute(
             """insert into platform_connection (id, tenant_id, platform, external_account, display_name, credentials_enc, scopes)
                values ($1,$2,'shopify',$3,$4,$5,$6)""",
-            connection_id, tenant_id, "demo-store.invalid", "Invented demo store", blob, ["read_orders"])
+            connection_id, tenant_id, "demo-store.invalid", "Sample store", blob, ["read_orders"])
 
         end = utc_today()
         start = end - timedelta(days=DAYS - 1)
@@ -103,7 +103,7 @@ async def main() -> int:
         print("inventory  :", inventory)
         print("operations :", features)
         print("desks      :", desks)
-        print("connection :", connection_id, "(invented store, no Shopify involved)")
+        print("connection :", connection_id, "(sample store, no Shopify involved)")
         print("points     :", len(points), "written:", written)
         print("run        :", run_id)
         print()
@@ -166,10 +166,32 @@ async def add_desks() -> int:
         await conn.close()
 
 
+#: The words an earlier version of the seed wrote, each put right where it still stands.
+RENAMED = (
+    "update tenant set name = 'Demo Agency Client (sample data)' where slug = 'demo' and name like '%invented%'",
+    "update platform_connection set display_name = 'Sample store' where external_account = 'demo-store.invalid' and display_name = 'Invented demo store'",
+    "update inventory_supplier set note = 'sample data' where note = 'invented'",
+    "update inventory_promo set note = 'sample data' where note = 'invented'",
+    "update ad_plan set campaigns = replace(campaigns::text, 'Invented demo campaign', 'Sample campaign')::jsonb where campaigns::text like '%Invented demo campaign%'",
+    "update sms_campaign set opt_out_reply = replace(opt_out_reply, 'invented demo store', 'sample store'), help_reply = replace(help_reply, 'Invented demo store', 'Sample store')",
+    "update social_post set text = replace(text, 'Invented demo post: ', 'Sample post: '), title = replace(title, 'Invented demo Pin: ', 'Sample Pin: ')",
+    "update social_account set account = 'sample-store' where account = 'invented-demo-store'",
+)
+
+
+async def bring_up_to_date(conn, tenant_id: str, shop) -> None:
+    """A database seeded by an earlier version: its words become today's, and the sample store comes off the sync clock, which could only fail on it."""
+    await conn.execute("delete from sync_schedule where connection_id = $1", shop)
+    for statement in RENAMED:
+        await conn.execute(statement)
+    await redo_signing(conn, tenant_id)
+
+
 async def add_points() -> int:
     """--points-only: move the invented daily figures up to today in a database that was already seeded, keeping its keys and records.
 
-    A dashboard opens on the last seven days, so figures seeded once run out of that window after a week. Nothing is dropped.
+    A dashboard opens on the last seven days, so figures seeded once run out of that window after a week. No key or figure is dropped. What an
+    earlier version of the seed wrote is brought up to date on the way.
     """
     conn = await asyncpg.connect(DSN)
     try:
@@ -181,6 +203,7 @@ async def add_points() -> int:
             shop = await conn.fetchval("select id from platform_connection where platform = 'shopify' and external_account = 'demo-store.invalid'")
             if shop is None:
                 break
+            await bring_up_to_date(conn, tenant_id, shop)
             end = utc_today()
             points = invented_points(end)
             payload = [{"tenant_id": tenant_id, "connection_id": str(shop), "raw": "{}", **p} for p in points]

@@ -29,6 +29,9 @@ LONGEST_WINDOW_DAYS = 366
 #: After this many failures in a row the schedule stops and says why. A revoked token otherwise retries forever. A failure counts only when half a
 #: cadence has passed since the last counted one: every order webhook starts a read, so an outage of seconds in a busy store is still one failure.
 PAUSE_AFTER = 8
+#: An account under `.invalid`, a name reserved never to resolve, holds sample data: there is nothing to read from it, so it is never queued and
+#: a pause left on it is not announced. A LIKE pattern, matched without case.
+SAMPLE_ACCOUNT = "%.invalid"
 
 ConnectorFor = Callable[[str, str], Awaitable[object]]
 
@@ -46,12 +49,12 @@ def window_days(platform: str, last_read: date | None, today: date) -> int:
 
 async def ensure_schedules(conn, cadence: int = CADENCE_SECONDS) -> None:
     """A schedule row for every active connection that can be read and has none: a Shopify store, and any platform that holds a credential.
-    Connecting puts the row on in a step of its own, so a database blip between the two is put right here."""
+    A sample account is left off. Connecting puts the row on in a step of its own, so a database blip between the two is put right here."""
     await conn.execute(
         "insert into sync_schedule (connection_id, tenant_id, cadence_seconds) "
         "select id, tenant_id, $1 from platform_connection where status = 'active' and (platform = 'shopify' or (platform = any($2::text[]) and octet_length(credentials_enc) > 0)) "
-        "on conflict (connection_id) do nothing",
-        cadence, registry.platforms(),
+        "and external_account not ilike $3 on conflict (connection_id) do nothing",
+        cadence, registry.platforms(), SAMPLE_ACCOUNT,
     )
 
 
@@ -124,8 +127,9 @@ async def run_due(db, connector_for: ConnectorFor, *, limit: int = 10) -> list[R
         await ensure_schedules(conn)
         due = await conn.fetch(
             "select s.connection_id, s.tenant_id, c.platform, s.last_succeeded_at from sync_schedule s join platform_connection c on c.id = s.connection_id "
-            "where s.enabled and c.platform = any($2::text[]) and c.status = 'active' and s.next_run_at <= now() order by s.next_run_at limit $1",
-            limit, registry.platforms(),
+            "where s.enabled and c.platform = any($2::text[]) and c.status = 'active' and c.external_account not ilike $3 and s.next_run_at <= now() "
+            "order by s.next_run_at limit $1",
+            limit, registry.platforms(), SAMPLE_ACCOUNT,
         )
     outcomes: list[RunOutcome] = []
     for row in due:

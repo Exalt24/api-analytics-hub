@@ -167,20 +167,46 @@ export function signInNext(value: unknown): string | null {
   return typeof value === "string" && value.startsWith("/sign/") && isRequestId(value.slice("/sign/".length)) ? value : null;
 }
 
-/** A refused signature keeps what was typed, so the person corrects it instead of starting over. It lasts two minutes and only this request's pages are sent it. */
+/** The longest reason for declining that is sent on. */
+export const REASON_MAX = 500;
+
+/**
+ * What was typed into an answer that did not go through, so the person corrects it or sends it again instead of starting over. `reason` is
+ * there for a decline. `unsent` marks one the signing service never took: it is put back on any later visit, since "Try again" and Back carry
+ * no error in the address.
+ */
+export type SignDraft = { name: string; agreed: boolean; reason?: string; unsent?: boolean };
+
+/** A refused draft lasts two minutes, an unsent one long enough to outlast a short outage. Only this request's pages are sent it. */
 export const SIGN_DRAFT_COOKIE = "sign_draft";
 
-export function signDraftCookie(id: string, draft: { name: string; agreed: boolean } | null): string {
-  const value = draft ? encodeURIComponent(JSON.stringify({ name: draft.name.slice(0, TYPED_NAME_MAX), agreed: draft.agreed })) : "";
+/** A browser drops a cookie over about 4 KB, and percent encoding takes nine characters for one of Chinese, so a long one is packed as base64. */
+const PACKED = "b64.";
+
+export function signDraftCookie(id: string, draft: SignDraft | null): string {
+  let value = "";
+  if (draft) {
+    const json = JSON.stringify({ ...draft, name: draft.name.slice(0, TYPED_NAME_MAX) });
+    value = encodeURIComponent(json);
+    if (value.length > 3500) value = PACKED + Buffer.from(json, "utf8").toString("base64url");
+  }
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${SIGN_DRAFT_COOKIE}=${value}; Path=/sign/${id}; Max-Age=${draft ? 120 : 0}; HttpOnly; SameSite=Lax${secure}`;
+  const seconds = !draft ? 0 : draft.unsent ? 900 : 120;
+  // COPY-OK: a Set-Cookie header, not screen text
+  return `${SIGN_DRAFT_COOKIE}=${value}; Path=/sign/${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}`;
 }
 
-export function readSignDraft(value: string | undefined): { name: string; agreed: boolean } | undefined {
+export function readSignDraft(value: string | undefined): SignDraft | undefined {
   try {
-    const draft: unknown = JSON.parse(value ?? "");
+    const json = value?.startsWith(PACKED) ? Buffer.from(value.slice(PACKED.length), "base64url").toString("utf8") : (value ?? "");
+    const draft: unknown = JSON.parse(json);
     if (draft && typeof draft === "object" && "name" in draft && typeof draft.name === "string") {
-      return { name: draft.name.slice(0, TYPED_NAME_MAX), agreed: "agreed" in draft && draft.agreed === true };
+      return {
+        name: draft.name.slice(0, TYPED_NAME_MAX),
+        agreed: "agreed" in draft && draft.agreed === true,
+        ...("reason" in draft && typeof draft.reason === "string" ? { reason: draft.reason.slice(0, REASON_MAX) } : {}),
+        ...("unsent" in draft && draft.unsent === true ? { unsent: true } : {}),
+      };
     }
   } catch {
     /* no draft, or a cookie somebody wrote by hand */

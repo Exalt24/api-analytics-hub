@@ -193,6 +193,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
     void change.run("Reading the receipt", async () => {
       const empty = emptier(form);
       if (!file) throw new ApiError(422, "Choose a picture or PDF of a receipt.");
+      if (file.size === 0) throw new ApiError(422, "That file is empty.");
       if (file.size > MAX_BYTES) throw new ApiError(422, "That file is over 5 MB. Choose a smaller one.");
       const answer = await api.addReceipt(file.name, await base64Of(file));
       empty();

@@ -60,6 +60,94 @@ def test_the_seeded_day_is_the_server_s_day_not_this_pc_s(monkeypatch):
     assert "date.today()" not in Path(seed_demo.__file__).read_text(encoding="utf-8")
 
 
+NOT_SAID = re.compile(r"(?i)invented|fake|made[- ]up")
+
+
+def says_it(conn) -> list[str]:
+    """The tables holding a row, or a document to download, that calls the sample data something else. The connection is the owner's, which sees every row."""
+    found = set()
+    for (table,) in conn.execute("select tablename from pg_tables where schemaname = 'public'").fetchall():
+        if any(NOT_SAID.search(row) for (row,) in conn.execute('select row_to_json(t)::text from "%s" t' % table).fetchall()):
+            found.add(table)
+    if any(NOT_SAID.search(bytes(body).decode("utf-8", "replace")) for (body,) in conn.execute("select document from esign_request").fetchall()):
+        found.add("esign_request.document")
+    return sorted(found)
+
+
+#: What an earlier version of the seed wrote, put back over a fresh one.
+EARLIER = (
+    "update tenant set name = 'Demo Agency Client (invented data)' where slug = 'demo'",
+    "update platform_connection set display_name = 'Invented demo store' where external_account = 'demo-store.invalid'",
+    "update inventory_supplier set note = 'invented'",
+    "update inventory_promo set note = 'invented'",
+    "update ad_plan set campaigns = replace(campaigns::text, 'Sample campaign', 'Invented demo campaign')::jsonb",
+    "update sms_campaign set opt_out_reply = 'You will get no more texts from the invented demo store.', help_reply = 'Invented demo store. Reply STOP to stop.'",
+    "update social_post set text = replace(text, 'Sample post: ', 'Invented demo post: '), title = replace(title, 'Sample Pin: ', 'Invented demo Pin: ')",
+    "update social_account set account = 'invented-demo-store' where network = 'pinterest'",
+    "insert into sync_schedule (connection_id, tenant_id, cadence_seconds, enabled, consecutive_failures, paused_reason) "
+    "select id, tenant_id, 3600, false, 8, 'it failed 8 times in a row' from platform_connection where external_account = 'demo-store.invalid'",
+)
+
+
+@pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
+def test_everything_is_called_sample_data_and_an_earlier_seed_is_brought_up_to_date(monkeypatch):
+    import seed_demo_desks
+
+    seed_demo.DSN = DSN
+    with redirect_stdout(io.StringIO()):
+        assert asyncio.run(seed_demo.main()) == 0
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        assert says_it(conn) == []
+        for statement in EARLIER:
+            conn.execute(statement)
+        tenant_id = str(conn.execute("select tenant_id from api_key limit 1").fetchone()[0])
+        # signing records are append only, so the earlier ones are made again with the earlier words
+        for table in ("esign_event", "esign_signature", "esign_request"):
+            conn.execute("alter table %s disable trigger user" % table)
+            conn.execute("delete from %s" % table)
+            conn.execute("alter table %s enable trigger user" % table)
+
+    async def sign_as_before():
+        import asyncpg
+
+        conn = await asyncpg.connect(DSN)
+        try:
+            await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
+            await seed_demo_desks.seed_signing(conn, tenant_id, datetime.now(timezone.utc))
+        finally:
+            await conn.close()
+
+    with monkeypatch.context() as earlier:
+        earlier.setattr(seed_demo_desks, "BODY", "{name}\n\nAn invented document for {signer}. Nothing in it is a real agreement.\n", raising=False)
+        asyncio.run(sign_as_before())
+
+    for _ in range(2):  # the second run of the day finds nothing left to change
+        with redirect_stdout(io.StringIO()):
+            assert asyncio.run(seed_demo.add_points()) == 0
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            assert says_it(conn) == []
+            assert conn.execute("select count(*) from sync_schedule").fetchone()[0] == 0
+            assert conn.execute("select display_name from platform_connection").fetchall() == [("Sample store",)]
+            assert dict(conn.execute("select status, count(*) from esign_request group by status").fetchall()) == {"signed": 1, "pending": 1, "declined": 1}
+            signed = str(conn.execute("select id from esign_request where status = 'signed'").fetchone()[0])
+            # the protection against changing a signing record is back on
+            with pytest.raises(psycopg.errors.RestrictViolation):
+                conn.execute("delete from esign_event")
+
+    async def chain():
+        from app.db import Database
+        from app.esign import service
+
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            return await service.verify(db, tenant_id, signed, actor="demo-admin")
+        finally:
+            await db.close()
+
+    assert asyncio.run(chain()).ok
+
+
 @pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
 def test_the_script_seeds_a_tenant_and_prints_two_working_keys():
     seed_demo.DSN = DSN

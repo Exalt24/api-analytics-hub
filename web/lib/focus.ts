@@ -103,24 +103,37 @@ const OLDER_MS = 30_000;
 /** How long after a press's work each redraw is still settled: a slow machine draws what the work brought after the work is over. */
 export const REDRAW_MS = 1000;
 let watching: MutationObserver | undefined;
+const PRESSES = ["pointerdown", "keydown"] as const;
 
 /**
  * Holds the form box that has the focus where it is on the screen, when what arrives above it would push it out of view; brings the answer
  * drawn below the window into view, as far as the box stays on screen; and brings what was pressed out from under an answer pinned to the
- * window. None of it is done once the person has moved the page themselves.
+ * window. None of it is done once the person has moved the page themselves, and once the answer is being waited on to be drawn, the next
+ * press of a key or the pointer ends it: a menu opened then would follow its button off the screen.
+ *
+ * A dragged scroll bar sends no wheel, touch or key, so it is told by where things are: words arriving above move the box within the page,
+ * a scroll moves only the page under the window.
  */
 export function holdPlace(): () => void {
   const held = typeof document === "undefined" ? null : document.activeElement;
   const form = held instanceof HTMLElement ? held.closest("form") : null;
   watching?.disconnect();
   if (!(held instanceof HTMLElement) || !form) return () => undefined;
+  // where the box is in the window, and where in the page
   let at = held.getBoundingClientRect().top;
+  let spot = at + window.scrollY;
+  /** How far the page was scrolled when this last left it; unset until it has settled once, as the answer's own focus may scroll before. */
+  let left: number | undefined;
   const before = new Map([...document.querySelectorAll(SAID)].map((el) => [el, el.textContent]));
   /** Settles what is drawn now, and says whether the press's answer is part of it. */
   const settle = (): boolean => {
     if (wandered) return true;
-    if (held.isConnected && document.activeElement === held) {
-      const moved = held.getBoundingClientRect().top - at;
+    const top = held.isConnected ? held.getBoundingClientRect().top : 0;
+    // under a pixel is the rounding of a zoomed screen
+    const stayed = held.isConnected && Math.abs(top + window.scrollY - spot) < 1;
+    if (left !== undefined && stayed && window.scrollY !== left) return true;
+    if (held.isConnected && document.activeElement === held && !stayed) {
+      const moved = top - at;
       if (moved) window.scrollBy(0, moved);
     }
     // a refusal may have moved the person to another box of the same form
@@ -135,21 +148,29 @@ export function holdPlace(): () => void {
       else if (under > 0 && room > 0) window.scrollBy(0, Math.min(under, room));
     }
     // from here on the box is held where it is now, so the next redraw does not take that scroll back
-    if (held.isConnected) at = held.getBoundingClientRect().top;
+    if (held.isConnected) {
+      at = held.getBoundingClientRect().top;
+      spot = at + window.scrollY;
+    }
+    left = window.scrollY;
     return answer !== undefined && before.get(answer) !== answer.textContent;
   };
   return () => {
     let settled = false;
-    // once the answer is in nothing more is moved, so a later frame does not take back what uncovered the button
-    const once = () => {
-      if (settled || !settle()) return;
+    const end = () => {
       settled = true;
       redrawn.disconnect();
+      for (const press of PRESSES) window.removeEventListener(press, end, true);
+    };
+    // once the answer is in nothing more is moved, so a later frame does not take back what uncovered the button
+    const once = () => {
+      if (!settled && settle()) end();
     };
     const redrawn = new MutationObserver(once);
     watching = redrawn;
     redrawn.observe(document.body, { subtree: true, childList: true, characterData: true });
-    setTimeout(() => redrawn.disconnect(), REDRAW_MS);
+    for (const press of PRESSES) window.addEventListener(press, end, true);
+    setTimeout(end, REDRAW_MS);
     requestAnimationFrame(once);
   };
 }
