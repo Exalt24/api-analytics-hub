@@ -406,6 +406,18 @@ def test_last_sync_is_the_chosen_connections_and_with_all_of_them_the_oldest(cli
         _rows("delete from platform_connection where id = %s returning id", stale, tenant=tenant)
 
 
+def test_with_every_store_disconnected_the_saved_figures_still_say_when_they_were_read(client, seeded):
+    tenant = seeded["tenants"]["a"]
+    before = _rows("select id, status from platform_connection where tenant_id = %s", tenant, tenant=tenant)
+    _rows("update platform_connection set status = 'revoked' where tenant_id = %s returning id", tenant, tenant=tenant)
+    try:
+        last = call(client, "get", "/api/kpis?days=7", key=seeded["keys"]["a_viewer"]).json()["last_synced_at"]
+        assert last is not None and (datetime.now(timezone.utc) - datetime.fromisoformat(last)).days == 0
+    finally:
+        for cid, status in before:
+            _rows("update platform_connection set status = %s where id = %s returning id", status, cid, tenant=tenant)
+
+
 def test_the_stores_first_day_is_said_apart_from_ads_that_reach_further_back(client, seeded):
     tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
     ads = _rows("insert into platform_connection (tenant_id, platform, external_account, credentials_enc) values (%s,'meta','act_1234567',%s) returning id",

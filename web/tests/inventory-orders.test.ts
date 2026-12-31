@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import pg from "pg";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT, inboundText } from "@/lib/inventory/format";
 import { MANUAL_STATUSES, ORDER_STATUSES, createOrderSchema, moveOrderSchema, receiptSchema, workbookRequestSchema } from "@/lib/inventory/input";
-import { NEXT_STATUSES, OPEN_STATUSES, createOrder, downloadWorkbook, editOrder, failureOf, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
+import { NEXT_STATUSES, OPEN_STATUSES, createOrder, createShortOrder,downloadWorkbook, editOrder, failureOf, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrderView } from "@/lib/inventory/orders";
 import { runOrderExport, runPoExport } from "@/lib/inventory/export";
 import { readCsv } from "./readback";
 import { readPlan } from "@/lib/inventory/data";
@@ -526,5 +526,49 @@ run("purchase orders against Postgres, as the request role", () => {
     } finally {
       await admin.query("update inventory_plan_line set inbound_source = 'none', inbound_expected_on = null, inbound_late = false, incoming = 0 where sku = 'CAP-R' and tenant_id = $1", [TENANT_A]);
     }
+  });
+
+  it("offers no minimum order by itself for the few units an open order left out, and makes one when a person asks (migrations/072)", async () => {
+    const all = async () => {
+      const r = await loadOrders(deps(), { apiKey: KEY_A });
+      return r.ok ? r.orders : [];
+    };
+    const view = async () => toView(await withTenant(db, TENANT_A, (trx) => readPlan(trx)));
+    for (const o of (await all()).filter((o) => o.status === "draft")) await move({ apiKey: KEY_A_OPERATOR, orderId: o.id, to: "cancelled" });
+    await admin.query("update inventory_plan_run set created_at = clock_timestamp()");
+    await admin.query("update inventory_plan_line set suggested_qty = 204 where sku = 'TEE-1' and tenant_id = $1", [TENANT_A]);
+    await admin.query("update inventory_variant set moq = 60, pack_size = 12 where sku = 'TEE-1' and tenant_id = $1", [TENANT_A]);
+    const made = await make({ apiKey: KEY_A_OPERATOR, supplier: "Acme Goods" });
+    const draft = (made.ok ? made.orders.find((o) => o.supplier === "Acme Goods" && o.status === "draft") : undefined) as OrderView;
+    await editOrder(deps(), { apiKey: KEY_A_OPERATOR, orderId: draft.id, lines: [{ lineId: draft.lines[0]?.id as number, quantity: 200, seen: 204 }] });
+    expect(await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "ordered" })).toMatchObject({ ok: true });
+
+    const plan = await view();
+    const tee = plan.lines.find((l) => l.sku === "TEE-1") as (typeof plan.lines)[number];
+    expect(tee).toMatchObject({ suggestedQty: 0, orderedSince: 200, slightlyShort: { by: 4, smallest: 60 } });
+    expect(plan.orders.find((o) => o.supplier === "Acme Goods")).toBeUndefined();
+
+    const ask = (quantity: number, apiKey = KEY_A_OPERATOR) => createShortOrder(deps(), { apiKey, variantId: tee.variantId, quantity });
+    expect(await ask(60, KEY_A)).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await ask(48)).toMatchObject({ ok: false, code: "stale" });
+    const asked = await ask(60);
+    const short = (asked.ok ? asked.orders.find((o) => o.supplier === "Acme Goods" && o.status === "draft") : undefined) as OrderView;
+    expect(short).toMatchObject({ total: "$480.00", openUnits: 60, currency: "USD" });
+    expect(short.lines.map((l) => [l.sku, l.ordered])).toEqual([["TEE-1", 60]]);
+    expect(await ask(60)).toMatchObject({ ok: false, code: "conflict" });
+    await move({ apiKey: KEY_A_OPERATOR, orderId: short.id, to: "cancelled" });
+    await move({ apiKey: KEY_A_OPERATOR, orderId: draft.id, to: "cancelled" });
+  });
+
+  // last: it empties the plan
+  it("says why a plan with no variants is empty: the store is disconnected, or none is connected", async () => {
+    const why = async () => (await withTenant(db, TENANT_A, (trx) => readPlan(trx))).noStore;
+    await admin.query("delete from inventory_plan_line where tenant_id = $1", [TENANT_A]);
+    await admin.query("delete from platform_connection where tenant_id = $1 and platform = 'shopify'", [TENANT_A]);
+    expect(await why()).toBe("none");
+    await admin.query("insert into platform_connection (tenant_id, platform, external_account, credentials_enc, status) values ($1, 'shopify', 'gone.myshopify.com', ''::bytea, 'revoked')", [TENANT_A]);
+    expect(await why()).toBe("disconnected");
+    await admin.query("update platform_connection set status = 'active' where tenant_id = $1 and platform = 'shopify'", [TENANT_A]);
+    expect(await why()).toBeUndefined();
   });
 });

@@ -32,6 +32,7 @@ export type LineView = {
   needsReorder: boolean;
   suggestedQty: number;
   orderedSince: number;
+  slightlyShort?: { by: number; smallest: number };
   receivedSince: number;
   openSince: number;
   /** Revenue as a number, to sort by. `revenue` is the text shown. */
@@ -63,6 +64,7 @@ export type PlanView = {
   alerts: PlanAlert[];
   orders: OrderView[];
   promos: PlanPromo[];
+  noStore?: "disconnected" | "none";
 };
 
 export function toView(plan: PlanData): PlanView {
@@ -92,6 +94,7 @@ export function toView(plan: PlanData): PlanView {
     needsReorder: l.needsReorder,
     suggestedQty: l.suggestedQty,
     orderedSince: l.orderedSince,
+    slightlyShort: l.slightlyShort,
     receivedSince: l.receivedSince,
     openSince: l.openSince,
     revenueValue: Number(l.revenueMinor),
@@ -112,5 +115,5 @@ export function toView(plan: PlanData): PlanView {
     total: o.totalMinor === null ? null : displayAmount(o.totalMinor, "minor_currency", o.currency),
     linesWithoutCost: o.linesWithoutCost,
   }));
-  return { tenantName: plan.tenantName, asOf: plan.asOf, summary: summarise(plan.lines), lines, alerts: plan.alerts, orders, promos: plan.promos };
+  return { tenantName: plan.tenantName, asOf: plan.asOf, summary: summarise(plan.lines), lines, alerts: plan.alerts, orders, promos: plan.promos, noStore: plan.noStore };
 }

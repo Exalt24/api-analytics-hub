@@ -137,9 +137,15 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
     void change.run("Following the order", async () => {
       const empty = emptier(form);
       const body = typed(form, String(new FormData(form).get("order_id") ?? "").trim());
-      const said = await follow(body, reload);
-      empty();
-      return said;
+      try {
+        const said = await follow(body, reload);
+        empty();
+        return said;
+      } catch (err) {
+        // 424: the order is saved although it is not followed yet, so the boxes are done with
+        if (err instanceof ApiError && err.status === 424) empty();
+        throw err;
+      }
     });
   }
 

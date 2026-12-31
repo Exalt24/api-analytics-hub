@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import Link from "next/link";
 import { accountAction } from "@/app/account-actions";
-import { addPromoAction, createOrderAction, downloadWorkbookAction, exportOrderAction, exportPurchaseOrdersAction, loadPlanAction, recalculatePlanAction, removePromoAction } from "@/app/inventory/actions";
+import { addPromoAction, createOrderAction, createShortOrderAction, downloadWorkbookAction, exportOrderAction, exportPurchaseOrdersAction, loadPlanAction, recalculatePlanAction, removePromoAction } from "@/app/inventory/actions";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
@@ -98,6 +99,12 @@ function staleRead(lines: LineView[], asOf: string): string | undefined {
 function suggestedText(line: LineView): string {
   if (outdated(line)) return line.suggestedQty > 0 ? `${line.suggestedQty}, recalculate the plan` : "Recalculate the plan";
   if (line.suggestedQty > 0) return String(line.suggestedQty);
+  const short = line.slightlyShort;
+  return short ? `${coveredText(line)}: ${short.by} short, smallest order ${short.smallest}` : coveredText(line);
+}
+
+/** Why nothing is suggested. */
+function coveredText(line: LineView): string {
   if (line.orderedSince > 0 && line.receivedSince > 0) {
     // part of it may be in: the two amounts are said apart, as the On the way column says them
     return line.openSince > 0 ? `none, ${line.openSince} on order and ${line.receivedSince} received` : `none, ${line.receivedSince} received since the plan`;
@@ -223,6 +230,17 @@ export function InventoryPanel() {
     // without scrolling: it is stuck to the top of the window, and scrolling to it takes the person away from the form
     focusOn(noticeBox.current, false, true);
   }, [notice, undo]);
+  // the answers wrap to many lines on a narrow screen, so the room the page keeps above a control reached by Tab is measured (inventory.css)
+  useEffect(() => {
+    const box = answers.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => document.documentElement.style.setProperty("--answers-room", `${box.offsetHeight + 16}px`));
+    watch.observe(box);
+    return () => {
+      watch.disconnect();
+      document.documentElement.style.removeProperty("--answers-room");
+    };
+  }, []);
   const { filter, query } = view;
   // a plan that arrives shows the server answers, so a key it could not check is checked again
   const account = useAccount(key, checkKey, plan);
@@ -455,6 +473,38 @@ export function InventoryPanel() {
     }
   }
 
+  /** The order a person asks for although the plan suggests none: one slightly short variant at the supplier's smallest quantity. */
+  async function orderAnyway(line: LineView, quantity: number) {
+    const supplier = line.supplier;
+    if (!key || creating || !supplier) return;
+    setError(undefined);
+    say(undefined);
+    setCreating(supplier);
+    try {
+      const result = await withTimeLimit(() => createShortOrderAction({ apiKey: key, variantId: line.variantId, quantity }));
+      if (key !== current.current) return;
+      if (!result.ok) {
+        setError(result.message, result.code === "failed");
+        setOrdersToken((n) => n + 1);
+        void load(key);
+        return;
+      }
+      takeOrders(result.orders);
+      setOrdersToken((n) => n + 1);
+      // the button pressed is gone: the notice takes the focus
+      toNotice.current = true;
+      say(`Draft order made for ${supplier}. Place it below when it is sent.`);
+      void load(key);
+    } catch {
+      if (key !== current.current) return;
+      setError("No answer came back. Check Purchase orders before making the order again.");
+      setDrafts(null);
+      setOrdersToken((n) => n + 1);
+    } finally {
+      setCreating("");
+    }
+  }
+
   async function downloadWorkbook(settings: { promoFactor?: number; promoFrom?: string; promoTo?: string }) {
     if (!key) return;
     await fetchFile("Making the workbook", (stop) => downloadWorkbookAction({ apiKey: key, ...settings }, stop));
@@ -565,6 +615,8 @@ export function InventoryPanel() {
   const lines = plan ? plan.lines.filter((l) => matchesFilter(l, filter) && found(l, query)) : [];
   const shortages = plan ? plan.lines.filter((l) => l.shortage) : [];
   const unsupplied = plan ? plan.lines.filter((l) => l.status === "no_supplier").length : 0;
+  // a cancelled order makes the plan's quantity wrong, and its own warning says to recalculate
+  const slightly = plan ? plan.lines.filter((l) => l.slightlyShort && !outdated(l)) : [];
 
   return (
     <>
@@ -672,6 +724,11 @@ export function InventoryPanel() {
               <StockSetup changed={() => (key ? load(key) : undefined)} />
             </div>
           ) : null}
+          {plan.noStore ? (
+            <p className="inv-note bad">
+              {plan.noStore === "disconnected" ? "The store is disconnected" : "No store is connected"}, so there is no stock to plan. <Link href="/access">Connect a store</Link>
+            </p>
+          ) : null}
           {plan.alerts.length > 0 ? (
             <details className="inv-alerts">
               <summary>{plural(plan.alerts.length, "alert")} raised so far</summary>
@@ -697,7 +754,7 @@ export function InventoryPanel() {
           <section className="inv-section" aria-labelledby="exceptions">
             <h2 id="exceptions">Exceptions</h2>
             {shortages.length === 0 ? (
-              <p className="empty">Nothing is short against its lead time.</p>
+              <p className="empty">{plan.noStore ? "No stock to check." : "Nothing is short against its lead time."}</p>
             ) : (
               <>
                 <WideTable label="Short variants, scrollable">
@@ -740,8 +797,26 @@ export function InventoryPanel() {
 
           <section className="inv-section" aria-labelledby="orders">
             <h2 id="orders">Purchase order drafts</h2>
+            {slightly.map((l) => {
+              const { by, smallest } = l.slightlyShort as { by: number; smallest: number };
+              return (
+                <div key={l.variantId}>
+                  <p className="inv-note">
+                    {l.name} is slightly short: {by} below the plan. The smallest order {l.supplier} takes is {smallest}.
+                    {drafts?.has(l.supplier ?? "") ? ` Its draft order is under Purchase orders.` : ""}
+                  </p>
+                  {writer && drafts && !drafts.has(l.supplier ?? "") ? (
+                    <div className="inv-actions">
+                      <button type="button" disabled={!ready} aria-disabled={creating !== "" || undefined} onClick={() => void orderAnyway(l, smallest)}>
+                        Order {smallest} x {l.name} anyway
+                      </button>
+                    </div>
+                  ) : undefined}
+                </div>
+              );
+            })}
             {plan.orders.length === 0 ? (
-              <p className="empty">Nothing needs ordering from a supplier.</p>
+              slightly.length > 0 ? null : <p className="empty">{plan.noStore ? "No stock to order for." : "Nothing needs ordering from a supplier."}</p>
             ) : (
               <>
                 <div className="inv-orders">
@@ -883,7 +958,7 @@ export function InventoryPanel() {
                         {l.sku ? <span className="muted"> {l.sku}</span> : undefined}
                         {STATUS_TEXT[l.status] ? <div className="muted">{STATUS_TEXT[l.status]}</div> : undefined}
                       </th>
-                      <td>{outdated(l) || l.suggestedQty > 0 ? suggestedText(l) : "-"}</td>
+                      <td>{outdated(l) || l.suggestedQty > 0 || l.slightlyShort ? suggestedText(l) : "-"}</td>
                       <td>{l.abcClass}</td>
                       <td>
                         <span className={`inv-tag ${l.label}`}>{LABEL_TEXT[l.label]}</span>

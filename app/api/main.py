@@ -385,9 +385,11 @@ async def kpis(
         if connection_id:
             last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
         else:
-            # the oldest of each connection's newest; a connection with nothing stored, or disconnected, has no age to report
+            # the oldest of each connection's newest; a connection with nothing stored has no age to report, and nor has a disconnected one beside a connected one.
+            # With every connection disconnected the saved figures are all that is shown, so they keep the time they were last read.
             last = await conn.fetchval(
-                "select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s where c.status <> 'revoked'"
+                "select case when bool_or(c.status <> 'revoked') then min(s.latest) filter (where c.status <> 'revoked') else max(s.latest) end "
+                "from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s"
             )
         known = await conn.fetch("select key, label, unit, kind from metric where key = any($1::text[])", sorted({r["metric_key"] for r in rows}))
     return KpiResponse(

@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createOrderSchema, editOrderSchema, expectedDateSchema, correctionSchema, moveOrderSchema, receiptSchema } from "@/lib/inventory/input";
+import { createOrderSchema, createShortOrderSchema,editOrderSchema, expectedDateSchema, correctionSchema, moveOrderSchema, receiptSchema } from "@/lib/inventory/input";
 import { CALLS } from "@/lib/server/calls";
 
 const base = { apiKey: "aah_some_key_1", orderId: "11111111-1111-4111-8111-111111111111" };
@@ -12,7 +12,8 @@ const base = { apiKey: "aah_some_key_1", orderId: "11111111-1111-4111-8111-11111
 /** The calls that change something that exists: a request that says what was shown, and the same request without saying it. */
 const CARRIES: Record<string, { schema: { safeParse: (raw: unknown) => { success: boolean } }; shown: object; bare: object }> = {
   createOrder: { schema: createOrderSchema, shown: { ...base, supplier: "Acme Goods", seen: "s" }, bare: { ...base, supplier: "Acme Goods" } },
-  moveOrder: { schema: moveOrderSchema, shown: { ...base, to: "ordered", seen: "s" }, bare: { ...base, to: "ordered" } },
+  createShortOrder: { schema: createShortOrderSchema, shown: { apiKey: base.apiKey, variantId: base.orderId, quantity: 60 }, bare: { apiKey: base.apiKey, variantId: base.orderId } },
+  moveOrder: { schema: moveOrderSchema,shown: { ...base, to: "ordered", seen: "s" }, bare: { ...base, to: "ordered" } },
   setExpectedDate: { schema: expectedDateSchema, shown: { ...base, expectedOn: "2026-12-01", seen: "s" }, bare: { ...base, expectedOn: "2026-12-01" } },
   receiveOrder: { schema: receiptSchema, shown: { ...base, lines: [{ lineId: 1, quantity: 1, received: 0 }] }, bare: { ...base, lines: [{ lineId: 1, quantity: 1 }] } },
   correctReceipt: { schema: correctionSchema, shown: { ...base, lineId: 1, quantity: 1, received: 1 }, bare: { ...base, lineId: 1, quantity: 1 } },

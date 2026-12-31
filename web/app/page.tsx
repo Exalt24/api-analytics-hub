@@ -185,6 +185,8 @@ export default function Page() {
   const nameOf = (c: Connection) => c.display_name ?? c.external_account;
   // a disconnected store stays in the list for its saved figures, and is not synced
   const connected = connections.filter((c) => c.status !== "revoked");
+  // true when what is shown comes only from a connection that is no longer read
+  const off = selected ? connections.some((c) => c.id === selected && c.status === "revoked") : connections.length > 0 && connected.length === 0;
   const syncTargets = connected.filter((c) => !selected || c.id === selected).map((c) => ({ id: c.id, name: nameOf(c) }));
   const storeNames = new Map(connections.map((c) => [c.id, nameOf(c)]));
   const rows = data ? sortDays(byDay(data.points), sort) : [];
@@ -296,7 +298,8 @@ export default function Page() {
               and pretending otherwise is the failure this design prevents. */}
           <p className="sub">
             Orders and sales as stored.
-            {!data ? "" : !data.last_synced_at ? " Not synced yet." : ` ${!selected && connected.length > 1 ? "Oldest last sync" : "Last sync"} ${relativeAge(data.last_synced_at)}.`}
+            {data && off ? " Disconnected, so nothing new is read." : ""}
+            {!data ? "" : !data.last_synced_at ? (off ? "" : " Not synced yet.") : ` ${!selected && connected.length > 1 ? "Oldest last sync" : "Last sync"} ${relativeAge(data.last_synced_at)}.`}
           </p>
         </div>
         <div className="controls">

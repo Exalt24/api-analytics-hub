@@ -8,7 +8,7 @@
 import { z } from "zod";
 import type { Account } from "@/lib/account";
 import { addPromotion, loadPlan, removePromotion, runOrderExport, runPoExport, type PlanResult, type PromoResult } from "@/lib/inventory/export";
-import { correctReceipt, createOrder, downloadWorkbook, editOrder, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrdersResult, type RecalculateResult } from "@/lib/inventory/orders";
+import { correctReceipt, createOrder, createShortOrder, downloadWorkbook, editOrder, loadOrders, moveOrder, recalculatePlan, receiveOrder, setExpectedDate, type OrdersResult, type RecalculateResult } from "@/lib/inventory/orders";
 import type { ExportActionResult, UploadActionResult } from "@/lib/report/action-types";
 import { runExport } from "@/lib/report/export";
 import type { Format } from "@/lib/report/input";
@@ -80,6 +80,7 @@ export const CALLS: Record<string, (raw: unknown) => Promise<unknown>> = {
   exportPurchaseOrders: (raw) => withDb<ExportActionResult>(NOT_SET_UP, (db) => runPoExport({ db }, raw)),
   loadOrders: (raw) => withDb<OrdersResult>(ORDERS_NOT_SET_UP, (db) => loadOrders({ db }, raw)),
   createOrder: (raw) => withDb<OrdersResult>(ORDERS_NOT_SET_UP, (db) => createOrder({ db }, raw)),
+  createShortOrder: (raw) => withDb<OrdersResult>(ORDERS_NOT_SET_UP, (db) => createShortOrder({ db }, raw)),
   moveOrder: (raw) => withDb<OrdersResult>(ORDERS_NOT_SET_UP, (db) => moveOrder({ db }, raw)),
   setExpectedDate: (raw) => withDb<OrdersResult>(ORDERS_NOT_SET_UP, (db) => setExpectedDate({ db }, raw)),
   receiveOrder: (raw) => withDb<OrdersResult>(ORDERS_NOT_SET_UP, (db) => receiveOrder({ db }, raw)),

@@ -986,3 +986,79 @@ def test_the_plan_workbook_is_still_made_on_a_database_without_the_new_function(
         with psycopg.connect(DSN, autocommit=True) as conn:
             conn.execute("alter function inventory_plan_still_to_order_later(uuid) rename to inventory_plan_still_to_order")
 
+
+# ------------------------------------------------------------------------------------------------ a little less than suggested (migrations/072)
+
+def a_plan_for_204(world) -> None:
+    """The Tee's plan suggests 204, and its supplier takes at least 60 in packs of 12."""
+    admin_rows("update inventory_plan_line set suggested_qty = 204 where sku = 'TEE-1' and tenant_id = %s", (world.a,))
+    admin_rows("update inventory_variant set moq = 60, pack_size = 12 where sku = 'TEE-1' and tenant_id = %s", (world.a,))
+
+
+def order_units(world, units: int) -> str:
+    """A draft from the plan with its quantity changed, then placed."""
+    async def go(db):
+        async with db.tenant(world.a) as conn:
+            oid = await order_store.create_from_plan(conn, "Acme Goods", "buyer")
+        admin_rows("update inventory_purchase_order_line set quantity_ordered = %s where order_id = %s", (units, oid))
+        async with db.tenant(world.a) as conn:
+            await order_store.move(conn, oid, "ordered", "buyer")
+        return oid
+    return with_db(go)
+
+
+def left_of_tee(world) -> tuple:
+    """(ordered since the plan, still to order, short by, smallest order) for the Tee."""
+    return admin_rows(
+        "select t.ordered_since, t.still_to_order, s.short_by, s.smallest_order from inventory_plan_line l"
+        " join inventory_plan_still_to_order(l.run_id) t on t.line_id = l.id left join inventory_plan_slightly_short(l.run_id) s on s.line_id = l.id"
+        " where l.sku = 'TEE-1' and l.tenant_id = %s", (world.a,))[0]
+
+
+@pytest.mark.parametrize("ordered, left", [
+    (200, (200, 0, 4, 60)),       # 4 short is under the minimum: said as short, not turned into 60 more
+    (150, (150, 0, 54, 60)),
+    (144, (144, 60, None, None)),  # 60 short is an order the supplier takes
+    (130, (130, 84, None, None)),
+])
+def test_a_shortfall_under_the_minimum_beside_an_open_order_is_not_offered_as_a_new_order(world, ordered, left):
+    a_plan_for_204(world)
+    order_units(world, ordered)
+    assert left_of_tee(world) == left
+
+
+def test_an_order_that_covers_less_than_half_leaves_the_remainder_raised_to_the_minimum(world):
+    admin_rows("update inventory_variant set moq = 60 where sku = 'TEE-1' and tenant_id = %s", (world.a,))
+    order_units(world, 10)
+    assert left_of_tee(world) == (10, 60, None, None)
+
+
+def test_with_no_open_order_the_remainder_is_still_raised_to_the_minimum(world):
+    a_plan_for_204(world)
+    oid = order_units(world, 240)
+
+    async def go(db):
+        async with db.tenant(world.a) as conn:
+            line = (await order_store.get_order(conn, oid, as_of=TODAY))["lines"][0]
+            await conn.execute("select inventory_po_receive($1::uuid, $2, 200, false, 'buyer', null)", oid, line["id"])
+            await order_store.move(conn, oid, "cancelled", "buyer")
+    with_db(go)
+    assert left_of_tee(world) == (200, 60, None, None)
+
+
+def test_a_receipt_taken_back_does_not_count_the_order_twice(world):
+    a_plan_for_204(world)
+    oid = order_units(world, 144)
+
+    async def go(db):
+        async with db.tenant(world.a) as conn:
+            line = (await order_store.get_order(conn, oid, as_of=TODAY))["lines"][0]
+            await conn.execute("select inventory_po_receive($1::uuid, $2, 10, false, 'buyer', null)", oid, line["id"])
+            await conn.execute("select inventory_po_correct($1::uuid, $2, 10, 10, 'buyer')", oid, line["id"])
+    with_db(go)
+    assert left_of_tee(world)[:2] == (144, 60)
+    # and an order the plan already counted stays counted by the plan alone
+    plan_seen_the_orders()
+    with_db(go)
+    assert left_of_tee(world)[:2] == (0, 204)
+

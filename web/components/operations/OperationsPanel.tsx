@@ -15,7 +15,7 @@ import { ToolsSection } from "./ToolsSection";
 async function checkKey(): Promise<Account> {
   try {
     const me = await api.me();
-    return { state: "ok", role: me.role, name: me.account, slug: me.slug };
+    return { state: "ok", role: me.role, name: me.account, slug: me.slug, downloads: me.downloads };
   } catch (err) {
     return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
   }
