@@ -19,9 +19,13 @@ nothing about the cause: the log has it.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import smtplib
+import time
 from datetime import date
+from email.message import EmailMessage
 
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
@@ -32,6 +36,7 @@ from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
 from app.report.monthly import ReportError
+from app.report.schedule import MailNotSet, smtp_sender
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
 from app.report.service import EXTRA_PLATFORMS
 
@@ -185,6 +190,36 @@ async def put_schedule(body: ScheduleChange, request: Request, principal: Princi
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail="The monthly email is not available on this server yet: its database needs migration 036. Nothing was saved.") from None
     return body.model_dump(exclude={"seen"})
+
+
+#: When each account last asked for a test message (this process's clock), so the button cannot be used to flood an address.
+_TESTED: dict[str, float] = {}
+TEST_EVERY_SECONDS = 60.0
+
+
+@router.post("/api/reports/schedule/test")
+async def test_schedule(request: Request, principal: Principal = Depends(requires("write:report"))):
+    """One short message to the saved address, so a mistyped address or a mail fault is found now and not on the day the report is due."""
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        email = await conn.fetchval("select email from report_schedule")
+        account = await conn.fetchval("select name from tenant")
+    if not email:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Save an address first.")
+    if time.monotonic() - _TESTED.get(principal.tenant_id, -TEST_EVERY_SECONDS) < TEST_EVERY_SECONDS:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="A test was sent less than a minute ago. Look for it, then try again.")
+    message = EmailMessage()
+    message["To"] = email
+    message["Subject"] = "%s: test of the monthly report email" % account
+    message.set_content("This is a test of the monthly report email of %s. The report itself is sent once a month to this address.\n" % account)
+    try:
+        send = smtp_sender()
+        _TESTED[principal.tenant_id] = time.monotonic()
+        await asyncio.to_thread(send, message)
+    except MailNotSet:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This server cannot send mail yet.") from None
+    except (OSError, smtplib.SMTPException):
+        raise HTTPException(status_code=status.HTTP_424_FAILED_DEPENDENCY, detail="The mail server could not be reached or did not accept the message.") from None
+    return {"sent_to": email}
 
 
 @router.get("/api/reports/ad-spend")

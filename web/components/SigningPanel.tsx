@@ -9,6 +9,7 @@ import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { signingDates } from "@/lib/esign";
+import { utcStamp } from "@/lib/messages";
 import { focusOn } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
 
@@ -334,6 +335,8 @@ export function SigningPanel() {
                   <strong>{row.document_name}</strong> ({STATUS[row.status]})
                   <div className="muted small">
                     {row.signer_name}, {row.signer_email}. {signingDates(row)}
+                    {row.status === "pending" && row.opened_at !== undefined ? (row.opened_at ? ` Opened ${utcStamp(row.opened_at)}.` : " Not opened yet.") : ""}
+                    {row.signed_with ? ` Signed with the key ${row.signed_with}.` : ""}
                   </div>
                   {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} /> : null}
                   {mayDownload(account) ? (

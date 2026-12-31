@@ -41,7 +41,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 }
 
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
-type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string> };
+type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean };
 type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "client" | "slug" | "agency" | `replace-${string}`;
 type Problem = { field: Field; text: string };
 type Part = "keys" | "store" | "client";
@@ -349,6 +349,21 @@ export function AccessPanel() {
     });
   }
 
+  function newClientKey(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    const [slug, agency] = fields(event, "slug", "agency");
+    if (!slug) return refuse(form, "slug", "Type the client's short name.");
+    if (!agency) return refuse(form, "agency", "Paste the agency key.");
+    void change("Making the client's key", async (here) => {
+      const empty = emptier(form);
+      const answer = await api.newClientKey(slug, agency);
+      if (!here()) return;
+      setClient({ who: answer.name, key: answer.key, portal: answer.portal_url, again: true });
+      empty();
+      announce(`A new admin key for ${answer.name} is made. Copy it now.`);
+    }, "No answer came back, so a key may have been made. Making another one does no harm.", { at: "client", form, box: (refusal) => (/agency key/i.test(refusal.message) ? "agency" : /short name/i.test(refusal.message) ? "slug" : null) });
+  }
+
   const said = (at: Part | null) =>
     error && place.at === at ? (
       <div className="error" ref={at ? saidBox : undefined}>
@@ -386,6 +401,7 @@ export function AccessPanel() {
                   {k.expired && !k.revoked_at ? <span className="bad"> Expired</span> : null}
                   <div className="muted small">
                     Made {utcStamp(k.created_at)}.{k.revoked_at ? ` Revoked ${utcStamp(k.revoked_at)}.` : ""}
+                    {k.last_used_at ? ` Last used ${utcStamp(k.last_used_at)}.` : k.last_used_at === null ? " Not used yet." : ""}
                     {limitsOf(k)}
                   </div>
                   {!k.current && !k.revoked_at ? (
@@ -534,11 +550,27 @@ export function AccessPanel() {
                 {said("client")}
                 {client ? (
                   <div ref={clientBox} className="ok-note">
-                    <span>{client.who} is added. Copy its admin key now, it is shown once.</span>
+                    <span>{client.again ? `A new admin key for ${client.who}.` : `${client.who} is added.`} Copy its admin key now, it is shown once.</span>
                     <Copyable text={client.key} label="Copy the client's admin key" />
                     {client.portal ? <Copyable text={client.portal} label="Copy the client's portal address" /> : null}
                   </div>
                 ) : null}
+                <details className="ask">
+                  <summary>A client&apos;s admin key is lost</summary>
+                  <form className="signing-form" aria-label="Make a new admin key for a client" onSubmit={newClientKey} noValidate>
+                    <label className="field">
+                      Short name
+                      <input type="text" name="slug" autoComplete="off" maxLength={63} />
+                    </label>
+                    <label className="field">
+                      Agency key
+                      <input type="password" name="agency" autoComplete="off" maxLength={200} />
+                    </label>
+                    <button type="submit" className="primary" aria-disabled={busy || undefined}>
+                      Make a new admin key
+                    </button>
+                  </form>
+                </details>
               </>
             ) : (
               // COPY-OK: the setting's own name, for whoever runs the server

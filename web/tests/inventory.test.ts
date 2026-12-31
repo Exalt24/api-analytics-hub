@@ -219,6 +219,22 @@ const deps = () => ({ db, today: () => PLAN_DAY });
     await expect(withTenant(db, TENANT_EMPTY, (trx) => readPlan(trx))).rejects.toBeInstanceOf(NoPlanError);
   });
 
+  it("a key limited to reports from one month is not handed the revenue of every stored month", async () => {
+    const admin = new pg.Client({ connectionString: adminDsn as string });
+    await admin.connect();
+    const limit = (month: string | null) => admin.query("update api_key set reports_from = $2 where key_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')", [KEY_A, month]);
+    try {
+      await limit("2026-12");
+      const held = await loadPlan(deps(), { apiKey: KEY_A });
+      expect(held.ok).toBe(true);
+      if (!held.ok) return;
+      expect(held.plan.lines.map((l) => [l.revenue, l.revenueValue])).toEqual(held.plan.lines.map(() => ["Not shown for this key", 0]));
+    } finally {
+      await limit(null);
+      await admin.end();
+    }
+  });
+
   it("loadPlan resolves the key to the tenant, shapes the page's view and refuses a bad or revoked key", async () => {
     const ok = await loadPlan(deps(), { apiKey: KEY_A });
     expect(ok.ok).toBe(true);

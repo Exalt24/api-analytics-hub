@@ -165,6 +165,9 @@ class Authenticator:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials"
             )
+        # to the minute, so that a busy page does not write on every request
+        async with self._db.unscoped() as conn:
+            await conn.execute("update api_key set last_used_at = now() where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')", row["id"])
         return principal
 
 

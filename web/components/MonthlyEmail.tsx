@@ -10,6 +10,16 @@ import { monthName } from "@/lib/report/format";
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 
+/** When the next report goes out, from the day chosen and the last month that was sent. */
+export function nextSend(day: number, lastSent: string | null, now: Date): string {
+  const month = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}`;
+  const sent = lastSent === month(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+  if (!sent && now.getDate() >= day) return "Last month's report goes at the server's next daily run.";
+  const when = new Date(now.getFullYear(), now.getMonth() + (sent ? 1 : 0), day);
+  const covers = new Date(when.getFullYear(), when.getMonth() - 1, 1);
+  return `Next: ${when.getDate()} ${monthName(month(when))}, with the report for ${monthName(month(covers))}.`;
+}
+
 /** The account's monthly report email: who gets last month's deck, and from which day. The server's daily job sends it. */
 export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer: boolean }) {
   // held with the key it was read for, so that one account's address is never shown to another
@@ -63,6 +73,23 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     );
   if (!apiKey || !state?.available) return null;
   const { schedule, mail_set: mailSet, last_sent: lastSent, stores = 0, problem } = state;
+
+  async function test() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setSaved("");
+    try {
+      const { sent_to } = await api.testMail();
+      const said = `A test message is on its way to ${sent_to}.`;
+      setSaved(said);
+      announce(said);
+    } catch (err) {
+      setError(errorText(err, UNREACHED));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -133,6 +160,14 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       ) : (
         <p className="muted">{schedule?.enabled ? `Sent to ${schedule.email}.` : "Switched off."}</p>
       )}
+      {writer && mailSet && schedule ? (
+        <p>
+          <button type="button" className="linkish" onClick={() => void test()}>
+            Send a test to {schedule.email}
+          </button>
+        </p>
+      ) : null}
+      {schedule?.enabled && mailSet ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
       {busy ? <Waiting what="Saving" /> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}

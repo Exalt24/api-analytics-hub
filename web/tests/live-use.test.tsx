@@ -246,7 +246,7 @@ describe("clients and access", () => {
     expect(server.createKey).toHaveBeenCalledWith("Ben", "viewer");
     expect(host.textContent).toContain("aah_new_viewer_key");
     // the key in use has no revoke
-    expect([...host.querySelectorAll("summary")].map((s) => s.getAttribute("aria-label"))).toEqual(["Revoke the key of Ana"]);
+    expect([...host.querySelectorAll("summary")].map((s) => s.getAttribute("aria-label")).filter(Boolean)).toEqual(["Revoke the key of Ana"]);
     await press("Yes, revoke it");
     expect(server.revokeKey).toHaveBeenCalledWith("k2");
     await put('input[name="shop"]', "ana.myshopify.com");

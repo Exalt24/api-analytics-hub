@@ -75,6 +75,19 @@ class NewClient(Strict):
     agency_key: str = Field(min_length=1, max_length=200)
 
 
+class ClientKey(Strict):
+    slug: str = Field(min_length=1, max_length=63)
+    agency_key: str = Field(min_length=1, max_length=200)
+
+
+def _agency(given: str) -> None:
+    expected = agency_key()
+    if expected is None:
+        raise _refuse(403, "Adding clients is switched off on this server: whoever runs it sets AGENCY_KEY.")
+    if not hmac.compare_digest(given.encode(), expected.encode()):
+        raise _refuse(403, "That agency key was not accepted.")
+
+
 def agency_key() -> str | None:
     value = os.environ.get("AGENCY_KEY", "")
     return value if len(value) >= AGENCY_KEY_MIN else None
@@ -102,7 +115,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         slug = await conn.fetchval("select slug from tenant")
         rows = await conn.fetch(
-            "select id, label, role, created_at, revoked_at, stops_on, downloads, reports_from from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
+            "select id, label, role, created_at, revoked_at, stops_on, downloads, reports_from, last_used_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
         stores = await conn.fetch(
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
         others = await conn.fetch(
@@ -115,7 +128,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
         "can_add_client": agency_key() is not None,
         "keys": [{"id": str(r["id"]), "label": r["label"], "role": r["role"], "created_at": r["created_at"].isoformat(),
                   "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None, "current": str(r["id"]) == principal.key_id,
-                  "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"],
+                  "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"], "last_used_at": r["last_used_at"].isoformat() if r["last_used_at"] else None,
                   # by the same clock that refuses the key at sign in (app/access_rules.py)
                   "expired": bool(r["stops_on"] and r["stops_on"] < date.today())} for r in rows],
     }
@@ -237,11 +250,7 @@ async def disconnect_store(connection_id: str, request: Request, principal: Prin
 @router.post("/api/access/clients", status_code=status.HTTP_201_CREATED)
 async def add_client(body: NewClient, request: Request, principal: Principal = Depends(requires("write:keys"))):
     """A new account with its first admin key. Needs the server's own agency key on top of an admin key."""
-    expected = agency_key()
-    if expected is None:
-        raise _refuse(403, "Adding clients is switched off on this server: whoever runs it sets AGENCY_KEY.")
-    if not hmac.compare_digest(body.agency_key.encode(), expected.encode()):
-        raise _refuse(403, "That agency key was not accepted.")
+    _agency(body.agency_key)
     slug = body.slug.strip().lower()
     if not SLUG_RE.match(slug) or slug in RESERVED_SLUGS:
         raise _refuse(422, "The short name is letters, digits and hyphens, and is not one the product uses itself.")
@@ -257,3 +266,21 @@ async def add_client(body: NewClient, request: Request, principal: Principal = D
     except asyncpg.UniqueViolationError:
         raise _refuse(409, "That short name is already taken.") from None
     return {"name": name, "slug": slug, "key": raw, "portal_url": _portal(slug)}
+
+
+@router.post("/api/access/clients/key", status_code=status.HTTP_201_CREATED)
+async def new_client_key(body: ClientKey, request: Request, principal: Principal = Depends(requires("write:keys"))):
+    """A new admin key for a client added here, whose first one was lost before it was copied. Needs the server's own agency key, as adding the client did."""
+    _agency(body.agency_key)
+    slug, raw = body.slug.strip().lower(), generate_key()
+    # No role may look an account up by its short name (row level security on tenant), so each account added here is opened in turn: those are the ones with a
+    # 'first admin' key, which api_key (no row level security) can list. The agency key checked above is what allows crossing accounts.
+    async with request.app.state.db.unscoped() as conn:
+        for row in await conn.fetch("select distinct tenant_id from api_key where label = 'first admin'"):
+            await conn.execute("select set_config('app.tenant_id', $1, true)", str(row["tenant_id"]))
+            found = await conn.fetchrow("select name, slug from tenant where slug = $1", slug)
+            if found is None:
+                continue
+            await conn.execute("insert into api_key (tenant_id, key_hash, label, role) values ($1::uuid, $2, 'admin, made again', 'admin')", str(row["tenant_id"]), hash_key(raw))
+            return {"name": found["name"], "slug": found["slug"], "key": raw, "portal_url": _portal(found["slug"])}
+    raise _refuse(404, "No client added here has that short name.")

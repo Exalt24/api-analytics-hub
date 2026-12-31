@@ -125,11 +125,14 @@ export type SigningRow = {
   signed_at?: string | null;
   declined_at?: string | null;
   withdrawn_at?: string | null;
+  /** When the client first opened it, and the label of the key that signed it. */
+  opened_at?: string | null;
+  signed_with?: string | null;
   /** The sign page on the client's portal, or null when the portals are not set up. The hub sends no email. */
   client_link: string | null;
 };
 
-export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null; expired?: boolean };
+export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null; expired?: boolean; last_used_at?: string | null };
 /** What a new key may be limited to (app/access_rules.py). Left out, it has no limit. */
 export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?: string };
 
@@ -455,6 +458,9 @@ export const api = {
   disconnectStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
+  newClientKey: (slug: string, agency_key: string) =>
+    request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients/key", { method: "POST", body: JSON.stringify({ slug, agency_key }) }),
+  testMail: () => request<{ sent_to: string }>("/api/reports/schedule/test", { method: "POST" }),
   resumeSync: (connectionId: string) => request<{ id: string; resumed: boolean }>(`/api/connections/${encodeURIComponent(connectionId)}/resume`, { method: "POST" }),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean; queued_at: string }>("/api/sync", {

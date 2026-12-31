@@ -857,7 +857,7 @@ export function InventoryPanel() {
             <h2 id="promo" ref={promoHeading} tabIndex={-1}>
               Promotion
             </h2>
-            {writer ? <PromoForm apiKey={key} ready={ready} onSaved={promoSaved} onUnknown={promoUnknown} setError={setError} setNotice={say} /> : undefined}
+            {writer ? <PromoForm listed={plan.promos.length} apiKey={key} ready={ready} onSaved={promoSaved} onUnknown={promoUnknown} setError={setError} setNotice={say} /> : undefined}
             {changing ? <Waiting what={changing} /> : undefined}
             <PromoList promos={plan.promos} onRemove={writer ? removePromo : undefined} />
           </section>
@@ -926,7 +926,7 @@ type PromoProps = {
 const PROMO_FIELDS: Record<string, string> = { sku: "SKU", startsOn: "From", endsOn: "To", factor: "Factor", note: "Note" };
 
 /** A dated promotion factor, entered by a person; the next plan run multiplies the forecast by it. */
-function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: PromoProps) {
+function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, listed }: PromoProps & { listed: number }) {
   // the form leaves the page with the plan, at a change of key: an answer that arrives after that is dropped
   const here = useRef(true);
   useEffect(() => {
@@ -944,6 +944,12 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice }: P
   // COPY-OK: code, not screen text
   const form = useRef<HTMLFormElement>(null);
   const { setProblem, marks, message } = useProblem(form, "promo-problem");
+  // a promotion added or removed beside the form makes an old refusal about it stale
+  const [counted, setCounted] = useState(listed);
+  if (counted !== listed) {
+    setCounted(listed);
+    setProblem(undefined);
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

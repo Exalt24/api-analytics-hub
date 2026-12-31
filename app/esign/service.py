@@ -184,11 +184,15 @@ async def list_requests(db, tenant_id: str, *, now: datetime | None = None) -> l
     async with db.tenant(tenant_id) as conn:
         rows = await conn.fetch("""select r.id, r.document_name, r.document_sha256, r.signer_name, r.signer_email, r.status, r.created_at, r.expires_at, s.signed_at,
                                           (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'declined') as declined_at,
-                                          (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'withdrawn') as withdrawn_at
-                                     from esign_request r left join esign_signature s on s.request_id = r.id order by r.created_at desc, r.id""")
+                                          (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'withdrawn') as withdrawn_at,
+                                          (select min(e.at) from esign_event e where e.request_id = r.id and e.kind = 'viewed' and e.detail ->> 'role' = 'viewer') as opened_at,
+                                          (select k.label from esign_event e join api_key k on k.id::text = e.actor and k.tenant_id = $1::uuid
+                                            where e.request_id = r.id and e.kind = 'signed' limit 1) as signed_with
+                                     from esign_request r left join esign_signature s on s.request_id = r.id order by r.created_at desc, r.id""", tenant_id)
     return [{"id": str(r["id"]), "document_name": r["document_name"], "document_sha256": r["document_sha256"], "signer_name": r["signer_name"], "signer_email": r["signer_email"],
              "status": "expired" if r["status"] == "pending" and now >= r["expires_at"] else r["status"],
-             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"]), "signed_at": _stamp(r["signed_at"]), "declined_at": _stamp(r["declined_at"]), "withdrawn_at": _stamp(r["withdrawn_at"])}
+             "created_at": fmt_time(r["created_at"]), "expires_at": fmt_time(r["expires_at"]), "signed_at": _stamp(r["signed_at"]), "declined_at": _stamp(r["declined_at"]), "withdrawn_at": _stamp(r["withdrawn_at"]),
+             "opened_at": _stamp(r["opened_at"]), "signed_with": r["signed_with"]}
             for r in rows]
 
 
