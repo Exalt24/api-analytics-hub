@@ -97,6 +97,8 @@ async def _after(db, connection_id: str, outcome: RunOutcome | None) -> None:
             )
 
 
+#: The longest a sync pressed by hand may ask for, so a partial one is still finished later.
+LONGEST_HAND_DAYS = 90
 #: How far back a day that was never read is still asked for.
 OLDEST_UNREAD_DAYS = 730
 
@@ -106,13 +108,13 @@ async def unread_days(db, connection_id: str, metric: str, today: date) -> tuple
     writes a row of `metric` for every day it reads, a day without one was not read. None when every day since the first reading is held."""
     async with db.unscoped() as conn:
         found = await conn.fetchrow(
-            "with began as (select greatest(min(started_at)::date - $3::int, $2::date - $5::int) as first from sync_run "
+            "with began as (select greatest(min(started_at::date - case when trigger = 'manual' then $6::int else $3::int end), $2::date - $5::int) as first from sync_run "
             "  where connection_id = $1::uuid and status in ('succeeded', 'partial') having count(*) > 0), "
             "unread as (select d::date as day from began, generate_series(began.first::timestamp, ($2::date - 1)::timestamp, interval '1 day') d "
             "  where not exists (select 1 from metric_snapshot m where m.connection_id = $1::uuid and m.metric_key = $4 and m.observed_on = d::date)) "
             "select min(day) as first, max(day) + 1 as stop from (select day, day - (row_number() over (order by day))::int as block from unread) g "
             "group by block order by block desc limit 1",
-            connection_id, today, FIRST_WINDOW_DAYS - 1, metric, OLDEST_UNREAD_DAYS)
+            connection_id, today, FIRST_WINDOW_DAYS - 1, metric, OLDEST_UNREAD_DAYS, LONGEST_HAND_DAYS - 1)
     return (found["first"], found["stop"]) if found else None
 
 

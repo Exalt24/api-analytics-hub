@@ -2388,6 +2388,13 @@ MUTATIONS = [
         'sales are compared only over days every sales source holds',
     ),
     (
+        'r25_clock',
+        'sync: a partial sync by hand is finished only as far back as a scheduled one asks',
+        "when trigger = 'manual' then $6::int else $3::int",
+        "when trigger = 'manual' then $3::int else $3::int",
+        'a partial reading by hand is finished back to its first day',
+    ),
+    (
         'r24_shopify',
         'shopify: a query with its own caller retrying is retried twice over',
         'data, _ = await self._graphql_once(query, variables)\n        return data',

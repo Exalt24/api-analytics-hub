@@ -106,3 +106,14 @@ def test_the_dashboard_compares_sales_only_over_days_amazon_holds_too(client, wo
                  world["tenant"], ids[platform], today - timedelta(days=back))
     answer = call(client, world, "get", "/api/kpis?days=30").json()
     assert answer["store_from"] == (today - timedelta(days=40)).isoformat()
+
+
+@needs_db
+def test_a_partial_sync_pressed_by_hand_is_finished_back_to_its_first_day(client, world):
+    cid = _connection(client, world, "byhand")
+    loop, _, app = client
+    end = date.today() + timedelta(days=1)
+    asked = end - timedelta(days=clock.LONGEST_HAND_DAYS)
+    loop.run_until_complete(SyncRunner(app.state.worker_db).run_once(
+        tenant_id=world["tenant"], connection_id=cid, connector=NewestFirst(20), window_start=asked, window_end=end, trigger="manual"))
+    assert loop.run_until_complete(clock.unread_days(app.state.worker_db, cid, "orders", date.today())) == (asked, end - timedelta(days=20))

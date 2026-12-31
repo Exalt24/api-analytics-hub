@@ -58,6 +58,7 @@ from app.obs import Metrics, configure_logging, new_request_id
 from app.report.service import STORE_PLATFORMS
 from app.automations.clock import run_all
 from app.sync.clock import recovered, restart
+from app.sync.clock import LONGEST_HAND_DAYS
 from app.sync.runner import SyncRunner
 
 #: Every platform whose sales the dashboard sums: the report's stores, and Amazon, whose days can still be filling in.
@@ -514,7 +515,7 @@ async def sync_now(
     connector = await _connector(principal.tenant_id, connection_id)
     # The end date is the first day NOT pulled, so today's orders are in the window.
     end = date.today() + timedelta(days=1)
-    asked = max(1, min(body.days, 90))
+    asked = max(1, min(body.days, LONGEST_HAND_DAYS))
     # a platform serves only so far back: a day past that would come back empty and be written over the stored figures as no sales
     reach = registry.max_backfill_days(found["platform"])
     start = end - timedelta(days=min(asked, reach or asked))
