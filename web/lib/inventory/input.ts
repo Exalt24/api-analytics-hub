@@ -64,6 +64,7 @@ export const orderListSchema = z.object({ apiKey: KEY, status: z.enum(["open", .
 const SEEN = z.string("Read the page again, then press again").min(1, "Read the page again, then press again").max(100_000);
 
 export const createOrderSchema = z.object({ apiKey: KEY, supplier: z.string().trim().min(1, "Name a supplier").max(120), seen: SEEN });
+export const createShortOrderSchema = z.object({ apiKey: KEY, variantId: z.string().uuid(), quantity: z.number().int().positive().max(2_147_483_647) });
 
 export const moveOrderSchema = z.object({
   apiKey: KEY,

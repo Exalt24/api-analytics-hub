@@ -164,6 +164,14 @@ describe("the dashboard with more than one store", () => {
     await mount(<Dashboard />);
     expect(host.querySelector(".sub")?.textContent).toBe("Orders and sales as stored. Not synced yet.");
   });
+
+  it("says the store is disconnected over its saved figures, with when they were last read", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-30T08:05:00Z"));
+    server.connections.mockResolvedValue({ connections: [connection("c1", "Old", "revoked")] });
+    server.kpis.mockResolvedValue(figures(day("2026-12-29", 1, 100, "USD")));
+    await mount(<Dashboard />);
+    expect(host.querySelector(".sub")?.textContent).toMatch(/^Orders and sales as stored\. Disconnected, so nothing new is read\. Last sync 5 ?min/);
+  });
 });
 
 describe("figures with days that sold nothing", () => {

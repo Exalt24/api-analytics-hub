@@ -112,7 +112,26 @@ test("the answer to a press at the foot of the window is brought into view, with
   await expect(box).toBeInViewport({ ratio: 1 });
 });
 
-test("the sentence of an open two press box wraps in any table cell, head or body", async ({ page }) => {
+test("the room kept above a control reached by Tab is as tall as the answer pinned there, on a narrow screen", async ({ page }) => {
+  await planRunsAgain();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/inventory");
+  await signIn(page, KEY_A_OPERATOR);
+  await page.getByRole("button", { name: "Recalculate plan" }).click();
+  await expect(page.locator(".answers :is(.ok-note, .error)").first()).toBeVisible();
+  // a notice with a refusal under it, or a long file name, wraps far past two lines at this width
+  await page.addStyleTag({ content: ".answers :is(.ok-note, .error) { min-height: 190px }" });
+  await page.getByRole("heading", { name: "Planning table" }).evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const short = () =>
+    page.evaluate(() => {
+      const answers = document.querySelector(".answers") as HTMLElement;
+      // the answers stick 8 pixels under the top of the window
+      return answers.offsetHeight + 8 - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+    });
+  await expect.poll(short).toBeLessThanOrEqual(0);
+});
+
+test("the sentence of an open two press box wraps in any table cell, head or body",async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("API key").waitFor();
   const wraps = await page.evaluate(() => {

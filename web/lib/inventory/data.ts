@@ -45,6 +45,8 @@ export type PlanLine = {
   suggestedQty: number;
   /** Units on orders placed since the plan ran, which its stock figures therefore do not hold. */
   orderedSince: number;
+  /** An open order left less than the supplier's smallest order unordered, so nothing is suggested (migrations/072). */
+  slightlyShort?: { by: number; smallest: number };
   /** Units recorded as received since the plan ran, and how many of `orderedSince` are still to arrive. */
   receivedSince: number;
   openSince: number;
@@ -73,6 +75,8 @@ export type PlanData = {
   lines: PlanLine[];
   alerts: PlanAlert[];
   promos: PlanPromo[];
+  /** Why a plan has no variants: the store was disconnected, or none is connected. */
+  noStore?: "disconnected" | "none";
 };
 
 export class NoPlanError extends Error {
@@ -123,11 +127,15 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
   const since = await sql<{ line_id: string; ordered_since: number; still_to_order: number }>`
     select line_id, ordered_since, still_to_order from inventory_plan_still_to_order(${run.id}::uuid)`.execute(trx);
   const left = new Map(since.rows.map((s) => [String(s.line_id), s]));
+  const slight = await sql<{ line_id: string; short_by: number; smallest_order: number }>`
+    select line_id, short_by, smallest_order from inventory_plan_slightly_short(${run.id}::uuid)`.execute(trx);
+  const short = new Map(slight.rows.map((s) => [String(s.line_id), { by: s.short_by, smallest: s.smallest_order }]));
   // what came in after the plan ran, and how much of it was on an order placed after the plan ran
   const arrived = await sql<{ variant_id: string; units: number; of_new_orders: number }>`
     select l.variant_id::text as variant_id, sum((e.detail->>'quantity')::integer)::integer as units,
            coalesce(sum((e.detail->>'quantity')::integer) filter (where exists (
-             select 1 from inventory_po_event o where o.order_id = e.order_id and o.kind = 'status' and o.to_status = 'ordered' and o.created_at > r.created_at)), 0)::integer as of_new_orders
+             select 1 from inventory_po_event o where o.order_id = e.order_id and o.kind = 'status' and o.to_status = 'ordered' and o.created_at > r.created_at
+                and o.detail->>'by_correction' is distinct from 'true')), 0)::integer as of_new_orders
       from inventory_plan_run r
       join inventory_po_event e on e.tenant_id = r.tenant_id and e.kind = 'receipt' and coalesce((e.detail->>'receipt_at')::timestamptz, e.created_at) > r.created_at
       join inventory_purchase_order_line l on l.id = (e.detail->>'line_id')::bigint
@@ -145,7 +153,8 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
       join inventory_purchase_order o on o.tenant_id = r.tenant_id and o.status <> 'draft' and o.ordered_on is not null
       join inventory_purchase_order_line l on l.order_id = o.id and l.variant_id is not null
      where r.id = ${run.id}::uuid
-       and not exists (select 1 from inventory_po_event e where e.order_id = o.id and e.kind = 'status' and e.to_status = 'ordered' and e.created_at > r.created_at)
+       and not exists (select 1 from inventory_po_event e where e.order_id = o.id and e.kind = 'status' and e.to_status = 'ordered' and e.created_at > r.created_at
+                          and e.detail->>'by_correction' is distinct from 'true')
        and (o.status not in ('received', 'cancelled') or exists (select 1 from inventory_po_event e where e.order_id = o.id and e.created_at > r.created_at))
      group by l.variant_id`.execute(trx);
   const due = new Map(expected.rows.map((e) => [e.variant_id, e]));
@@ -195,6 +204,7 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
       shortage: r.shortage,
       inboundSource: r.inbound_source,
       ...(lost > 0 ? { inboundCancelled: lost } : {}),
+      ...(short.has(String(r.id)) && r.status === "ok" && r.needs_reorder ? { slightlyShort: short.get(String(r.id)) } : {}),
       ...(nothing ? { inboundExpectedOn: null, inboundLate: false } : datedNow(counted?.due, r.inboundExpectedOn, r.inbound_late, run.asOf)),
     };
   });
@@ -223,7 +233,14 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
     .execute();
   const promos: PlanPromo[] = promoRows.map((r) => ({ ...r, factor: Number(r.factor) }));
 
-  return { tenantName: tenant.name, asOf: run.asOf, lines, alerts: alertRows, promos };
+  // stock is read from Shopify only (app/api/inventory.py), and a plan with no variants says why when there is no store to read
+  let noStore: PlanData["noStore"];
+  if (lines.length === 0) {
+    const shops = await sql<{ status: string }>`select status from platform_connection where platform = 'shopify'`.execute(trx);
+    if (shops.rows.every((s) => s.status === "revoked")) noStore = shops.rows.length > 0 ? "disconnected" : "none";
+  }
+
+  return { tenantName: tenant.name, asOf: run.asOf, lines, alerts: alertRows, promos, ...(noStore ? { noStore } : {}) };
 }
 
 const SHORTAGE_RANK: Record<Shortage, number> = { out_of_stock: 0, cover_below_lead_time: 1, stockout_projected: 2 };

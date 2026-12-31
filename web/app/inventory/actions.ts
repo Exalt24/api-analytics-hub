@@ -10,6 +10,7 @@ export const removePromoAction = (raw: unknown) => call<PromoResult>("removeProm
 export const exportPurchaseOrdersAction = (raw: unknown, stop?: AbortSignal) => call<ExportActionResult>("exportPurchaseOrders", raw, stop);
 export const loadOrdersAction = (raw: unknown) => call<OrdersResult>("loadOrders", raw);
 export const createOrderAction = (raw: unknown) => call<OrdersResult>("createOrder", raw);
+export const createShortOrderAction = (raw: unknown) => call<OrdersResult>("createShortOrder", raw);
 export const moveOrderAction = (raw: unknown) => call<OrdersResult>("moveOrder", raw);
 export const setExpectedDateAction = (raw: unknown) => call<OrdersResult>("setExpectedDate", raw);
 export const receiveOrderAction = (raw: unknown) => call<OrdersResult>("receiveOrder", raw);

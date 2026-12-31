@@ -24,8 +24,8 @@ psycopg = pytest.importorskip("psycopg", reason="psycopg not installed")
 
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 
-FRESHNESS = ("select min(s.latest) from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s "
-             "where c.status <> 'revoked'")
+FRESHNESS = ("select case when bool_or(c.status <> 'revoked') then min(s.latest) filter (where c.status <> 'revoked') else max(s.latest) end "
+             "from platform_connection c cross join lateral (select max(synced_at) as latest from metric_snapshot m where m.connection_id = c.id) s")
 ONE_CONNECTION = "select max(synced_at) from metric_snapshot where connection_id = "
 SYNC_LOG = ("select id, connection_id, trigger, status, started_at, finished_at, rows_written, api_calls, throttle_waits, error_detail "
             "from sync_run order by started_at desc limit 10")

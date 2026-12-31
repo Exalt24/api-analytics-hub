@@ -185,6 +185,14 @@ describe("the three formats hold the same data", () => {
     expect(pdf.text).toContain("????");
   });
 
+  it("pdf: curly quotes, dashes and the other characters the font can write are printed", async () => {
+    const name = "Joe\u2019s Caf\u00e9 \u2013 \u201cCebu\u201d \u2014 \u20ac\u2026\u2122";
+    expect(pdfSafe(name)).toBe(name);
+    const pdf = await readPdf(await buildPdf(sampleData({ tenantName: name })));
+    expect(pdf.text).toContain("Joe\u2019s Caf\u00e9 \u2013");
+    expect(pdfSafe("a\u0081b\u007fc")).toBe("a?b?c");
+  });
+
   it("every format carries the summary and its source, and no setup reason", async () => {
     const summary = { source: "template" as const, headline: "Stored figures for October 2026", highlights: ["Orders totalled 38 over 3 days with data."], fallbackReason: "no model key is configured" };
     const csv = readCsv(buildCsv(data, summary));

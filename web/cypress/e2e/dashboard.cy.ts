@@ -45,6 +45,8 @@ describe("the dashboard against the real API", () => {
   it("shows 90 days of stored figures that add up to what the API returned", () => {
     signIn("VIEWER_KEY");
     cy.wait("@kpis");
+    // the buttons ignore a press until the connections and the sync log are in as well
+    cy.contains("button", "90 days").should("not.have.attr", "aria-disabled");
     cy.contains("button", "90 days").click();
     cy.wait("@kpis").then(({ request, response }) => {
       expect(request.url).to.contain("days=90");

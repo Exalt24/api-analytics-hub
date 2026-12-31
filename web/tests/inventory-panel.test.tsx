@@ -15,6 +15,7 @@ const server = vi.hoisted(() => ({
   loadPlanAction: vi.fn(),
   loadOrdersAction: vi.fn(),
   createOrderAction: vi.fn(),
+  createShortOrderAction: vi.fn(),
   moveOrderAction: vi.fn(),
   receiveOrderAction: vi.fn(),
   correctReceiptAction: vi.fn(),
@@ -116,6 +117,55 @@ describe("a viewer key", () => {
     for (const write of ["Create order for Acme Goods", "Mark confirmed", "Cancel order", "Record receipt", "Save date", "Save promotion", "Remove"]) expect(names).not.toContain(write);
     expect(host.querySelector(qty)).toBeNull();
     expect(host.textContent).toContain("Studio Tee (TEE-1), factor 1.5");
+  });
+});
+
+describe("a variant an open order leaves slightly short", () => {
+  const short = line({ suggestedQty: 0, orderedSince: 200, openSince: 200, slightlyShort: { by: 4, smallest: 60 } });
+  const plan = { ...PLAN, lines: [short], orders: [] };
+  const anyway = "Order 60 x Studio Tee anyway";
+
+  it("says by how much and what the smallest order is, and orders it only when asked", async () => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan });
+    server.createShortOrderAction.mockResolvedValue({ ok: true, orders: [order({ supplier: "Acme Goods", status: "draft" })] });
+    await mount();
+    expect(host.querySelector("section[aria-labelledby=exceptions] tbody td:nth-of-type(6)")?.textContent).toBe("none, 200 ordered since the plan: 4 short, smallest order 60");
+    const drafts = host.querySelector("section[aria-labelledby=orders]")?.textContent;
+    expect(drafts).toContain("Studio Tee is slightly short: 4 below the plan. The smallest order Acme Goods takes is 60.");
+    expect(drafts).not.toContain("Nothing needs ordering");
+    expect(server.createShortOrderAction).not.toHaveBeenCalled();
+    await press(anyway);
+    expect(server.createShortOrderAction).toHaveBeenCalledWith({ apiKey: "aah_stored_key_1", variantId: "v1", quantity: 60 });
+  });
+
+  it("offers it to nobody who only reads, and not beside a draft", async () => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan });
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [order({ supplier: "Acme Goods", status: "draft" })] });
+    await mount();
+    expect(host.textContent).toContain("Studio Tee is slightly short");
+    expect(button(anyway)).toBeUndefined();
+    act(() => root.unmount());
+    root = createRoot(host);
+    server.accountAction.mockResolvedValue({ state: "ok", role: "viewer" });
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [] });
+    await mount();
+    expect(host.textContent).toContain("Studio Tee is slightly short");
+    expect(button(anyway)).toBeUndefined();
+  });
+});
+
+describe("a store that was disconnected", () => {
+  const empty = { ...PLAN, lines: [], orders: [], summary: { variants: 0, shortages: 0, toReorder: 0, bestSellers: 0, rising: 0, slowMovers: 0 } };
+
+  it.each([
+    ["disconnected", "The store is disconnected, so there is no stock to plan."],
+    ["none", "No store is connected, so there is no stock to plan."],
+  ] as const)("is said on an empty plan (%s), with no all clear beside it", async (noStore, words) => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...empty, noStore } });
+    await mount();
+    expect(host.textContent).toContain(words);
+    expect(host.textContent).not.toContain("Nothing is short against its lead time.");
+    expect(host.textContent).not.toContain("Nothing needs ordering from a supplier.");
   });
 });
 

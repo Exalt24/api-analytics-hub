@@ -18,6 +18,7 @@ import type { PurchaseOrderStatus } from "@/lib/server/schema";
 import {
   WORKBOOK_MIME,
   createOrderSchema,
+  createShortOrderSchema,
   editOrderSchema,
   expectedDateSchema,
   moveOrderSchema,
@@ -249,6 +250,16 @@ export async function createOrder(deps: OrdersDeps, raw: unknown): Promise<Order
       .catch(() => undefined);
     if (now && draftSeen(now) !== parsed.data.seen) throw stale();
     await sql`select (inventory_po_create_from_plan(${parsed.data.supplier}, ${by})).id`.execute(trx);
+  });
+}
+
+/** The order a person asks for on a slightly short variant: that one line at the supplier's smallest quantity (migrations/072). */
+export async function createShortOrder(deps: OrdersDeps, raw: unknown): Promise<OrdersResult> {
+  const parsed = createShortOrderSchema.safeParse(raw);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  const req = parsed.data;
+  return change(deps, req.apiKey, async (trx, by) => {
+    await sql`select (inventory_po_create_short(${req.variantId}::uuid, ${req.quantity}, ${by})).id`.execute(trx);
   });
 }
 

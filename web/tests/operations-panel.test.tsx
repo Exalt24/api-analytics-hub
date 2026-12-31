@@ -51,8 +51,8 @@ const PLAN = {
 let root: Root;
 let box: HTMLDivElement;
 
-async function show(role: "viewer" | "operator" | "admin") {
-  calls.me.mockResolvedValue({ role, account: "Test account", slug: "test" });
+async function show(role: "viewer" | "operator" | "admin", over: { downloads?: boolean } = {}) {
+  calls.me.mockResolvedValue({ role, account: "Test account", slug: "test", ...over });
   window.localStorage.setItem("apiKey", "test-key-0000000");
   await act(async () => root.render(createElement(OperationsPanel)));
   await act(async () => new Promise((done) => setTimeout(done, 0)));
@@ -101,6 +101,25 @@ describe("the operations page", () => {
     await press("Yes, apply it");
     expect(calls.applyAdPlan).toHaveBeenCalledWith("p1");
     expect(box.textContent).toContain("Changes applied: 1.");
+  });
+
+  it("offers no receipts file to a key without file downloads", async () => {
+    calls.receipts.mockResolvedValue({ receipts: [{ id: "r1", name: "a.pdf", source: "upload", fields: {}, problems: [], status: "ok", filed_path: null, filed_link: null, filing_problem: null, vendor: "Acme", created_at: "2026-01-15" }] });
+    await show("operator", { downloads: false });
+    expect(box.textContent).toContain("a.pdf");
+    expect([...box.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Download the receipts as CSV");
+  });
+
+  it("empties the follow order boxes once the order is saved, followed or not", async () => {
+    calls.addShipment.mockResolvedValue({ order_id: "KB-1001", status: "pending", note: "Waiting: connect 17TRACK." });
+    await show("operator");
+    const form = box.querySelector<HTMLFormElement>('form[aria-label="Follow an order"]')!;
+    const at = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+    at("order_id").value = "KB-1001";
+    at("tracking_number").value = "1Z999AA10123456784";
+    await press("Follow order");
+    expect(box.textContent).toContain("Order KB-1001 is saved. Waiting: connect 17TRACK.");
+    expect([at("order_id").value, at("tracking_number").value]).toEqual(["", ""]);
   });
 
   it("posts the suggested reply only when a person presses it", async () => {
