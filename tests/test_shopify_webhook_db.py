@@ -95,11 +95,13 @@ def woken(client, monkeypatch):
     return calls
 
 
-def deliver(client, body, *, topic="orders/create", delivery=None, shop=SHOP, secret=SECRET):
+def deliver(client, body, *, topic="orders/create", delivery=None, shop=SHOP, secret=SECRET, triggered=None):
     loop, c, _app = client
     raw = json.dumps(body).encode()
     headers = {"X-Shopify-Hmac-Sha256": base64.b64encode(hmac.new(secret.encode(), raw, hashlib.sha256).digest()).decode(),
                "X-Shopify-Topic": topic, "X-Shopify-Shop-Domain": shop, "X-Shopify-Webhook-Id": delivery or str(uuid.uuid4())}
+    if triggered:
+        headers["X-Shopify-Triggered-At"] = triggered
     return loop.run_until_complete(c.post("/api/webhooks/shopify", content=raw, headers=headers))
 
 
@@ -446,3 +448,22 @@ def test_what_the_store_sent_is_listed_for_its_own_account_only(client, world, w
     status, mine = listed(keys["own"])
     assert status == 200 and any(d["topic"] == "orders/paid" and d["order_id"] == "5551234" and d["store"] == SHOP and d["conversion"] for d in mine)
     assert listed(keys["other"]) == (200, []) and listed(None)[0] == 401
+
+
+def test_an_uninstall_sent_again_after_the_store_was_connected_again_leaves_it_connected(client, world, woken):
+    deliver(client, ORDER, delivery="d-stale-seed")
+    due(world)
+    assert [o.status for o in clock(client, _Connector())] == ["succeeded"]
+    deliver(client, {"id": 1}, topic="app/uninstalled", delivery="d-stale", triggered="2026-01-01T00:00:00Z")
+    assert rows("select status from platform_connection where id = %s", world["connection"]) == [("active",)]
+    deliver(client, {"id": 1}, topic="app/uninstalled", delivery="d-now", triggered="2099-01-01T00:00:00Z")
+    assert rows("select status from platform_connection where id = %s", world["connection"]) == [("revoked",)]
+    rows("update platform_connection set status = 'active' where id = %s returning 1", world["connection"])
+    due(world)
+
+
+def test_a_store_message_is_listed_under_the_name_the_shop_gives_the_order(client, world, woken):
+    assert deliver(client, {**ORDER, "id": 6123456789012, "name": "#1088"}, topic="orders/paid", delivery="d-named").status_code == 200
+    deliver(client, {"id": 700, "order_id": 6123456789012, "name": "#1088.1", "status": "success"}, topic="fulfillments/create", delivery="d-named-ship")
+    assert rows("select topic, order_id from shopify_delivery where webhook_id like 'd-named%%' order by webhook_id") == [
+        ("orders/paid", "#1088"), ("fulfillments/create", "#1088")]

@@ -50,9 +50,9 @@ describe("store messages", () => {
     await shown();
     const lines = [...host.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
     expect(lines).toEqual([
-      ["dac-dev-store", "orders/paid", "1104", "Sent to Meta"],
-      ["dac-dev-store", "orders/paid", "1105", "Not sentthe visitor said no to tracking"],
-      ["dac-dev-store", "app/uninstalled", "-", "-"],
+      ["dac-dev-store", "Order paid", "1104", "Sent to Meta"],
+      ["dac-dev-store", "Order paid", "1105", "Not sentthe visitor said no to tracking"],
+      ["dac-dev-store", "App removed", "-", "-"],
     ]);
   });
 

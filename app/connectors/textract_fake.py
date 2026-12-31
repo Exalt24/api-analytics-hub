@@ -32,6 +32,8 @@ class FakeTextract(FakeHTTP):
         super().__init__()
         self.receipts: dict[str, list[dict[str, Any]]] = {}
         self.throttle = 0
+        #: images the reader fails on with a server error, by their SHA-256
+        self.broken: set[str] = set()
 
     def load(self, image: bytes, summary_fields: list[dict[str, Any]]) -> None:
         self.receipts[hashlib.sha256(image).hexdigest()] = summary_fields
@@ -54,6 +56,8 @@ class FakeTextract(FakeHTTP):
             return 400, {}, {"__type": "ThrottlingException", "message": "Rate exceeded"}
         import base64
         image = base64.b64decode(json.loads(seen.body)["Document"]["Bytes"])
+        if hashlib.sha256(image).hexdigest() in self.broken:
+            return 500, {}, {"__type": "InternalServerError", "message": "try again"}
         fields = self.receipts.get(hashlib.sha256(image).hexdigest())
         if fields is None:
             return 400, {}, {"__type": "UnsupportedDocumentException", "message": "unsupported document"}

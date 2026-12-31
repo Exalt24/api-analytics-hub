@@ -72,6 +72,7 @@ function written(w: AdWrite, state: AdsState, currency: string): string {
               : `Created campaign ${campaign ?? w.object_id}, paused`;
   if (w.outcome === "APPLIED") return `${what}.`;
   if (w.outcome === "ALREADY") return `${what}: it was already so.`;
+  if (w.outcome === "UNKNOWN") return `May or may not have been done: ${what.charAt(0).toLowerCase()}${what.slice(1)}.${w.detail ? ` ${w.detail}` : ""}`;
   return `Not done: ${what.charAt(0).toLowerCase()}${what.slice(1)}.${w.detail ? ` ${w.detail}` : ""}`;
 }
 
@@ -185,6 +186,11 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
             </table>
           </div>
           {plan.actions.length === 0 ? <p className="empty">The plan changes nothing.</p> : null}
+          {plan.notes?.filter((n) => n.startsWith("Raised already")).map((n) => (
+            <p className="muted small" key={n}>
+              {n}
+            </p>
+          ))}
           <ul aria-label="Planned changes">
             {plan.actions.map((a) => (
               <li key={a.key}>{words(a, plan)}</li>
@@ -206,6 +212,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
           {campaigns.map((c) => (
             <li key={c.id} data-focus-home>
               <strong>{c.name}</strong> ({STATE[c.status ?? ""] ?? "state unknown"}){c.spend_cap ? <span className="muted small"> Spend cap {money(c.spend_cap, currency)}</span> : null}
+              {c.cap_unknown ? <span className="small"> The last change to its spend cap was not confirmed.</span> : null}
               {canWrite ? (
                 <details className="ask">
                   <summary aria-label={`Change ${c.name}`} data-focus-target data-again-safe>

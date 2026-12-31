@@ -8,6 +8,20 @@ const UNREACHED = "Could not reach the server. Check your connection, then try a
 const REPORT = { sent: "Sent to Meta", skipped: "Not sent", failed: "Failed" } as const;
 
 /** What the stores sent lately, shown once a store has sent anything, so a lost or refused sale report can be seen. */
+/** What each kind of message from a store means. */
+const HAPPENED: Record<string, string> = {
+  "orders/create": "Order placed",
+  "orders/paid": "Order paid",
+  "orders/updated": "Order changed",
+  "orders/edited": "Order edited",
+  "orders/cancelled": "Order cancelled",
+  "orders/delete": "Order deleted",
+  "refunds/create": "Refund",
+  "fulfillments/create": "Order shipped",
+  "fulfillments/update": "Shipment changed",
+  "app/uninstalled": "App removed",
+};
+
 export function DeliveriesPanel() {
   const [rows, setRows] = useState([] as StoreDelivery[]);
   const [error, setError] = useState(null as string | null);
@@ -79,8 +93,8 @@ export function DeliveriesPanel() {
                   </time>
                 </th>
                 <td>{row.store}</td>
-                <td>{row.topic}</td>
-                <td>{row.order_id ?? "-"}</td>
+                <td>{HAPPENED[row.topic] ?? row.topic}</td>
+                <td>{!row.order_id ? "-" : /^\d{9,}$/.test(row.order_id) ? `Shopify id ${row.order_id}` : row.order_id}</td>
                 <td>
                   {row.conversion ? REPORT[row.conversion] : "-"}
                   {row.conversion_note ? <div className="muted small">{row.conversion_note}</div> : null}

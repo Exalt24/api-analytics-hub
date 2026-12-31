@@ -298,6 +298,17 @@ run("an export of an account that stopped, began late or has no store", () => {
     expect(readCsv(ok(await runExport(deps(), { ...request, format: "csv" })).bytes).flat()).toContain(said);
   });
 
+  it("does not call a month part read because a disconnected store stops in it, and names that store", async () => {
+    for (const [conn, upTo, at] of [[SHOP, "2026-10-31", "2026-11-01 06:00+00"], [LATE, "2026-10-12", "2026-10-13 06:00+00"]] as const) {
+      await admin.query("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) values ($1, $2, 'manual', '2026-08-01', $3, 'succeeded', $4)", [TENANT, conn, upTo, at]);
+    }
+    await admin.query("update platform_connection set status = 'revoked' where id = $1", [LATE]);
+    const flat = await flatPdf("2026-10");
+    expect(flat).not.toContain("Part month");
+    expect(flat).toContain("echo-two.invalid is disconnected, so its sales are here to 12 October 2026 only.");
+    await admin.query("delete from sync_run where tenant_id = $1", [TENANT]);
+  });
+
   it("says that no store is connected rather than to run a sync", async () => {
     await admin.query("update platform_connection set status = 'revoked' where tenant_id = $1", [TENANT]);
     const r = fail(await runExport(deps(), { ...request, format: "csv", month: "2026-07" }));

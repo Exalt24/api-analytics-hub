@@ -674,3 +674,22 @@ def test_a_role_that_may_only_read_orders_cannot_write_the_children_of_an_order_
     assert out["clinic1"] == out["rep1"] == out["admin"] == [1, 1, 1, out["admin"][3]] and out["admin"][3] >= 3
     assert out["rep2"] == out["clinic2"] == [0, 0, 0, 0]
     assert set(writes.values()) == {"denied"} and updated == "UPDATE 0"
+
+
+def test_an_order_whose_send_had_no_answer_is_not_cancelled_as_if_the_partner_never_had_it(world):
+    async def go(rig, partner, client, sleeps):
+        partner.fail_posts = ["lost"] * 4
+        order = await new_order(rig, world)
+        db = rig.acting(world.a, "clinic1")
+        sent = await service.submit_order(db, client, world.a.tenant, order["id"], actor="clinic1")
+        assert sent.status == "dead_letter" and len(partner.orders) == 1
+        with pytest.raises(OrderStateError, match="may hold it"):
+            await service.cancel_order(db, world.a.tenant, order["id"], actor="clinic1")
+        # requeued but not yet sent: still not known
+        await service.requeue(db, world.a.tenant, order["id"], actor="clinic1")
+        with pytest.raises(OrderStateError, match="may hold it"):
+            await service.cancel_order(db, world.a.tenant, order["id"], actor="clinic1")
+        assert (await service.submit_order(db, client, world.a.tenant, order["id"], actor="clinic1")).status == "submitted" and len(partner.orders) == 1
+        with pytest.raises(OrderStateError, match="only the partner can cancel"):
+            await service.cancel_order(db, world.a.tenant, order["id"], actor="clinic1")
+    with_fulfilment(go)

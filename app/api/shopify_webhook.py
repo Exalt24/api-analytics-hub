@@ -79,6 +79,15 @@ async def _shipped(worker_db, app_db, tenant_ids: list[str], fulfillment: dict) 
             log.warning("shipment not followed", extra={"event": "shipment_failed"})
 
 
+def _sent_at(header: str) -> datetime | None:
+    """When the event happened, as Shopify stamps it; None when there is no readable stamp."""
+    try:
+        at = datetime.fromisoformat(header.replace("Z", "+00:00")[:32])
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
 @router.post("/shopify")
 async def shopify_webhook(request: Request, background: BackgroundTasks):
     secret = os.environ.get("SHOPIFY_WEBHOOK_SECRET", "")
@@ -103,9 +112,14 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
         raise HTTPException(status_code=400, detail="not a Shopify delivery")
     order_id = body.get("order_id") if topic.startswith(("refunds/", "fulfillments/")) else body.get("id") if topic.startswith("orders/") else None
 
+    # what the shop's admin calls the order (#1088), where the message says; a shipment's name carries its own number after a dot
+    named = str(body.get("name") or "").split(".")[0] if topic.startswith(("orders/", "fulfillments/")) else ""
+    called = named[:40] or (None if order_id is None else str(order_id))
+
     db = request.app.state.worker_db
     fresh: list[str] = []
     owners: list[str] = []
+    gone: list[tuple[str, str]] = []
     async with db.unscoped() as conn:
         connections = await conn.fetch(
             "select id, tenant_id from platform_connection where platform = 'shopify' and lower(external_account) = $1 and status = 'active'", shop,
@@ -117,7 +131,7 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
             added = await conn.fetchval(
                 "insert into shopify_delivery (connection_id, webhook_id, tenant_id, topic, order_id) values ($1::uuid, $2, $3, $4, $5) "
                 "on conflict (connection_id, webhook_id) do nothing returning 1",
-                connection_id, webhook_id, row["tenant_id"], topic, None if order_id is None else str(order_id),
+                connection_id, webhook_id, row["tenant_id"], topic, called,
             )
             if not added:
                 continue
@@ -126,7 +140,13 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
             if topic in CHANGES_FIGURES:
                 await mark_due(conn, connection_id)
             if topic == "app/uninstalled":
-                await conn.execute("update platform_connection set status = 'revoked' where id = $1::uuid", connection_id)
+                # Shopify sends a delivery again for hours. A store read well since this uninstall has been connected again, and stays connected.
+                revoked = await conn.fetchval(
+                    "update platform_connection set status = 'revoked' where id = $1::uuid and not exists "
+                    "(select 1 from sync_run r where r.connection_id = $1::uuid and r.status = 'succeeded' and r.started_at > $2::timestamptz) returning 1",
+                    connection_id, _sent_at(request.headers.get("x-shopify-triggered-at", "")))
+                if revoked:
+                    gone.append((str(row["tenant_id"]), connection_id))
 
     if not connections:
         # 200: an unknown shop will not become known by being sent again, and repeated failures make Shopify drop the subscription
@@ -134,8 +154,8 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
         return {"result": "no connection for this shop"}
     if not fresh:
         return {"result": "already received"}
-    if topic == "app/uninstalled":
-        background.add_task(_gone, request.app.state.db, list(zip(owners, fresh)))
+    if gone:
+        background.add_task(_gone, request.app.state.db, gone)
     if topic in CHANGES_FIGURES:
         background.add_task(request.app.state.run_due)
     if topic == "orders/paid":

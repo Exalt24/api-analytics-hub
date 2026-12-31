@@ -15,7 +15,7 @@ from typing import Any
 
 from app.automations import tools
 from app.orchestration.errors import OrchestrationError, OutcomeUnknown
-from app.orchestration.meta_ad_rank import Action, AuditLog, AuditRow, Plan, Policy, apply_plan, build_plan, collect_days, read_state
+from app.orchestration.meta_ad_rank import SCALE_ADSET, Action, AuditLog, AuditRow, Plan, Policy, apply_plan, build_plan, collect_days, read_state
 from app.orchestration.meta_ads_write import NO_SPEND_CAP, MetaAdsWriter
 
 log = logging.getLogger("hub")
@@ -45,6 +45,8 @@ async def _writer(worker_db, tenant_id: str) -> tuple[MetaAdsWriter, str, dict[s
 
 
 #: A plan or a write of the ad account connected now. With none connected, everything held is shown.
+#: how a plan's note about a raise left out begins; the page shows these notes
+RAISED = "Raised already"
 _OWN = "(account is null or account = coalesce((select account from tool_connection where tool = 'meta_ads'), account))"
 
 
@@ -75,13 +77,40 @@ async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int
     finally:
         writer.close()
     stats = [{**dataclasses.asdict(s), "first_day": s.first_day.isoformat(), "roas_bp": s.roas_bp} for s in plan.stats]
+    landed = await _drop_raised(app_db, tenant_id, plan, names)
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow(
             "insert into ad_plan (tenant_id, since, day, currency, policy, stats, actions, notes, campaigns, trigger, names, account) "
             "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, (select account from tool_connection where tool = 'meta_ads')) returning *",
             tenant_id, since, until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
             json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger, json.dumps(names))
+    # a raise whose answer was lost and which the read just now shows in place is settled in the log, under the plan that found it
+    for before in landed:
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        await _record(app_db, tenant_id, str(row["id"]), AuditRow(before["key"], SCALE_ADSET, before["object_id"], before["before"], before["after"], "ALREADY", "read back from Meta", now), trigger)
     return _plan_row(row)
+
+
+async def _drop_raised(app_db, tenant_id: str, plan: Plan, names: dict[str, dict[str, str]]) -> list[dict[str, str]]:
+    """One raise per ad set for one day's figures. A second plan of the day leaves out a raise that was made, or that had no answer and is now read in
+    place, so it is not stacked on top of itself. Returns the latter, to be written down as made."""
+    keys = [a.key for a in plan.actions if a.kind == SCALE_ADSET]
+    if not keys:
+        return []
+    async with app_db.tenant(tenant_id) as conn:
+        last = {r["key"]: r for r in await conn.fetch("select distinct on (key) key, object_id, before, after, outcome from ad_write where key = any($1::text[]) and " + _OWN + " order by key, id desc", keys)}
+    landed, kept = [], []
+    for action in plan.actions:
+        earlier = last.get(action.key)
+        unknown = earlier is not None and earlier["outcome"] == "UNKNOWN" and action.before == earlier["after"]
+        if earlier is None or not (unknown or earlier["outcome"] in ("APPLIED", "ALREADY")):
+            kept.append(action)
+            continue
+        plan.notes.append("%s: ad set %s was raised already for these days, so it is not raised again." % (RAISED, names["adsets"].get(action.object_id, action.object_id)))
+        if unknown:
+            landed.append(dict(earlier))
+    plan.actions[:] = kept
+    return landed
 
 
 def _meta(detail: str) -> str:
@@ -95,6 +124,12 @@ def _campaigns(plan: dict[str, Any] | None, changes) -> list[dict[str, Any]]:
     held = {c["id"]: dict(c) for c in (plan or {}).get("campaigns", [])}
     for w in changes:
         kind, object_id, after = w["kind"], w["object_id"], w["after"]
+        if w["outcome"] == "UNKNOWN":
+            if object_id in held and kind == "SET_STATUS":
+                held[object_id]["status"] = held[object_id]["effective_status"] = "UNKNOWN"
+            elif object_id in held:
+                held[object_id]["cap_unknown"] = True
+            continue
         if kind == "CREATE_CAMPAIGN":
             cap = after.rsplit(" ", 1)[-1]
             held.setdefault(object_id, {"id": object_id, "name": w["detail"], "status": "PAUSED", "effective_status": "PAUSED", "spend_cap": cap})
@@ -103,6 +138,7 @@ def _campaigns(plan: dict[str, Any] | None, changes) -> list[dict[str, Any]]:
                 held[object_id]["status"] = held[object_id]["effective_status"] = after
             else:
                 held[object_id]["spend_cap"] = None if kind == "REMOVE_SPEND_CAP" else after
+                held[object_id].pop("cap_unknown", None)
     return list(held.values())
 
 
@@ -131,7 +167,7 @@ async def overview(app_db, tenant_id: str, worker_db=None) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("select * from ad_plan where " + _OWN + " order by created_at desc limit 1")
         writes = await conn.fetch("select kind, object_id, before, after, outcome, detail, at from ad_write where " + _OWN + " order by id desc limit 50")
-        changes = await conn.fetch("select kind, object_id, after, detail from ad_write where outcome in ('APPLIED', 'ALREADY') "
+        changes = await conn.fetch("select kind, object_id, after, detail, outcome from ad_write where (outcome in ('APPLIED', 'ALREADY') or (outcome = 'UNKNOWN' and kind <> 'CREATE_CAMPAIGN')) "
                                    "and kind in ('CREATE_CAMPAIGN', 'SET_STATUS', 'SPEND_CAP', 'REMOVE_SPEND_CAP') and ($1::timestamptz is null or at > $1) and " + _OWN + " order by id",
                                    None if row is None else row["created_at"])
         daily = await conn.fetchval("select coalesce((settings ->> 'daily')::boolean, false) from tool_connection where tool = 'meta_ads'")
@@ -215,8 +251,9 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
     async with app_db.tenant(tenant_id) as conn:
         if not await conn.fetchval("update ad_plan set lease_until = now() + interval '5 minutes' where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1", plan_id):
             raise Refused("That plan is being applied now.")
+        # this plan's own writes, and the raises any plan of this account made for the same days
         earlier = [AuditRow(**{**dict(r), "at": r["at"].isoformat()}) for r in await conn.fetch(
-            "select key, kind, object_id, before, after, outcome, detail, at from ad_write where plan_id = $2::uuid and key = any($1::text[]) order by id",
+            "select key, kind, object_id, before, after, outcome, detail, at from ad_write where key = any($1::text[]) and (plan_id = $2::uuid or kind = 'SCALE_ADSET') and " + _OWN + " order by id",
             [a.key for a in actions], plan_id)]
     done = False
     try:
@@ -236,13 +273,25 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
             "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]))}
 
 
-async def _one_write(app_db, worker_db, tenant_id: str, actor: str, kind: str, object_id: str, before: str, after: str, work) -> Any:
-    """One change outside a plan, recorded whether it went through or not."""
+def _in_place(landed, writer) -> bool:
+    try:
+        return bool(landed(writer))
+    except Exception:  # noqa: BLE001  Meta still does not answer, so it stays unknown
+        return False
+
+
+async def _one_write(app_db, worker_db, tenant_id: str, actor: str, kind: str, object_id: str, before: str, after: str, work, landed=None) -> Any:
+    """One change outside a plan, recorded whether it went through or not. `landed` reads back a change whose answer was lost."""
     writer, account, _ = await _writer(worker_db, tenant_id)
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     key = "%s:%s:%s" % (at, kind, object_id)
     try:
-        value = await asyncio.to_thread(work, writer, account)
+        try:
+            value = await asyncio.to_thread(work, writer, account)
+        except OutcomeUnknown:
+            if landed is None or not await asyncio.to_thread(_in_place, landed, writer):
+                raise
+            value = None
     except OrchestrationError as exc:
         outcome = "UNKNOWN" if isinstance(exc, OutcomeUnknown) else "FAILED"
         await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, outcome, str(exc), at), actor)
@@ -283,6 +332,9 @@ async def change(app_db, worker_db, tenant_id: str, actor: str, object_id: str, 
         else:
             w.remove_spend_cap(object_id)
 
-    _, key, at = await _one_write(app_db, worker_db, tenant_id, actor, kind, object_id, before, after, work)
+    def landed(w) -> bool:
+        return str(w.read_object(object_id, read_field).get(read_field, "")) == (str(NO_SPEND_CAP) if field == "remove_spend_cap" else value)
+
+    _, key, at = await _one_write(app_db, worker_db, tenant_id, actor, kind, object_id, before, after, work, landed)
     await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, "APPLIED", "", at), actor)
     return {"dry_run": False, "object_id": object_id, "before": before, "after": after}

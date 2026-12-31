@@ -156,14 +156,48 @@ async def _note_problem(db: Database, tenant_id: str, month: str, problem: str |
 async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessage], None], *, today: date) -> list[Outcome]:
     """Send last month's report to every account that is due today. `db` is the request role, `worker_db` the role that may read every account's schedule."""
     async with worker_db.unscoped() as conn:
-        due = await conn.fetch("select tenant_id, email from report_schedule where enabled and day_of_month <= $1 order by tenant_id", today.day)
+        switched_on = await conn.fetch("select tenant_id, email, day_of_month from report_schedule where enabled order by tenant_id")
     month = month_before(today)
     done: list[Outcome] = []
-    for row in due:
+    for row in switched_on:
         tenant_id = str(row["tenant_id"])
+        try:
+            months = await _owed(db, tenant_id, month)
+        except Exception:  # noqa: BLE001  this account's earlier months are looked for again tomorrow, and the others are still sent
+            log.exception("owed reports not read", extra={"event": "report_owed_unread", "tenant_id": tenant_id})
+            months = []
+        if row["day_of_month"] <= today.day:
+            months.append(month)
+        if months:
+            done.extend(await _send_months(db, tenant_id, row["email"], months, send, today))
+    return done
+
+
+#: how many months back a report that never went out is still tried
+OWED_MONTHS = 3
+
+
+async def _owed(db: Database, tenant_id: str, month: str) -> list[str]:
+    """The months before `month` whose report was tried and never went out, oldest first. A mail fault at the end of a month would otherwise drop it for good."""
+    first = date(int(month[:4]), int(month[5:]), 1)
+    for _ in range(OWED_MONTHS):
+        first = (first - timedelta(days=1)).replace(day=1)
+    async with db.tenant(tenant_id) as conn:
+        rows = await conn.fetch("select distinct r.month from report_run r where r.idempotency_key like 'schedule:%' and r.month >= $1 and r.month < $2 "
+                                "and not exists (select 1 from report_run d where d.month = r.month and d.delivered_at is not null) order by 1",
+                                "%04d-%02d" % (first.year, first.month), month)
+    return [r["month"] for r in rows]
+
+
+async def _send_months(db: Database, tenant_id: str, email: str, months: list[str], send: Callable[[EmailMessage], None], today: date) -> list[Outcome]:
+    """Each month due for one account, and then what the Reports page says about them: the oldest that failed, or else what there was to say about one that went."""
+    done: list[Outcome] = []
+    problem: tuple[str, str] | None = None
+    note: tuple[str, str | None] | None = None
+    for month in months:
         failed: Exception | None = None
         try:
-            outcome = await _send_one(db, tenant_id, row["email"], month, send, today)
+            outcome = await _send_one(db, tenant_id, email, month, send, today)
         except RunInProgress:
             outcome = Outcome(tenant_id, month, "busy")
         except ReportError as exc:
@@ -173,18 +207,21 @@ async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessa
         except Exception as exc:  # noqa: BLE001  whatever else went wrong is this account's failure, and the next one is still sent
             outcome, failed = Outcome(tenant_id, month, "failed", type(exc).__name__), exc
         done.append(outcome)
+        if failed is not None:
+            problem = problem or (month, "The %s report did not go out on %s: %s. The server tries again every day."
+                                  % (month_name(month), today.isoformat(), plain_reason(failed, month)))
+        elif outcome.state in ("sent", "unsure"):
+            note = (month, outcome.detail or None)
+    said = problem or note
+    if said is not None:
         try:
-            if failed is not None:
-                await _note_problem(db, tenant_id, month, "The %s report did not go out on %s: %s. The server tries again every day."
-                                    % (month_name(month), today.isoformat(), plain_reason(failed, month)))
-            elif outcome.state in ("sent", "unsure"):
-                await _note_problem(db, tenant_id, month, outcome.detail or None)
+            await _note_problem(db, tenant_id, *said)
         except Exception:  # noqa: BLE001  the outcome stands and the next account is still sent; the job's own output has it
             log.exception("the report problem could not be kept", extra={"event": "report_problem_unsaved", "tenant_id": tenant_id})
     return done
 
 
-async def _behind(conn, month: str, today: date, said: list[str]) -> list[str]:
+async def behind(conn, month: str, today: date, said: list[str]) -> list[str]:
     """One line for each store or ad account not read in full to the end of `month`: the deck only marks the days missing, and only a person can
     reconnect it. A first unread day of yesterday or later is a sync that has not had its turn yet. An account `said` names already is not named twice."""
     end = (date(int(month[:4]), int(month[5:]), 1) + timedelta(days=32)).replace(day=1)
@@ -222,7 +259,7 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
         for run_key, named, label in wanted:
             try:
                 state, run = await claim(db, tenant_id, run_key, month)
-                if state != "done":
+                if state != "done" or not run.delivered:
                     run = await build(db, tenant_id, run_key, month, as_of=today, **named)
             except ReportError as exc:
                 first_failure = first_failure or exc
@@ -239,7 +276,7 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             except ReportError:
                 continue
             left_out.extend(line for line in stopped if line not in left_out)
-        left_out.extend(await _behind(lock, month, today, left_out))
+        left_out.extend(await behind(lock, month, today, left_out))
         try:
             send(report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out))
         except MaybeSent:

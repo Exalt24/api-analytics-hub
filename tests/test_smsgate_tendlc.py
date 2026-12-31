@@ -232,6 +232,9 @@ def test_property_tenants_never_cross_and_refusals_never_spend_the_cap(seed):
 @pytest.mark.parametrize("words, asks", [
     ("Stop please", True), ("Please STOP texting me", True), ("unsubscribe me", True), ("I want to cancel", True), ("opt-out", True),
     ("Don\u2019t text me again", True), ("do not message this number", True), ("remove me from your list", True),
+    ("Please do not text me anymore", True), ("no more messages please", True), ("take me off your list", True), ("wrong number", True),
+    ("Not interested, thanks", True), ("leave me alone", True), ("lose my number", True), ("No more of these texts", True), ("please delete my number", True),
+    ("Can I take the table by the window?", False), ("No more questions, see you then", False), ("Is this the number to text?", False),
     ("Can I pick it up at 5?", False), ("HELP", False), ("Thanks, see you at the weekend", False), ("We are unstoppable", False),
 ])
 def test_words_that_may_ask_to_stop_are_picked_out_whole(words, asks):

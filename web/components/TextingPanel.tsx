@@ -463,7 +463,7 @@ export function TextingPanel() {
           <section aria-labelledby="consent-heading">
             <h2 id="consent-heading">Who agreed</h2>
             <p className="muted small">
-              {data.opt_ins} recorded, {data.opt_outs} stopped. A reply of STOP is obeyed by itself; other words that may ask to stop are marked under Replies received.
+              {data.opt_ins} recorded, {data.opt_outs} stopped. A reply of STOP is obeyed by itself; common ways of asking to stop are marked under Replies received, so read the others too.
             </p>
             <form className="signing-form" aria-label="Find a number" onSubmit={search} noValidate>
               <label className="field">

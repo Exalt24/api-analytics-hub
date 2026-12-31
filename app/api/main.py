@@ -92,6 +92,11 @@ class MetricInfo(BaseModel):
     kind: str
 
 
+class DisconnectedStore(BaseModel):
+    label: str
+    last: date
+
+
 class KpiResponse(BaseModel):
     window_days: int
     #: Explicitly stated so the client never has to infer whether a gap means zero
@@ -115,6 +120,8 @@ class KpiResponse(BaseModel):
     store_from: date | None = None
     #: The first day at least one store has not been read in full. It and the days after it are not compared.
     read_to: date | None = None
+    #: Disconnected stores whose sales end inside the days shown, beside a store that is still connected.
+    disconnected: list[DisconnectedStore] = []
 
 
 class SyncRequest(BaseModel):
@@ -347,9 +354,21 @@ async def kpis(
             "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores", connection_id, list(STORE_PLATFORMS))
         # a day is read in full by a successful sync made after it; a store disconnected before both periods has nothing in either and is left out
         read_to = await conn.fetchval(
-            "select min(until) from (select max(least(r.finished_at::date, r.window_end + 1)) as until from sync_run r join platform_connection c on c.id = r.connection_id "
+            "select min(until) from (select max(least(r.finished_at::date, r.window_end + 1)) as until, c.status <> 'revoked' as connected from sync_run r "
+            "join platform_connection c on c.id = r.connection_id "
             "where r.status in ('succeeded', 'partial') and c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) "
-            "group by c.id having c.status <> 'revoked' or max(r.finished_at)::date > $3::date) stores", connection_id, list(STORE_PLATFORMS), today - timedelta(days=2 * days))
+            "group by c.id having c.status <> 'revoked' or max(r.finished_at)::date > $3::date) stores "
+            # a disconnected store counts only when it is all there is to show; beside a connected one it is named below
+            "where connected or $1::uuid is not null or not exists (select 1 from platform_connection where platform = any($2::text[]) and status <> 'revoked')",
+            connection_id, list(STORE_PLATFORMS), today - timedelta(days=2 * days))
+        shown_from = start if month is not None else today - timedelta(days=days)
+        shown_to = end if month is not None else today
+        gone = await conn.fetch(
+            "select coalesce(c.display_name, c.external_account) as label, max(least(r.finished_at::date, r.window_end + 1)) - 1 as last from sync_run r "
+            "join platform_connection c on c.id = r.connection_id where r.status in ('succeeded', 'partial') and c.platform = any($1::text[]) and c.status = 'revoked' "
+            "and $4::uuid is null and exists (select 1 from platform_connection where platform = any($1::text[]) and status <> 'revoked') group by c.id "
+            "having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= $2::date and max(least(r.finished_at::date, r.window_end + 1)) - 1 < $3::date - 1 order by 1",
+            list(STORE_PLATFORMS), shown_from, shown_to, connection_id)
         # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
         floor = access_rules.first_day(principal)
         if floor is not None:
@@ -376,6 +395,7 @@ async def kpis(
         history_from=history_from,
         store_from=store_from,
         read_to=read_to,
+        disconnected=[DisconnectedStore(label=r["label"], last=r["last"]) for r in gone],
     )
 
 

@@ -181,7 +181,7 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: 
   const comparison = compareMonths(month, daily, await readDaily(trx, last), today, began, late, through);
   const unfinished = unfinishedMonth(month, daily, today, began);
   const partial = partMonth(month, today, began, until);
-  const lateNote = await readLateNote(trx, month, began);
+  const lateNote = [await readGoneNote(trx, month), await readLateNote(trx, month, began)].filter(Boolean).join(" ");
   return {
     tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily),
     ...(comparison ? { comparison } : {}), ...(unfinished ? { unfinished } : {}), ...(partial ? { partial } : {}), ...(lateNote ? { late: lateNote } : {}),
@@ -215,17 +215,33 @@ async function hasStore(trx: TenantTx): Promise<boolean> {
 
 /**
  * The first day not read in full from every store, as the dashboard works it out (app/api/main.py): a day is read in full by a successful sync made
- * after it. A store disconnected before the month has nothing in it and is left out. Null when no store has been synced.
+ * after it. A disconnected store counts only when none is connected: beside one that is, readGoneNote says where its sales end. Null when no store has been synced.
  */
 async function readUntil(trx: TenantTx, month: string): Promise<string | null> {
   const { start } = monthBounds(month);
   const found = await sql<{ until: string | null }>`
     select to_char(min(until), 'YYYY-MM-DD') as until from (
-      select max(least(r.finished_at::date, r.window_end + 1)) as until from sync_run r join platform_connection c on c.id = r.connection_id
+      select max(least(r.finished_at::date, r.window_end + 1)) as until, c.status <> 'revoked' as connected from sync_run r join platform_connection c on c.id = r.connection_id
       where r.status in ('succeeded', 'partial') and c.platform in (${sql.join(STORE_PLATFORMS)})
       group by c.id having c.status <> 'revoked' or max(r.finished_at)::date > ${start}::date) stores
+    where connected or not exists (select 1 from platform_connection where platform in (${sql.join(STORE_PLATFORMS)}) and status <> 'revoked')
   `.execute(trx);
   return found.rows[0]?.until ?? null;
+}
+
+/** The disconnected stores whose sales in `month` end before it does, when another store is connected. */
+async function readGoneNote(trx: TenantTx, month: string): Promise<string | undefined> {
+  const { start, end } = monthBounds(month);
+  const found = await sql<{ label: string; last: string }>`
+    select coalesce(c.display_name, c.external_account) as label, to_char(max(least(r.finished_at::date, r.window_end + 1)) - 1, 'YYYY-MM-DD') as last
+    from sync_run r join platform_connection c on c.id = r.connection_id
+    where r.status in ('succeeded', 'partial') and c.platform in (${sql.join(STORE_PLATFORMS)}) and c.status = 'revoked'
+      and exists (select 1 from platform_connection where platform in (${sql.join(STORE_PLATFORMS)}) and status <> 'revoked')
+    group by c.id having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= ${start}::date and max(least(r.finished_at::date, r.window_end + 1)) - 1 < ${end}::date - 1
+    order by 1
+  `.execute(trx);
+  const said = found.rows.map((r) => `${r.label} is disconnected, so its sales are here to ${dayWords(r.last)} only.`);
+  return said.length ? said.join(" ") : undefined;
 }
 
 /** The figures of `month` that an account read only from part way through it feeds: their totals do not hold the whole month. */

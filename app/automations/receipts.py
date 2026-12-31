@@ -276,6 +276,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
         return {"read": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
     client = Named("Dropbox", dropbox.client())
     count: dict[str, Any] = {"read": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
+    unread: list[str] = []
     try:
         watcher_root = dropbox.values["inbox_folder"].rstrip("/").lower()
         watcher = FolderWatcher(client, dropbox.values["inbox_folder"].rstrip("/"), dropbox.settings.get("cursor"))
@@ -310,11 +311,22 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
                     await conn.execute("insert into receipt_skipped (tenant_id, path, name, reason) values ($1::uuid, $2, $3, $4) on conflict (tenant_id, path) "
                                        "do update set name = excluded.name, reason = excluded.reason, at = now(), removed_at = null", tenant_id, path, shown, reason)
                 continue
-            result = await read(app_db, worker_db, tenant_id, str(entry.get("name") or path), data, "dropbox")
+            try:
+                result = await read(app_db, worker_db, tenant_id, str(entry.get("name") or path), data, "dropbox")
+            except ApiError as exc:
+                if isinstance(exc, (AuthError, RateLimitedError)):
+                    raise
+                # the reader failed on this one file: the ones after it are still read, and the folder is offered again next time
+                unread.append(shown)
+                continue
             count["already_read" if result.get("already_read") else "read"] += 1
-        watcher.commit(listing)
-        await tools.set_setting(app_db, tenant_id, "dropbox", "cursor", watcher.cursor)
-        await tools.set_problem(app_db, tenant_id, "dropbox", None)
+        if unread:
+            count["problem"] = ("Amazon Textract could not read %s just now. It is tried again the next time the folder is read." % ", ".join(unread))[:300]
+            await tools.set_problem(app_db, tenant_id, "dropbox", count["problem"])
+        else:
+            watcher.commit(listing)
+            await tools.set_setting(app_db, tenant_id, "dropbox", "cursor", watcher.cursor)
+            await tools.set_problem(app_db, tenant_id, "dropbox", None)
     except Exception as exc:
         await tools.set_problem(app_db, tenant_id, "dropbox", ("The folder could not be read. %s" % why(getattr(exc, "vendor", "Dropbox"), exc))[:300])
         raise

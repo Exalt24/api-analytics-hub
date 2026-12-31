@@ -79,7 +79,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       </section>
     );
   if (!apiKey || !state?.available) return null;
-  const { schedule, mail_set: mailSet, last_sent: lastSent, stores = 0, problem } = state;
+  const { schedule, mail_set: mailSet, last_sent: lastSent, stores = 0, problem, stale_month: stale } = state;
 
   // the month the next or the last report is about, as the server counts it
   const today = new Date();
@@ -89,8 +89,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   // several stores have a deck each, so their sales are never added together
   const several = (state.decks?.length ?? 0) > 1 ? state.decks! : [null];
 
-  async function deck(store: { connection_id: string; name: string } | null) {
-    const wanted = store?.connection_id ?? "";
+  async function deck(store: { connection_id: string; name: string } | null, month: string) {
+    const wanted = `${month} ${store?.connection_id ?? ""}`;
     if (busy) {
       // the same button twice is one press; another store's is answered, so that nobody leaves with one deck for two
       if (fetching.current !== wanted) {
@@ -105,10 +105,10 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     setError("");
     setSaved("");
     try {
-      const file = await api.downloadDeck(reported, store?.connection_id);
+      const file = month === stale ? await api.downloadDeck(month, store?.connection_id, true) : await api.downloadDeck(month, store?.connection_id);
       const part = store ? `_${store.name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "store"}` : "";
-      saveBlob(file, `monthly_report_${reported}${part}.pptx`);
-      const words = `The ${store ? `${store.name} ` : ""}deck for ${monthName(reported)} is downloaded.`;
+      saveBlob(file, `monthly_report_${month}${part}.pptx`);
+      const words = `The ${store ? `${store.name} ` : ""}deck for ${monthName(month)} is downloaded.`;
       setSaved(words);
       announce(words);
     } catch (err) {
@@ -179,6 +179,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         Last month&apos;s report as a slide deck, sent once a month.{stores > 1 ? ` The message holds one deck for each of the ${stores} stores.` : ""}
       </p>
       {!mailSet ? <p className="muted small">This server cannot send mail yet.</p> : null}
+      {state.stores === 0 ? <p className="bad small">The deck is made from a store&apos;s sales and none is connected, so nothing is sent until one is.</p> : null}
       {writer ? (
         <form key={reread} className="signing-form" onSubmit={(e) => void save(e)} noValidate>
           <label className="field">
@@ -214,13 +215,18 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       ) : null}
       {schedule?.enabled && mailSet ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
       {writer || lastSent
-        ? several.map((store) => (
-          <p key={store?.connection_id ?? ""}>
-            <button type="button" className="linkish" onClick={() => void deck(store)}>
-              {store ? `Download the ${monthName(reported)} deck for ${store.name}` : `Download the deck for ${monthName(reported)}`}
-            </button>
-          </p>
-        ))
+        ? (stale && stale !== reported ? [reported, stale] : [reported]).flatMap((month) =>
+          several.map((store) => {
+            const which = `${month === stale ? "corrected " : ""}${monthName(month)}`;
+            return (
+              <p key={`${month} ${store?.connection_id ?? ""}`}>
+                <button type="button" className="linkish" onClick={() => void deck(store, month)}>
+                  {store ? `Download the ${which} deck for ${store.name}` : `Download the ${month === stale ? "corrected " : ""}deck for ${monthName(month)}`}
+                </button>
+              </p>
+            );
+          }),
+        )
         : null}
       {busy ? <Waiting what={busy} /> : null}
       {missed ? <p className="bad small">{MISSED}</p> : null}

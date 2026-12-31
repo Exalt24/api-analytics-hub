@@ -412,6 +412,9 @@ export default function Page() {
         })}
       </section>
       {data && today && rows.length > 0 && !onlyOthers ? <p className="muted small">{moved ? note : missing}</p> : null}
+      {data && rows.length > 0 && data.disconnected?.length ? (
+        <p className="muted small">{data.disconnected.map((s) => `${s.label} is disconnected, so its sales are here to ${dayWords(s.last)} only.`).join(" ")}</p>
+      ) : null}
       {part && month && began && rows.length > 0 ? (
         <p className="muted small">
           {monthName(month)} holds {part} only: the stored figures begin on {dayWords(began)}.

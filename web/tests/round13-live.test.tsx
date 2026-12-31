@@ -91,6 +91,22 @@ describe("the monthly deck", () => {
     expect(server.downloadDeck).toHaveBeenCalledTimes(1);
   });
 
+  it("says that an account with no store is sent nothing", async () => {
+    server.mailSchedule.mockResolvedValue({ ...schedule, stores: 0, decks: [] });
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    expect(host.textContent).toContain("none is connected, so nothing is sent until one is.");
+  });
+
+  it("offers the corrected deck once a month that went out short has been read", async () => {
+    server.downloadDeck.mockResolvedValue(new Blob(["deck"]));
+    server.mailSchedule.mockResolvedValue({ ...schedule, stores: 1, stale_month: "2026-01", problem: "The January 2026 report went out before everything was read, so the copy sent is short." });
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    await press(/^Download the corrected deck for January 2026$/);
+    expect(server.downloadDeck).toHaveBeenLastCalledWith("2026-01", undefined, true);
+    await press(/^Download the deck for /);
+    expect(server.downloadDeck).toHaveBeenLastCalledWith(expect.not.stringMatching("2026-01"), undefined);
+  });
+
   it("says a test is being sent, not saved", async () => {
     server.testMail.mockReturnValue(new Promise(() => undefined));
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);

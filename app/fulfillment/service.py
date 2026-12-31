@@ -141,6 +141,10 @@ async def cancel_order(db: Database, tenant_id: str, order_id: str, *, actor: st
             return _view(order)
         if order["status"] != "created":
             raise OrderStateError("order is %s, so only the partner can cancel it" % order["status"])
+        sent = await conn.fetchval("select last_error_code from fulfillment_submission where order_id = $1::uuid for update", order_id)
+        if sent is not None and (sent in ("sending", "no_answer") or sent.startswith("http_5")):
+            raise OrderStateError("the partner gave no answer when this order was sent, so it may hold it. Send it again (requeue it first if it is in the "
+                                  "dead letter): the partner does not make a second order, and from then on only the partner can cancel it")
         updated = await conn.fetchrow("update fulfillment_order set status = 'cancelled', updated_at = now() where id = $1::uuid returning *", order_id)
         await audit.append(conn, tenant_id, order_id, str(order["clinic_id"]), "transition", actor, from_status="created", to_status="cancelled")
         return _view(updated)
@@ -160,6 +164,8 @@ async def submit_order(db: Database, client: PartnerClient, tenant_id: str, orde
         if sub["state"] == "dead":
             raise OrderStateError("the order is in the dead letter; requeue it before sending again")
         clinic_code = await conn.fetchval("select code from clinic where id = $1::uuid", str(order["clinic_id"]))
+        # kept until the partner has answered, so that a cancel cannot slip in while the order is on its way, or after a crash in the middle
+        await conn.execute("update fulfillment_submission set last_error_code = 'sending', updated_at = now() where order_id = $1::uuid", order_id)
     try:
         receipt = await client.submit_order(order_ref=order["order_ref"], clinic_ref=clinic_code, idempotency_key=sub["idempotency_key"])
     except (PartnerRejected, PartnerUnavailable) as exc:

@@ -38,9 +38,9 @@ from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
 from app.report.monthly import ReportError
-from app.report.schedule import MailNotSet, MaybeSent, month_name, plain_reason, smtp_sender
+from app.report.schedule import MailNotSet, MaybeSent, behind, month_name, plain_reason, smtp_sender
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
-from app.report.service import STORE_PLATFORMS, generate
+from app.report.service import STORE_PLATFORMS, generate, load_inputs
 
 log = logging.getLogger("hub")
 router = APIRouter()
@@ -132,7 +132,8 @@ async def _stores(conn) -> list[dict]:
 
 
 @router.get("/api/reports/monthly/{month}/download")
-async def monthly_download(month: str, request: Request, connection_id: str | None = None, principal: Principal = Depends(requires("read:report"))):
+async def monthly_download(month: str, request: Request, connection_id: str | None = None, fresh: bool = False,
+                           principal: Principal = Depends(requires("read:report"))):
     """The deck a person asks for on the Reports page, one store at a time.
 
     The copy that went out when one has; otherwise one built now from the figures held, so it is never what an earlier press saw. Nothing is recorded, so the monthly
@@ -153,7 +154,8 @@ async def monthly_download(month: str, request: Request, connection_id: str | No
         single = "schedule:%s:%s" % (principal.tenant_id, month)
         keys = ["%s:%s" % (single, connection_id or (ids[0] if ids else ""))] + ([single] if len(ids) < 2 else [])
         # with one store, a deck another caller built and marked as delivered is that store's too
-        deck = await conn.fetchval("select deck from report_run where month = $1 and status = 'done' and delivered_at is not null and "
+        # `fresh` asks for one from the figures held now, when the copy that went out was short
+        deck = None if fresh and principal.may("write:report") else await conn.fetchval("select deck from report_run where month = $1 and status = 'done' and delivered_at is not null and "
                                    "(idempotency_key = any($2::text[]) or ($3 and idempotency_key not like 'schedule:%')) order by delivered_at desc limit 1",
                                    month, keys, len(ids) < 2)
     if deck is None:
@@ -213,10 +215,31 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
         return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None, "stores": 0, "decks": [], "problem": None}
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
-            problem = await conn.fetchval("select problem from report_schedule where enabled")
+            kept = await conn.fetchrow("select problem, problem_month from report_schedule where enabled")
     except asyncpg.UndefinedColumnError:
-        problem = None
-    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": len(decks), "decks": decks, "problem": problem}
+        kept = None
+    problem, stale_month = (kept["problem"], None) if kept else (None, None)
+    if problem and " went out. " in problem and "No report for" not in problem and await _read_since(request.app.state.db, principal.tenant_id, kept["problem_month"], decks):
+        stale_month = kept["problem_month"]
+        problem = ("The %s report went out before everything was read, so the copy sent is short. It has been read since: download the corrected deck and "
+                   "send it yourself, as it is not sent again." % month_name(stale_month))
+    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": len(decks), "decks": decks,
+            "problem": problem, "stale_month": stale_month}
+
+
+async def _read_since(db, tenant_id: str, month: str, stores: list[dict]) -> bool:
+    """Nothing the sent report of `month` was short of is still unread."""
+    async with db.tenant(tenant_id) as conn:
+        if await behind(conn, month, await conn.fetchval("select current_date"), []):
+            return False
+    year, mon = parse_month(month)
+    for connection_id in [s["connection_id"] for s in stores] or [None]:
+        try:
+            if (await load_inputs(db, tenant_id, year, mon, connection_id)).stopped:
+                return False
+        except ReportError:
+            return False
+    return True
 
 
 @router.post("/api/reports/schedule")

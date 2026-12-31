@@ -121,7 +121,7 @@ test.describe("The dashboard, to the standard", () => {
     });
     await page.goto("/");
     await signIn(page);
-    await expect(page.getByText("Loading the stored figures.")).toBeVisible();
+    await expect(page.getByRole("main").getByText("Loading the stored figures.")).toBeVisible();
     await expect(page.locator(".card[aria-busy='true']").first()).toContainText("loading");
     await expect(page.locator(".waiting").getByText("Still working")).toBeVisible({ timeout: 10_000 });
     release();
@@ -255,7 +255,7 @@ test.describe("The dashboard, to the standard", () => {
     const saved: string[] = [];
     page.on("download", (d) => saved.push(d.suggestedFilename()));
     await page.getByRole("button", { name: "CSV for Acme Goods" }).click();
-    await expect(page.getByText("Making the file.")).toBeVisible();
+    await expect(page.getByRole("main").getByText("Making the file.")).toBeVisible();
     await page.getByRole("button", { name: "Stop" }).click();
     await expect(page.getByRole("status")).toContainText("Stopped. No file was saved.");
     release();

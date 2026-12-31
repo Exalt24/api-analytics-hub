@@ -90,6 +90,7 @@ export type KpiResponse = {
   store_from?: string | null;
   /** The first day at least one store has not been read in full. */
   read_to?: string | null;
+  disconnected?: { label: string; last: string }[];
 };
 
 export type Connection = {
@@ -202,7 +203,7 @@ export type AdPlan = {
   names: { ads?: Record<string, string>; adsets?: Record<string, string> };
   actions: { key: string; kind: "PAUSE_AD" | "SCALE_ADSET"; object_id: string; before: string; after: string; reason: string }[];
   notes: string[];
-  campaigns: { id: string; name: string; status: string | null; spend_cap: string | null }[];
+  campaigns: { id: string; name: string; status: string | null; spend_cap: string | null; cap_unknown?: boolean }[];
   trigger: "person" | "clock";
   created_at: string;
   applied_at: string | null;
@@ -260,7 +261,7 @@ export type DisputeDesk = {
 /** The account's monthly report email (app/api/reports.py). */
 export type MailSchedule = { email: string; day_of_month: number; enabled: boolean };
 /** `stores`: how many the email covers. `problem`: what stopped the last send, or what it left out. */
-export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; decks?: { connection_id: string; name: string }[]; problem?: string | null };
+export type MailScheduleState = { available: boolean; mail_set: boolean; schedule: MailSchedule | null; last_sent: string | null; stores?: number; decks?: { connection_id: string; name: string }[]; problem?: string | null; stale_month?: string | null };
 
 export type NewSigning = { document_b64: string; document_name: string; signer_name: string; signer_email: string; expires_in_hours: number; key?: string };
 
@@ -487,8 +488,10 @@ export const api = {
   newClientKey: (slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients/key", { method: "POST", body: JSON.stringify({ slug, agency_key }) }),
   testMail: () => request<{ sent_to: string }>("/api/reports/schedule/test", { method: "POST" }),
-  downloadDeck: (month: string, connectionId?: string) =>
-    request<Blob>(`/api/reports/monthly/${month}/download${connectionId ? `?connection_id=${encodeURIComponent(connectionId)}` : ""}`, undefined, (res) => res.blob()),
+  downloadDeck: (month: string, connectionId?: string, fresh?: boolean) => {
+    const asked = [connectionId ? `connection_id=${encodeURIComponent(connectionId)}` : "", fresh ? "fresh=true" : ""].filter(Boolean).join("&");
+    return request<Blob>(`/api/reports/monthly/${month}/download${asked ? `?${asked}` : ""}`, undefined, (res) => res.blob());
+  },
   resumeSync: (connectionId: string) => request<{ id: string; resumed: boolean }>(`/api/connections/${encodeURIComponent(connectionId)}/resume`, { method: "POST" }),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean; queued_at: string; limited_to_days?: number | null }>("/api/sync", {

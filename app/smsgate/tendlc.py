@@ -36,7 +36,9 @@ STOP_WORDS = frozenset({"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT
 START_WORDS = frozenset({"START", "YES", "UNSTOP"})
 HELP_WORDS = frozenset({"HELP", "INFO"})
 #: A reply holding one of these among other words is not obeyed by itself ("stop by at five" is no opt-out); it is marked for a person to read.
-_MAY_ASK_TO_STOP = re.compile(r"\b(STOP(ALL|PED|PING)?|UNSUBSCRIBE|CANCEL|QUIT|REVOKE|OPTOUT|OPT OUT|REMOVE ME|(DO NOT|DON ?T) (TEXT|MESSAGE))\b")
+_MAY_ASK_TO_STOP = re.compile(r"\b(STOP(ALL|PED|PING)?|UNSUBSCRIBE|CANCEL|QUIT|REVOKE|OPTOUT|OPT OUT|(DO NOT|DON ?T) (TEXT|MESSAGE|SMS|CONTACT)|"
+                              r"(REMOVE|DELETE|TAKE) (ME|MY NUMBER)|TAKE (ME |US )?OFF|LOSE MY NUMBER|LEAVE (ME|US) ALONE|WRONG (NUMBER|PERSON)|NOT INTERESTED|"
+                              r"NO (MORE|FURTHER) (OF )?(THESE )?(TEXTS?|MESSAGES?|SMS))\b")
 
 QUIET_START_HOUR, QUIET_END_HOUR = 8, 21  # allowed from 08:00 up to, not including, 21:00 local
 #: In place of a sending number: the person asked, by phone or mail, to be texted by none of them.
