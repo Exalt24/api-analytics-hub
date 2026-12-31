@@ -29,8 +29,10 @@ const text = (n: number, to: string) => ({ key: `k${n}`, from_number: "+15550000
 const consent = (to: string) => ({ recipient: to, campaign_id: "camp-1", time_zone: null, agreed_at: "2026-12-01T10:00:00Z", stopped_at: null, stopped_by: null });
 
 for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }, { width: 320, height: 640 }]) {
-  test(`finding a number keeps its box and its answer on the screen, at ${size.width}`, async ({ page }) => {
+  test(`finding a number keeps its box and its answer on the screen, at ${size.width}`, async ({ page, browserName }) => {
     await page.setViewportSize(size);
+    // a slow machine draws what the search brought after the search is over, which is when the box was lost
+    if (browserName === "chromium") await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 12 });
     const all = Array.from({ length: 28 }, (_, i) => text(i, `+1555000${String(i).padStart(4, "0")}`));
     const reply = { from_number: "+15550000001", to_number: "+15550000000", body: "Yes please", received_at: "2026-12-30T11:00:00Z" };
     const brand = { brand_id: "brand-1", type: "standard", status: "verified" };

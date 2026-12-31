@@ -100,26 +100,45 @@ function answerTo(form: Element, before: ReadonlyMap<Element, string | null>): E
  * Holds the form box that has the focus where it is on the screen, when what arrives above it would push it out of view; and brings the answer
  * drawn below the window into view, as far as the box stays on screen. Neither is done once the person has moved the page themselves.
  */
+/** How long after a press's work each redraw is still settled: a slow machine draws what the work brought after the work is over. */
+export const REDRAW_MS = 1000;
+let watching: MutationObserver | undefined;
+
 export function holdPlace(): () => void {
   const held = typeof document === "undefined" ? null : document.activeElement;
   const form = held instanceof HTMLElement ? held.closest("form") : null;
+  watching?.disconnect();
   if (!(held instanceof HTMLElement) || !form) return () => undefined;
-  const at = held.getBoundingClientRect().top;
+  let at = held.getBoundingClientRect().top;
   const before = new Map([...document.querySelectorAll(SAID)].map((el) => [el, el.textContent]));
-  return () => {
-    requestAnimationFrame(() => {
-      if (wandered) return;
-      if (held.isConnected && document.activeElement === held) {
-        const moved = held.getBoundingClientRect().top - at;
-        if (moved) window.scrollBy(0, moved);
-      }
-      // a refusal may have moved the person to another box of the same form
-      const box = document.activeElement;
-      const answer = form.isConnected && box instanceof HTMLElement && form.contains(box) ? answerTo(form, before) : undefined;
-      if (!answer || !(box instanceof HTMLElement)) return;
+  /** Settles what is drawn now, and says whether the press's answer is part of it. */
+  const settle = (): boolean => {
+    if (wandered) return true;
+    if (held.isConnected && document.activeElement === held) {
+      const moved = held.getBoundingClientRect().top - at;
+      if (moved) window.scrollBy(0, moved);
+    }
+    // a refusal may have moved the person to another box of the same form
+    const box = document.activeElement;
+    const answer = form.isConnected && box instanceof HTMLElement && form.contains(box) ? answerTo(form, before) : undefined;
+    if (answer && box instanceof HTMLElement) {
       const under = answer.getBoundingClientRect().bottom + 8 - window.innerHeight;
       const room = box.getBoundingClientRect().top - 8;
       if (under > 0 && room > 0) window.scrollBy(0, Math.min(under, room));
+    }
+    // from here on the box is held where it is now, so the next redraw does not take that scroll back
+    if (held.isConnected) at = held.getBoundingClientRect().top;
+    return answer !== undefined && before.get(answer) !== answer.textContent;
+  };
+  return () => {
+    const redrawn = new MutationObserver(() => {
+      if (settle()) redrawn.disconnect();
+    });
+    watching = redrawn;
+    redrawn.observe(document.body, { subtree: true, childList: true, characterData: true });
+    setTimeout(() => redrawn.disconnect(), REDRAW_MS);
+    requestAnimationFrame(() => {
+      if (settle()) redrawn.disconnect();
     });
   };
 }

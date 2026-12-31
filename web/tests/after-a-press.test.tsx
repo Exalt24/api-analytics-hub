@@ -10,6 +10,7 @@ import { AccessPanel } from "@/components/AccessPanel";
 import { InventoryPanel } from "@/components/InventoryPanel";
 import { Said, type Change } from "@/components/operations/shared";
 import { TextingPanel } from "@/components/TextingPanel";
+import { holdPlace } from "@/lib/focus";
 
 const server = vi.hoisted(() => ({ me: vi.fn(), texting: vi.fn(), access: vi.fn(), platforms: vi.fn(), createKey: vi.fn() }));
 const actions = vi.hoisted(() => ({ loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), accountAction: vi.fn(), addPromoAction: vi.fn() }));
@@ -84,6 +85,42 @@ describe("finding a number", () => {
     });
     await settle();
     expect(window.scrollBy).toHaveBeenCalledWith(0, -200);
+  });
+});
+
+describe("a redraw that lands after the press's work is over", () => {
+  /** A form with its box focused, a box top that follows `top`, and what the press is to say. */
+  const pressed = (top: { now: number }) => {
+    host.innerHTML = '<form><input name="find"><p class="ok-note">Showing the newest.</p></form>';
+    const box = host.querySelector("input") as HTMLInputElement;
+    box.getBoundingClientRect = () => ({ top: top.now, bottom: top.now + 30 }) as DOMRect;
+    box.focus();
+    return holdPlace();
+  };
+  const redraw = async (words: string) => {
+    (host.querySelector(".ok-note") as HTMLElement).textContent = words;
+    await Promise.resolve();
+  };
+
+  it("still puts the box back where it was, once, and leaves the page alone after the answer", async () => {
+    const top = { now: 340 };
+    pressed(top)();
+    expect(window.scrollBy).not.toHaveBeenCalled();
+    top.now = -180;
+    await redraw("Numbers found: 1.");
+    expect(window.scrollBy).toHaveBeenCalledExactlyOnceWith(0, -520);
+    top.now = 100;
+    await redraw("Something else");
+    expect(window.scrollBy).toHaveBeenCalledTimes(1);
+  });
+
+  it("is no longer watched once a second press has begun", async () => {
+    const top = { now: 340 };
+    pressed(top)();
+    holdPlace();
+    top.now = -180;
+    await redraw("Numbers found: 1.");
+    expect(window.scrollBy).not.toHaveBeenCalled();
   });
 });
 
