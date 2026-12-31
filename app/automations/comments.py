@@ -54,9 +54,11 @@ class _Writes:
 
 
 class _Ledger(CommentLedger):
-    def __init__(self, rows: dict[str, dict[str, Any]], write: _Writes):
+    def __init__(self, rows: dict[str, dict[str, Any]], write: _Writes, page: str):
         super().__init__()
         self._rows, self._write = rows, write
+        #: the Page these were done on, so that another Page's are not offered once this one is replaced
+        self._page = page
         #: comment id -> what was written about it, kept beside what was done so that it can be listed
         self.notes: dict[str, dict[str, Any]] = {}
 
@@ -70,7 +72,7 @@ class _Ledger(CommentLedger):
         note = dict(self.notes.get(comment_id, {}))
         if action != REPLY or fields.get("adopted"):
             note.pop("reply", None)
-        fields = {**note, **fields}
+        fields = {**note, **fields, "page": self._page}
         super().finish(comment_id, action, state, **fields)
         self._write("execute", "insert into page_comment_action (tenant_id, key, detail) values ($1::uuid, $2, $3::jsonb) on conflict (tenant_id, key) do update set detail = excluded.detail, at = now()",
                     self._write.tenant_id, "%s:%s" % (action, comment_id), json.dumps({"state": state, **fields}))
@@ -120,7 +122,8 @@ async def _bot(app_db, worker_db, tenant_id: str) -> tuple[CommentBot, bool]:
                  for r in await conn.fetch("select comment_id, post_id, message, reason, status, closed_by, created_at from page_comment")}
     write = _Writes(app_db, tenant_id, asyncio.get_running_loop())
     auto = bool(page.settings.get("auto"))
-    bot = CommentBot(page.client(), rules_from(page.settings.get("rules") or {}), _Ledger(ledger, write), _Queue(queue, write))
+    client = page.client()
+    bot = CommentBot(client, rules_from(page.settings.get("rules") or {}), _Ledger(ledger, write, client.page_id), _Queue(queue, write))
     return bot, auto
 
 
@@ -155,6 +158,8 @@ def _queue_refused(bot: CommentBot, comment: PageComment, d, said: str) -> None:
 
 #: Why a waiting comment was closed without an answer: Meta no longer has it, or the one it replied to was deleted here.
 GONE, UNDER_DELETED = "removed from the Page", "under a deleted comment"
+#: The same for one the Page's people dealt with on Facebook itself.
+ANSWERED, HIDDEN_THERE = "answered on the Page", "hidden on the Page"
 #: How many waiting comments a read did not return are asked about, one at a time.
 GONE_LOOKS = 50
 
@@ -222,10 +227,27 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
             bot.queue.posts = {str(post["id"]): str(post.get("message") or "")[:200] for post in posts}
             found = (c for post in posts for c in bot.client.iter_comments(post["id"]))
         seen: set[str] = set()
+        statuses: dict[str, str] = {}
+        #: what was waiting before this read, and what the read says was dealt with on Facebook
+        waited = {i for i, held in bot.queue.items.items() if held.get("status") == "open"}
+        dealt: dict[str, str] = {}
         for comment in found:
             seen.add(comment.id)
             status = _handle(bot, auto, comment)
+            statuses[comment.id] = status
             counts[status] = counts.get(status, 0) + 1
+            if comment.is_hidden:
+                dealt[comment.id] = HIDDEN_THERE
+            if comment.from_id == bot.client.page_id and comment.parent_id:
+                dealt[comment.parent_id] = ANSWERED
+        for comment_id, how in dealt.items():
+            if bot.queue.items.get(comment_id, {}).get("status") != "open":
+                continue
+            bot.queue.close(comment_id, how)
+            if comment_id in waited:
+                counts["ANSWERED"] = counts.get("ANSWERED", 0) + 1
+            elif statuses.get(comment_id) == "QUEUED":
+                counts["QUEUED"] -= 1  # never waited: it was dealt with before this read found it
         if comments is None:
             # a whole read: what waits and was not returned is asked about, and taken off the list when Meta no longer has it
             unread = [i for i, held in bot.queue.items.items() if held.get("status") == "open" and i not in seen]
@@ -263,14 +285,22 @@ async def delivered(app_db, worker_db, tenant_id: str, comments: list[PageCommen
 LISTED, ALL_LISTED = 100, 2000
 
 
+#: When a waiting comment was written: Meta's time as it was sent (a date and time, or seconds from a delivery), else when it was first read.
+_WRITTEN = (r"case when written_at ~ '^\d{4}-\d\d-\d\dT' then written_at::timestamptz "
+            r"when written_at ~ '^\d{9,11}$' then to_timestamp(written_at::bigint) else created_at end")
+
+
 async def overview(app_db, tenant_id: str, everything: bool = False) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         settings = await conn.fetchval("select settings from tool_connection where tool = 'meta_page'")
-        rows = await conn.fetch("select comment_id, message, reason, suggested, suggested_reply, author, written_at, permalink, post_message, created_at from page_comment "
-                                "where status = 'open' order by created_at desc, comment_id limit $1", ALL_LISTED if everything else LISTED)
+        # one a person put back comes first, so that it can be seen; then the newest written
+        rows = await conn.fetch("select comment_id, message, reason, suggested, suggested_reply, author, written_at, permalink, post_message, created_at from page_comment c "
+                                "where status = 'open' order by exists (select 1 from page_comment_action a where a.key = 'BACK:' || c.comment_id) desc, "
+                                + _WRITTEN + " desc, comment_id limit $1", ALL_LISTED if everything else LISTED)
         waiting = await conn.fetchval("select count(*) from page_comment where status = 'open'")
         done = await conn.fetch("select a.key, a.detail, a.at, c.message from page_comment_action a left join page_comment c "
-                                "on c.comment_id = split_part(a.key, ':', 2) where a.key not like 'BACK:%' order by a.at desc limit 30")
+                                "on c.comment_id = split_part(a.key, ':', 2) where a.key not like 'BACK:%' "
+                                "and coalesce('page ' || (a.detail->>'page') = (select account from tool_connection where tool = 'meta_page'), true) order by a.at desc limit 30")
     settings = json.loads(settings) if settings else {}
     listed = []
     for r in done:
@@ -301,6 +331,10 @@ async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, c
     return {"rules": rules, "auto": auto}
 
 
+#: How the bot starts the detail of a reply that posted although the answer to it was lost.
+_LOST = "the answer was lost"
+
+
 async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: str, text: str | None, confirm: bool) -> dict[str, Any]:
     """A person's answer for a queued comment. A reply, a hide and a delete change the Page, so without `confirm` they are only described."""
     if action == "reply" and not (text or "").strip():
@@ -325,6 +359,9 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
             bot.queue._write("execute", "update page_comment set status = 'closed', closed_by = $2 where parent_id = $1 and status = 'open'", comment_id, UNDER_DELETED)
         elif out.status == "LEFT":
             bot.ledger.finish(comment_id, "LEAVE")
+        elif action == "reply" and out.status == "ADOPTED":
+            # the Page's reply is there: sent just now with its answer lost, or written on Facebook before this one
+            bot.queue.close(comment_id, "reply" if out.detail.startswith(_LOST) else ANSWERED)
         gone = out.status == "FAILED" and getattr(out.cause, "code", None) == 100 and _gone(bot, comment_id)
         if gone:
             bot.queue.close(comment_id, GONE)
@@ -338,6 +375,9 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
         bot.client.close()
     if gone:
         return {"dry_run": False, "done": True, "status": "GONE", "detail": outcome.detail, "message": "Taken off the list, since that comment is no longer on the Page."}
+    if action == "reply" and outcome.status == "ADOPTED":
+        said = "Reply posted." if outcome.detail.startswith(_LOST) else "Your reply was not sent, since a reply from this Page was already there. Taken off the list."
+        return {"dry_run": False, "done": True, "status": "ADOPTED", "detail": outcome.detail, "message": said}
     held = bot.ledger.get(comment_id, action.upper()) or {}
     done = outcome.status in ("REPLIED", "HIDDEN", "DELETED", "LEFT") or (action == "hide" and outcome.status == "ALREADY_DONE" and held.get("state") == "done")
     return {"dry_run": False, "done": done, "status": outcome.status, "detail": outcome.detail, "message": _said(action, outcome, done)}
@@ -353,8 +393,6 @@ def _said(action: str, outcome, done: bool) -> str:
         return "Meta asked us to wait, so nothing was done. Try again in a few minutes."
     if outcome.status == "UNKNOWN":
         return "The reply may or may not have been posted. Look at the comment on the Page before sending it again."
-    if outcome.status == "ADOPTED":
-        return "Not posted: a reply from this Page was already there. Your reply was not sent."
     if action == "reply":
         return "Not posted: this comment was already answered. Your reply was not sent."
     return "Not done: this comment is being worked on."

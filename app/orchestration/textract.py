@@ -20,6 +20,7 @@ import hmac
 import json
 import re
 import time
+import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
@@ -57,10 +58,17 @@ def sign_v4(*, method: str, host: str, path: str, headers: dict[str, str], body:
     return out
 
 
+#: A currency written as letters before or after an amount. A lone P counts only right before the digits, as on a peso receipt.
+_CODES = "USD|PHP|EUR|GBP|AUD|CAD|NZD|SGD|HKD|JPY|CNY|INR|IDR|MYR|THB|VND|KRW|CHF|SEK|NOK|DKK|ZAR|AED|SAR|BRL|MXN|PLN|NGN|KES"
+_CURRENCY_WORD = re.compile(r"^-?(?:(?:%s|RM|Rs\.?)(?![A-Za-z])|P(?=\s*\d))\s*|\s*(?<![A-Za-z])(?:%s)$" % (_CODES, _CODES), re.IGNORECASE)
+
+
 def _plain_number(printed: str) -> str:
     """A printed amount with a full stop for its decimals. "42,50" and "1.234,50" are read as printed in much of the world; taking their commas out would make them a
     hundred times too large. A comma that is neither a thousands mark nor a decimal one is left in, so the figure is skipped."""
-    text = printed.replace("$", "").strip()
+    text = re.sub(r"(?<![A-Za-z])(?:US|AU|CA|NZ|HK|SG|NT|A|C|S|R)\$", "", printed)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Sc").strip()
+    text = _CURRENCY_WORD.sub("", text).strip()
     if re.fullmatch(r"-?\d{1,3}(,\d{3})+(\.\d*)?", text):
         return text.replace(",", "")
     if re.fullmatch(r"-?(\d+|\d{1,3}(\.\d{3})+),\d{1,2}", text):

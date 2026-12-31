@@ -210,3 +210,55 @@ describe("taking the last product off its supplier", () => {
     expect(document.activeElement?.textContent).toBe("Save supplier");
   });
 });
+
+describe("adding a product to a supplier from its record", () => {
+  const TWO = {
+    suppliers: [{ name: "Flour Co", lead_time_days: 10 }],
+    products: [
+      { id: "v1", product_title: "Bread flour", variant_title: "Default Title", sku: null, supplier: "Flour Co", moq: 500, unit_cost_minor: 450, currency: "USD" },
+      { id: "v3", product_title: "Sugar", variant_title: "Default Title", sku: null, supplier: null, moq: 1, unit_cost_minor: 90, currency: "USD" },
+    ],
+  };
+  const tick = (id: string) => (box.querySelector<HTMLInputElement>(`input[value="${id}"]`)!.checked = true);
+  const change = () => act(async () => box.querySelector<HTMLButtonElement>('button[aria-label="Change Flour Co"]')!.click());
+
+  beforeEach(async () => {
+    await act(async () => root.unmount());
+    calls.stockSetup.mockResolvedValue(TWO);
+    calls.saveSupplier.mockResolvedValue({ name: "Flour Co", lead_time_days: 10, products: 2 });
+    root = createRoot(box);
+    await act(async () => root.render(createElement(StockSetup, { changed })));
+    await act(async () => new Promise((done) => setTimeout(done, 0)));
+  });
+
+  it("does not give the added product figures nobody typed", async () => {
+    await change();
+    tick("v3");
+    await press("Save supplier");
+    const sent = calls.saveSupplier.mock.calls.at(-1)![0];
+    expect(sent.products).toEqual(["v1", "v3"]);
+    for (const key of ["moq", "unit_cost_minor", "currency"]) expect(sent[key]).toBeUndefined();
+    expect(box.textContent).toContain("The products you added were not given the minimum order and unit cost shown in the form.");
+  });
+
+  it("sends a figure that was retyped, for every ticked product", async () => {
+    await change();
+    tick("v3");
+    type("moq", "600");
+    await press("Save supplier");
+    expect(calls.saveSupplier.mock.calls.at(-1)![0].moq).toBe(600);
+  });
+
+  it("forgets the record once its products are taken off", async () => {
+    calls.clearSupplier.mockResolvedValue({ products: 1 });
+    await change();
+    await press("Take the ticked products off their supplier");
+    type("name", "Flour Co");
+    type("lead_time_days", "10");
+    tick("v3");
+    await press("Save supplier");
+    const sent = calls.saveSupplier.mock.calls.at(-1)![0];
+    expect(sent).not.toHaveProperty("remove_products");
+    expect(sent).not.toHaveProperty("clear");
+  });
+});

@@ -277,7 +277,8 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
               const found = outcomes.QUEUED ?? 0;
               const said = found || !held ? `Comments waiting for you: ${found} new.` : `No new comments. ${held} still ${held === 1 ? "waits" : "wait"} for you.`;
               const gone = outcomes.GONE ? ` Taken off the list, no longer on the Page: ${outcomes.GONE}.` : "";
-              return `${said}${acted ? ` Done by the rules: ${acted}.` : ""}${gone}`;
+              const dealt = outcomes.ANSWERED ? ` Taken off the list, answered or hidden on Facebook: ${outcomes.ANSWERED}.` : "";
+              return `${said}${acted ? ` Done by the rules: ${acted}.` : ""}${gone}${dealt}`;
             })
           }
         >

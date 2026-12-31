@@ -76,7 +76,7 @@ The Operations page in `web/` (`/operations`) and the routes in `app/api/automat
 | Receipts (Textract, Dropbox optional) | An upload, or a file dropped in the watched Dropbox folder (its webhook, and every 5 minutes) | Confirms a receipt whose figures do not add up; each is filed by month |
 | Disputes (the connected Shopify store) | A first read by a person, then every 6 hours | Sees what is due, what the evidence still lacks, and adds facts. Nothing is submitted to Shopify |
 | Ad plan (Meta) | A person, or once a day when asked | Reads the plan and applies it, creates a paused capped campaign, pauses, resumes or caps |
-| Page comments (Meta) | Meta's webhook, a sweep, every 10 minutes | Replies, hides, deletes or leaves each queued comment; one left, or hidden and shown again, can be put back, and one gone from the Page leaves the queue at the next read |
+| Page comments (Meta) | Meta's webhook, a sweep, every 10 minutes | Replies, hides, deletes or leaves each queued comment; one left, or hidden and shown again, can be put back, and one gone, hidden or already answered on Facebook leaves the queue at the next read; the newest written are listed first |
 
 **Nothing changes a customer's account without a confirm.** Applying a plan, creating or changing a campaign and answering a comment describe the write unless the request says `confirm: true`, and ad writes need an admin key. Automatic comment answering is off until a person turns it on with a confirm. A plan older than 48 hours, or one with a newer plan, is refused.
 

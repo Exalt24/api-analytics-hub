@@ -39,6 +39,7 @@ from app.connectors import stored  # noqa: E402
 from app.connectors.base import AuthRevoked, CanonicalPoint, FetchResult  # noqa: E402
 from app.connectors.registry import registry  # noqa: E402
 from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # noqa: E402
+from app.sync import clock  # noqa: E402
 
 CREDENTIAL_KEYS = "1:%s" % generate_crypto_key()
 GUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
@@ -219,6 +220,12 @@ def test_a_connected_platform_is_scheduled_read_by_the_clock_and_keeps_its_renew
     start, end = FakePlatform.seen[-1].window
     assert (end - start).days == 3 and FakePlatform.seen[-1].values["api_key"] == "renewed-key"
 
+    # ten days with no read, as after a pause or a disconnection: the next one reaches back over them
+    rows(world, "update sync_schedule set next_run_at = now(), last_succeeded_at = now() - interval '10 days' where connection_id = %s", cid)
+    loop.run_until_complete(app.state.run_due())
+    start, end = FakePlatform.seen[-1].window
+    assert (end - start).days == 13
+
     assert call(client, world, "post", "/api/sync", json={"connection_id": cid, "days": 7}).status_code == 202
 
 
@@ -306,3 +313,11 @@ def test_a_sync_by_hand_that_works_switches_the_schedule_back_on(client, world):
     assert rows(world, STATE, good) == [RUNNING]
     assert rows(world, STATE, bad) == [(False, 8, "it failed 8 times in a row")]
     assert rows(world, "select last_succeeded_at from sync_schedule where connection_id = %s", good) == [(None,)], "the clock's first read still takes the month"
+
+
+def test_a_turn_after_a_gap_reads_no_further_back_than_the_platform_serves():
+    today = date(2026, 12, 31)
+    reach = registry.max_backfill_days("shopify")
+    assert reach and clock.window_days("shopify", date(2026, 1, 1), today) == reach
+    assert clock.window_days("shopify", today, today) == 3
+    assert clock.window_days("odoo", date(2024, 1, 1), today) == (registry.max_backfill_days("odoo") or clock.LONGEST_WINDOW_DAYS)

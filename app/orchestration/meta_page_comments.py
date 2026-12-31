@@ -27,6 +27,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
@@ -513,6 +514,16 @@ def verify_signature(body: bytes, app_secret: str, header: str | None) -> bool:
     return hmac.compare_digest(sign(app_secret, body), header)
 
 
+def _when(value: Any) -> str | None:
+    """A delivery gives the time as seconds; a read gives it as a date and time. Both are kept the second way."""
+    if not value:
+        return None
+    text = str(value)
+    if not text.isdigit():
+        return text
+    return datetime.fromtimestamp(int(text), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")
+
+
 def comment_from_change(entry_id: str | None, value: Mapping[str, Any]) -> PageComment | None:
     """A PageComment from one `feed` change, or None when the change is not a new comment."""
     if value.get("item") != "comment" or value.get("verb") != "add" or not value.get("comment_id"):
@@ -521,7 +532,7 @@ def comment_from_change(entry_id: str | None, value: Mapping[str, Any]) -> PageC
     parent = value.get("parent_id")
     return PageComment(id=str(value["comment_id"]), post_id=str(value["post_id"]) if value.get("post_id") else None,
                        parent_id=str(parent) if parent else None, message=value.get("message") if isinstance(value.get("message"), str) else "",
-                       from_id=str(sender["id"]) if sender.get("id") else None, created_time=str(value["created_time"]) if value.get("created_time") else None)
+                       from_id=str(sender["id"]) if sender.get("id") else None, created_time=_when(value.get("created_time")))
 
 
 class MetaWebhookReceiver:

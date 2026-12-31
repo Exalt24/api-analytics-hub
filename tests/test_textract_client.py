@@ -158,3 +158,9 @@ def test_random_receipts_reconcile_exactly_when_the_arithmetic_holds(seed):
     assert (not problems) == (not wrong and not dup)
     assert any("repeats the discount" in p for p in problems) == dup
     assert any("not the total" in p for p in problems) == wrong
+
+
+def test_a_currency_printed_with_an_amount_does_not_stop_it_being_read():
+    printed = ["\u20b11,120.00", "\u00a348.00", "15,00 \u20ac", "PHP 500.00", "500.00 PHP", "A$48.00", "US$1,086.50", "P500.00", "Rs. 20", "-\u00a35.00", "PCS 4", "ABC 12"]
+    got = [TextractClient.summary({"ExpenseDocuments": [{"SummaryFields": [field("TOTAL", text)]}]}).get("TOTAL") for text in printed]
+    assert [None if g is None else str(g[0]) for g in got] == ["1120.00", "48.00", "15.00", "500.00", "500.00", "48.00", "1086.50", "500.00", "20", "-5.00", None, None]

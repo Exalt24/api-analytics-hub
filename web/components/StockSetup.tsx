@@ -19,8 +19,27 @@ function whole(filled: FormData, name: string, label: string, least: number, mos
   return Number(text);
 }
 
+type Figure = "moq" | "pack_size" | "unit_cost";
+/** What "Change" put into the form. */
+type Drawn = { name: string; products: string[]; figures: Figure[]; boxes: Record<Figure | "currency", string> };
+
+const FIGURE_WORDS: Record<Figure, string> = { moq: "minimum order", pack_size: "pack size", unit_cost: "unit cost" };
+
+/**
+ * The boxes "Change" filled and nobody retyped, when a product was added here. Such a box is not sent: the supplier's products keep what they hold,
+ * and the added one is not given their figure.
+ */
+function leftToEach(filled: FormData, was: Drawn | null): Figure[] {
+  if (!was || String(filled.get("name") ?? "").trim().toLowerCase() !== was.name.toLowerCase()) return [];
+  if (filled.getAll("product").every((id) => was.products.includes(String(id)))) return [];
+  const text = (key: string) => String(filled.get(key) ?? "").trim();
+  return (["moq", "pack_size", "unit_cost"] as const).filter(
+    (key) => was.boxes[key] !== "" && text(key) === was.boxes[key] && (key !== "unit_cost" || text("currency").toUpperCase() === was.boxes.currency),
+  );
+}
+
 /** What was taken away from the record the form was filled with: nothing when it was not filled by "Change", or now names another supplier. */
-function takenAway(filled: FormData, was: { name: string; products: string[]; figures: ("moq" | "pack_size" | "unit_cost")[] } | null): Pick<SupplierBody, "remove_products" | "clear"> {
+function takenAway(filled: FormData, was: Drawn | null): Pick<SupplierBody, "remove_products" | "clear"> {
   if (!was || String(filled.get("name") ?? "").trim().toLowerCase() !== was.name.toLowerCase()) return {};
   const ticked = new Set(filled.getAll("product").map(String));
   const removed = was.products.filter((id) => !ticked.has(id));
@@ -28,7 +47,7 @@ function takenAway(filled: FormData, was: { name: string; products: string[]; fi
   return { ...(removed.length ? { remove_products: removed } : {}), ...(cleared.length ? { clear: cleared } : {}) };
 }
 
-function supplierOf(filled: FormData, was: Parameters<typeof takenAway>[1] = null): SupplierBody {
+function supplierOf(filled: FormData, was: Drawn | null = null): SupplierBody {
   const name = String(filled.get("name") ?? "").trim();
   if (!name) throw new ApiError(422, "Give the supplier a name.", ["name"]);
   const lead = whole(filled, "lead_time_days", "Lead time in days", 0, 365);
@@ -81,7 +100,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
   const change = useChange(reload);
   const form = useRef<HTMLFormElement>(null);
   // the supplier the form was filled from by "Change", and what it showed, so that what a person takes away is saved as taken away
-  const drawn = useRef(null as { name: string; products: string[]; figures: ("moq" | "pack_size" | "unit_cost")[] } | null);
+  const drawn = useRef(null as Drawn | null);
   const [sought, setSought] = useState("");
   const matches = (p: StockProduct, words: string) => productName(p).toLowerCase().includes(words.trim().toLowerCase());
 
@@ -107,6 +126,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
       const { products } = await api.clearSupplier(ticked);
       // the button goes with the last supplied product, so the keyboard is put on the one beside it first
       if (!data?.products.some((p) => p.supplier && !ticked.includes(p.id))) focusOn(form.current?.querySelector<HTMLElement>('button[type="submit"]'), true);
+      // an emptied form remembers nothing of what "Change" put in it
+      drawn.current = null;
       form.current?.reset();
       setSought("");
       await changed();
@@ -137,6 +158,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     drawn.current = {
       name,
       products: own.map((p) => p.id),
+      boxes: { moq: box("moq").value, pack_size: box("pack_size").value, unit_cost: box("unit_cost").value, currency: box("currency").value },
       figures: [...(moq && moq > 1 ? (["moq"] as const) : []), ...(pack && pack > 1 ? (["pack_size"] as const) : []), ...(costed ? (["unit_cost"] as const) : [])],
     };
     focusOn(box("lead_time_days"));
@@ -148,6 +170,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
       const { products } = await api.removeSupplier(name);
       // the row and its button go, so the keyboard is put on the block's name first
       focusOn(form.current?.closest("details")?.querySelector<HTMLElement>(":scope > summary"), true);
+      drawn.current = null;
       form.current?.reset();
       await changed();
       return `${name} is removed.${products ? ` ${plural(products, "product")} no longer ${products === 1 ? "has" : "have"} a supplier.` : ""}`;
@@ -158,12 +181,23 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
     void change.run("Saving the supplier", async () => {
-      const saved = await api.saveSupplier(supplierOf(filled, drawn.current));
+      const body = supplierOf(filled, drawn.current);
+      const kept = leftToEach(filled, drawn.current);
+      for (const key of kept) {
+        if (key === "unit_cost") {
+          delete body.unit_cost_minor;
+          delete body.currency;
+        } else delete body[key];
+      }
+      const saved = await api.saveSupplier(body);
+      const own = kept.length
+        ? ` The products you added were not given the ${kept.map((k) => FIGURE_WORDS[k]).join(" and ")} shown in the form. To set one for them, tick them alone and type it.`
+        : "";
       drawn.current = null;
       form.current?.reset();
       setSought("");
       await changed();
-      return `${saved.name} is saved, with a lead time of ${plural(saved.lead_time_days, "day")}${saved.products ? `, for ${plural(saved.products, "product")}` : ""}.`;
+      return `${saved.name} is saved, with a lead time of ${plural(saved.lead_time_days, "day")}${saved.products ? `, for ${plural(saved.products, "product")}` : ""}.${own}`;
     });
   }
 

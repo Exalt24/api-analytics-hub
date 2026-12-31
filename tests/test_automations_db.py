@@ -531,3 +531,75 @@ def test_another_folder_or_ad_account_starts_clean(world, connected):
     save("meta_page")
     assert kept("meta_page") == {}, "another Page starts with no rules and no automatic replies"
     assert world.rows("select status from page_comment where comment_id = 'c-old' and tenant_id = %s", world.tenant) == [("closed",)]
+
+
+def test_a_comment_dealt_with_on_facebook_leaves_the_list_and_another_pages_are_not_offered_back(world, connected):
+    def waiting():
+        return {c["comment_id"] for c in world.call("GET", "/api/comments?all=true").json()["queue"]}
+
+    def done():
+        return {d["comment_id"] for d in world.call("GET", "/api/comments").json()["done"]}
+
+    def sweep():
+        swept = world.call("POST", "/api/comments/sweep", key="operator")
+        assert swept.status_code == 200, swept.text
+        return swept.json()["outcomes"]
+
+    def answer(comment_id, **body):
+        return world.call("POST", "/api/comments/%s/resolve" % comment_id, key="operator", json={**body, "confirm": True}).json()
+
+    def connected_as(account):
+        world.rows("update tool_connection set account = %s where tool = 'meta_page' and tenant_id = %s", account, world.tenant)
+
+    assert world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False}).status_code == 200
+    post = world.page.add_post("Spring menu")
+    answered = world.page.add_comment(post, "do you have parking?", from_id="9030")
+    concealed = world.page.add_comment(post, "is it free?", from_id="9031")
+    pressed = world.page.add_comment(post, "what time do you open?", from_id="9032")
+    left = world.page.add_comment(post, "is it new?", from_id="9034")
+    sweep()
+    assert {answered, concealed, pressed, left} <= waiting()
+
+    world.page.add_comment(answered, "Yes, we do.", from_id=meta_page_fake.PAGE_ID)
+    world.page.comments[concealed]["is_hidden"] = True
+    assert sweep()["ANSWERED"] == 2 and not {answered, concealed} & waiting(), "dealt with on Facebook, so it stops waiting"
+
+    early = world.page.add_comment(post, "any vegan options?", from_id="9033")
+    world.page.add_comment(early, "Yes.", from_id=meta_page_fake.PAGE_ID)
+    counts = sweep()
+    assert early not in waiting() and not counts.get("QUEUED") and not counts.get("ANSWERED"), "answered before it was ever read, so it never waits"
+
+    world.page.add_comment(pressed, "From nine.", from_id=meta_page_fake.PAGE_ID)
+    out = answer(pressed, action="reply", text="We open at nine.")
+    assert out["done"] is True and "already there" in out["message"] and pressed not in waiting()
+    assert len(world.page.replies_by_page(pressed)) == 1
+
+    assert answer(left, action="leave")["done"] is True and left in done()
+    account = "page %s" % meta_page_fake.PAGE_ID
+    connected_as("page 999000999")  # another Page in this one's place
+    try:
+        assert left not in done(), "what was left on another Page is not offered back"
+    finally:
+        connected_as(account)
+    assert left in done()
+
+
+def test_the_newest_written_are_listed_first_and_one_put_back_can_be_seen(world, connected):
+    def first():
+        return world.call("GET", "/api/comments").json()["queue"][0]["comment_id"]
+
+    add = "insert into page_comment (tenant_id, comment_id, message, reason, written_at, created_at) values (%s, %s, 'w', 'no rule covers it', %s, now() - interval '%s days')"
+    world.rows("insert into page_comment (tenant_id, comment_id, message, reason, written_at) select %s, 'bulk-' || n, 'older', 'no rule covers it', '2027-01-01T00:00:00+0000' from generate_series(1, 110) n", world.tenant)
+    try:
+        # read first and so stored first, but written last: by a date from a read, then by seconds from a delivery
+        world.rows(add % ("%s", "%s", "%s", 3), world.tenant, "w-read", "2027-01-05T00:00:00+0000")
+        assert first() == "w-read"
+        world.rows(add % ("%s", "%s", "%s", 3), world.tenant, "w-sent", "1800000000")
+        assert first() == "w-sent"
+        world.rows(add % ("%s", "%s", "%s", 3), world.tenant, "w-back", "2026-01-01T00:00:00+0000")
+        assert world.call("POST", "/api/comments/w-back/resolve", key="operator", json={"action": "leave", "confirm": True}).json()["done"] is True
+        assert world.call("POST", "/api/comments/w-back/reopen", key="operator").status_code == 200
+        assert first() == "w-back", "one a person put back is listed, however old it is"
+    finally:
+        world.rows("delete from page_comment where comment_id like 'bulk-%%' or comment_id like 'w-%%'")
+        world.rows("delete from page_comment_action where key like '%%:w-back'")
