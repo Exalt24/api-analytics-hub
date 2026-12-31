@@ -253,7 +253,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
             await conn.execute(
                 "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), "
                 "tracking_status = case when $3 in ('delivered', 'problem', 'stopped', 'ignored') then $4 else tracking_status end, "
-                "status = case when $3 in ('delivered', 'problem', 'stopped') then $3 else status end, "
+                "status = case when $3 in ('delivered', 'problem', 'stopped') then $3 when $3 = 'late' then 'problem' else status end, "
                 "delivered_at = case when $3 = 'delivered' then coalesce(delivered_at, now()) else delivered_at end, "
                 "note = case when $5::text is not null then $5 when starts_with(coalesce(note, ''), $6) then null else note end where order_id = $1",
                 order_id, json.dumps(state), outcome, event.get("status"), None if unhandled is None else unhandled[:400], _UNHANDLED)
@@ -312,7 +312,7 @@ async def ask_again(app_db, worker_db, limit: int = 200) -> int:
     """The clock's turn for parcels with no news: 17TRACK is asked, and a delivery or a failure it holds is handled as its push would have been."""
     async with worker_db.unscoped() as conn:
         rows = await conn.fetch(
-            "select tenant_id, order_id, tracking_number, tracking_status from shipment where status in ('tracking', 'problem') and removed_at is null "
+            "select tenant_id, order_id, tracking_number, tracking_status, state ->> 'status_at' as status_at from shipment where status in ('tracking', 'problem') and removed_at is null "
             "and created_at > now() - make_interval(days => $1) and greatest(updated_at, coalesce(asked_at, updated_at)) < now() - make_interval(hours => $2) "
             "order by asked_at nulls first, updated_at limit $3", ASK_DAYS, QUIET_HOURS, limit)
     waiting: dict[str, list[Any]] = {}
@@ -333,11 +333,13 @@ async def ask_again(app_db, worker_db, limit: int = 200) -> int:
         for r in parcels:
             news = found.get(r["tracking_number"]) or {}
             status = news.get("status")
-            if status not in ("Delivered", *PROBLEM_STATUSES) or status == r["tracking_status"]:
+            # the status already held is news again when the carrier dates it later: a second missed delivery whose pushes were all lost
+            newer = bool(r["status_at"]) and (news.get("at") or "") > r["status_at"]
+            if status not in ("Delivered", *PROBLEM_STATUSES) or (status == r["tracking_status"] and not newer):
                 continue
             try:
                 await on_tracking(app_db, worker_db, tenant_id, {"event": "TRACKING_UPDATED", "number": r["tracking_number"], "tag": r["order_id"],
-                                                                 "status": status, "sub_status": news.get("sub_status")})
+                                                                 "status": status, "sub_status": news.get("sub_status"), "at": news.get("at")})
             except Exception:  # noqa: BLE001  said on the row, and asked about again
                 log.warning("a tracking status was not handled", extra={"event": "tracking_status_failed"})
     return len(rows)

@@ -3,17 +3,19 @@
  * The keyboard review of 2026-12-31: a search that throws the page off its box, a new key drawn below the window, a saved promotion that jumps the
  * page, and an answer lying over its button. jsdom has no sizes, so the sizes are given here; e2e/after-a-press.spec.ts holds the same in a browser.
  */
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessPanel } from "@/components/AccessPanel";
 import { InventoryPanel } from "@/components/InventoryPanel";
+import { PublishPanel } from "@/components/PublishPanel";
 import { Said, type Change } from "@/components/operations/shared";
 import { TextingPanel } from "@/components/TextingPanel";
 import { holdPlace } from "@/lib/focus";
 
-const server = vi.hoisted(() => ({ me: vi.fn(), texting: vi.fn(), access: vi.fn(), platforms: vi.fn(), createKey: vi.fn() }));
-const actions = vi.hoisted(() => ({ loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), accountAction: vi.fn(), addPromoAction: vi.fn() }));
+const server = vi.hoisted(() => ({ me: vi.fn(), texting: vi.fn(), access: vi.fn(), platforms: vi.fn(), createKey: vi.fn(), social: vi.fn() }));
+const actions = vi.hoisted(() => ({ loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), accountAction: vi.fn(), addPromoAction: vi.fn(), removePromoAction: vi.fn() }));
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
   return { ...real, api: { ...real.api, ...server } };
@@ -114,6 +116,27 @@ describe("a redraw that lands after the press's work is over", () => {
     expect(window.scrollBy).toHaveBeenCalledTimes(1);
   });
 
+  it("is not moved again by a frame that comes after the answer, which would take back what uncovered it", async () => {
+    let frame = () => {};
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => ((frame = run), 0));
+    const top = { now: 340 };
+    pressed(top)();
+    top.now = -180;
+    await redraw("Numbers found: 1.");
+    expect(window.scrollBy).toHaveBeenCalledTimes(1);
+    top.now = 100;
+    frame();
+    expect(window.scrollBy).toHaveBeenCalledTimes(1);
+  });
+
+  it("is brought out from under an answer pinned over it", async () => {
+    Object.defineProperty(window, "innerHeight", { value: 600, configurable: true });
+    const settleNow = pressed({ now: 540 });
+    at(host.querySelector(".ok-note") as Element, { top: 560, bottom: 600 });
+    settleNow();
+    expect(window.scrollBy).toHaveBeenCalledWith(0, 18);
+  });
+
   it("is no longer watched once a second press has begun", async () => {
     const top = { now: 340 };
     pressed(top)();
@@ -209,5 +232,71 @@ describe("an answer beside what was pressed", () => {
   it("leaves the page alone for a press that was somewhere else", async () => {
     await answered({ top: 380, bottom: 460 }, false);
     expect(window.scrollBy).not.toHaveBeenCalled();
+  });
+});
+
+describe("showing older entries", () => {
+  const said = () => document.getElementById("announcer")?.textContent;
+  const texts = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ key: `k${i}`, from_number: "+15550000000", to_number: "+15550000001", body: `Text ${i}`, segments: 1, state: "delivered", detail: "", created_at: "2026-12-30T10:00:00Z" }));
+  const sms = (n: number, older: boolean) => ({ can_send: true, brands: [], campaigns: [], numbers: [], opt_ins: 0, opt_outs: 0, consents: [], messages: texts(n), inbound: [], older_texts: older });
+
+  async function pressOlder(name: string) {
+    const older = button(name);
+    older.focus();
+    await act(async () => older.click());
+    await settle();
+  }
+
+  it("puts the keyboard on the first new text when the button goes with the last of them, and says how many came", async () => {
+    server.texting.mockResolvedValueOnce(sms(2, true)).mockResolvedValue(sms(5, false));
+    await mount(<TextingPanel />);
+    await pressOlder("Show older texts");
+    expect(document.activeElement?.tagName).toBe("LI");
+    expect(document.activeElement?.textContent).toContain("Text 2");
+    await vi.waitFor(() => expect(said()).toBe("3 older texts shown."));
+  });
+
+  it("leaves the keyboard on the button while there are more", async () => {
+    server.texting.mockResolvedValueOnce(sms(2, true)).mockResolvedValue(sms(5, true));
+    await mount(<TextingPanel />);
+    await pressOlder("Show older texts");
+    expect(document.activeElement?.textContent).toBe("Show older texts");
+    await vi.waitFor(() => expect(said()).toBe("3 older texts shown."));
+  });
+
+  it("does the same for older posts", async () => {
+    const posts = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, network: "bluesky", account: "a.bsky.social", text: `Post ${i}`, title: "", link: "", image_url: "", state: "published", detail: "", publish_at: "2026-12-30T10:00:00Z", published_at: "2026-12-30T10:00:00Z", remote_id: "" }));
+    server.social.mockResolvedValueOnce({ accounts: [], posts: posts(2), older: true }).mockResolvedValue({ accounts: [], posts: posts(4), older: false });
+    await mount(<PublishPanel />);
+    await pressOlder("Show older posts");
+    expect(document.activeElement?.tagName).toBe("LI");
+    expect(document.activeElement?.textContent).toContain("Post 2");
+    await vi.waitFor(() => expect(said()).toBe("2 older posts shown."));
+  });
+});
+
+describe("dismissing the answer to a removal", () => {
+  it("goes back to the heading of the section the removed button was in, not to the empty notice", async () => {
+    const promo = { id: "p1", sku: null, name: null, startsOn: "2031-03-01", endsOn: "2031-03-03", factor: 2, note: null };
+    const plan = (promos: unknown[]) => ({ ok: true, plan: { tenantName: "Alpha", asOf: "2026-12-30", summary: { variants: 0, shortages: 0, toReorder: 0, bestSellers: 0, rising: 0, slowMovers: 0 }, lines: [], alerts: [], orders: [], promos } });
+    actions.loadPlanAction.mockResolvedValueOnce(plan([promo])).mockResolvedValue(plan([]));
+    actions.removePromoAction.mockResolvedValue({ ok: true });
+    await mount(<InventoryPanel />);
+    const remove = [...host.querySelectorAll("button")].find((b) => b.textContent === "Remove") as HTMLButtonElement;
+    remove.focus();
+    await act(async () => remove.click());
+    await settle();
+    expect(document.activeElement?.textContent).toContain("Promotion removed.");
+    await act(async () => button("Dismiss").click());
+    await settle();
+    expect(document.activeElement).toBe(host.querySelector("h2#promo"));
+  });
+});
+
+describe("tabbing inside an answer pinned to the window", () => {
+  it("does not scroll the page to clear a button that is already stuck there", () => {
+    expect(readFileSync("app/inventory/inventory.css", "utf-8")).toContain(":not(:has(.answers :focus)) { scroll-padding-top:");
+    expect(readFileSync("app/globals.css", "utf-8")).toContain(":not(:has(.said :focus)) { scroll-padding-bottom:");
   });
 });

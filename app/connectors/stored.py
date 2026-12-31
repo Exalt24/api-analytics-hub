@@ -97,25 +97,40 @@ async def stored_connector(db, tenant_id: str, connection_id: str) -> Connector:
     except (CryptoError, ValueError):
         raise Unreadable("This server has no usable credential key, so it cannot sync. Nothing was started.") from None
     try:
-        connector = build(row["platform"], row["external_account"], _open(cipher, tenant_id, connection_id, row))
+        started = _open(cipher, tenant_id, connection_id, row)
+        connector = build(row["platform"], row["external_account"], started)
     except (CryptoError, ValueError, KeyError, TypeError):
         raise Unreadable("The stored credential of this connection could not be read, so nothing was started.") from None
+    connector.built_with = started  # what it began from: only what it renews itself is written back
     connector.keeper = partial(keep_rotated, db, tenant_id, connection_id, connector)
     return connector
 
 
 async def keep_rotated(db, tenant_id: str, connection_id: str, connector: object) -> bool:
-    """Some platforms give a refresh token that works once. The new one is written over the old, or the next sync cannot sign in."""
-    changed = getattr(connector, "rotated_credentials", dict)()
+    """Some platforms give a refresh token that works once. The new one is written over the old, or the next sync cannot sign in. A credential a
+    person saved while the run was going is newer than anything the run holds, and stays."""
+    started = getattr(connector, "built_with", None)
+    changed = {k: v for k, v in getattr(connector, "rotated_credentials", dict)().items() if started is None or started.get(k) != v}
     if not changed:
         return False
     row = await _row(db, tenant_id, connection_id)
+    if row is None:
+        return False
     cipher = CredentialCipher()
     values = _open(cipher, tenant_id, connection_id, row)
     if all(values.get(key) == value for key, value in changed.items()):
         return False
+    if started is not None and any(values.get(key) != started.get(key) for key in changed):
+        return False
     blob = seal(cipher, tenant_id, connection_id, row["platform"], {**values, **changed})
     async with db.unscoped() as conn:
-        await conn.execute("update platform_connection set credentials_enc = $2 where id = $1::uuid", connection_id, blob)
+        written = await conn.fetchval(
+            "update platform_connection set credentials_enc = $2 where id = $1::uuid and credentials_enc = $3 returning true",
+            connection_id, blob, row["credentials_enc"],
+        )
+    if not written:
+        return False
+    if started is not None:
+        connector.built_with = {**started, **changed}
     log.info("a renewed token was stored", extra={"event": "token_rotated"})
     return True

@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Account } from "@/lib/account";
-import { createPresetStore, listPresets, type PresetStore } from "@/lib/replicache/client";
+import { createPresetStore, listPresets, syncStore, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
 import { focusOn, held } from "@/lib/focus";
 
@@ -71,9 +71,9 @@ export function PresetsPanel({ account }: { account?: Account }) {
         refreshPending();
       },
     });
-    const pullNow = () => void rep.pull();
+    const pullNow = () => void syncStore(rep, { send: false });
     // back online: what waited is sent at once, not when the retry timer next comes round
-    const reconnected = () => void rep.push({ now: true }).then(() => rep.pull({ now: true }));
+    const reconnected = () => void syncStore(rep, { now: true });
     window.addEventListener("online", reconnected);
     pullNow();
     return () => {
@@ -84,7 +84,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
   }, [key]);
 
   // After a change: send it, then pull so the server's answer settles the pending count.
-  const syncSoon = useCallback((rep: PresetStore) => void rep.push().then(() => rep.pull()), []);
+  const syncSoon = useCallback((rep: PresetStore) => void syncStore(rep), []);
 
   async function onSave(e: FormEvent): Promise<void> {
     e.preventDefault();

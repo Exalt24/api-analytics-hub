@@ -65,7 +65,7 @@ def test_an_interrupted_run_leaves_every_file_byte_for_byte_as_it_was(tmp_path, 
     target.write_bytes(original)
     monkeypatch.setattr(mc, "TARGETS", {"t": target})
     monkeypatch.setattr(mc, "MUTATIONS", [("t", "the guard", "        raise ValueError", "        pass", "why")])
-    monkeypatch.setattr(mc, "SCOPED_SUITE", {})
+    monkeypatch.setattr(mc, "SCOPED_SUITE", {"t": "tests/"})
     calls = []
 
     def fake_suite(timeout=0, path="tests/"):
@@ -81,13 +81,24 @@ def test_an_interrupted_run_leaves_every_file_byte_for_byte_as_it_was(tmp_path, 
     assert target.read_bytes() == original
 
 
+def test_a_group_of_faults_with_no_test_list_is_refused_before_anything_is_edited(tmp_path, monkeypatch):
+    target = tmp_path / "guarded.py"
+    target.write_bytes(b"if x:\n    pass\n")
+    monkeypatch.setattr(mc, "TARGETS", {"t": target})
+    monkeypatch.setattr(mc, "MUTATIONS", [("t", "the guard", "if x:", "if False:", "why")])
+    monkeypatch.setattr(mc, "SCOPED_SUITE", {})
+    monkeypatch.setattr(mc, "run_suite", lambda **kw: pytest.fail("nothing may run"))
+    assert mc.main([]) == 1
+    assert "no test list" in mc.missing_targets()[0]
+
+
 def test_a_run_that_fails_halfway_still_restores_the_file(tmp_path, monkeypatch):
     target = tmp_path / "guarded.py"
     original = b"x = 1\nif x:\n    pass\n"
     target.write_bytes(original)
     monkeypatch.setattr(mc, "TARGETS", {"t": target})
     monkeypatch.setattr(mc, "MUTATIONS", [("t", "the guard", "if x:", "if False:", "why")])
-    monkeypatch.setattr(mc, "SCOPED_SUITE", {})
+    monkeypatch.setattr(mc, "SCOPED_SUITE", {"t": "tests/"})
     monkeypatch.setattr(mc, "run_suite", lambda timeout=0, path="tests/": False if target.read_bytes() != original else True)
     assert mc.main([]) == 0
     assert target.read_bytes() == original

@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isViewer, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
-import { typable } from "@/lib/api";
+import { api, ApiError, typable } from "@/lib/api";
 import { forgetClients, keptClients, rememberClient, type KeptClient } from "@/lib/clients";
 import { focusOn } from "@/lib/focus";
+import { Waiting } from "@/components/Waiting";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -76,6 +77,14 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
   const addAnother = useRef<HTMLButtonElement>(null);
   // the key that was working when another was typed: it comes back if the server refuses the new one
   const working = useRef<{ key: string; name?: string } | null>(null);
+  // the second key the server is being asked about, and the number of the newest asking: an answer to an older one is dropped
+  const [trying, setTrying] = useState<string | null>(null);
+  const asking = useRef(0);
+  const drop = () => {
+    asking.current += 1;
+    setTrying(null);
+  };
+  useEffect(() => () => void (asking.current += 1), []);
 
   useEffect(() => {
     if (!pressed.current) return;
@@ -118,6 +127,8 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
       const now = window.localStorage.getItem("apiKey");
       setHasKey(Boolean(now));
       setProblem("");
+      asking.current += 1;
+      setTrying(null);
       followed.current(now);
     };
     window.addEventListener("storage", follow);
@@ -144,14 +155,39 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
       return;
     }
     setProblem("");
-    pressed.current = true;
+    drop();
     const current = window.localStorage.getItem("apiKey");
-    if (current && current !== trimmed && account.state === "ok") working.current = { key: current, name: account.name };
-    window.localStorage.setItem("apiKey", trimmed);
+    if (!current || current === trimmed || account.state !== "ok") return use(trimmed);
+    // Over a key that works, the new one is tried before the page is given it: the page would read with it, fail, and say to sign out.
+    const before = { key: current, name: account.name };
+    const mine = asking.current;
+    setTrying(trimmed);
+    void api
+      .me(trimmed)
+      .then(
+        () => true,
+        // a server that cannot be asked refuses nothing: the key is taken, and put back if it is refused later
+        (err: unknown) => !(err instanceof ApiError && (err.status === 401 || err.status === 403)),
+      )
+      .then((taken) => {
+        if (mine !== asking.current) return;
+        setTrying(null);
+        if (taken) return use(trimmed, before);
+        pressed.current = adding;
+        setAdding(false);
+        setValue("");
+        setProblem(`That key was not accepted, so you are still signed in to ${before.name ?? "the account you had"}.`);
+      });
+  }
+
+  function use(key: string, before?: { key: string; name?: string }) {
+    if (before) working.current = before;
+    pressed.current = true;
+    window.localStorage.setItem("apiKey", key);
     setAdding(false);
     setValue("");
     setHasKey(true);
-    onSet(trimmed);
+    onSet(key);
   }
 
   function submit(event: FormEvent) {
@@ -161,6 +197,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
 
   function clear() {
     pressed.current = true;
+    drop();
     working.current = null;
     setProblem("");
     window.localStorage.removeItem("apiKey");
@@ -188,7 +225,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
           {clients.length > 1 || (clients.length === 1 && clients[0].key !== current && (account.state === "refused" || account.state === "unchecked")) ? (
             <label className="keybar-client">
               Client
-              <select value={clients.some((c) => c.key === current) ? (current ?? "") : ""} onChange={(e) => save(e.target.value)}>
+              <select value={trying ?? (clients.some((c) => c.key === current) ? (current ?? "") : "")} onChange={(e) => save(e.target.value)}>
                 {clients.some((c) => c.key === current) ? null : (
                   <option value="" disabled>
                     Choose a client
@@ -217,6 +254,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
             Sign out
           </button>
         </div>
+        {trying ? <Waiting what="Checking the key" /> : null}
         {problem ? (
           <p className="bad small" role="alert">
             {problem}
@@ -257,6 +295,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
             className="linkish"
             onClick={() => {
               pressed.current = true;
+              drop();
               setValue("");
               setProblem("");
               setAdding(false);
@@ -271,6 +310,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
           </button>
         )}
       </form>
+      {trying ? <Waiting what="Checking the key" /> : null}
       {problem ? (
         <p className="bad small" role="alert" id="key-problem">
           {problem}

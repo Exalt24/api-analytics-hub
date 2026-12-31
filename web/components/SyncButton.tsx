@@ -47,7 +47,9 @@ function outcome(ended: readonly Ended[]): string {
   const said = failed.map((e) => `The sync of ${e.name} failed. ${runProblem(e.run)}`);
   if (failed.length === 0) said.push("Updated just now.");
   else if (failed.length < ended.length) said.push("The rest is updated.");
-  if (partial.length > 0) said.push(`Buyer counts are missing for ${partial.map((e) => e.name).join(", ")}, since the store does not share them with this app.`);
+  for (const e of partial) if (e.run.error_detail) said.push(`${e.name}: ${e.run.error_detail}`);
+  const unshared = partial.filter((e) => !e.run.error_detail);
+  if (unshared.length > 0) said.push(`Buyer counts are missing for ${unshared.map((e) => e.name).join(", ")}, since the store does not share them with this app.`);
   return said.join(" ");
 }
 

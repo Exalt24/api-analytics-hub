@@ -81,6 +81,8 @@ def _error_word(response: httpx.Response) -> str:
 class NinjaOneConnector(Connector):
     platform = "ninjaone"
     supported_metrics = SUPPORTED
+    #: `/v2/alerts` lists only the alerts still active, so a reset one must not come off the day it was raised.
+    counts_only_grow = frozenset({"nj_alerts_created"})
 
     def __init__(
         self,

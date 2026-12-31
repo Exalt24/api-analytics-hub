@@ -144,7 +144,8 @@ run("the Kysely layer reads one tenant's snapshots under forced row level securi
 
   it("returns a superuser every tenant's rows, which is the failure the assertion above exists for", async () => {
     // the control for the isolation tests: without the role switch the same query sees both tenants
-    const raw = await sql<{ n: string }>`select count(distinct tenant_id)::text as n from metric_snapshot`.execute(db);
+    // counted over the two seeded tenants: another test file adds tenants of its own to this database while this runs
+    const raw = await sql<{ n: string }>`select count(distinct tenant_id)::text as n from metric_snapshot where tenant_id in (${TENANT_A}, ${TENANT_B})`.execute(db);
     expect(raw.rows[0]?.n).toBe("2");
   });
 });

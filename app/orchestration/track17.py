@@ -148,8 +148,13 @@ class Track17Client:
             data = self._post("/gettrackinfo", items[start:start + MAX_REGISTER])
             for row in data.get("accepted") or []:
                 latest = ((row.get("track_info") or {}).get("latest_status")) or {}
-                out[str(row.get("number"))] = {"status": latest.get("status"), "sub_status": latest.get("sub_status"), "carrier": row.get("carrier")}
+                out[str(row.get("number"))] = {"status": latest.get("status"), "sub_status": latest.get("sub_status"), "carrier": row.get("carrier"), "at": _event_time(row)}
         return out
+
+
+def _event_time(row: Mapping[str, Any]) -> str | None:
+    """When the carrier says its newest event happened (`track_info.latest_event.time_utc`), when it says."""
+    return (((row.get("track_info") or {}).get("latest_event")) or {}).get("time_utc") or None
 
 
 # -- the status webhook
@@ -165,7 +170,8 @@ def parse_event(payload: Mapping[str, Any]) -> dict[str, Any]:
     if event not in EVENTS or not isinstance(data, dict) or not data.get("number"):
         raise ValueError("not a 17TRACK notification")
     latest = ((data.get("track_info") or {}).get("latest_status")) or {}
-    return {"event": event, "number": str(data["number"]), "carrier": data.get("carrier"), "tag": data.get("tag"), "status": latest.get("status"), "sub_status": latest.get("sub_status")}
+    return {"event": event, "number": str(data["number"]), "carrier": data.get("carrier"), "tag": data.get("tag"), "status": latest.get("status"), "sub_status": latest.get("sub_status"),
+            "at": _event_time(data)}
 
 
 class Track17Webhook:

@@ -58,7 +58,11 @@ from app.obs import Metrics, configure_logging, new_request_id
 from app.report.service import STORE_PLATFORMS
 from app.automations.clock import run_all
 from app.sync.clock import recovered, restart
+from app.sync.clock import LONGEST_HAND_DAYS
 from app.sync.runner import SyncRunner
+
+#: Every platform whose sales the dashboard sums: the report's stores, and Amazon, whose days can still be filling in.
+SALES_PLATFORMS = (*STORE_PLATFORMS, "amazon_sp_api")
 
 log = logging.getLogger("hub")
 
@@ -351,7 +355,7 @@ async def kpis(
         # the latest of the stores' first days: before it at least one store is missing from the sum
         store_from = await conn.fetchval(
             "select max(first) from (select min(m.observed_on) as first from metric_snapshot m join platform_connection c on c.id = m.connection_id "
-            "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores", connection_id, list(STORE_PLATFORMS))
+            "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores", connection_id, list(SALES_PLATFORMS))
         # a day is read in full by a successful sync made after it; a store disconnected before both periods has nothing in either and is left out
         read_to = await conn.fetchval(
             "select min(until) from (select max(least(r.finished_at::date, r.window_end + 1)) as until, c.status <> 'revoked' as connected from sync_run r "
@@ -360,7 +364,7 @@ async def kpis(
             "group by c.id having c.status <> 'revoked' or max(r.finished_at)::date > $3::date) stores "
             # a disconnected store counts only when it is all there is to show; beside a connected one it is named below
             "where connected or $1::uuid is not null or not exists (select 1 from platform_connection where platform = any($2::text[]) and status <> 'revoked')",
-            connection_id, list(STORE_PLATFORMS), today - timedelta(days=2 * days))
+            connection_id, list(SALES_PLATFORMS), today - timedelta(days=2 * days))
         # from the start of the period compared with: a store whose sales stop anywhere after that is not in both periods alike
         compared_from = before if month is not None else today - timedelta(days=2 * days)
         shown_to = min(end, today) if month is not None else today
@@ -370,7 +374,7 @@ async def kpis(
             "and $4::uuid is null and exists (select 1 from platform_connection where platform = any($1::text[]) and status <> 'revoked') "
             "and exists (select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $2::date and m.value_numeric <> 0) group by c.id "
             "having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= $2::date and max(least(r.finished_at::date, r.window_end + 1)) - 1 < $3::date - 1 order by 1",
-            list(STORE_PLATFORMS), compared_from, shown_to, connection_id)
+            list(SALES_PLATFORMS), compared_from, shown_to, connection_id)
         # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
         floor = access_rules.first_day(principal)
         if floor is not None:
@@ -511,7 +515,7 @@ async def sync_now(
     connector = await _connector(principal.tenant_id, connection_id)
     # The end date is the first day NOT pulled, so today's orders are in the window.
     end = date.today() + timedelta(days=1)
-    asked = max(1, min(body.days, 90))
+    asked = max(1, min(body.days, LONGEST_HAND_DAYS))
     # a platform serves only so far back: a day past that would come back empty and be written over the stored figures as no sales
     reach = registry.max_backfill_days(found["platform"])
     start = end - timedelta(days=min(asked, reach or asked))

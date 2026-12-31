@@ -143,7 +143,7 @@ def test_get_track_info_returns_the_status_of_registered_numbers_and_leaves_out_
         client.register(["RR123456789CN"])
         server.set_status("RR123456789CN", "InTransit", "InTransit_Departure")
         info = client.get_track_info(["RR123456789CN", "RR000000000CN"])
-        assert info == {"RR123456789CN": {"status": "InTransit", "sub_status": "InTransit_Departure", "carrier": 3011}}
+        assert info == {"RR123456789CN": {"status": "InTransit", "sub_status": "InTransit_Departure", "carrier": 3011, "at": "2026-03-01T00:01:00Z"}}
 
 
 # -- the webhook
@@ -163,7 +163,10 @@ def test_the_signature_is_sha256_of_the_body_then_a_slash_then_the_key():
 
 def test_parse_event_reduces_a_notification_and_refuses_other_bodies():
     parsed = parse_event(json.loads(_event(status="InTransit")))
-    assert parsed == {"event": "TRACKING_UPDATED", "number": "RR123456789CN", "carrier": 3011, "tag": "A1", "status": "InTransit", "sub_status": "InTransit"}
+    assert parsed == {"event": "TRACKING_UPDATED", "number": "RR123456789CN", "carrier": 3011, "tag": "A1", "status": "InTransit", "sub_status": "InTransit", "at": None}
+    dated = json.loads(_event(status="InTransit"))
+    dated["data"]["track_info"]["latest_event"] = {"time_utc": "2022-03-03T02:43:24Z"}  # the field the vendor's page shows
+    assert parse_event(dated)["at"] == "2022-03-03T02:43:24Z"
     assert parse_event(json.loads(_event(event="TRACKING_STOPPED")))["event"] == "TRACKING_STOPPED"
     for bad in ({}, {"event": "OTHER", "data": {"number": "x"}}, {"event": "TRACKING_UPDATED", "data": {}}, {"event": "TRACKING_UPDATED", "data": "x"}):
         with pytest.raises(ValueError):

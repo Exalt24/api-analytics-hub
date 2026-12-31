@@ -7,6 +7,7 @@ import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
 import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks, markBox } from "@/lib/boxes";
+import { useFailure } from "@/lib/failure";
 import { focusOn, holdPlace, moved } from "@/lib/focus";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -67,11 +68,12 @@ export function FirstReads({ arrived: given, children }: { arrived?: { current: 
 /** `error` is a failure to read again what is already on screen; a failure to read it at all is said once, by FirstReads. */
 export function useLoaded<T>(read: () => Promise<T>) {
   const [data, setData] = useState(null as T | null);
-  const [error, setError] = useState(null as string | null);
+  const [error, setError] = useFailure();
   const latest = useRef(0);
   const reader = useRef(read);
   reader.current = read;
-  const reload = useCallback(async () => {
+  /** `again` is a press (Try again, Find): a failure that reads as the one on screen is then said. */
+  const reload = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
     try {
       const answer = await reader.current();
@@ -80,9 +82,9 @@ export function useLoaded<T>(read: () => Promise<T>) {
         setError(null);
       }
     } catch (err) {
-      if (mine === latest.current) setError(errorText(err, UNREACHED));
+      if (mine === latest.current) setError(errorText(err, UNREACHED), again);
     }
-  }, []);
+  }, [setError]);
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -90,10 +92,8 @@ export function useLoaded<T>(read: () => Promise<T>) {
   const id = useId();
   const unread = data === null;
   useEffect(() => {
-    const retry = () => {
-      setError(null);
-      void reload();
-    };
+    // the failure and its button stay until the answer, so the keyboard is not thrown to the top
+    const retry = () => void reload(true);
     report?.(id, unread ? { failed: error, retry } : null);
     return () => report?.(id, null);
   }, [report, id, unread, error, reload]);
@@ -120,7 +120,7 @@ export function useFound<T>(read: (find?: string) => Promise<T>, found?: (answer
     (words: string) => {
       find.current = words;
       tell.current = true;
-      void list.reload();
+      void list.reload(true);
     },
     [list.reload],
   );

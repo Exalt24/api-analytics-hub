@@ -5,7 +5,8 @@ import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
-import { focusOn, moved, shut } from "@/lib/focus";
+import { useFailure } from "@/lib/failure";
+import { focusOn, moved, showOlder, shut } from "@/lib/focus";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, type NewPost, type Social, type SocialPost } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
@@ -226,7 +227,7 @@ export function PublishPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Social | null);
   // a read that failed is kept apart from a refused action: the next read that works clears it
-  const [unread, setUnread] = useState(null as string | null);
+  const [unread, setUnread] = useFailure();
   const [network, setNetwork] = useState("bluesky");
   const account = useAccount(apiKey, checkKey, data);
   const latest = useRef(0);
@@ -237,7 +238,8 @@ export function PublishPanel() {
   const admin = account.state === "ok" && account.role === "admin";
   const maySend = !(account.state === "ok" && account.role === "viewer");
 
-  const load = useCallback(async () => {
+  /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. */
+  const load = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return setData(null);
     try {
@@ -252,9 +254,9 @@ export function PublishPanel() {
     } catch (err) {
       if (mine !== latest.current) return;
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
-      setUnread(errorText(err, UNREACHED));
+      setUnread(errorText(err, UNREACHED), again);
     }
-  }, []);
+  }, [setUnread]);
 
   // what became of the last press, shown beside what was pressed
   const { answer, setAnswer, press } = usePress(load);
@@ -425,9 +427,7 @@ export function PublishPanel() {
           <button
             type="button"
             className="linkish"
-            onClick={() => {
-              void load();
-            }}
+            onClick={() => void load(true)}
           >
             Try again
           </button>
@@ -465,9 +465,9 @@ export function PublishPanel() {
               <button
                 type="button"
                 className="linkish"
-                onClick={() => {
+                onClick={(e) => {
                   past.current = (past.current || MORE) + MORE;
-                  void load();
+                  showOlder(e.currentTarget, "posts", () => load(true));
                 }}
               >
                 Show older posts

@@ -7,7 +7,8 @@ import { newKey } from "@/lib/send-key";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
-import { held } from "@/lib/focus";
+import { useFailure } from "@/lib/failure";
+import { held, showOlder } from "@/lib/focus";
 import { ApiError, api, errorText, type Texting } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { plural, utcStamp } from "@/lib/messages";
@@ -166,7 +167,7 @@ export function TextingPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Texting | null);
   // a read that failed is kept apart from a refused action: the next read that works clears it
-  const [unread, setUnread] = useState(null as string | null);
+  const [unread, setUnread] = useFailure();
   const [count, setCount] = useState("");
   const account = useAccount(apiKey, checkKey, data);
   // the key of the text still waiting for an answer, and the text it was made for
@@ -182,7 +183,8 @@ export function TextingPanel() {
 
   // each text's state as last read, so that one that ends while the page is open is said
   const states = useRef(new Map<string, string>());
-  const load = useCallback(async () => {
+  /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. */
+  const load = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return void setData(null);
     try {
@@ -200,9 +202,9 @@ export function TextingPanel() {
     } catch (err) {
       if (mine !== latest.current) return;
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
-      setUnread(errorText(err, UNREACHED));
+      setUnread(errorText(err, UNREACHED), again);
     }
-  }, []);
+  }, [setUnread]);
 
   // what became of the last press, shown beside what was pressed
   const { answer, setAnswer, press } = usePress(load);
@@ -289,7 +291,7 @@ export function TextingPanel() {
     more.current = { texts: 0, replies: 0 };
     // the lists above the box are filtered too, so the box is held where it is while they shrink or grow
     void held(async () => {
-      const found = await load();
+      const found = await load(true);
       if (!found) return;
       const words = find.current ? `Numbers found: ${found.consents.length}.` : "Showing the newest.";
       setAnswer({ at: "find", done: words });
@@ -301,9 +303,9 @@ export function TextingPanel() {
     <button
       type="button"
       className="linkish"
-      onClick={() => {
+      onClick={(e) => {
         more.current[what] = (more.current[what] || first) + first;
-        void load();
+        showOlder(e.currentTarget, what, () => load(true));
       }}
     >
       Show older {what}
@@ -369,10 +371,7 @@ export function TextingPanel() {
             <button
               type="button"
               className="linkish"
-              onClick={() => {
-                setUnread(null);
-                void load();
-              }}
+              onClick={() => void load(true)}
             >
               Try again
             </button>

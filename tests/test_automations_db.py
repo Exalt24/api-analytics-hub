@@ -175,10 +175,20 @@ def test_a_status_17track_stopped_pushing_is_asked_about_and_an_older_push_or_me
     assert world.track17.push(right) == 500
     assert held()["note"].startswith("A tracking status could not be handled yet") and held()["status"] == "tracking"
     monkeypatch.undo()
+    # a second missed delivery reads the same as the first: its later carrier time is what says it is news, though both of its pushes were lost
+    assert world.track17.push(right) == 200
+    failures = lambda: [c["text"] for c in world.clickup.comments[held()["task_id"]]].count("DeliveryFailure: DeliveryFailure_Other")
+    assert failures() == 1
+    world.track17.set_status(right, "InTransit", "InTransit_PickedUp")
+    world.track17.set_status(right, "DeliveryFailure", "DeliveryFailure_Other")
+    world.rows("update shipment set updated_at = now() - interval '7 hours', asked_at = null where order_id = '5101' returning 1")
+    world.tick()
+    world.until(lambda: failures() == 2)
+
     world.track17.set_status(right, "Delivered", "Delivered_Other")
     world.tick()
-    assert held()["status"] == "tracking", "news a moment old is not asked about"
-    world.rows("update shipment set updated_at = now() - interval '7 hours' where order_id = '5101' returning 1")
+    assert held()["status"] == "problem", "news a moment old is not asked about"
+    world.rows("update shipment set updated_at = now() - interval '7 hours', asked_at = null where order_id = '5101' returning 1")
     world.tick()
     world.until(lambda: held()["status"] == "delivered")
     assert held()["note"] is None or not held()["note"].startswith("A tracking status")
@@ -753,3 +763,22 @@ def test_one_file_dropbox_will_not_hand_over_does_not_stop_the_folder(world, con
         assert world.call("POST", "/api/receipts/inbox", key="operator").json()["skipped"] == 0, "the folder has moved on"
     finally:
         world.dropbox.restricted.clear()
+
+
+def test_a_missed_delivery_whose_push_failed_is_told_when_it_comes_again_after_newer_news(world, connected, monkeypatch):
+    number = "RR333333333CN"
+    assert world.call("POST", "/api/shipments", key="operator", json={"order_id": "5201", "tracking_number": number}).json()["status"] == "tracking"
+    held = lambda: shipments(world)["5201"]
+    monkeypatch.setattr(world.clickup, "_comment", lambda tid, body: world.clickup._error(500, "down", "ECODE_1"))
+    world.track17.set_status(number, "DeliveryFailure", "DeliveryFailure_NoBody")
+    failed_at = world.track17.times[number]
+    assert world.track17.push(number) == 500
+    monkeypatch.undo()
+    world.track17.set_status(number, "InTransit", "InTransit_PickedUp")
+    assert world.track17.push(number) == 200
+    assert (held()["status"], held()["tracking_status"]) == ("tracking", "InTransit")
+    # 17TRACK's retry of the failed push, which arrives after the newer one
+    world.track17.statuses[number], world.track17.times[number] = ("DeliveryFailure", "DeliveryFailure_NoBody"), failed_at
+    assert world.track17.push(number) == 200
+    assert (held()["status"], held()["tracking_status"]) == ("problem", "InTransit")
+    assert [c["text"] for c in world.clickup.comments[held()["task_id"]]] == ["DeliveryFailure: DeliveryFailure_NoBody"]

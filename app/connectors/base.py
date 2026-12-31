@@ -176,6 +176,10 @@ class Connector(abc.ABC):
     #: than returning an empty chart that looks like zero.
     supported_metrics: frozenset[str]
 
+    #: Keys that count what happened on a day, read from a source that later forgets it (an alert that was reset, a row that was deleted):
+    #: a stored figure for one of these is never lowered.
+    counts_only_grow: frozenset[str] = frozenset()
+
     #: Set by whoever holds the stored credential: awaited the moment the platform replaces a token, so a run that is cut short does not lose it.
     keeper: Callable[[], Awaitable[object]] | None = None
 

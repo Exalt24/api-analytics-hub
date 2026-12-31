@@ -8,9 +8,9 @@ docs/COMMERCE_ERP_SOURCES.md.
 
 WHAT IT CALLS. `GET {endpoint}/orders/v0/orders` with `MarketplaceIds`, `CreatedAfter` and `CreatedBefore` (ISO 8601), `MaxResultsPerPage=100`
 and, on later pages, `NextToken`. The answer is `{"payload": {"Orders": [...], "NextToken": "..."}}`; no `NextToken` means the last page.
-`CreatedBefore` "must be equal to or after the `CreatedAfter` date and at least two minutes before current time", so a window that ends
-less than two minutes ago is refused here instead of being sent. `CreatedAfter` and `CreatedBefore` are both inclusive ("after (or at)",
-"before (or at)"), so an order placed at exactly the window's end midnight belongs to the next window and is dropped from this one.
+`CreatedBefore` "must be equal to or after the `CreatedAfter` date and at least two minutes before current time", so a window that runs
+up to now is asked for up to two and a half minutes ago. `CreatedAfter` and `CreatedBefore` are both inclusive ("after (or at)",
+"before (or at)"), so an order placed at exactly a slice's end midnight belongs to the next one and is dropped from this one.
 
 THE TOKEN. A Login with Amazon access token, asked for with the seller's refresh token (`grant_type=refresh_token`, `client_id`,
 `client_secret`) at the LWA server, valid for an hour, kept in memory until a minute before it ends, and sent only in `x-amz-access-token`.
@@ -21,9 +21,10 @@ THE LIMIT. getOrders has a usage plan of 0.0167 requests a second with a burst o
 A 429 carries no documented `Retry-After`, so the wait is the header when it is there and 60 seconds otherwise; that is longer than the
 retrier's cap and is handed back as `RateLimited` for the runner to own.
 
-THE WINDOW IS ACCUMULATED, THEN WRITTEN. A day's total needs every order placed that day and a day can span pages, so all pages are read and
-the points are yielded once, as the QuickBooks connector does. A day with no order is written as zeros, because the query was answered for the
-whole window.
+THE WINDOW IS READ A WEEK AT A TIME, NEWEST FIRST, THEN WRITTEN. A day's total needs every order placed that day and a day can span pages,
+so a week counts only once all its pages are in; the points are yielded once. A day with no order in a week read is written as zeros. When the
+rate limit ends the reading, the weeks read are written, the run is partial and says from which day; the clock asks for the days before on later turns. A week with more orders than the burst
+allows (about 2,000) cannot be read: the run fails as rate limited.
 
 MONEY. `OrderTotal.Amount` is a string, read as an exact decimal, with `OrderTotal.CurrencyCode`. A pending order has no `OrderTotal` yet: it
 is counted as an order and adds nothing to revenue until a later sync restates the day. A window whose orders name two currencies is refused.
@@ -39,7 +40,7 @@ import httpx
 
 from app.crypto import Secret
 
-from .base import AuthExpired, AuthRevoked, CanonicalPoint, Connector, FetchResult, UpstreamBroken
+from .base import AuthExpired, AuthRevoked, CanonicalPoint, Connector, FetchResult, RateLimited, UpstreamBroken
 from .common import Retrier, Retry, minor_units, retry_after
 
 LWA_URL = "https://api.amazon.com/auth/o2/token"
@@ -54,6 +55,8 @@ PAGE_SIZE = 100
 MAX_PAGES = 500
 #: "CreatedBefore ... at least two minutes before current time."
 MIN_AGE = timedelta(minutes=2)
+#: Days asked for at a time, newest first, so a seller with more orders than the rate limit allows still gets the recent ones.
+SLICE_DAYS = 7
 #: getOrders usage plan: 0.0167 requests a second, so one request a minute once the burst of 20 is spent.
 DEFAULT_429_WAIT = 60.0
 TOKEN_SKEW = timedelta(seconds=60)
@@ -90,9 +93,15 @@ def _error_code(response: httpx.Response) -> str:
     return str(first.get("code") or "")[:60]
 
 
+def _midnight(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+
+
 class AmazonSpApiConnector(Connector):
     platform = "amazon_sp_api"
     supported_metrics = SUPPORTED
+    #: Every day read gets a row of this, zero or not, so a day without one was never read and the clock asks for it again.
+    fills_unread_days = "amazon_orders"
 
     def __init__(
         self,
@@ -254,12 +263,12 @@ class AmazonSpApiConnector(Connector):
             ident = order.get("AmazonOrderId")
             if not isinstance(ident, str) or not ident:
                 raise UpstreamBroken("an order has no AmazonOrderId")
+            placed = _parse_purchase(order.get("PurchaseDate"), ident)
+            if placed == end:
+                continue                                         # CreatedBefore is inclusive: this one is the next slice's
             if ident in ids:
                 raise UpstreamBroken("order %s appears twice" % ident)
             ids.add(ident)
-            placed = _parse_purchase(order.get("PurchaseDate"), ident)
-            if placed == end:
-                continue                                         # CreatedBefore is inclusive: this one is the next window's
             if not start <= placed < end:
                 raise UpstreamBroken("order %s was placed at %s, outside the window" % (ident, _iso(placed)))
             status = order.get("OrderStatus")
@@ -284,7 +293,10 @@ class AmazonSpApiConnector(Connector):
             row[1] += amount
 
     async def fetch(self, *, window_start: date, window_end: date, cursor: str | None = None) -> AsyncIterator[FetchResult]:
-        """Two canonical rows per day for [window_start, window_end), written once the whole window is read.
+        """Two canonical rows per day for [window_start, window_end), written once the reading is over.
+
+        The window is asked for a week at a time, newest first. When the rate limit ends the reading early, the days read in full are written
+        and the run is partial. Today is read as far as two minutes ago, the latest `getOrders` accepts.
 
         There is no resume cursor (see the module note), so a cursor passed in is refused rather than ignored.
         """
@@ -292,32 +304,51 @@ class AmazonSpApiConnector(Connector):
             raise ValueError("the window must hold at least one day")
         if cursor:
             raise ValueError("the Amazon connector issues no cursor, so none can be resumed")
-        start = datetime(window_start.year, window_start.month, window_start.day, tzinfo=timezone.utc)
-        end = datetime(window_end.year, window_end.month, window_end.day, tzinfo=timezone.utc)
-        if end > self._clock() - MIN_AGE:
-            raise ValueError("CreatedBefore must be at least two minutes before now, so the window cannot end at %s" % window_end)
-        params: dict[str, str] = {"MarketplaceIds": ",".join(self.marketplace_ids), "CreatedAfter": _iso(start),
-                                  "CreatedBefore": _iso(end), "MaxResultsPerPage": str(PAGE_SIZE)}
+        cutoff = self._clock() - MIN_AGE - timedelta(seconds=30)
+        if _midnight(window_start) >= cutoff:
+            raise ValueError("the window starts less than two minutes ago or later, so there is nothing to ask Amazon for yet")
+        self.degraded_metrics: set[str] = set()
+        self.partial_reason: str | None = None
+        #: The first day this reading holds; the run's window is recorded from here when the reading ends early.
+        self.read_from: date | None = None
         ids: set[str] = set()
         totals: dict[date, list[int]] = {}
         currencies: set[str] = set()
         calls = waits = 0
-        for _ in range(MAX_PAGES):
-            payload, c, w = await self._get_orders(params)
-            calls, waits = calls + c, waits + w
-            self._add(payload["Orders"], start, end, ids, totals, currencies)
-            token = payload.get("NextToken")
-            if not token:
+        read_from, last = window_end, window_end
+        while last > window_start:
+            first = max(window_start, last - timedelta(days=SLICE_DAYS))
+            start, end = _midnight(first), min(_midnight(last), cutoff)
+            params: dict[str, str] = {"MarketplaceIds": ",".join(self.marketplace_ids), "CreatedAfter": _iso(start),
+                                      "CreatedBefore": _iso(end), "MaxResultsPerPage": str(PAGE_SIZE)}
+            try:
+                for _ in range(MAX_PAGES if start < end else 0):
+                    payload, c, w = await self._get_orders(params)
+                    calls, waits = calls + c, waits + w
+                    self._add(payload["Orders"], start, end, ids, totals, currencies)
+                    token = payload.get("NextToken")
+                    if not token:
+                        break
+                    if not isinstance(token, str):
+                        raise UpstreamBroken("NextToken is not a string")
+                    params = {**params, "NextToken": token}
+                else:
+                    if start < end:
+                        raise UpstreamBroken("more than %d pages in one window" % MAX_PAGES)
+            except RateLimited as exc:
+                if read_from == window_end:
+                    raise
+                self.degraded_metrics = set(SUPPORTED)
+                why = ("Amazon limits how fast orders can be asked for" if "HTTP 429" in str(exc) else "Amazon could not be reached for the rest")
+                self.partial_reason = ("Only the days from %d %s were read, since %s. The days before are asked for again on a later turn."
+                                       % (read_from.day, read_from.strftime("%B %Y"), why))
+                self.read_from = read_from
                 break
-            if not isinstance(token, str):
-                raise UpstreamBroken("NextToken is not a string")
-            params = {**params, "NextToken": token}
-        else:
-            raise UpstreamBroken("more than %d pages in one window" % MAX_PAGES)
+            read_from = last = first
         currency = next(iter(currencies), None)
         raw = {"source": "orders/v0", "marketplaces": ",".join(self.marketplace_ids)}
         points: list[CanonicalPoint] = []
-        day = window_start
+        day = read_from
         while day < window_end:
             n, revenue = totals.get(day, [0, 0])
             points.append(CanonicalPoint("amazon_orders", day, n, None, raw))

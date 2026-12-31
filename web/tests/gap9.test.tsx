@@ -449,7 +449,7 @@ describe("operations", () => {
   const shipment = { order_id: "#2001", tracking_number: "RR2", status: "tracking", tracking_status: null, note: null, task_status: null, task_id: null, customer_told: false, told_number: null, needs: null, delivered_at: null, updated_at: "2026-12-30T10:00:00Z" };
 
   it("leaves a keyboard room under the pinned answer", () => {
-    expect(readFileSync("app/globals.css", "utf-8")).toMatch(/html:has\(\.said\) \{ scroll-padding-bottom: \d+px/);
+    expect(readFileSync("app/globals.css", "utf-8")).toMatch(/html:has\(\.said\):not\(:has\(\.said :focus\)\) \{ scroll-padding-bottom: \d+px/);
   });
 
   it("finds an order that is no longer listed", async () => {

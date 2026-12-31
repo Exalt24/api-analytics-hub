@@ -33,6 +33,17 @@ for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }, {
     await page.setViewportSize(size);
     // a slow machine draws what the search brought after the search is over, which is when the box was lost
     if (browserName === "chromium") await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 12 });
+    // an extension or a screen reader reads each live region as it changes, which changes what is drawn first
+    await page.addInitScript(() =>
+      document.addEventListener("DOMContentLoaded", () =>
+        new MutationObserver((changes) => {
+          for (const change of changes) {
+            const at = change.target instanceof Element ? change.target : change.target.parentElement;
+            void at?.closest<HTMLElement>("[aria-live], [role=status], [role=alert]")?.innerText;
+          }
+        }).observe(document.body, { subtree: true, childList: true, characterData: true }),
+      ),
+    );
     const all = Array.from({ length: 28 }, (_, i) => text(i, `+1555000${String(i).padStart(4, "0")}`));
     const reply = { from_number: "+15550000001", to_number: "+15550000000", body: "Yes please", received_at: "2026-12-30T11:00:00Z" };
     const brand = { brand_id: "brand-1", type: "standard", status: "verified" };
@@ -63,6 +74,27 @@ for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }, {
     await expect(box).toBeFocused();
     await expect(box).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".answered, .ok-note").filter({ hasText: "Numbers found: 1." }).first()).toBeInViewport();
+  });
+}
+
+for (const size of [{ width: 1280, height: 720 }, { width: 320, height: 640 }]) {
+  test(`the last of the older texts takes the focus where they appear, at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const all = Array.from({ length: 63 }, (_, i) => text(i, `+1555000${String(i).padStart(4, "0")}`));
+    await stub(page, (path, _method, url) => {
+      if (path === "me") return { role: "admin" };
+      if (path !== "sms") return undefined;
+      const older = url.searchParams.size > 0;
+      return { can_send: true, brands: [], campaigns: [], numbers: [], opt_ins: 0, opt_outs: 0, consents: [], messages: older ? all : all.slice(0, 50), inbound: [], older_texts: !older };
+    });
+    await page.goto("/texting");
+    await signIn(page, "aah_browser_test_key");
+    const more = page.getByRole("button", { name: "Show older texts" });
+    await more.press("Enter");
+    const first = page.getByRole("list", { name: "Texts", exact: true }).getByRole("listitem").nth(50);
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport();
+    await expect(page.locator("#announcer")).toHaveText("13 older texts shown.");
   });
 }
 
@@ -128,6 +160,13 @@ for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }]) 
     await save.press("Enter");
     await expect(page.locator(".ok-note").filter({ hasText: "Promotion saved." })).toBeFocused();
     await expect(save).toBeInViewport();
+    // into the notice by the keyboard: it is stuck to the top of the window, so the page has no reason to move
+    const before = await page.evaluate(() => window.scrollY);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Dismiss" })).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
     await page.keyboard.press("Escape");
     await expect.poll(() => page.evaluate(() => {
       const at = document.activeElement!.getBoundingClientRect();
@@ -135,6 +174,24 @@ for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }]) 
     })).toBe(true);
   });
 }
+
+test("Recalculate plan stays where it was when its answer is written above it, at 200% zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await openInventory(page);
+  const press = page.getByRole("button", { name: "Recalculate plan" });
+  // near the bottom of a page not scrolled yet, where the browser has nothing to hold on to and the notice pushes the button off
+  const below = await press.evaluate((button) => Math.ceil(button.getBoundingClientRect().bottom + window.scrollY));
+  await page.setViewportSize({ width: 640, height: below + 8 });
+  await press.evaluate((button: HTMLElement) => {
+    window.scrollTo(0, 0);
+    button.focus({ preventScroll: true });
+  });
+  await page.keyboard.press("Enter");
+  // the browser test has no planning service, so the answer is the refusal: it is written in the same place as the notice
+  await expect(page.getByRole("alert").filter({ hasText: "no plan to recalculate" })).toBeVisible();
+  await expect(press).toBeFocused();
+  await expect(press).toBeInViewport({ ratio: 1 });
+});
 
 test("an answer beside the stock button never lies over it, at 200% zoom", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 400 });
@@ -157,4 +214,40 @@ test("an answer beside the stock button never lies over it, at 200% zoom", async
   await expect(page.getByRole("alert").filter({ hasText: "no stock was read" })).toBeInViewport({ ratio: 1 });
   await expect(read).toBeInViewport({ ratio: 1 });
   await expect.poll(overlap).toBeLessThanOrEqual(0);
+});
+
+test("the answer to a saved supplier never lies over its button, on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  // a supplier with one product, saved by a server that takes it
+  const product = { id: "p1", product_title: "Canvas Tote", variant_title: "Default Title", sku: "TOTE", supplier: "Harbor Textiles", moq: 1, pack_size: 1, unit_cost_minor: null, currency: null };
+  await page.route(`${API}/inventory/suppliers`, (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fulfill({ status: 204, headers: CORS })
+      : route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify({ suppliers: [{ name: "Harbor Textiles", lead_time_days: 14 }], products: [product], products_saved: 1 }) }),
+  );
+  await openInventory(page);
+  await page.locator("summary", { hasText: "Suppliers and lead times" }).click();
+  await page.getByRole("button", { name: /^Change / }).first().press("Enter");
+  const save = page.getByRole("button", { name: "Save supplier" });
+  // low in the window, where the pinned answer wants the very place it stands
+  await save.evaluate((button: HTMLElement) => {
+    button.focus({ preventScroll: true });
+    window.scrollBy(0, button.getBoundingClientRect().top - (window.innerHeight - 90));
+  });
+  await page.keyboard.press("Enter");
+  const answer = page.locator(".said", { has: page.locator(".ok-note, .error") }).filter({ visible: true }).first();
+  await expect(answer).toBeVisible();
+  const overlap = () =>
+    save.evaluate((button) => {
+      const here = button.getBoundingClientRect();
+      return Math.max(
+        0,
+        ...[...document.querySelectorAll(".said")].map((said) => {
+          const over = said.getBoundingClientRect();
+          return over.height ? Math.round(Math.min(here.bottom, over.bottom) - Math.max(here.top, over.top)) : 0;
+        }),
+      );
+    });
+  await expect.poll(overlap).toBe(0);
+  await expect(save).toBeInViewport({ ratio: 1 });
 });

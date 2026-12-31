@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { announce } from "@/lib/announce";
 import { api, errorText, type SearchQueries, type SearchRow } from "@/lib/api";
+import { useFailure } from "@/lib/failure";
 import { holdPlace } from "@/lib/focus";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
@@ -37,7 +38,7 @@ function Rows({ label, rows }: { label: string; rows: SearchRow[] }) {
 /** The searches the account was found by, shown once a search property has been synced. */
 export function SearchPanel() {
   const [data, setData] = useState(null as SearchQueries | null);
-  const [error, setError] = useState(null as string | null);
+  const [error, setError] = useFailure();
   const [busy, setBusy] = useState(false);
   // the words the second table is the answer to
   const [asked, setAsked] = useState("");
@@ -56,13 +57,13 @@ export function SearchPanel() {
       if (like) announce(answer.like?.length ? `Queries like ${like}: ${answer.like.length}.` : `Nothing like ${like}.`);
     } catch (err) {
       // a first read that fails is left to the page's own message, which covers the same server
-      if (like) setError(errorText(err, UNREACHED));
+      if (like) setError(errorText(err, UNREACHED), true);
     } finally {
       running.current = false;
       setBusy(false);
       settle();
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     void load();

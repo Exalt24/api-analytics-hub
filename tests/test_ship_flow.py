@@ -250,3 +250,110 @@ def test_seeded_random_worlds_end_with_one_registration_one_event_and_one_task_p
                     assert o.tracking_number in tr.registered and tr.registered[o.tracking_number]["tag"] == o.order_id
                     assert len(events) == (1 if o.email else 0), "order %s has %d events (seed %d)" % (o.order_id, len(events), seed)
             assert len(tr.registered) == sum(1 for o in orders if o.tracking_number in good_numbers)
+
+
+def test_a_second_missed_delivery_after_other_news_is_told_again_and_the_same_push_is_not(world):
+    world.flow.order_shipped(order())
+    seen = []
+    rx, stop = push_events(world, lambda ev: seen.append(world.flow.on_tracking_event(ev)))
+    try:
+        for status, sub in (("InTransit", "InTransit_Other"), ("DeliveryFailure", "DeliveryFailure_NoBody"), ("InTransit", "InTransit_PickedUp"), ("DeliveryFailure", "DeliveryFailure_NoBody")):
+            world.tr.set_status("RR123456789CN", status, sub)
+            assert world.tr.push("RR123456789CN") == 200
+        rx.handled.clear()  # the API builds a receiver for every delivery, so there the flow is what has to drop a repeat
+        assert world.tr.push("RR123456789CN") == 200  # 17TRACK sending the last one again
+        assert seen == ["ignored", "problem", "ignored", "problem", "duplicate"]
+        (task,) = world.tasks()
+        assert [c["text"] for c in world.cu.comments[task["id"]]].count("DeliveryFailure: DeliveryFailure_NoBody") == 2
+    finally:
+        stop()
+
+
+def test_an_older_push_that_arrives_late_does_not_take_the_parcel_back(world):
+    world.flow.order_shipped(order())
+    push = lambda status, at: world.flow.on_tracking_event({"event": "TRACKING_UPDATED", "number": "RR123456789CN", "status": status, "sub_status": status, "at": at})
+    assert push("DeliveryFailure", "2026-03-02T10:00:00Z") == "problem"
+    assert push("InTransit", "2026-03-01T10:00:00Z") == "stale"
+
+
+def test_two_missed_deliveries_in_a_row_are_both_told_and_an_arrival_is_told_once(world):
+    world.flow.order_shipped(order())
+    push = lambda status, at: world.flow.on_tracking_event({"event": "TRACKING_UPDATED", "number": "RR123456789CN", "status": status, "sub_status": status, "at": at})
+    assert push("DeliveryFailure", "2026-03-01T10:00:00Z") == "problem"
+    assert push("DeliveryFailure", "2026-03-02T10:00:00Z") == "problem"
+    assert push("Delivered", "2026-03-03T10:00:00Z") == "delivered"
+    assert push("Delivered", "2026-03-04T10:00:00Z") == "duplicate"  # the carrier added a line after it arrived
+    (task,) = world.tasks()
+    assert [c["text"] for c in world.cu.comments[task["id"]]] == ["DeliveryFailure: DeliveryFailure"] * 2 + ["Delivered (Delivered)."]
+
+
+def test_news_without_a_carrier_time_is_a_repeat_only_when_it_is_the_last_one(world):
+    world.flow.order_shipped(order())
+    push = lambda status: world.flow.on_tracking_event({"event": "TRACKING_UPDATED", "number": "RR123456789CN", "status": status, "sub_status": status})
+    assert [push(s) for s in ("DeliveryFailure", "DeliveryFailure", "InTransit", "DeliveryFailure")] == ["problem", "duplicate", "ignored", "problem"]
+
+
+@pytest.mark.parametrize("timed", [True, False], ids=["with the carrier's times", "without times"])
+def test_seeded_tracking_histories_tell_every_missed_delivery_once(world, timed):
+    """Carrier news in order, mixed with 17TRACK sending old pushes again and a task tool that is down for a call: a failure is told once each time the
+    carrier reports it, however often it is pushed and whatever arrived in between, and an arrival is told once. Without times two reports that read alike
+    cannot be told apart, so there only the last push is ever sent again."""
+    for seed in range(20):
+        rng = random.Random(seed)
+        number, oid = "RR%09dCN" % seed, "H%d" % seed
+        world.flow.order_shipped(order(oid, number))
+        task_id = world.flow.state.get(oid)["task_id"]
+        history = []
+        for i in range(rng.randint(2, 8)):
+            status = rng.choice(["InTransit", "DeliveryFailure", "DeliveryFailure", "Exception", "Delivered"])
+            event = {"event": "TRACKING_UPDATED", "number": number, "tag": oid, "status": status, "sub_status": status + "_" + rng.choice("ab")}
+            if not timed and history and (history[-1]["status"], history[-1]["sub_status"]) == (event["status"], event["sub_status"]):
+                continue
+            if timed:
+                event["at"] = "2026-03-%02dT10:00:00Z" % (i + 1)
+            history.append(event)
+        pushes, failed = [], []
+        for i, event in enumerate(history):
+            down = rng.random() < 0.2
+            pushes.append((event, down))
+            if down:
+                failed.append(event)
+            if timed and i and rng.random() < 0.4:
+                pushes.append((rng.choice(history[: i + 1]), False))
+            elif not timed and rng.random() < 0.4:
+                pushes.append((event, False))
+        pushes += [(event, False) for event in failed] if timed else []
+        told, arrived = [], False
+        for event, down in pushes:
+            if down:
+                world.cu.faults.append(Fault(401, {"err": "Token invalid", "ECODE": "OAUTH_025"}))
+                try:
+                    world.flow.on_tracking_event(event)
+                except OrchestrationError:
+                    if not timed:  # 17TRACK pushes it again before anything newer
+                        world.flow.on_tracking_event(event)
+                        down = False
+                world.cu.faults.clear()
+                if down:
+                    continue
+            else:
+                world.flow.on_tracking_event(event)
+            if not arrived and event["status"] in ("DeliveryFailure", "Exception") and (not timed or event not in told):
+                if timed or not told or told[-1] is not event:
+                    told.append(event)
+            arrived = arrived or event["status"] == "Delivered"
+        texts = [c["text"] for c in world.cu.comments.get(task_id, [])]
+        problems = sorted(t for t in texts if not t.startswith("Delivered"))
+        assert problems == sorted("%s: %s" % (e["status"], e["sub_status"]) for e in told), "seed %d: %r" % (seed, [(e["status"], e.get("at"), d) for e, d in pushes])
+        assert len([t for t in texts if t.startswith("Delivered")]) == (1 if arrived else 0), "seed %d" % seed
+
+
+def test_an_arrival_whose_task_comment_failed_is_not_sent_to_the_customer_again(world):
+    world.flow.order_shipped(order())
+    ev = {"event": "TRACKING_UPDATED", "number": "RR123456789CN", "tag": "A1001", "status": "Delivered", "sub_status": "x"}
+    world.cu.faults.append(Fault(401, {"err": "Token invalid", "ECODE": "OAUTH_025"}))
+    with pytest.raises(OrchestrationError):
+        world.flow.on_tracking_event(ev)
+    world.cu.faults.clear()
+    assert world.flow.on_tracking_event(ev) == "delivered"
+    assert len([r for r in world.kl.requests if b"Order Delivered" in r.body]) == 1  # the push sent again finishes the task and mails nothing

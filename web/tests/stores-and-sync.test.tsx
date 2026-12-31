@@ -10,11 +10,12 @@ import Dashboard from "@/app/page";
 import { AccessPanel } from "@/components/AccessPanel";
 import { InventoryPanel } from "@/components/InventoryPanel";
 import { MonthlyEmail } from "@/components/MonthlyEmail";
+import { POLL_MS, SyncButton } from "@/components/SyncButton";
 import type { KpiPoint } from "@/lib/api";
 import { byDay, daysCsv, totals } from "@/lib/kpis";
 
 const server = vi.hoisted(() => ({
-  me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), access: vi.fn(), connectStore: vi.fn(), replaceStoreToken: vi.fn(), disconnectStore: vi.fn(), mailSchedule: vi.fn(),
+  me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), access: vi.fn(), connectStore: vi.fn(), replaceStoreToken: vi.fn(), disconnectStore: vi.fn(), mailSchedule: vi.fn(), syncNow: vi.fn(),
 }));
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
@@ -127,6 +128,24 @@ describe("the dashboard with more than one store", () => {
     await act(async () => undefined);
     expect(server.runs).toHaveBeenLastCalledWith("c2");
     expect(rows()).toEqual(["South"]);
+  });
+
+  it("gives a partial sync's own reason, and keeps the buyer count line for a store that does not share them", async () => {
+    server.connections.mockResolvedValue({ connections: both });
+    server.kpis.mockResolvedValue(figures(day("2026-12-29", 1, 100, "USD")));
+    server.runs.mockResolvedValue({ runs: [] });
+    server.syncNow.mockResolvedValue({ queued_at: new Date().toISOString() });
+    await mount(<SyncButton targets={[{ id: "c1", name: "North" }, { id: "c2", name: "South" }]} days={30} onFinished={() => undefined} />);
+    const later = new Date(Date.now() + 60_000).toISOString();
+    server.runs.mockImplementation(async (id?: string) => ({
+      runs: [run("r1", "c1", { status: "partial", started_at: later, error_detail: "Only the days from 8 October 2026 were read." }), run("r2", "c2", { status: "partial", started_at: later })].filter((r) => r.connection_id === id),
+    }));
+    vi.useFakeTimers();
+    await press("Sync all now");
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 2); });
+    vi.useRealTimers();
+    expect(host.textContent).toContain("North: Only the days from 8 October 2026 were read.");
+    expect(host.textContent).toContain("Buyer counts are missing for South, since the store does not share them with this app.");
   });
 
   it("draws one sales chart for each currency, each with its own bars and its own money", async () => {

@@ -200,7 +200,7 @@ a { color: var(--accent); }
 .said > * { margin: 0; }
 .said > * + * { margin-top: 8px; }
 /* a box or button reached by the keyboard is scrolled clear of the pinned answer, not under it */
-html:has(.said) { scroll-padding-bottom: 150px; }
+html:has(.said):not(:has(.said :focus)) { scroll-padding-bottom: 150px; }
 /* a name with no spaces wraps here as it does in a list: a flex item is otherwise as wide as its longest word */
 .ok-note > * { min-width: 0; overflow-wrap: anywhere; }
 .table-tools { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin: 0 0 8px; font-size: 13px; }

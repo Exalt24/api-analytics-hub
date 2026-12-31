@@ -11,6 +11,7 @@ import { emptier } from "@/lib/boxes";
 import { newKey } from "@/lib/send-key";
 import { signingDates } from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
+import { useFailure } from "@/lib/failure";
 import { focusOn, held, intoView } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
 
@@ -71,7 +72,7 @@ function RowNote({ note }: { note: { text: string; bad: boolean } }) {
 export function SigningPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [rows, setRows] = useState(null as SigningRow[] | null);
-  const [error, setError] = useState(null as string | null);
+  const [error, setError] = useFailure();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null as Problem | null);
@@ -94,9 +95,10 @@ export function SigningPanel() {
   const pending = useRef({ text: "", key: "" });
   const [getting, setGetting] = useState<readonly string[]>([]);
 
-  const load = useCallback(async () => {
+  /** `again` is a press of Try again: the sentence and its button stay until the answer, so the keyboard is not thrown to the top. */
+  const load = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
-    setError(null);
+    if (!again) setError(null);
     if (!window.localStorage.getItem("apiKey")) {
       setRows(null);
       setLoading(false);
@@ -105,15 +107,18 @@ export function SigningPanel() {
     setLoading(true);
     try {
       const answer = await api.signing();
-      if (mine === latest.current) setRows(answer.requests);
+      if (mine === latest.current) {
+        setRows(answer.requests);
+        setError(null);
+      }
     } catch (err) {
       if (mine !== latest.current) return;
       setRows(null);
-      setError(errorText(err, UNREACHED));
+      setError(errorText(err, UNREACHED), again);
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, []);
+  }, [setError]);
 
   const keyChanged = useCallback(
     (key: string | null) => {
@@ -273,7 +278,7 @@ export function SigningPanel() {
       {error ? (
         <div className="error">
           <span role="alert">{error}</span>
-          <button type="button" className="linkish" onClick={() => void load()}>
+          <button type="button" className="linkish" onClick={() => void load(true)}>
             Try again
           </button>
         </div>

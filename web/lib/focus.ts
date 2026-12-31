@@ -6,6 +6,8 @@
  * button given here hands the focus to what it stands in. `harmless` is for a button whose second press loses nothing, said where it is called.
  * `still` leaves the page where it is scrolled.
  */
+import { announce } from "./announce";
+
 // COPY-OK: a selector in code, not screen text
 const ACTS = 'button, a[href], summary, input[type="button"], input[type="submit"], input[type="reset"]';
 
@@ -96,14 +98,17 @@ function answerTo(form: Element, before: ReadonlyMap<Element, string | null>): E
   return here.find((el) => before.get(el) !== el.textContent) ?? here.find((el) => form.contains(el));
 }
 
-/**
- * Holds the form box that has the focus where it is on the screen, when what arrives above it would push it out of view; and brings the answer
- * drawn below the window into view, as far as the box stays on screen. Neither is done once the person has moved the page themselves.
- */
+const OLDER_MS = 30_000;
+
 /** How long after a press's work each redraw is still settled: a slow machine draws what the work brought after the work is over. */
 export const REDRAW_MS = 1000;
 let watching: MutationObserver | undefined;
 
+/**
+ * Holds the form box that has the focus where it is on the screen, when what arrives above it would push it out of view; brings the answer
+ * drawn below the window into view, as far as the box stays on screen; and brings what was pressed out from under an answer pinned to the
+ * window. None of it is done once the person has moved the page themselves.
+ */
 export function holdPlace(): () => void {
   const held = typeof document === "undefined" ? null : document.activeElement;
   const form = held instanceof HTMLElement ? held.closest("form") : null;
@@ -122,25 +127,71 @@ export function holdPlace(): () => void {
     const box = document.activeElement;
     const answer = form.isConnected && box instanceof HTMLElement && form.contains(box) ? answerTo(form, before) : undefined;
     if (answer && box instanceof HTMLElement) {
-      const under = answer.getBoundingClientRect().bottom + 8 - window.innerHeight;
-      const room = box.getBoundingClientRect().top - 8;
-      if (under > 0 && room > 0) window.scrollBy(0, Math.min(under, room));
+      const over = answer.getBoundingClientRect();
+      const here = box.getBoundingClientRect();
+      const under = over.bottom + 8 - window.innerHeight;
+      const room = here.top - 8;
+      if (here.bottom > over.top && here.top < over.bottom) window.scrollBy(0, here.bottom - over.top + 8);
+      else if (under > 0 && room > 0) window.scrollBy(0, Math.min(under, room));
     }
     // from here on the box is held where it is now, so the next redraw does not take that scroll back
     if (held.isConnected) at = held.getBoundingClientRect().top;
     return answer !== undefined && before.get(answer) !== answer.textContent;
   };
   return () => {
-    const redrawn = new MutationObserver(() => {
-      if (settle()) redrawn.disconnect();
-    });
+    let settled = false;
+    // once the answer is in nothing more is moved, so a later frame does not take back what uncovered the button
+    const once = () => {
+      if (settled || !settle()) return;
+      settled = true;
+      redrawn.disconnect();
+    };
+    const redrawn = new MutationObserver(once);
     watching = redrawn;
     redrawn.observe(document.body, { subtree: true, childList: true, characterData: true });
     setTimeout(() => redrawn.disconnect(), REDRAW_MS);
-    requestAnimationFrame(() => {
-      if (settle()) redrawn.disconnect();
-    });
+    requestAnimationFrame(once);
   };
+}
+
+/**
+ * Holds a focused button where it is on the screen while words are drawn above it. A form's boxes are held by `holdPlace`, and what is inside
+ * the pinned answers stays put by itself.
+ */
+export function keepPlace(): void {
+  const held = typeof document === "undefined" ? null : document.activeElement;
+  if (!(held instanceof HTMLElement) || held === document.body || held.closest("form, .answers")) return;
+  const at = held.getBoundingClientRect().top;
+  const pushed = new MutationObserver(() => {
+    if (wandered || !held.isConnected || document.activeElement !== held) return;
+    const moved = held.getBoundingClientRect().top - at;
+    if (moved) window.scrollBy(0, moved);
+  });
+  pushed.observe(document.body, { subtree: true, childList: true, characterData: true });
+  setTimeout(() => pushed.disconnect(), REDRAW_MS);
+}
+
+/**
+ * A press on "Show older". The button goes when it brings the last entries, and the page would be thrown back to the top of the list: the
+ * first of the new ones takes the focus instead. How many arrived is said either way.
+ */
+export function showOlder(button: HTMLElement, what: string, load: () => unknown): void {
+  const region = button.closest("section");
+  const list = button.previousElementSibling;
+  const had = list?.children.length ?? 0;
+  if (region && list) {
+    const arrived = new MutationObserver(() => {
+      const more = list.children.length - had;
+      if (more <= 0) return;
+      arrived.disconnect();
+      announce(`${more} older ${what} shown.`);
+      if (!button.isConnected) focusOn(list.children[had] as HTMLElement);
+    });
+    arrived.observe(region, { subtree: true, childList: true });
+    // a read that fails or brings nothing leaves the button where it was
+    setTimeout(() => arrived.disconnect(), OLDER_MS);
+  }
+  void load();
 }
 
 /** A press on a form: its place is held and its answer brought into view once `work` is over. */

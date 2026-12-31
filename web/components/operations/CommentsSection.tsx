@@ -296,7 +296,7 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
               className="linkish"
               onClick={() => {
                 all.current = true;
-                void reload();
+                void reload(true);
               }}
             >
               Show them all

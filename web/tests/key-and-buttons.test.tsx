@@ -21,9 +21,10 @@ import { KEY_REFUSED } from "@/lib/key-refused";
 
 const sync = vi.hoisted(() => vi.fn());
 const runs = vi.hoisted(() => vi.fn());
+const me = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
-  return { ...real, api: { ...real.api, syncNow: sync, runs } };
+  return { ...real, api: { ...real.api, syncNow: sync, runs, me } };
 });
 const request = vi.hoisted(() => ({ host: "localhost" }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: request.host }) }));
@@ -36,6 +37,8 @@ let root: Root;
 beforeEach(() => {
   window.localStorage.clear();
   sync.mockReset();
+  me.mockReset();
+  me.mockResolvedValue({ role: "admin" });
   // the standing live region the layout puts on every page
   const announcer = document.createElement("div");
   announcer.id = "announcer";
@@ -127,6 +130,76 @@ describe("a second key the server refuses", () => {
     expect(window.localStorage.getItem("apiKey")).toBe("aah_good_key_1");
     expect(host.textContent).toContain("That key was not accepted, so you are still signed in to Alpha Outfitters.");
     expect(host.textContent).toContain("Signed in with an API key.");
+  });
+
+  /** The page's side of the bar: every key it was given to read with. */
+  function Given({ given }: { given: (key: string | null) => void }) {
+    const [key, setKey] = useState<string | null>(window.localStorage.getItem("apiKey"));
+    const account = useAccount(key, check);
+    return (
+      <KeyGate
+        onSet={(next) => {
+          given(next);
+          setKey(next);
+        }}
+        next="Read."
+        account={account}
+      />
+    );
+  }
+
+  async function second(answer: () => Promise<unknown>) {
+    window.localStorage.setItem("apiKey", "aah_good_key_1");
+    me.mockImplementation(answer);
+    const given = vi.fn();
+    await mount(<Given given={given} />);
+    await press("Add another key");
+    await typeKey("aah_wrong_key_1");
+    await press("Use key");
+    await act(async () => undefined);
+    return given;
+  }
+
+  it("is never given to the page, which would read with it and say to sign out", async () => {
+    const given = await second(async () => {
+      throw new ApiError(401, "invalid API key");
+    });
+    expect(me).toHaveBeenCalledWith("aah_wrong_key_1");
+    expect(given).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("apiKey")).toBe("aah_good_key_1");
+    expect(host.textContent).toContain("That key was not accepted, so you are still signed in to Alpha Outfitters.");
+    expect(host.textContent).not.toMatch(/sign out,|sign out above/i);
+  });
+
+  it("is taken when the server cannot be asked, since nothing has refused it", async () => {
+    const given = await second(async () => {
+      throw new ApiError(503, "down");
+    });
+    expect(given).toHaveBeenCalledWith("aah_wrong_key_1");
+  });
+
+  it("is dropped when the person keeps the current key while it is being asked about", async () => {
+    let accept: (value: unknown) => void = () => undefined;
+    const given = await second(() => new Promise((done) => (accept = done)));
+    expect(host.textContent).toContain("Checking the key.");
+    await press("Keep the current key");
+    await act(async () => accept({ role: "admin" }));
+    expect(given).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("apiKey")).toBe("aah_good_key_1");
+  });
+
+  it("stays shown in the Client box while it is asked about, so the arrows can move past it", async () => {
+    const kept = ["Alpha Outfitters", "Bravo", "Cedar"].map((name, i) => ({ key: i ? `aah_client_key_${i}` : "aah_good_key_1", name, slug: name, role: "admin" }));
+    window.localStorage.setItem("apiClients", JSON.stringify(kept));
+    window.localStorage.setItem("apiKey", "aah_good_key_1");
+    me.mockImplementation(() => new Promise(() => undefined));
+    await mount(<Given given={vi.fn()} />);
+    const choose = host.querySelector<HTMLSelectElement>(".keybar select") as HTMLSelectElement;
+    await act(async () => {
+      choose.value = "aah_client_key_1";
+      choose.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(choose.value).toBe("aah_client_key_1");
   });
 
   it("leaves a kept account to choose when the saved key is refused", async () => {

@@ -26,7 +26,7 @@ EVERY_HOURS = 6
 TYPED_FACTS = ("ordered_at", "delivered_at", "avs_result", "cvv_result", "customer_ip", "refunded_total", "customer_messages", "policy_url")
 #: The name a person reads each typed fact under, the same as on the form.
 LABELS = {"ordered_at": "Order date", "delivered_at": "Delivery date", "avs_result": "Address check result", "cvv_result": "Security code result",
-          "customer_ip": "Customer IP address", "refunded_total": "Refunded", "customer_messages": "Messages with the customer", "policy_url": "Policy link"}
+          "customer_ip": "Customer IP address", "refunded_total": "Refunded", "customer_messages": "Number of messages with the customer", "policy_url": "Policy link"}
 
 
 class Refused(RuntimeError):
