@@ -88,15 +88,15 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
             <summary aria-label={`Edit order ${s.order_id}`}>Edit</summary>
             <form key={s.tracking_number} className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
               <label className="field">
-                Tracking number
+                Tracking number for order {s.order_id}
                 <input name="tracking_number" autoComplete="off" maxLength={64} defaultValue={s.tracking_number} />
               </label>
               <label className="field">
-                New customer email (empty keeps it)
+                New customer email for order {s.order_id} (empty keeps it)
                 <input name="email" type="email" autoComplete="off" maxLength={254} />
               </label>
               <label className="field">
-                Carrier code (only if asked)
+                Carrier code for order {s.order_id} (only if asked)
                 <input name="carrier" inputMode="numeric" autoComplete="off" maxLength={10} />
               </label>
               <button type="submit" className="primary">
@@ -142,7 +142,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
 
   return (
     <section data-focus-home aria-labelledby="shipments-heading">
-      <h2 id="shipments-heading">Shipments</h2>
+      <h2 id="shipments-heading" tabIndex={-1}>Shipments</h2>
       <p className="muted small">A Shopify fulfillment with a tracking number arrives here by itself. Any other order can be typed in.</p>
       {canRun ? (
         <form className="signing-form" aria-label="Follow an order" onSubmit={add} noValidate>

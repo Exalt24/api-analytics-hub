@@ -355,7 +355,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
             {uploading ? (
               <>
                 <Waiting what="Uploading" onStop={stopUpload} />
-                {sent ? <p className="text-muted-foreground text-sm">{sent}</p> : null}
+                {sent ? <p className="answered text-muted-foreground text-sm">{sent}</p> : null}
               </>
             ) : null}
             {uploadProblem ? (

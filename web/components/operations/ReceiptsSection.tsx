@@ -207,7 +207,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
 
   return (
     <section data-focus-home aria-labelledby="receipts-heading">
-      <h2 id="receipts-heading">Receipts</h2>
+      <h2 id="receipts-heading" tabIndex={-1}>Receipts</h2>
       {canRun ? (
         <>
           <form className="signing-form" aria-label="Read a receipt" onSubmit={add} noValidate>

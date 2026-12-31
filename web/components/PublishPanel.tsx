@@ -5,7 +5,7 @@ import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
-import { focusOn, shut } from "@/lib/focus";
+import { focusOn, moved, shut } from "@/lib/focus";
 import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, type NewPost, type Social, type SocialPost } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
@@ -306,7 +306,7 @@ export function PublishPanel() {
   const had = useRef<number | null>(null);
   const count = data ? usable.length : null;
   useEffect(() => {
-    if (had.current === 0 && count) requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.scrollIntoView?.({ block: "center" }));
+    if (had.current === 0 && count) requestAnimationFrame(() => (moved() ? undefined : (document.activeElement as HTMLElement | null)?.scrollIntoView?.({ block: "center" })));
     had.current = count;
   }, [count]);
   const named = (id: string) => {

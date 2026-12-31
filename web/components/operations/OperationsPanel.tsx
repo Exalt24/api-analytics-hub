@@ -42,6 +42,14 @@ export function OperationsPanel() {
       <KeyGate onSet={keyChanged} next="Connect a tool, then use its section." account={account} readOnly="A viewer key can read these pages. Running anything needs an operator or admin key." />
       {seen ? (
         <FirstReads key={apiKey}>
+          <nav aria-label="Sections of this page" className="jumps">
+            {admin ? <a href="#tools-heading">Connected tools</a> : null}
+            <a href="#shipments-heading">Shipments</a>
+            <a href="#disputes-heading">Payment disputes</a>
+            <a href="#receipts-heading">Receipts</a>
+            <a href="#ads-heading">Ad plan</a>
+            <a href="#comments-heading">Page comments</a>
+          </nav>
           {admin ? <ToolsSection onChanged={() => setToolsChanged((n) => n + 1)} /> : null}
           <div key={toolsChanged}>
             <ShipmentsSection canRun={canRun} />

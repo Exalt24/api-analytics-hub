@@ -49,7 +49,7 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
 
   return (
     <section data-focus-home aria-labelledby="tools-heading">
-      <h2 id="tools-heading">Connected tools</h2>
+      <h2 id="tools-heading" tabIndex={-1}>Connected tools</h2>
       <ul className="signing-list">
         {data?.tools.map((tool) => (
           <li key={tool.tool}>

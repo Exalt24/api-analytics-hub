@@ -21,16 +21,23 @@ if (typeof window !== "undefined") {
     "keydown",
     (event) => {
       const on = event.target instanceof Element ? event.target : null;
+      // Enter is a new press also where it sends neither a click nor a submit (a box that acts on it); in a text area it is a new line
+      if (event.key === "Enter" && !on?.matches("textarea")) wandered = false;
       // in a box the other keys move the caret, and on a button Space presses it: neither moves the page
       if (PAGES.has(event.key) || (STEPS.has(event.key) && !on?.matches("input, textarea, select") && !(event.key === " " && on?.matches(ACTS)))) went();
     },
     true,
   );
-  // the next press starts afresh
-  const pressed = () => void (wandered = false);
+  // the next press starts afresh; the click that hands a finished file to the browser is the page's own, not a press
+  const pressed = (event: Event) => {
+    if (!(event.target instanceof HTMLAnchorElement && event.target.download)) wandered = false;
+  };
   window.addEventListener("click", pressed, true);
   window.addEventListener("submit", pressed, true);
 }
+
+/** Whether the person has moved the page themselves since their last press. */
+export const moved = (): boolean => wandered;
 
 /** Brings words just drawn into view, unless the person has moved the page since their press. */
 export function intoView(element: Element | null | undefined): void {
@@ -73,7 +80,7 @@ export function showWhole(target: Element): void {
 }
 
 /** Where a press is answered in words. A table cell that reads "failed" is a figure, not an answer. */
-const SAID = '.ok-note, .error, [role="alert"], p.bad, span.bad';
+const SAID = '.ok-note, .answered, .error, [role="alert"], p.bad, span.bad';
 
 /**
  * What this press drew or changed, in or after `form`; else what the form itself says. An answer left standing elsewhere on the page is

@@ -129,6 +129,9 @@ td.wrap { white-space: normal; min-width: 18rem; }
 /* an open box widens its column: the cells beside it wrap to make room, and the first one, which says whose row it is, stays in view */
 .table-wrap:has(details.ask[open]) td { white-space: normal; }
 .table-wrap:has(details.ask[open]) tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
+/* a tall open box leaves the name of its row at the top, beside where the box begins */
+.table-wrap:has(details.ask[open]) :is(th, td) { vertical-align: top; }
+.jumps { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin-bottom: 8px; }
 /* the first cell of a row is its header for a screen reader, and reads like the other cells */
 tbody th { font-size: inherit; color: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; }
 tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
@@ -211,6 +214,8 @@ html:has(.said) { scroll-padding-bottom: 150px; }
 .keygate form .check { flex: 1 1 100%; }
 .keygate-row .field input { width: 100%; }
 .keygate form:not(.keygate-row) { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+/* a two press box takes its own row: beside it, the form's other button read as the question's other answer */
+.keygate form:not(.keygate-row) > details { flex-basis: 100%; }
 .keygate form input:not([type="checkbox"]) {
   width: 100%; padding: 8px 10px; font-size: 14px;
   border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg);

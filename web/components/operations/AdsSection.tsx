@@ -133,7 +133,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
 
   return (
     <section data-focus-home aria-labelledby="ads-heading">
-      <h2 id="ads-heading">Ad plan</h2>
+      <h2 id="ads-heading" tabIndex={-1}>Ad plan</h2>
       <p className="muted small">A plan only reads. Applying it changes the ads.</p>
       {canRun && data ? (
         <form className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate key={currency}>

@@ -29,7 +29,7 @@ export function DisputesDue({ apiKey }: { apiKey: string }) {
   const late = due.some((d) => d.bucket === "OVERDUE");
   return (
     <p className="bad small">
-      {plural(due.length, "payment dispute")} {due.length === 1 ? "needs" : "need"} evidence now{by ? (late ? `, the earliest was due ${by}` : `, the first by ${by}`) : ""}. <Link href="/operations">Open Operations</Link>
+      {plural(due.length, "payment dispute")} {due.length === 1 ? "needs" : "need"} evidence now{by ? (late ? `, the earliest was due ${by}` : `, the first by ${by}`) : ""}. <Link href="/operations#disputes-heading">Open Operations</Link>
     </p>
   );
 }

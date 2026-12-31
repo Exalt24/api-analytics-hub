@@ -2,7 +2,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { focusOn, holdPlace, intoView } from "@/lib/focus";
+import { focusOn, holdPlace, intoView, moved } from "@/lib/focus";
+import { saveText } from "@/lib/report/download";
 
 const nextFrame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
 const sits = (el: Element, top: number, height = 20) => vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ top, bottom: top + height } as DOMRect);
@@ -92,5 +93,70 @@ describe("every form that answers on the page keeps its place", () => {
 
   it.each(forms.filter((f) => !ASIDE.has(f.split(/[\\/]/).pop()!)))("%s", (file) => {
     expect(readFileSync(file, "utf8")).toMatch(/\b(held|holdPlace|usePress|useChange)\(/);
+  });
+});
+
+describe("after the person has moved the page", () => {
+  const key = (on: string, name: string) => document.querySelector(on)!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+
+  it("Enter in a box is a new press, though it sends neither a click nor a submit", () => {
+    key("#box", "PageDown");
+    expect(moved()).toBe(true);
+    key("#box", "Enter");
+    expect(moved()).toBe(false);
+  });
+
+  it("Enter in a text area is a new line, not a press", () => {
+    document.body.insertAdjacentHTML("beforeend", '<textarea id="long"></textarea>');
+    key("#box", "PageDown");
+    key("#long", "Enter");
+    expect(moved()).toBe(true);
+  });
+
+  it("the file that arrives is not a press, so the page is not pulled back", () => {
+    URL.createObjectURL = () => "blob:x";
+    URL.revokeObjectURL = () => undefined;
+    window.dispatchEvent(new Event("wheel"));
+    saveText("a,b", "report.csv", "text/csv");
+    expect(moved()).toBe(true);
+  });
+});
+
+/** The other half of the same promise: whatever else scrolls the page from code asks first. */
+describe("every scroll made from code", () => {
+  const made = ["components", "app"].flatMap((dir) => readdirSync(join(__dirname, "..", dir), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => join(__dirname, "..", dir, f)));
+  const scrolling = made.filter((f) => /\bscrollBy\(|\.scrollIntoView\??\.?\(|\bscrollTo\(/.test(readFileSync(f, "utf8")));
+
+  it("is found", () => expect(scrolling.length).toBeGreaterThan(1));
+
+  it.each(scrolling)("%s asks whether the person has moved the page", (file) => {
+    expect(readFileSync(file, "utf8")).toMatch(/\bmoved\(\)/);
+  });
+});
+
+describe("the sections of Operations", () => {
+  const read = (file: string) => readFileSync(join(__dirname, "..", "components", file), "utf8");
+  const links = [...read("operations/OperationsPanel.tsx").matchAll(/href="#([a-z]+-heading)"/g)].map((m) => m[1]);
+
+  it("each have a link, and each link lands on a heading that takes the focus", () => {
+    const headings = readdirSync(join(__dirname, "..", "components", "operations"))
+      .flatMap((f) => [...read("operations/" + f).matchAll(/<h2 id="([a-z]+-heading)"( tabIndex=\{-1\})?/g)])
+      .map((m) => ({ id: m[1], takes: !!m[2] }));
+    expect(headings.map((h) => h.id).sort()).toEqual([...links].sort());
+    expect(headings.filter((h) => !h.takes)).toEqual([]);
+  });
+
+  it("include the one the dashboard's dispute line goes to", () => {
+    const to = /href="\/operations#([a-z-]+)"/.exec(read("DisputesDue.tsx"))?.[1];
+    expect(links).toContain(to);
+  });
+});
+
+describe("a name beside what is typed", () => {
+  it("every box of a shipment's edit form says which order it is for", () => {
+    const form = readFileSync(join(__dirname, "..", "components", "operations", "ShipmentsSection.tsx"), "utf8");
+    const labels = [...form.slice(form.indexOf("aria-label={`Edit order"), form.indexOf("Remove order")).matchAll(/<label className="field">\s*([^\n]+)/g)].map((m) => m[1]);
+    expect(labels).toHaveLength(3);
+    for (const label of labels) expect(label).toContain("for order {s.order_id}");
   });
 });

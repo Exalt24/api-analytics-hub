@@ -7,7 +7,7 @@ import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
 import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks, markBox } from "@/lib/boxes";
-import { holdPlace } from "@/lib/focus";
+import { focusOn, holdPlace, moved } from "@/lib/focus";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -30,6 +30,16 @@ export function FirstReads({ children }: { children: ReactNode }) {
   const done = useRef(false);
   if (waiting.length > 0) began.current = true;
   else if (began.current) done.current = true;
+  const landed = useRef(false);
+  useEffect(() => {
+    // a link to one section of the page is gone to once what stands above it has been read and has stopped growing
+    if (landed.current || !began.current || !waiting.every((r) => r.failed)) return;
+    landed.current = true;
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (!target || moved()) return;
+    target.scrollIntoView?.();
+    focusOn(target, false, true);
+  });
   const failures = [...new Set(waiting.flatMap((r) => (r.failed ? [r.failed] : [])))];
   return (
     <Board.Provider value={report}>
@@ -224,7 +234,7 @@ export function Said({ change, loadError }: { change: Change; loadError?: string
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const held = document.activeElement;
-    if (!box.current || !(held instanceof HTMLElement) || box.current.contains(held)) return;
+    if (moved() || !box.current || !(held instanceof HTMLElement) || box.current.contains(held)) return;
     const at = held.getBoundingClientRect();
     const over = box.current.getBoundingClientRect();
     if (at.bottom > over.top && at.top < over.bottom) window.scrollBy(0, at.bottom - over.top + 8);

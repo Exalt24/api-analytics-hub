@@ -257,7 +257,7 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
 
   return (
     <section data-focus-home aria-labelledby="comments-heading">
-      <h2 id="comments-heading">Page comments</h2>
+      <h2 id="comments-heading" tabIndex={-1}>Page comments</h2>
       {data && canSetUp ? (
         <details className="ask">
           <summary>Rules</summary>

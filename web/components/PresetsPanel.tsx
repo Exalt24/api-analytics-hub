@@ -224,7 +224,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
                 </li>
               ))}
             </ul>
-            <div aria-live="polite" className="text-sm">
+            <div aria-live="polite" className={done ? "said text-sm" : "text-sm"}>
               {removed ? (
                 <p
                   ref={(el) => {

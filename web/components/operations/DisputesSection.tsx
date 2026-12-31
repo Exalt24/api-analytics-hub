@@ -207,7 +207,7 @@ export function DisputesSection({ canRun }: { canRun: boolean }) {
 
   return (
     <section data-focus-home aria-labelledby="disputes-heading">
-      <h2 id="disputes-heading">Payment disputes</h2>
+      <h2 id="disputes-heading" tabIndex={-1}>Payment disputes</h2>
       <p className="muted small">Read from each Shopify store. Evidence is sent from the Shopify admin; this page says what is due and what is missing.</p>
       <ul className="signing-list" aria-label="Stores">
         {data?.stores.map((s) => (
