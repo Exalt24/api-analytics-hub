@@ -41,8 +41,9 @@ export function FocusKeeper() {
       if (!lost()) return;
       const home = regions.find((el) => el.isConnected);
       if (!home) return;
-      const target =
-        home.querySelector<HTMLElement>("[data-focus-target]:not(:disabled)") ?? home.querySelector<HTMLElement>("h1, h2, h3") ?? home;
+      // a region's own target only: a row's is not the section's, so a removed row does not send the keyboard into another one
+      const own = [...home.querySelectorAll<HTMLElement>("[data-focus-target]:not(:disabled)")].find((t) => t.closest(REGION) === home);
+      const target = own ?? home.querySelector<HTMLElement>("h1, h2, h3") ?? home;
       last = null;
       focusOn(target, target.hasAttribute("data-again-safe"));
     };

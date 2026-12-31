@@ -435,6 +435,13 @@ describe("what was added after a week of real use", () => {
     expect(button("Order from Borealis: Copy for Sheets")).toBeDefined();
   });
 
+  it("tells apart the download buttons of two orders from one supplier", async () => {
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [order({ supplier: "Cedar", status: "cancelled", nextStatuses: [], canReceive: false }), order({ id: "o2", supplier: "Cedar", status: "received", openUnits: 0, canReceive: false, nextStatuses: [] })] });
+    await mount();
+    const names = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "").filter((n) => n.startsWith("Order from Cedar") && n.endsWith(": CSV"));
+    expect(names).toEqual(["Order from Cedar, order 1 of 2, cancelled: CSV", "Order from Cedar, order 2 of 2, received: CSV"]);
+  });
+
   it("says received goods are received, not still on order", async () => {
     server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...PLAN, lines: [line({ suggestedQty: 0, orderedSince: 204, openSince: 0, receivedSince: 204 })], orders: [] } });
     await mount();

@@ -6,6 +6,7 @@ import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { focusOn, shut } from "@/lib/focus";
+import { announce } from "@/lib/announce";
 import { ApiError, api, errorText, type NewPost, type Social, type SocialPost } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { shortWords, UNFINISHED_TIME } from "@/lib/messages";
@@ -227,6 +228,8 @@ export function PublishPanel() {
   const latest = useRef(0);
   // how many earlier posts to ask for, once more than the first answer holds were asked for
   const past = useRef(0);
+  // what each post was at the last read, to say what became of the ones that were waiting
+  const states = useRef(new Map<string, string>());
   const admin = account.state === "ok" && account.role === "admin";
   const maySend = !(account.state === "ok" && account.role === "viewer");
 
@@ -236,6 +239,10 @@ export function PublishPanel() {
     try {
       const answer = await (past.current ? api.social(past.current) : api.social());
       if (mine !== latest.current) return;
+      const ended = answer.posts.filter((p) => ["queued", "sending"].includes(states.current.get(p.id) ?? "") && (p.state === "published" || p.state === "failed"));
+      states.current = new Map(answer.posts.map((p) => [p.id, p.state]));
+      if (ended.length > 0)
+        announce(ended.map((p) => `The post "${shortWords(p.text || p.title, "with no text")}" ${p.state === "published" ? "is published" : `failed${p.detail ? `: ${p.detail.replace(/[.]+$/, "")}` : ""}`}.`).join(" "));
       setData(answer);
       setUnread(null);
     } catch (err) {
@@ -255,6 +262,7 @@ export function PublishPanel() {
       setAnswer(null);
       setUnread(null);
       past.current = 0;
+      states.current = new Map();
       void load();
     },
     [load, setAnswer],
@@ -290,6 +298,13 @@ export function PublishPanel() {
   }
 
   const usable = data?.accounts.filter((a) => a.connected !== false) ?? [];
+  // the first account brings the form for a post in above the one just used: what was being used is brought back into view
+  const had = useRef<number | null>(null);
+  const count = data ? usable.length : null;
+  useEffect(() => {
+    if (had.current === 0 && count) requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.scrollIntoView?.({ block: "center" }));
+    had.current = count;
+  }, [count]);
   const named = (id: string) => {
     const found = usable.find((a) => a.id === id);
     return found ? `${NAMES[found.network] ?? found.network}: ${found.account}` : "the account";
@@ -395,7 +410,6 @@ export function PublishPanel() {
               type="button"
               className="linkish"
               onClick={() => {
-                setUnread(null);
                 void load();
               }}
             >

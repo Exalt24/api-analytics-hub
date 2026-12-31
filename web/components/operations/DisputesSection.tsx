@@ -59,8 +59,13 @@ function Held({ item, change }: { item: DisputeItem; change: Change }) {
             aria-label={`Copy ${HELD_AS[key] ?? key} for order ${orderName(item)}`}
             onClick={() =>
               void change.run("Copying", async () => {
-                await navigator.clipboard.writeText(shown(key, value, item.currency));
-                return `${HELD_AS[key] ?? key} is copied.`;
+                try {
+                  await navigator.clipboard.writeText(shown(key, value, item.currency));
+                } catch {
+                  // nothing left the page, which is not the same as a change whose answer never came
+                  throw new ApiError(400, "Copy failed. Select the text and copy it.");
+                }
+                return `Copied: ${HELD_AS[key] ?? key}.`;
               })
             }
           >
@@ -119,8 +124,8 @@ function Dispute({ item, evidence, change, canRun }: { item: DisputeItem; eviden
   }
 
   return (
-    <li>
-      <strong>
+    <li data-focus-home>
+      <strong data-focus-target>
         {formatMoney(item.amount, item.currency)}, order {name}
       </strong>{" "}
       ({BUCKET[item.bucket] ?? item.bucket})

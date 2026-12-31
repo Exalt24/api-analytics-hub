@@ -27,6 +27,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   const [error, setError] = useState("");
   // true while the sentence shown is about the address typed, so the box carries it
   const [badAddress, setBadAddress] = useState(false);
+  // counts the refusals, so that the same sentence said again is a new line and is read out again
+  const [refusals, setRefusals] = useState(0);
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
   const keyNow = useRef(apiKey);
@@ -98,6 +100,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     const email = String(data.get("email") ?? "").trim();
     if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)) {
       setBadAddress(true);
+      setRefusals((n) => n + 1);
       focusOn(event.currentTarget.elements.namedItem("email") as HTMLInputElement);
       return setError("Type one email address.");
     }
@@ -109,7 +112,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       const next = await api.saveMailSchedule({ email, day_of_month: Number(data.get("day")), enabled: data.get("enabled") === "on", seen: schedule });
       if (keyNow.current !== apiKey) return;
       setRead({ key: apiKey, state: { ...(read as { state: MailScheduleState }).state, schedule: next } });
-      const said = next.enabled ? `Saved. Each month's report goes to ${next.email}.` : "Saved. The monthly email is off.";
+      const said = !next.enabled ? "Saved. The monthly email is off." : mailSet ? `Saved. Each month's report goes to ${next.email}.` : `Saved. This server cannot send mail yet, so nothing goes to ${next.email}.`;
       setSaved(said);
       announce(said);
     } catch (err) {
@@ -158,7 +161,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
           </button>
         </form>
       ) : (
-        <p className="muted">{schedule?.enabled ? `Sent to ${schedule.email}.` : "Switched off."}</p>
+        <p className="muted">{!schedule?.enabled ? "Switched off." : mailSet ? `Sent to ${schedule.email}.` : `Set to go to ${schedule.email}.`}</p>
       )}
       {writer && mailSet && schedule ? (
         <p>
@@ -172,7 +175,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}
       {error ? (
-        <p className="bad small" role="alert" id="email-refused">
+        <p key={`refused-${refusals}`} className="bad small" role="alert" id="email-refused">
           {error}
         </p>
       ) : null}

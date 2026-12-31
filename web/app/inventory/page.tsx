@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { AccessLink } from "@/components/AccessLink";
 import { InventoryPanel } from "@/components/InventoryPanel";
+import { SiteNav } from "@/components/SiteNav";
 
 export const metadata: Metadata = { title: "Inventory" };
 
@@ -14,16 +13,7 @@ export default function Page() {
           <p className="sub">Reorder planning from stored stock and sales. Nothing here calls the shop.</p>
         </div>
         <div className="controls">
-          <Link href="/reports" className="linkish">
-            Reports
-          </Link>
-          <Link href="/signing" className="linkish">
-            Signing
-          </Link>
-          <AccessLink />
-          <Link href="/" className="linkish">
-            Back to the dashboard
-          </Link>
+          <SiteNav here="/inventory" />
         </div>
       </header>
       <InventoryPanel />

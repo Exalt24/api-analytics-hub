@@ -3,15 +3,19 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Dashboard from "@/app/page";
 import { AccessPanel } from "@/components/AccessPanel";
+import { FocusKeeper } from "@/components/FocusKeeper";
+import { SiteNav } from "@/components/SiteNav";
 import { MonthlyEmail, nextSend } from "@/components/MonthlyEmail";
 import { OperationsPanel } from "@/components/operations/OperationsPanel";
 import { PublishPanel } from "@/components/PublishPanel";
 import { SigningPanel } from "@/components/SigningPanel";
 import { ApiError } from "@/lib/api";
+import { refusalPage } from "@/lib/portal";
 
 const calls = vi.hoisted(() => ({
-  me: vi.fn(), social: vi.fn(), queuePost: vi.fn(), signing: vi.fn(), access: vi.fn(), newClientKey: vi.fn(),
+  kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), me: vi.fn(), social: vi.fn(), queuePost: vi.fn(), signing: vi.fn(), access: vi.fn(), newClientKey: vi.fn(),
   mailSchedule: vi.fn(), testMail: vi.fn(), tools: vi.fn(), shipments: vi.fn(), addShipment: vi.fn(), receipts: vi.fn(), ads: vi.fn(), comments: vi.fn(), disputes: vi.fn(), platforms: vi.fn(),
 }));
 vi.mock("@/lib/api", async (original) => {
@@ -162,3 +166,82 @@ describe("the monthly email", () => {
     expect(nextSend(28, null, new Date(2026, 11, 5))).toBe("Next: 28 December 2026, with the report for November 2026.");
   });
 });
+
+describe("on the keyboard", () => {
+  it("says on a server without mail that nothing goes out, and says a repeated refusal again", async () => {
+    calls.mailSchedule.mockResolvedValue({ available: true, mail_set: false, schedule: null, last_sent: null });
+    await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
+    await send(host.querySelector("form") as HTMLFormElement, { email: "nobody" });
+    const first = host.querySelector("#email-refused");
+    await send(host.querySelector("form") as HTMLFormElement, { email: "nobody" });
+    expect(host.querySelector("#email-refused")?.textContent).toBe("Type one email address.");
+    expect(host.querySelector("#email-refused")).not.toBe(first);
+  });
+
+  it("does not tell a viewer a report was sent by a server that cannot send", async () => {
+    calls.mailSchedule.mockResolvedValue({ available: true, mail_set: false, schedule: { email: "client@example.com", day_of_month: 1, enabled: true }, last_sent: null });
+    await mount(<MonthlyEmail apiKey="aah_viewer_key_1" writer={false} />);
+    expect(text()).toContain("Set to go to client@example.com.");
+    expect(text()).not.toContain("Sent to client@example.com.");
+  });
+
+  it("says what became of a post that was waiting", async () => {
+    const post = { id: "p9", account_id: "a1", text: "Open late", title: "", image_url: "", link: "", publish_at: "2026-01-01T00:00:00+00:00", state: "sending", result: "", url: null, detail: "", network: "bluesky", account: "alpha.bsky.social" };
+    const social = { can_connect: true, networks: { bluesky: [] }, accounts: [{ id: "a1", network: "bluesky", account: "alpha.bsky.social", connected: true }], older: false };
+    calls.social.mockResolvedValueOnce({ ...social, posts: [post] }).mockResolvedValue({ ...social, posts: [{ ...post, state: "failed", detail: "The network refused it." }] });
+    await mount(<PublishPanel />);
+    await act(async () => new Promise((done) => setTimeout(done, 3300)));
+    expect(document.getElementById("announcer")?.textContent).toContain('The post "Open late" failed: The network refused it.');
+  }, 10_000);
+
+  it("leaves the keyboard on the row whose number was saved", async () => {
+    const row = { order_id: "1002", tracking_number: "OLD1", status: "registered", tracking_status: null, note: "", task_status: null, task_id: null, customer_told: false, told_number: null };
+    calls.shipments.mockResolvedValueOnce({ shipments: [row] }).mockResolvedValue({ shipments: [{ ...row, tracking_number: "NEW2" }] });
+    calls.addShipment.mockResolvedValue({ status: "registered", order_id: "1002", note: "" });
+    await mount(
+      <>
+        <FocusKeeper />
+        <OperationsPanel />
+      </>,
+    );
+    const edit = form("Edit order 1002");
+    (edit.querySelector('[name="tracking_number"]') as HTMLInputElement).value = "NEW2";
+    await act(async () => {
+      edit.querySelector<HTMLElement>('[name="tracking_number"]')!.focus();
+      edit.requestSubmit();
+    });
+    await settle();
+    await settle();
+    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["TH", "1002"]);
+  });
+
+  it("keeps Try again on the dashboard while it asks again", async () => {
+    calls.kpis.mockRejectedValue(new ApiError(500, "down"));
+    calls.connections.mockRejectedValue(new ApiError(500, "down"));
+    calls.runs.mockRejectedValue(new ApiError(500, "down"));
+    await mount(<Dashboard />);
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again" && !b.getAttribute("aria-label"))!;
+    let release: (v: unknown) => void = () => undefined;
+    calls.kpis.mockImplementation(() => new Promise((_, refuse) => (release = refuse)));
+    await act(async () => button.click());
+    expect(button.isConnected).toBe(true);
+    await act(async () => release(new ApiError(500, "down")));
+    await settle();
+    expect(button.isConnected).toBe(true);
+  });
+
+  it("has one set of page links in one order, and marks the page being read", async () => {
+    await mount(<SiteNav here="/publish" />);
+    const links = [...host.querySelectorAll("a")].map((a) => a.textContent);
+    expect(links).toEqual(["Reports", "Inventory", "Signing", "Texting", "Publish", "Operations", "Access", "Back to the dashboard"]);
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe("Publish");
+  });
+
+  it("offers one way on from a report page opened signed out", async () => {
+    const out = await refusalPage(401, "Sign in with your viewer key first.", "/").text();
+    expect(out.match(/<a /g)).toHaveLength(1);
+    expect(out).toContain('<a href="/">Sign in</a>');
+    expect((await refusalPage(503, "Not now.", "/report?month=2026-12").text()).match(/<a /g)).toHaveLength(2);
+  });
+});
+

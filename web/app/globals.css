@@ -248,3 +248,6 @@ summary { line-height: 24px; }
 /* the document to be signed, read on the page itself */
 .document { display: block; width: 100%; max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 object.document { height: 60vh; padding: 0; }
+
+/* the page being read, in the row of links */
+.controls .linkish[aria-current="page"] { font-weight: 700; text-decoration: none; }

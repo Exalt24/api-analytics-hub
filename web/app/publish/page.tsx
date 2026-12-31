@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { PublishPanel } from "@/components/PublishPanel";
+import { SiteNav } from "@/components/SiteNav";
 
 export const metadata: Metadata = { title: "Publish" };
 
@@ -13,9 +13,7 @@ export default function Page() {
           <p className="sub">Post to Bluesky and Pinterest now or at a time you pick.</p>
         </div>
         <div className="controls">
-          <Link href="/" className="linkish">
-            Back to the dashboard
-          </Link>
+          <SiteNav here="/publish" />
         </div>
       </header>
       <PublishPanel />

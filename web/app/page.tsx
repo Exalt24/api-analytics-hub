@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import { AccessLink } from "@/components/AccessLink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
@@ -14,6 +12,7 @@ import { SyncButton } from "@/components/SyncButton";
 import { PausedSyncs } from "@/components/PausedSyncs";
 import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { WindowPicker } from "@/components/WindowPicker";
+import { SiteNav } from "@/components/SiteNav";
 import {
   api,
   ApiError,
@@ -116,9 +115,10 @@ export default function Page() {
   // true from the moment the period changes until its own answer, or its failure, is in
   const waiting = loading || (answer !== null && data === null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
-    setError(null);
+    // pressed "Try again": the sentence and its button stay until the answer, so the keyboard is not thrown to the top
+    if (!again) setError(null);
     const stored = window.localStorage.getItem("apiKey");
     const hasKey = Boolean(stored);
     setSignedIn(hasKey);
@@ -139,6 +139,7 @@ export default function Page() {
         api.runs(selected ?? undefined).catch(() => null),
       ]);
       if (mine !== latest.current) return;
+      setError(null);
       setData({ view: `${days} ${selected ?? ""} ${month ?? ""}`, figures: k });
       // said aloud, since a screen reader is not told that the figures on the page changed
       const period = month ? monthName(month) : `the last ${days} days`;
@@ -257,25 +258,7 @@ export default function Page() {
           </p>
         </div>
         <div className="controls">
-          <Link href="/reports" className="linkish">
-            Reports
-          </Link>
-          <Link href="/inventory" className="linkish">
-            Inventory
-          </Link>
-          <Link href="/signing" className="linkish">
-            Signing
-          </Link>
-          <Link href="/texting" className="linkish">
-            Texting
-          </Link>
-          <Link href="/publish" className="linkish">
-            Publish
-          </Link>
-          <Link href="/operations" className="linkish">
-            Operations
-          </Link>
-          <AccessLink />
+          <SiteNav here="/" />
           <label className="field">
             <span>Connection</span>
             <select
@@ -341,7 +324,7 @@ export default function Page() {
       {error ? (
         <div className="error">
           <span role="alert">{error}</span>
-          <button type="button" className="linkish" onClick={() => void load()}>
+          <button type="button" className="linkish" onClick={() => void load(true)}>
             Try again
           </button>
         </div>

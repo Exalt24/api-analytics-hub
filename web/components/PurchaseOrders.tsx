@@ -135,8 +135,12 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
     ) : undefined;
   const live = orders.filter((o) => o.status !== "received" && o.status !== "cancelled");
   const closed = orders.filter((o) => o.status === "received" || o.status === "cancelled");
+  const which = (o: OrderView) => {
+    const same = orders.filter((other) => other.supplier === o.supplier);
+    return same.length > 1 ? `order ${same.indexOf(o) + 1} of ${same.length}, ${ORDER_STATUS_TEXT[o.status].toLowerCase()}` : undefined;
+  };
   const card = (o: OrderView) => (
-    <OrderCard key={o.id} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} onExport={onExport} onUnsaved={onUnsaved} mayExport={mayExport} />
+    <OrderCard key={o.id} which={which(o)} order={o} apiKey={apiKey} ready={ready} writer={writer} apply={apply} focused={focus === o.id} setFocus={setFocus} onExport={onExport} onUnsaved={onUnsaved} mayExport={mayExport} />
   );
 
   return (
@@ -161,6 +165,8 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
 }
 
 type CardProps = {
+  /** Said in its button names when the supplier has several orders. */
+  which?: string;
   order: OrderView;
   apiKey: string | undefined;
   ready: boolean;
@@ -207,7 +213,7 @@ const EXPORTS: [PoFormat, string][] = [
   ["sheets", "Copy for Sheets"],
 ];
 
-function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onExport, onUnsaved, mayExport }: CardProps) {
+function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFocus, onExport, onUnsaved, mayExport }: CardProps) {
   const [expected, setExpected] = useState(order.expectedOn ?? "");
   // COPY-OK: code, not screen text
   const [quantities, setQuantities] = useState<Record<number, string>>({});
@@ -234,6 +240,8 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
   const marks = (box: number | "date") => (localError?.box === box ? { "aria-invalid": true, "aria-describedby": `refused-${order.id}` } : {});
   const key = apiKey ?? "";
   const label = order.supplier;
+  // what a download button is named for: with several orders from one supplier, which one of them
+  const file = which ? `${label}, ${which}` : label;
   // COPY-OK: code, not screen text
   const heading = useRef<HTMLHeadingElement>(null);
   // COPY-OK: code, not screen text
@@ -638,7 +646,7 @@ function OrderCard({ order, apiKey, ready, writer, apply, focused, setFocus, onE
       {mayExport ? (
         <div className="inv-actions">
           {EXPORTS.map(([format, name]) => (
-            <button key={format} type="button" disabled={!ready} aria-label={`Order from ${label}: ${name}`} onClick={() => exportIt(format)}>
+            <button key={format} type="button" disabled={!ready} aria-label={`Order from ${file}: ${name}`} onClick={() => exportIt(format)}>
               {name}
             </button>
           ))}

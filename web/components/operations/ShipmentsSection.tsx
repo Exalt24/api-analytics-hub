@@ -61,8 +61,8 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
   }
 
   return (
-    <tr>
-      <th scope="row">{s.order_id}</th>
+    <tr data-focus-home>
+      <th scope="row" data-focus-target>{s.order_id}</th>
       <td>{s.tracking_number}</td>
       <td>{STATUS[s.status] ?? s.status}</td>
       <td>{told(s)}</td>
@@ -82,7 +82,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
           ) : null}
           <details className="ask" open={s.needs !== null && s.needs !== undefined}>
             <summary aria-label={`Edit order ${s.order_id}`}>Edit</summary>
-            <form className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
+            <form key={s.tracking_number} className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
               <label className="field">
                 Tracking number
                 <input name="tracking_number" autoComplete="off" maxLength={64} defaultValue={s.tracking_number} />
@@ -179,7 +179,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
             </thead>
             <tbody>
               {data.shipments.map((s) => (
-                <Row key={`${s.order_id} ${s.tracking_number}`} shipment={s} canRun={canRun} change={change} reload={reload} />
+                <Row key={s.order_id} shipment={s} canRun={canRun} change={change} reload={reload} />
               ))}
             </tbody>
           </table>

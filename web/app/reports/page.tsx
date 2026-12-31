@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { AccessLink } from "@/components/AccessLink";
 import { ReportsPanel } from "@/components/ReportsPanel";
+import { SiteNav } from "@/components/SiteNav";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -14,16 +13,7 @@ export default function Page() {
           <p className="sub">Export a month of stored figures.</p>
         </div>
         <div className="controls">
-          <Link href="/inventory" className="linkish">
-            Inventory
-          </Link>
-          <Link href="/signing" className="linkish">
-            Signing
-          </Link>
-          <AccessLink />
-          <Link href="/" className="linkish">
-            Back to the dashboard
-          </Link>
+          <SiteNav here="/reports" />
         </div>
       </header>
       <ReportsPanel />

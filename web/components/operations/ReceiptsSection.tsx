@@ -61,8 +61,8 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
   }
 
   return (
-    <li>
-      <strong>{r.name}</strong> ({r.readable ? STATUS[r.status] : "Could not be read"}){paid(r) ? <div className="small">{paid(r)}</div> : null}
+    <li data-focus-home>
+      <strong data-focus-target>{r.name}</strong> ({r.readable ? STATUS[r.status] : "Could not be read"}){paid(r) ? <div className="small">{paid(r)}</div> : null}
       <div className="muted small">{figures(r)}</div>
       {r.problems.map((p) => (
         // a person who confirmed it has seen the warning: it stays as a note
