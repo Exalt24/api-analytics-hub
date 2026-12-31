@@ -211,7 +211,8 @@ test("a page moved on while a slow send is on its way is left where it was put",
   await box.fill("+15550100009");
   await box.press("Enter");
   const before = await page.evaluate(() => window.scrollY);
-  await page.keyboard.press("PageDown");
+  // by the wheel: Firefox does not scroll the page on PageDown while the box has the cursor
+  await page.mouse.wheel(0, 300);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 100);
   // the keyboard's scroll is over before the answer is let through
   await page.waitForTimeout(600);
