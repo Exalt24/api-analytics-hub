@@ -51,6 +51,17 @@ export function createPresetStore(options: StoreOptions): PresetStore {
   });
 }
 
+/**
+ * Send what is queued, then take what the server has; `send: false` only takes. A store closed meanwhile (the key changed, or the page was
+ * left) rejects with "Closed", which is no fault and must not reach the page as an uncaught error.
+ */
+export function syncStore(rep: PresetStore, { send = true, now = false } = {}): Promise<void> {
+  const taken = send ? rep.push({ now }).then(() => rep.pull({ now })) : rep.pull({ now });
+  return taken.catch((err: unknown) => {
+    if (!rep.closed) throw err;
+  });
+}
+
 /** Every preset in the local database, oldest name first. A stored value that is not a preset is skipped. */
 export async function listPresets(tx: ReadTransaction): Promise<Preset[]> {
   const out: Preset[] = [];

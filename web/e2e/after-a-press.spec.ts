@@ -175,6 +175,24 @@ for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }]) 
   });
 }
 
+test("Recalculate plan stays where it was when its answer is written above it, at 200% zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await openInventory(page);
+  const press = page.getByRole("button", { name: "Recalculate plan" });
+  // near the bottom of a page not scrolled yet, where the browser has nothing to hold on to and the notice pushes the button off
+  const below = await press.evaluate((button) => Math.ceil(button.getBoundingClientRect().bottom + window.scrollY));
+  await page.setViewportSize({ width: 640, height: below + 8 });
+  await press.evaluate((button: HTMLElement) => {
+    window.scrollTo(0, 0);
+    button.focus({ preventScroll: true });
+  });
+  await page.keyboard.press("Enter");
+  // the browser test has no planning service, so the answer is the refusal: it is written in the same place as the notice
+  await expect(page.getByRole("alert").filter({ hasText: "no plan to recalculate" })).toBeVisible();
+  await expect(press).toBeFocused();
+  await expect(press).toBeInViewport({ ratio: 1 });
+});
+
 test("an answer beside the stock button never lies over it, at 200% zoom", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 400 });
   const fail = (detail: string) => (route: Route) =>

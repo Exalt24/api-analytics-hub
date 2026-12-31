@@ -155,6 +155,23 @@ export function holdPlace(): () => void {
 }
 
 /**
+ * Holds a focused button where it is on the screen while words are drawn above it. A form's boxes are held by `holdPlace`, and what is inside
+ * the pinned answers stays put by itself.
+ */
+export function keepPlace(): void {
+  const held = typeof document === "undefined" ? null : document.activeElement;
+  if (!(held instanceof HTMLElement) || held === document.body || held.closest("form, .answers")) return;
+  const at = held.getBoundingClientRect().top;
+  const pushed = new MutationObserver(() => {
+    if (wandered || !held.isConnected || document.activeElement !== held) return;
+    const moved = held.getBoundingClientRect().top - at;
+    if (moved) window.scrollBy(0, moved);
+  });
+  pushed.observe(document.body, { subtree: true, childList: true, characterData: true });
+  setTimeout(() => pushed.disconnect(), REDRAW_MS);
+}
+
+/**
  * A press on "Show older". The button goes when it brings the last entries, and the page would be thrown back to the top of the list: the
  * first of the new ones takes the focus instead. How many arrived is said either way.
  */

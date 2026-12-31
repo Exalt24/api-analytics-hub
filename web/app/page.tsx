@@ -30,6 +30,7 @@ import {
   type SyncRun,
 } from "@/lib/api";
 import { announce } from "@/lib/announce";
+import { useFailure } from "@/lib/failure";
 import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, SYNC_MAX_DAYS } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
@@ -84,7 +85,7 @@ export default function Page() {
     const timer = setInterval(() => setTick((n) => n + 1), 30_000);
     return () => clearInterval(timer);
   }, []);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useFailure();
   const [loading, setLoading] = useState(true);
   // False until the remembered window is read, so the first call already asks for it.
   const [ready, setReady] = useState(false);
@@ -143,7 +144,9 @@ export default function Page() {
       setData({ view: `${days} ${selected ?? ""} ${month ?? ""}`, figures: k });
       // said aloud, since a screen reader is not told that the figures on the page changed
       const period = month ? monthName(month) : `the last ${days} days`;
-      announce(k.points.length > 0 ? `Figures loaded for ${period}.` : `No stored data for ${period}.`);
+      // a side list that could not be read is said with them, or "loaded" is all that a press of its Try again answers
+      const missed = [c ? "" : " The connection list could not be loaded.", r ? "" : " The sync log could not be loaded."].join("");
+      announce(`${k.points.length > 0 ? `Figures loaded for ${period}.` : `No stored data for ${period}.`}${missed}`);
       // a list read before stays when it cannot be read again
       if (c) setConnections(c.connections);
       setConnectionsUnread(c === null);
@@ -156,11 +159,11 @@ export default function Page() {
       // Figures from an earlier window must not stay on screen under an error.
       setData(null);
       setRuns([]);
-      setError(errorText(err, "Could not reach the server. Check your connection, then try again."));
+      setError(errorText(err, "Could not reach the server. Check your connection, then try again."), again);
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, [days, selected, month]);
+  }, [days, selected, month, setError]);
 
   useEffect(() => {
     if (ready) void load();
@@ -171,6 +174,8 @@ export default function Page() {
     setData(null);
     setRuns([]);
     setConnections([]);
+    setConnectionsUnread(false);
+    setRunsUnread(false);
     setSelected(null);
     setKeyNumber((n) => n + 1);
     void load();
@@ -312,10 +317,11 @@ export default function Page() {
               ))}
             </select>
           </label>
-          {connectionsUnread && signedIn && !waiting ? (
+          {/* stays while it is asked again, so the keyboard on Try again is not thrown to the top of the page */}
+          {connectionsUnread && signedIn ? (
             <span className="bad small">
               The connection list could not be loaded.{" "}
-              <button type="button" className="linkish" onClick={() => void load()}>
+              <button type="button" className="linkish" onClick={() => void load(true)}>
                 Try again
               </button>
             </span>
@@ -594,9 +600,9 @@ export default function Page() {
           </p>
         ) : null}
         {!signedIn ? <p className="empty">Your sync log appears once you add your key.</p> : null}
-        {signedIn && runsUnread && !waiting ? (
+        {signedIn && runsUnread ? (
           <p className="table-tools">
-            <button type="button" className="linkish" aria-label="Try again to load the sync log" onClick={() => void load()}>
+            <button type="button" className="linkish" aria-label="Try again to load the sync log" onClick={() => void load(true)}>
               Try again
             </button>
           </p>

@@ -9,6 +9,7 @@ import { PlatformSection } from "@/components/PlatformSection";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
+import { useFailure } from "@/lib/failure";
 import { focusOn, holdPlace, intoView } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
@@ -82,7 +83,7 @@ const ADMIN_ONLY = "Only an admin key manages access. Sign in with one.";
 export function AccessPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const [data, setData] = useState(null as Access | null);
-  const [error, setError] = useState(null as string | null);
+  const [error, setError] = useFailure();
   // what is being done, named while the reply is awaited
   const [doing, setDoing] = useState("");
   const busy = doing !== "";
@@ -128,28 +129,34 @@ export function AccessPanel() {
   // an answer for an earlier key is dropped
   const latest = useRef(0);
 
-  const load = useCallback(async () => {
+  /** `again` is a press of Try again: the sentence and its button stay where they are until the answer, so the keyboard is not thrown to the top. */
+  const load = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) {
       setData(null);
       setLoading(false);
       return;
     }
-    setError(null);
-    setPlace({ at: null, retry: true });
+    if (!again) {
+      setError(null);
+      setPlace({ at: null, retry: true });
+    }
     setLoading(true);
     try {
       const answer = await api.access();
-      if (mine === latest.current) setData(answer);
+      if (mine === latest.current) {
+        setData(answer);
+        if (again) setError(null);
+      }
     } catch (err) {
       if (mine !== latest.current) return;
       // a list already read stays, with what was made just now, unless the server says this key may no longer see it
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
-      setError(err instanceof ApiError && err.status === 403 ? ADMIN_ONLY : errorText(err, UNREACHED));
+      setError(err instanceof ApiError && err.status === 403 ? ADMIN_ONLY : errorText(err, UNREACHED), again);
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, []);
+  }, [setError]);
 
   const keyChanged = useCallback(
     (key: string | null) => {
@@ -386,7 +393,7 @@ export function AccessPanel() {
       <div className="error" ref={at ? saidBox : undefined}>
         <span role="alert">{error}</span>
         {error === ADMIN_ONLY || !place.retry ? null : (
-          <button type="button" className="linkish" onClick={() => void load()}>
+          <button type="button" className="linkish" onClick={() => void load(true)}>
             Try again
           </button>
         )}

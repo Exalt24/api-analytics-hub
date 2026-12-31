@@ -51,18 +51,25 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     setError("");
     setBadAddress(false);
     setSaved("");
-    setUnread("");
+    // kept while the same key is asked again, so the line and its Try again stay until the answer
+    setUnread((was) => (was === apiKey ? was : ""));
     setOther(null);
     if (!apiKey) return;
     let current = true;
     api
       .mailSchedule()
       .then((state) => {
-        if (current) setRead({ key: apiKey, state });
+        if (!current) return;
+        setRead({ key: apiKey, state });
+        setUnread("");
       })
       .catch((err: unknown) => {
+        if (!current) return;
         // a server without this address has nothing to offer here, and the rest of the page says when the key is wrong
-        if (current && unanswered(err)) setUnread(apiKey);
+        if (!unanswered(err)) return setUnread("");
+        setUnread(apiKey);
+        // the line is drawn with its words in it, and stays the same when asked again: both are said
+        announce("The monthly email could not be loaded.");
       });
     return () => {
       current = false;

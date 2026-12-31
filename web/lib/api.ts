@@ -424,7 +424,9 @@ export const api = {
   clearSupplier: (products: string[]) => request<{ products: number }>("/api/inventory/suppliers/clear", { method: "POST", body: JSON.stringify({ products }) }),
   saveSupplier: (body: SupplierBody) => request<{ name: string; lead_time_days: number; products: number }>("/api/inventory/suppliers", { method: "POST", body: JSON.stringify(body) }),
   removeSupplier: (name: string) => request<{ name: string; products: number }>("/api/inventory/suppliers/remove", { method: "POST", body: JSON.stringify({ name }) }),
-  me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me"),
+  /** `key` asks about a key that is not the one saved, without saving it. */
+  me: (key?: string) =>
+    request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me", key ? { headers: { Authorization: `Bearer ${key}` } } : undefined),
   kpis: (days: number, connectionId?: string, month?: string) =>
     request<KpiResponse>(
       `/api/kpis?${month ? `month=${month}` : `days=${days}`}${connectionId ? `&connection_id=${connectionId}` : ""}`,

@@ -11,7 +11,7 @@ import { Waiting } from "@/components/Waiting";
 import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { FILTERS, LABEL_TEXT, NO_PLAN, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
-import { focusOn, held } from "@/lib/focus";
+import { focusOn, held, keepPlace } from "@/lib/focus";
 import { draftSeen } from "@/lib/inventory/seen";
 import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView } from "@/lib/inventory/orders";
@@ -231,9 +231,14 @@ export function InventoryPanel() {
   const files = mayDownload(account);
 
   // COPY-OK: code, not screen text
-  const setError = useCallback<SetError>((message, retry = false) => setErrorState(message === undefined ? undefined : { message, retry }), []);
+  const setError = useCallback<SetError>((message, retry = false) => {
+    keepPlace();
+    setErrorState(message === undefined ? undefined : { message, retry });
+  }, []);
 
   const say = useCallback((message: string | undefined, takeBack?: () => Promise<void>) => {
+    // the answer is drawn above everything, and a page not scrolled yet moves the pressed button down and off a short screen
+    keepPlace();
     setNotice(message);
     setUndo({ run: takeBack });
   }, []);
@@ -248,7 +253,13 @@ export function InventoryPanel() {
   }
 
   const load = useCallback(
-    async (apiKey: string | undefined) => {
+    /** `asked` is the failure Try again was pressed on. */
+    async (apiKey: string | undefined, asked?: { message: string; retry: boolean }) => {
+      // a failure that reads as the one asked about changes nothing in its alert, so it is said
+      const fail = (message: string, retry: boolean) => {
+        if (message === asked?.message) announce(message);
+        setError(message, retry);
+      };
       if (apiKey !== current.current) return;
       const mine = ++reading.current;
       setNoPlan(false);
@@ -261,16 +272,18 @@ export function InventoryPanel() {
       try {
         const result = await withTimeLimit(() => loadPlanAction({ apiKey }));
         if (mine !== reading.current) return;
+        // the failure asked about goes once the figures are read; one that arrived since stays
+        if (asked && (result.ok || result.code === "no_plan")) setErrorState((now) => (now === asked ? undefined : now));
         if (result.ok) setPlan(result.plan);
         // a fault on the server says nothing about the account: what was read stays, with what was typed on it
-        else if (result.code === "failed" && shown.current) setError(`${result.message} What is below was read earlier and may be out of date.`, true);
+        else if (result.code === "failed" && shown.current) fail(`${result.message} What is below was read earlier and may be out of date.`, true);
         else {
           setPlan(undefined);
           if (result.code === "no_plan") setNoPlan(true);
-          else setError(result.message, result.code === "failed");
+          else fail(result.message, result.code === "failed");
         }
       } catch (err) {
-        if (mine === reading.current) setError(err instanceof TookTooLong ? TOO_LONG : NO_ANSWER, true);
+        if (mine === reading.current) fail(err instanceof TookTooLong ? TOO_LONG : NO_ANSWER, true);
       } finally {
         if (mine === reading.current) setLoading(false);
       }
@@ -305,9 +318,9 @@ export function InventoryPanel() {
 
   /** Read everything again with the same key: the retry after a failure. */
   function again() {
-    setError(undefined);
+    // the failure and its button stay until the answer, so the keyboard is not thrown to the top
     setOrdersToken((n) => n + 1);
-    void load(key);
+    void load(key, error);
   }
 
   type Made = Extract<ExportActionResult, { ok: true }>;

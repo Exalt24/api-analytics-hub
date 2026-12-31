@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { announce } from "@/lib/announce";
 import { api, errorText, relativeAge, type StoreDelivery } from "@/lib/api";
+import { useFailure } from "@/lib/failure";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const REPORT = { sent: "Sent to Meta", skipped: "Not sent", failed: "Failed" } as const;
@@ -24,7 +25,7 @@ const HAPPENED: Record<string, string> = {
 
 export function DeliveriesPanel() {
   const [rows, setRows] = useState([] as StoreDelivery[]);
-  const [error, setError] = useState(null as string | null);
+  const [error, setError] = useFailure();
   const [busy, setBusy] = useState(false);
 
   // said beside the button after it was pressed
@@ -47,12 +48,12 @@ export function DeliveriesPanel() {
       }
     } catch (err) {
       // a first read that fails is left to the page's own message, which covers the same server
-      if (asked) setError(errorText(err, UNREACHED));
+      if (asked) setError(errorText(err, UNREACHED), true);
     } finally {
       running.current = false;
       setBusy(false);
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     void load(false);

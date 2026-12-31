@@ -17,8 +17,14 @@ const WORDS: Record<string, string> = {
 
 const UNREACHED = "The store could not be reached. Check the store address on the Access page, or try again in a few minutes.";
 
+const FAULTY = "The store had a fault of its own and could not answer. Try again in a few minutes.";
+
 export function runProblem(run: Pick<SyncRun, "error_code" | "error_detail">): string {
-  // a store that never answered is filed with the busy ones, since both are worth trying again
-  if (run.error_code === "rate_limited" && run.error_detail?.startsWith("transport failure")) return UNREACHED;
+  // a store that never answered, or answered with a server fault, is filed with the busy ones since all are worth trying again. The detail of
+  // one that was tried to the end reads "gave up after 3 attempts: ..."
+  if (run.error_code === "rate_limited") {
+    if (run.error_detail?.includes("transport failure")) return UNREACHED;
+    if (/: (LWA )?HTTP 5\d\d/.test(run.error_detail ?? "")) return FAULTY;
+  }
   return (run.error_code && WORDS[run.error_code]) || (run.error_detail ?? "");
 }
