@@ -242,19 +242,22 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
     Saved figures are kept unless `remove_figures` asks for them to go, for an account connected by mistake."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         found = await _store(conn, connection_id, any_platform=True)
-        kept = not remove_figures and await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid) "
-                                                          "or exists (select 1 from inventory_variant where connection_id = $1::uuid)", found)
+        # a database without the stock planning tables has no plan to keep or to work out again
+        planned = await conn.fetchval("select exists (select 1 from information_schema.columns where table_name = 'inventory_variant' and column_name = 'connection_id')")
+        kept = not remove_figures and (await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
+                                       or planned and await conn.fetchval("select exists (select 1 from inventory_variant where connection_id = $1::uuid)", found))
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:
             await conn.execute("select set_config('inventory.removing_store', 'on', true)")
             await conn.execute("delete from platform_connection where id = $1::uuid", found)
     # the plan is worked out again, so nothing is still ordered for a store that has gone
-    async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        try:
-            await inventory_store.recalculate(conn, principal.tenant_id, datetime.now(timezone.utc).date())
-        except LookupError:
-            pass
+    if planned:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            try:
+                await inventory_store.recalculate(conn, principal.tenant_id, datetime.now(timezone.utc).date())
+            except LookupError:
+                pass
     return {"id": found, "figures_kept": kept}
 
 

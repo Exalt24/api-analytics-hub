@@ -199,6 +199,8 @@ class ShopifyInventoryReader:
 
     def __init__(self, connector: ShopifyConnector):
         self._c = connector
+        #: The shop this reads, to match it with a connected store.
+        self.shop_domain = getattr(connector, "shop_domain", None)
         self.api_calls = 0
 
     async def _gql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:

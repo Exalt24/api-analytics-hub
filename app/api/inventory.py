@@ -172,10 +172,13 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
     db = request.app.state.db
     async with db.tenant(principal.tenant_id) as conn:
         shops = await conn.fetch("select id, external_account from platform_connection where platform = 'shopify' and status = 'active' order by created_at, id")
+        held = {r["id"]: r["currency"] for r in await conn.fetch("select connection_id::text as id, max(currency) as currency from inventory_order_line group by connection_id")}
     if not shops:
         raise HTTPException(status_code=409, detail=NO_STORE_FOR_STOCK)
     reads, names, not_read, refused = [], [], [], None
-    currency = None
+    # The plan is in the currency of the sales it already holds, so a store in another one stays out whichever answers this time. The store those sales are from may change it.
+    anchor = next((str(s["id"]) for s in shops if str(s["id"]) in held), None)
+    currency = held.get(anchor) if anchor else held.get(None)
     for shop in shops:
         name = shop["external_account"]
         try:
@@ -187,7 +190,11 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
         try:
             read = await read_store(str(shop["id"]), ShopifyInventoryReader(connector), today=_today())
         except ConnectorError as exc:
-            why = "The stock of %s could not be read: %s. The store's token needs to read products, inventory and orders." % (name, exc)
+            why = "The stock of %s could not be read: %s." % (name, str(exc).rstrip("."))
+            if exc.code in ("auth_expired", "auth_revoked", "protected_data_denied"):
+                why += " The store's token needs to read products, inventory and orders."
+            elif exc.retryable:
+                why += " Try again in a few minutes."
             refused = refused or HTTPException(status_code=424, detail=why)
             not_read.append(why)
             continue
@@ -198,7 +205,9 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
         finally:
             await connector.aclose()
         sells_in = {line.currency for line in read.lines}
-        if currency and sells_in and sells_in != {currency}:
+        if str(shop["id"]) == anchor and sells_in:
+            currency = next(iter(sorted(sells_in)))
+        elif currency and sells_in and sells_in != {currency}:
             not_read.append("%s was not read: it sells in %s and the plan is in %s." % (name, ", ".join(sorted(sells_in)), currency))
             continue
         currency = currency or next(iter(sorted(sells_in)), None)
@@ -207,9 +216,14 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
     if not reads:
         raise refused or HTTPException(status_code=422, detail=" ".join(not_read))
     try:
-        await save_stores(db, principal.tenant_id, reads, today=_today(), unowned=reads[0].connection_id == str(shops[0]["id"]))
+        kept = await save_stores(db, principal.tenant_id, reads, today=_today(), unowned=reads[0].connection_id == str(shops[0]["id"]))
     except (ValueError, LookupError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    if not kept:
+        raise HTTPException(status_code=409, detail="The store was disconnected while it was being read, so nothing was stored.")
+    not_read += ["%s was disconnected while it was being read." % name for read, name in zip(reads, names) if read.connection_id not in kept]
+    names = [name for read, name in zip(reads, names) if read.connection_id in kept]
+    reads = [read for read in reads if read.connection_id in kept]
     async with db.tenant(principal.tenant_id) as conn:
         as_of, _ = await _plan(conn, principal.tenant_id)
     # what the stores returned just now, not how many rows the plan has

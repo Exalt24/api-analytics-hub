@@ -82,6 +82,12 @@ function outdated(line: LineView): boolean {
   return (line.inboundCancelled ?? 0) > line.orderedSince;
 }
 
+/** The oldest stock reading behind the plan, when it is more than a day older than the plan. */
+function staleRead(lines: LineView[], asOf: string): string | undefined {
+  const oldest = lines.flatMap((l) => (l.stockReadOn ? [l.stockReadOn] : [])).sort()[0];
+  return oldest && Date.parse(asOf) - Date.parse(oldest) > 86_400_000 ? oldest : undefined;
+}
+
 /** The suggested order cell: the quantity, or why there is none. */
 function suggestedText(line: LineView): string {
   if (outdated(line)) return line.suggestedQty > 0 ? `${line.suggestedQty}, recalculate the plan` : "Recalculate the plan";
@@ -605,6 +611,12 @@ export function InventoryPanel() {
           <p className="sub" data-testid="plan-date">
             Plan for {plan.asOf}, {plan.tenantName}. {plan.alerts.length === 0 ? "No alerts raised so far." : null}
           </p>
+          {staleRead(plan.lines, plan.asOf) ? (
+            <p className="inv-note bad">
+              Stock was last read on {staleRead(plan.lines, plan.asOf)}, so what has sold or arrived in the shop since is not in these figures.
+              {writer ? " Read stock from the store to bring them up to date." : ""}
+            </p>
+          ) : null}
           {plan.lines.some(outdated) ? (
             <p className="inv-note bad">
               An order this plan counted on was cancelled, so some suggested quantities are too low or missing.{" "}

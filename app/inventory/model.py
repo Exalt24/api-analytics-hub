@@ -274,6 +274,8 @@ class VariantInput:
     #: Open purchase orders for the variant (app/inventory/orders.py), one entry for each order's remaining quantity and expected date. When there are any, they are the inbound stock
     #: and `incoming` (Shopify's own figure) is not used: the same goods can be in both, so the two are never added.
     arrivals: Sequence[Arrival] = ()
+    #: The day the stock and sales were last read. Days from it on are unknown; None counts every day before the plan's.
+    sales_through: date | None = None
 
 
 @dataclass(frozen=True)
@@ -307,9 +309,11 @@ class PlanRow:
 
 
 def plan_variant(item: VariantInput, as_of: date, abc: str, params: PlanParams) -> PlanRow:
-    """Everything the plan says about one variant, over the complete days before `as_of`."""
-    recent_days = date_range(as_of - timedelta(days=params.recent_days), as_of)
-    prior_days = date_range(as_of - timedelta(days=params.recent_days + params.prior_days), as_of - timedelta(days=params.recent_days))
+    """Everything the plan says about one variant, over the complete days before `as_of` that are known."""
+    # days since the sales were last read are not known to have had none, so the windows end at that reading
+    through = min(as_of, item.sales_through) if item.sales_through else as_of
+    recent_days = date_range(through - timedelta(days=params.recent_days), through)
+    prior_days = date_range(through - timedelta(days=params.recent_days + params.prior_days), through - timedelta(days=params.recent_days))
     states = stock_states(prior_days + recent_days, item.snapshots, item.sales)
     recent = stockout_adjusted_velocity(recent_days, item.sales, states, params.unknown_policy)
     prior = stockout_adjusted_velocity(prior_days, item.sales, states, params.unknown_policy)

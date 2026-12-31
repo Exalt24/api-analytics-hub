@@ -217,8 +217,8 @@ async def run(args, db: Database) -> int:
             raise SystemExit("%s is not set, so nothing was delivered" % args.slack_env)
         with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as pg:
             sink = alerts.webhook_sink(url)
-            for label, table in (("shortages", alerts.OUTBOX_TABLE), ("late orders", alerts.LATE_OUTBOX_TABLE)):
-                result = deliver_pending(pg, sink, table=table)
+            for label, outbox in (("shortages", alerts.OUTBOX_TABLE), ("late orders", alerts.LATE_OUTBOX_TABLE)):
+                result = deliver_pending(pg, sink, table=outbox)
                 print("%s delivered %d, retrying %d, throttled %d, dead %d" % (label, result.delivered, result.retrying, result.throttled, result.dead))
     if args.command == "digest":
         shortages = alerts.open_shortages(lines)

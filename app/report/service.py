@@ -136,12 +136,18 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, l
         return None, " ".join(notes) or None
     if len({r["currency"].upper() for _, p, _ in kept for r in p.rows if r["currency"]}) > 1:
         return None, " ".join(["The ad accounts are billed in different currencies, so their figures are not added together."] + notes)
-    if any(s & before for _, _, s in kept):
-        for _, p, s in kept:
-            if not s & before:
-                notes.append("The month before is not compared: %s has no figures for it." % p.label)
+    # an account added lately knows only the end of the month before: comparing over the shared days alone would report the others' month as a few days of it
+    most_before = max(len(s & before) for _, _, s in kept)
+    short = [(p, s) for _, p, s in kept if len(s & before) < most_before - AD_LAG_DAYS or (most_before and not s & before)]
+    for p, s in short:
+        if s & before:
+            notes.append("The month before is not compared: %s has figures for only %d days of %s." % (p.label, len(s & before), max(before).strftime("%B")))
+        else:
+            notes.append("The month before is not compared: %s has no figures for it." % p.label)
 
     common = set.intersection(*(s for _, _, s in kept))
+    if short:
+        common -= before
     mixed = any(platform != "meta" for platform, _, _ in kept)
     totals: dict[tuple[date, str], dict] = {}
     for _, p, _ in kept:

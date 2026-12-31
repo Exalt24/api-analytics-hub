@@ -121,6 +121,30 @@ async def upsert_variants(conn: asyncpg.Connection, tenant_id: str, variants: Se
     return ids
 
 
+async def relink_order_lines(conn: asyncpg.Connection) -> int:
+    """Give an order line that lost its product (its store was removed with its figures, then connected again) that product back, found by SKU, or by name when it has none.
+
+    Only when exactly one product answers and the order has no other line for it. Without this the goods already on order are offered for ordering a second time."""
+    if not await conn.fetchval("select to_regclass('inventory_purchase_order_line') is not null"):
+        return 0
+    lost = await conn.fetch(
+        """select l.id, l.order_id, l.sku, l.description from inventory_purchase_order_line l join inventory_purchase_order o on o.id = l.order_id
+            where l.variant_id is null and o.status = any($1::text[]) order by l.id""", ["draft", *orders.OPEN_STATUSES])
+    if not lost:
+        return 0
+    variants = await live_variants(conn)
+    found = 0
+    for line in lost:
+        match = [v for v in variants if (v["sku"] == line["sku"] if line["sku"] else line["description"] == (
+            v["product_title"] if v["variant_title"] in ("", "Default Title") else "%s - %s" % (v["product_title"], v["variant_title"])))]
+        if len(match) == 1:
+            done = await conn.execute(
+                """update inventory_purchase_order_line set variant_id = $2 where id = $1
+                      and not exists (select 1 from inventory_purchase_order_line x where x.order_id = $3 and x.variant_id = $2)""", line["id"], match[0]["id"], line["order_id"])
+            found += done.endswith(" 1")
+    return found
+
+
 # ------------------------------------------------------------------------------------------------------- snapshots and order lines
 
 async def save_snapshots(conn: asyncpg.Connection, tenant_id: str, day: date, variants: Sequence[VariantStock], ids: dict[str, str]) -> int:
@@ -146,7 +170,7 @@ async def replace_order_lines(conn: asyncpg.Connection, tenant_id: str, window_s
         await conn.execute("delete from inventory_order_line where processed_on >= $1 and processed_on < $2 and (connection_id = any($3::uuid[]) or ($4 and connection_id is null))",
                            window_start, window_end, list(read), unowned)
     else:
-        await conn.execute("delete from inventory_order_line where processed_on >= $1 and processed_on < $2", window_start, window_end)
+        await conn.execute("delete from inventory_order_line where processed_on >= $1 and processed_on < $2 and connection_id is null", window_start, window_end)
     for ln in lines:
         await conn.execute(
             """insert into inventory_order_line (tenant_id, order_gid, line_gid, variant_id, variant_gid, sku, processed_on, quantity, net_revenue_minor, currency)
@@ -179,7 +203,6 @@ async def add_promo(conn: asyncpg.Connection, tenant_id: str, *, ref: str | None
 async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams) -> tuple[list[VariantInput], dict[str, asyncpg.Record]]:
     """Everything the plan needs for the tenant the connection is scoped to: each variant with its snapshots, daily sales over the two windows, all-time units and revenue,
     supplier lead time and the promotions that apply. Only complete days before `as_of` count, and the snapshot of `as_of` itself is the stock the plan starts from."""
-    window_start = as_of - timedelta(days=params.recent_days + params.prior_days)
     variants = await live_variants(conn)
     snaps: dict[str, dict[date, int]] = defaultdict(dict)
     latest: dict[str, asyncpg.Record] = {}
@@ -198,6 +221,8 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
                  join lateral (select s.synced_at from inventory_snapshot s where s.variant_id = l.variant_id and s.observed_on <= $1 order by s.observed_on desc limit 1) read on true
                 where e.kind = 'receipt' and coalesce((e.detail->>'receipt_at')::timestamptz, e.created_at) > read.synced_at
                 group by l.variant_id""", as_of)}
+    oldest = min((r["observed_on"] for r in latest.values()), default=as_of)
+    window_start = min(oldest, as_of) - timedelta(days=params.recent_days + params.prior_days)
     sales: dict[str, dict[date, int]] = defaultdict(dict)
     for r in await conn.fetch(
             """select variant_id, processed_on, sum(quantity)::bigint as units from inventory_order_line
@@ -227,7 +252,9 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
             key=key, available=int(snap["available"]) + arrived.get(key, 0) if snap else 0, incoming=int(snap["incoming"]) if snap else 0, tracked=v["tracked"], stock_known=snap is not None,
             snapshots=snaps.get(key, {}), sales=sales.get(key, {}), units_all=int(total["units"]) if total else 0, revenue_minor=int(total["revenue"]) if total else 0,
             lead_time_days=v["lead_time_days"], lead_time_sd_days=float(v["lead_time_sd_days"] or 0.0), moq=v["moq"], pack_size=v["pack_size"],
-            promos=tuple(promos.get(None, [])) + tuple(promos.get(key, [])), arrivals=tuple(arrivals.get(key, []))))
+            promos=tuple(promos.get(None, [])) + tuple(promos.get(key, [])), arrivals=tuple(arrivals.get(key, [])),
+            # a sale dated after the last stock reading was read since, so the days are known up to it
+            sales_through=max([snap["observed_on"]] + [day + timedelta(days=1) for day in sales.get(key, {})]) if snap else None))
     return inputs, by_key
 
 
