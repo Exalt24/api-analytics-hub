@@ -180,6 +180,30 @@ def test_a_server_error_on_the_create_call_is_unknown_since_the_post_may_be_up(c
     assert next(p for p in posts(client) if p["text"] == "never asked")["state"] == "failed"
 
 
+def test_no_answer_before_the_post_is_made_is_a_failure_and_a_lost_answer_after_it_is_unknown(client, networks):
+    pin = {"account_id": account(client, "pinterest"), "title": "Autumn", "image_url": "https://cdn.example.com/c.png"}
+    note = {"account_id": account(client, "bluesky")}
+
+    def sent(label, lost):
+        networks.lost = lost
+        for body in ({**note, "text": "blue " + label}, {**pin, "text": "pin " + label}):
+            assert client("post", "/api/social/posts", json=body).status_code == 202
+        client.turn()
+        networks.lost = set()
+        found = {p["text"]: (p["state"], p["detail"]) for p in posts(client)}
+        return found["blue " + label], found["pin " + label]
+
+    made = len(networks.bluesky_records), len(networks.pins)
+    blue, pinned = sent("unreached", {"/xrpc/com.atproto.server.createSession", "/v5/oauth/token"})
+    assert blue == ("failed", "Bluesky did not answer") and pinned == ("failed", "Pinterest did not answer")
+    assert (len(networks.bluesky_records), len(networks.pins)) == made
+
+    blue, pinned = sent("lost", {"/xrpc/com.atproto.repo.createRecord", "/v5/pins"})
+    assert blue[0] == pinned[0] == "unknown"
+    assert "may be up" in blue[1] and "may be up" in pinned[1]
+    assert (len(networks.bluesky_records), len(networks.pins)) == (made[0] + 1, made[1] + 1)
+
+
 def test_disconnecting_cancels_what_was_waiting(client, networks):
     bsky = account(client, "bluesky")
     later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()

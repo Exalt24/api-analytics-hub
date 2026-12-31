@@ -114,3 +114,18 @@ def test_bluesky_refuses_a_bad_password_and_oversized_posts():
     with pytest.raises(PublishError):
         client.publish("hi")
     assert records == []
+
+
+@pytest.mark.parametrize("error, may_exist", [(httpx.ConnectError, False), (httpx.ConnectTimeout, False), (httpx.ReadTimeout, True),
+                                              (httpx.RemoteProtocolError, True)])
+def test_only_a_create_call_that_reached_the_network_may_have_made_the_post(error, may_exist):
+    def handler(request):
+        if request.url.path.endswith(("createSession", "/oauth/token")):
+            return httpx.Response(200, json={"accessJwt": "a", "refreshJwt": "r", "did": "did:plc:x", "access_token": "t"})
+        raise error("gone", request=request)
+
+    for make in (lambda: PinterestClient("id", "secret", http=client_for(handler)).create_pin("t", "b1", "https://cdn.test/a.png"),
+                 lambda: BlueskyClient("shop.bsky.social", "pass", http=client_for(handler)).publish("hello")):
+        with pytest.raises(PublishError) as e:
+            make()
+        assert e.value.may_exist is may_exist and "no answer" in str(e.value)

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from . import PublishError
+from . import NEVER_SENT, PublishError
 
 LINK = re.compile(rb"https?://[^\s]+")
 MAX_GRAPHEMES = 300
@@ -40,7 +40,8 @@ class BlueskyClient:
         try:
             return self._http.post(self._base + method, headers=headers, **kwargs)
         except httpx.HTTPError as e:
-            raise PublishError(f"no answer from Bluesky ({type(e).__name__})") from e
+            made = method == "com.atproto.repo.createRecord" and not isinstance(e, NEVER_SENT)
+            raise PublishError(f"no answer from Bluesky ({type(e).__name__})", None, made) from e
 
     @staticmethod
     def _check(response: httpx.Response, method: str) -> dict:
