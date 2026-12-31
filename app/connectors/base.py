@@ -14,9 +14,10 @@ is not allowed to return its own field names at all: it returns
 from __future__ import annotations
 
 import abc
+import logging
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, AsyncIterator, Mapping, Sequence
+from typing import Any, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 
 
 class ConnectorError(Exception):
@@ -174,6 +175,17 @@ class Connector(abc.ABC):
     #: reject a dashboard asking a platform for a metric it cannot supply, rather
     #: than returning an empty chart that looks like zero.
     supported_metrics: frozenset[str]
+
+    #: Set by whoever holds the stored credential: awaited the moment the platform replaces a token, so a run that is cut short does not lose it.
+    keeper: Callable[[], Awaitable[object]] | None = None
+
+    async def keep_now(self) -> None:
+        if self.keeper is None:
+            return
+        try:
+            await self.keeper()
+        except Exception:  # noqa: BLE001  the run goes on with the new token; it is tried again when the run ends
+            logging.getLogger("hub").exception("a renewed token could not be stored at once", extra={"event": "token_keep_failed"})
 
     @abc.abstractmethod
     async def fetch(

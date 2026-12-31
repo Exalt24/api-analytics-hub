@@ -7,6 +7,7 @@ import { newKey } from "@/lib/send-key";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
+import { held } from "@/lib/focus";
 import { ApiError, api, errorText, type Texting } from "@/lib/api";
 import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { plural, utcStamp } from "@/lib/messages";
@@ -286,7 +287,9 @@ export function TextingPanel() {
     }
     find.current = typed;
     more.current = { texts: 0, replies: 0 };
-    void load().then((found) => {
+    // the lists above the box are filtered too, so the box is held where it is while they shrink or grow
+    void held(async () => {
+      const found = await load();
       if (!found) return;
       const words = find.current ? `Numbers found: ${found.consents.length}.` : "Showing the newest.";
       setAnswer({ at: "find", done: words });

@@ -181,12 +181,13 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
         return {"result": "already received"}
     if gone:
         background.add_task(_gone, request.app.state.db, gone)
-    if topic in CHANGES_FIGURES:
-        background.add_task(request.app.state.run_due)
     if topic == "orders/paid":
         background.add_task(_paid, db, request.app.state.db, fresh, sorted(set(owners)), webhook_id, body)
     if topic in FOLLOWS_SHIPPING:
         background.add_task(_shipped, db, request.app.state.db, sorted(set(owners)), body)
+    if topic in CHANGES_FIGURES:
+        # last: these run one after another, and a long or failed sync must not stand between an order and its sale being kept
+        background.add_task(request.app.state.run_due)
     return {"result": "received"}
 
 

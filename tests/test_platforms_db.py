@@ -36,7 +36,7 @@ pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable
 
 from app.api.auth import generate_key, hash_key  # noqa: E402
 from app.connectors import stored  # noqa: E402
-from app.connectors.base import AuthRevoked, CanonicalPoint, FetchResult  # noqa: E402
+from app.connectors.base import AuthRevoked, CanonicalPoint, FetchResult, RateLimited  # noqa: E402
 from app.connectors.registry import registry  # noqa: E402
 from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # noqa: E402
 from app.sync import clock  # noqa: E402
@@ -96,6 +96,8 @@ class FakePlatform:
 
     platform = "odoo"
     seen: list = []
+    mid_run: list = []
+    stored_now = None
 
     def __init__(self, **values):
         self.values = values
@@ -104,6 +106,10 @@ class FakePlatform:
         FakePlatform.seen.append(self)
 
     async def verify(self):
+        if self.values["api_key"].startswith("busy"):
+            if self.values["api_key"] == "busy-after-renewing":
+                self.window = None  # the token was renewed before the platform said it was busy
+            raise RateLimited(detail="try later")
         if self.values["api_key"] == "wrong":
             raise AuthRevoked("the key was refused")
         return "an Odoo server"
@@ -111,6 +117,11 @@ class FakePlatform:
     async def fetch(self, *, window_start, window_end, cursor=None):
         if self.values["api_key"] == "stops-working":
             raise AuthRevoked("the key was withdrawn")
+        if self.values["api_key"] == "renews-mid-run":
+            self.window = (window_start, window_end)
+            await self.keeper()
+            FakePlatform.mid_run.append(FakePlatform.stored_now())
+            raise AuthRevoked("cut off after the renewal")
         self.window = (window_start, window_end)
         yield FetchResult(points=[CanonicalPoint("orders", date.today(), 7)], api_calls=1)
 
@@ -220,11 +231,17 @@ def test_a_connected_platform_is_scheduled_read_by_the_clock_and_keeps_its_renew
     start, end = FakePlatform.seen[-1].window
     assert (end - start).days == 3 and FakePlatform.seen[-1].values["api_key"] == "renewed-key"
 
-    # ten days with no read, as after a pause or a disconnection: the next one reaches back over them
-    rows(world, "update sync_schedule set next_run_at = now(), last_succeeded_at = now() - interval '10 days' where connection_id = %s", cid)
+    # the first read of a new day takes the long window again, so a late refund or edit lands
+    rows(world, "update sync_schedule set next_run_at = now(), last_succeeded_at = now() - interval '1 day' where connection_id = %s", cid)
     loop.run_until_complete(app.state.run_due())
     start, end = FakePlatform.seen[-1].window
-    assert (end - start).days == 13
+    assert (end - start).days == 62
+
+    # a long stretch with no read, as after a pause or a disconnection: the next one reaches back over all of it
+    rows(world, "update sync_schedule set next_run_at = now(), last_succeeded_at = now() - interval '100 days' where connection_id = %s", cid)
+    loop.run_until_complete(app.state.run_due())
+    start, end = FakePlatform.seen[-1].window
+    assert (end - start).days == 103
 
     assert call(client, world, "post", "/api/sync", json={"connection_id": cid, "days": 7}).status_code == 202
 
@@ -321,3 +338,32 @@ def test_a_turn_after_a_gap_reads_no_further_back_than_the_platform_serves():
     assert reach and clock.window_days("shopify", date(2026, 1, 1), today) == reach
     assert clock.window_days("shopify", today, today) == 3
     assert clock.window_days("odoo", date(2024, 1, 1), today) == (registry.max_backfill_days("odoo") or clock.LONGEST_WINDOW_DAYS)
+
+
+def kept_of(world, cid):
+    blob = bytes(rows(world, "select credentials_enc from platform_connection where id = %s", cid)[0][0])
+    return json.loads(CredentialCipher().decrypt(blob, CredentialCipher.aad(world["tenant"], cid, "odoo")).reveal())
+
+
+def test_a_check_that_renewed_the_token_and_then_met_a_busy_platform_keeps_the_new_one(client, world):
+    plain = {"credentials": {"base_url": "https://busy.odoo.com", "api_key": "busy"}}
+    assert call(client, world, "post", "/api/platforms/odoo/connections", json=plain).status_code == 424
+    renewed = {"credentials": {"base_url": "https://busy.odoo.com", "api_key": "busy-after-renewing"}}
+    r = call(client, world, "post", "/api/platforms/odoo/connections", json=renewed)
+    assert r.status_code == 201, r.text
+    assert kept_of(world, r.json()["id"])["api_key"] == "renewed-key"
+
+
+def test_a_token_renewed_during_a_scheduled_read_is_stored_before_the_read_ends(client, world, monkeypatch):
+    body = {"credentials": {"base_url": "https://midrun.odoo.com", "api_key": "renews-mid-run"}}
+    cid = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
+
+    async def nothing(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(clock, "keep_rotated", nothing)  # only the store made at the moment of renewal is left
+    monkeypatch.setattr(FakePlatform, "mid_run", [])
+    monkeypatch.setattr(FakePlatform, "stored_now", staticmethod(lambda: kept_of(world, cid)["api_key"]))
+    rows(world, "update sync_schedule set next_run_at = now() + interval '1 day' where connection_id <> %s", cid)
+    client[0].run_until_complete(client[2].state.run_due())
+    assert FakePlatform.mid_run == ["renewed-key"]

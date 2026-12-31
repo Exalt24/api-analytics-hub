@@ -243,7 +243,10 @@ export function Said({ change, loadError }: { change: Change; loadError?: string
     if (moved() || !box.current || !(held instanceof HTMLElement) || box.current.contains(held)) return;
     const at = held.getBoundingClientRect();
     const over = box.current.getBoundingClientRect();
-    if (at.bottom > over.top && at.top < over.bottom) window.scrollBy(0, at.bottom - over.top + 8);
+    if (at.bottom > over.top && at.top < over.bottom) return void window.scrollBy(0, at.bottom - over.top + 8);
+    // an answer that is not pinned can start below the window: brought in, as far as what was pressed stays on it
+    const under = over.bottom + 8 - window.innerHeight;
+    if (under > 0 && box.current.parentElement?.contains(held)) window.scrollBy(0, Math.min(under, Math.max(0, at.top - 8)));
   }, [change.doing, change.done, error, change.missed]);
   if (!change.doing && !error && !change.done && !change.missed) return null;
   return (

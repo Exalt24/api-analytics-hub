@@ -209,7 +209,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
   }
 
   return (
-    <div>
+    <div className="stock-setup">
       <button type="button" className="primary" onClick={readStock}>
         Read stock from the store
       </button>

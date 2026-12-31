@@ -120,3 +120,10 @@ def test_the_reader_sends_only_queries_never_a_mutation():
     assert shop.requests and all(q.startswith("query") for q in shop.requests)
     assert "mutation" not in reader.VARIANTS_QUERY and "mutation" not in reader.ORDERS_QUERY and "mutation" not in reader.MORE_LINES_QUERY
     assert r.api_calls == 2
+
+
+def test_a_test_order_is_not_demand():
+    tried = order_node(9, days_ago(2), [line_node(1, 1, 4)])
+    tried["test"] = True
+    lines, read = run(make_reader(FakeShop([], [tried, order_node(2, days_ago(2), [line_node(2, 1, 1)])])).read_order_lines(date(2026, 11, 1), TODAY))
+    assert [l.line_gid for l in lines] == [gid("LineItem", 2)] and read == 2

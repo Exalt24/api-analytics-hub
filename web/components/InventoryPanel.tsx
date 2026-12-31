@@ -218,7 +218,8 @@ export function InventoryPanel() {
   useEffect(() => {
     if (!toNotice.current || !notice) return;
     toNotice.current = false;
-    focusOn(noticeBox.current);
+    // without scrolling: it is stuck to the top of the window, and scrolling to it takes the person away from the form
+    focusOn(noticeBox.current, false, true);
   }, [notice, undo]);
   const { filter, query } = view;
   // a plan that arrives shows the server answers, so a key it could not check is checked again

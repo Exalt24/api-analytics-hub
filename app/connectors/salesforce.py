@@ -43,7 +43,7 @@ import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, AsyncIterator, Callable, Mapping
+from typing import Any, AsyncIterator, Awaitable, Callable, Mapping
 from urllib.parse import urlparse
 
 import httpx
@@ -143,7 +143,7 @@ class SalesforceTokens:
     """The OAuth 2.0 refresh token flow, behind one lock. See the module note."""
 
     def __init__(self, *, client_id: str, client_secret: str, refresh_token: str, login_url: str, client: httpx.AsyncClient, retrier: Retrier,
-                 on_rotate: Callable[[str], None] | None = None):
+                 on_rotate: Callable[[str], None] | None = None, kept: Callable[[], Awaitable[None]] | None = None):
         self._id = client_id
         self._secret = Secret(client_secret)
         self._refresh = Secret(refresh_token)
@@ -151,6 +151,7 @@ class SalesforceTokens:
         self._client = client
         self._retrier = retrier
         self._on_rotate = on_rotate
+        self._kept = kept
         self._access: str | None = None
         self._lock = asyncio.Lock()
         self.refresh_calls = 0
@@ -199,6 +200,8 @@ class SalesforceTokens:
             self.rotated_refresh_token = rotated
             if self._on_rotate is not None:
                 self._on_rotate(rotated)
+            if self._kept is not None:
+                await self._kept()
         self._access = token
         return token
 
@@ -258,7 +261,7 @@ class SalesforceConnector(Connector):
         self._retrier = retrier or Retrier(**retry_options)
         self._static = Secret(access_token) if access_token is not None else None
         self._tokens = (SalesforceTokens(client_id=client_id, client_secret=client_secret, refresh_token=refresh_token,
-                                         login_url=_checked_url(login_url, "login_url"), client=self._client, retrier=self._retrier, on_rotate=on_rotate)
+                                         login_url=_checked_url(login_url, "login_url"), client=self._client, retrier=self._retrier, on_rotate=on_rotate, kept=self.keep_now)
                         if access_token is None else None)
         self.api_usage: tuple[int, int] | None = None
         self._describes: dict[str, dict[str, dict]] = {}

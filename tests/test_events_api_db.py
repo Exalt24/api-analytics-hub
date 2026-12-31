@@ -298,3 +298,18 @@ def test_the_events_table_is_in_the_row_level_security_invariant(world):
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("select relrowsecurity, relforcerowsecurity from pg_class where relname = 'tracked_event'")
         assert cur.fetchone() == (True, True)
+
+
+def test_a_test_order_is_not_counted_as_a_sale(client, world):
+    def sales():
+        answer = get(client, "/api/events/attribution?days=30", world["keys"]["b_viewer"])
+        return sum(c["conversions"] for c in answer.json()["channels"])
+
+    before = sales()
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("select set_config('app.tenant_id', %s, false)", (world["b"],))
+        for event_id, test in (("real-order-000001", "false"), ("test-order-000001", "true")):
+            cur.execute("insert into tracked_event (tenant_id, event_id, name, anonymous_id, occurred_at, channel, value_minor, currency, props) "
+                        "values (%s, %s, 'purchase', %s, now() - interval '1 hour', 'direct', 500, 'USD', %s::jsonb)",
+                        (world["b"], event_id, event_id, '{"source": "shopify_webhook", "test": %s}' % test))
+    assert sales() == before + 1

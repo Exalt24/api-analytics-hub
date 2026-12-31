@@ -54,6 +54,17 @@ TARGETS = {
     "r22_reports": ROOT / "app" / "api" / "reports.py",
     "r22_service": ROOT / "app" / "report" / "service.py",
     "r22_main": ROOT / "app" / "api" / "main.py",
+    "r23_clock": ROOT / "app" / "sync" / "clock.py",
+    "r23_shopify": ROOT / "app" / "connectors" / "shopify.py",
+    "r23_shopee": ROOT / "app" / "connectors" / "shopee.py",
+    "r23_lazada": ROOT / "app" / "connectors" / "lazada.py",
+    "r23_tiktok": ROOT / "app" / "connectors" / "tiktok_shop.py",
+    "r23_salesforce": ROOT / "app" / "connectors" / "salesforce.py",
+    "r23_stored": ROOT / "app" / "connectors" / "stored.py",
+    "r23_platforms": ROOT / "app" / "api" / "platforms.py",
+    "r23_webhook": ROOT / "app" / "api" / "shopify_webhook.py",
+    "r23_events": ROOT / "app" / "api" / "events.py",
+    "r23_reader": ROOT / "app" / "inventory" / "reader.py",
     "aicopy": ROOT / "app" / "ai" / "catalog_copy.py",
     "crypto": ROOT / "app" / "crypto.py",
     "auth": ROOT / "app" / "api" / "auth.py",
@@ -239,7 +250,7 @@ MUTATIONS = [
     (
         "shopify",
         "no UTC normalisation (books orders on the local date)",
-        '.astimezone(\n                    timezone.utc\n                ).date()',
+        '.astimezone(timezone.utc).date()',
         '.date()',
         "day bucketing must be UTC",
     ),
@@ -2287,6 +2298,97 @@ MUTATIONS = [
         ') group by c.id ',
         'a store that sold nothing in either period holds back no comparison',
     ),
+    (
+        'r23_clock',
+        'clock: the first turn of a day reads only the short window',
+        ' if missed else WINDOW_DAYS',
+        ' if missed > 1 else WINDOW_DAYS',
+        'the first turn of a day reads the long window',
+    ),
+    (
+        'r23_shopify',
+        'shopify: a returned item is taken off twice',
+        'sold = max(sold, _money_to_minor(placed, currency))',
+        'sold = sold',
+        'a returned item is taken off once',
+    ),
+    (
+        'r23_shopify',
+        'shopify: a test order counts as a sale',
+        ' or node.get("test"):',
+        ':',
+        'test orders are left out',
+    ),
+    (
+        'r23_shopify',
+        'shopify: an older changed day is not read again',
+        'await self._changed_before(window_start) if cursor is None else ([], 0)',
+        '([], 0)',
+        'an order changed after its day left the window has that day read again',
+    ),
+    (
+        'r23_shopee',
+        'shopee: a renewed token waits for the end of the run',
+        'await self.keep_now()',
+        'pass',
+        'stores its new token the moment it has it',
+    ),
+    (
+        'r23_lazada',
+        'lazada: a renewed token waits for the end of the run',
+        'await self.keep_now()',
+        'pass',
+        'stores its new token the moment it has it',
+    ),
+    (
+        'r23_tiktok',
+        'tiktok: a renewed token waits for the end of the run',
+        'await self.keep_now()',
+        'pass',
+        'stores its new token the moment it has it',
+    ),
+    (
+        'r23_salesforce',
+        'salesforce: a rotated token waits for the end of the run',
+        '                await self._kept()\n',
+        '                pass\n',
+        'salesforce stores its new refresh token',
+    ),
+    (
+        'r23_stored',
+        'stored: a connector is not told where to keep a new token',
+        '    connector.keeper = partial(',
+        '    _unused = partial(',
+        'stored before the read ends',
+    ),
+    (
+        'r23_platforms',
+        'connect: a spent token is dropped when the platform is busy',
+        '            if not getattr(connector, "rotated_credentials", dict)():\n                raise HTTPException(424, "The platform is busy',
+        '            if True:\n                raise HTTPException(424, "The platform is busy',
+        'keeps the new one',
+    ),
+    (
+        'r23_webhook',
+        'webhook: the sync is queued ahead of the sale',
+        '    if topic == "orders/paid":\n        background',
+        '    if topic in CHANGES_FIGURES:\n        background.add_task(request.app.state.run_due)\n    if topic == "orders/paid":\n        background',
+        'a paid order is kept before the long sync',
+    ),
+    (
+        'r23_events',
+        'attribution: a test order counts as a sale',
+        '"and props->>\'test\' is distinct from \'true\' "',
+        '""',
+        'a test order is not counted as a sale',
+    ),
+    (
+        'r23_reader',
+        'stock plan: a test order counts as demand',
+        ' or order.get("test"):',
+        ':',
+        'a test order is not demand',
+    ),
 ]
 
 
@@ -2306,6 +2408,7 @@ BASELINE_TIMEOUT_SECONDS = 1800
 #: check still run everything.
 SCOPED_SUITE = {key: "tests/test_change_detection.py" for key in ("m005", "changes", "cli")}
 SCOPED_SUITE.update({key: "tests/test_gap22_failure.py tests/test_live_use_db.py" for key in ("r22_schedule", "r22_ads", "r22_fulfil", "r22_reports", "r22_service", "r22_main")})
+SCOPED_SUITE.update({key: "tests/test_gap23.py tests/test_platforms_db.py tests/test_shopify_webhook_db.py tests/test_events_api_db.py tests/test_inventory_reader.py" for key in ("r23_clock", "r23_shopify", "r23_shopee", "r23_lazada", "r23_tiktok", "r23_salesforce", "r23_stored", "r23_platforms", "r23_webhook", "r23_events", "r23_reader")})
 #: The report guards run the report's own test files (space separated), which see all of them in a few seconds.
 SCOPED_SUITE.update({key: "tests/test_monthly_report.py tests/test_report_insights.py tests/test_report_deck.py tests/test_report_service_db.py tests/test_report_cli.py tests/test_report_web.py tests/test_report_web_deck.py tests/test_report_paid.py tests/test_report_search.py tests/test_report_sources_deck.py" for key in ("report", "insights", "deck")})
 #: The GA4 connector's guards run its own tests (a real HTTP server on the loopback address, a few seconds) and the registry's.

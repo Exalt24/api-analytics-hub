@@ -66,7 +66,10 @@ query Orders($first: Int!, $after: String, $q: String!) {
       id
       createdAt
       processedAt
+      cancelledAt
+      test
       currentTotalPriceSet { shopMoney { amount currencyCode } }
+      totalPriceSet { shopMoney { amount currencyCode } }
       totalRefundedSet { shopMoney { amount currencyCode } }
       customer { id }
     }
@@ -85,7 +88,10 @@ query Orders($first: Int!, $after: String, $q: String!) {
       id
       createdAt
       processedAt
+      cancelledAt
+      test
       currentTotalPriceSet { shopMoney { amount currencyCode } }
+      totalPriceSet { shopMoney { amount currencyCode } }
       totalRefundedSet { shopMoney { amount currencyCode } }
     }
   }
@@ -93,6 +99,37 @@ query Orders($first: Int!, $after: String, $q: String!) {
 """
 
 SHOP_QUERY = "query { shop { name myshopifyDomain currencyCode } }"
+
+#: Which days hold an order the store has changed: a refund, an edit or a cancellation that arrives after its day has left the scheduled window.
+CHANGED_QUERY = """
+query ChangedOrders($first: Int!, $after: String, $q: String!) {
+  orders(first: $first, after: $after, query: $q, sortKey: UPDATED_AT) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id
+      createdAt
+      processedAt
+    }
+  }
+}
+"""
+
+#: Asked from a little before the last read, so a change stamped while that read was running is not missed.
+CHANGED_SLACK = timedelta(minutes=10)
+#: Past this many changed days one long read costs less than a read for each.
+MANY_CHANGED_DAYS = 10
+#: How far behind the window a changed day is still read. An older day read alone would stand in the stored history with nothing between.
+CHANGED_REACH = timedelta(days=60)
+
+
+def _order_day(node: Mapping[str, Any]) -> date:
+    """The UTC day an order counts on. processedAt is what the platform attributes the sale to, and is the only one of the two that an import or
+    a backfill can set; createdAt is the fallback, and missing both is a hard error rather than an implicit today. Shopify sends ISO-8601 with an
+    offset, so it is turned to UTC before the date is taken: a shop in +13 would otherwise book a third of its day on the wrong one."""
+    stamp = node.get("processedAt") or node.get("createdAt")
+    if not stamp:
+        raise UpstreamBroken("order with neither processedAt nor createdAt")
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(timezone.utc).date()
 
 
 def _money_to_minor(amount: str | float | int, currency: str) -> int:
@@ -143,6 +180,8 @@ class ShopifyConnector(Connector):
         #: Metrics this connector had to stop reporting mid-run. A caller writing
         #: snapshots must know the difference between "zero" and "not available".
         self.degraded_metrics: set[str] = set()
+        #: When the scheduled clock last read this shop. Set by the clock alone: a read by hand reads the days it was asked for and no others.
+        self.changed_since: datetime | None = None
 
     @property
     def available_metrics(self) -> frozenset[str]:
@@ -295,7 +334,45 @@ class ShopifyConnector(Connector):
             raise UpstreamBroken("shop query returned no name")
         return f"{name} ({shop.get('myshopifyDomain')})"
 
+    async def _changed_before(self, first: date) -> tuple[list[date], int]:
+        """The UTC days before `first` that hold an order changed since the last scheduled read, and the calls it took to ask."""
+        if self.changed_since is None:
+            return [], 0
+        since = (self.changed_since - CHANGED_SLACK).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        q = f"updated_at:>='{since}' processed_at:<={first.isoformat()}"
+        days: set[date] = set()
+        after: str | None = None
+        calls = 0
+        while True:
+            data, _ = await self._graphql(CHANGED_QUERY, {"first": self._page_size, "after": after, "q": q})
+            calls += 1
+            orders = data.get("orders") or {}
+            days.update(day for day in map(_order_day, orders.get("nodes") or []) if first - CHANGED_REACH <= day < first)
+            page = orders.get("pageInfo") or {}
+            if not page.get("hasNextPage"):
+                return sorted(days), calls
+            after = page.get("endCursor")
+
     async def fetch(
+        self,
+        *,
+        window_start: date,
+        window_end: date,
+        cursor: str | None = None,
+    ) -> AsyncIterator[FetchResult]:
+        """The window's days, and before them any older day the store has changed an order of since the last scheduled read."""
+        older, calls = await self._changed_before(window_start) if cursor is None else ([], 0)
+        if calls:
+            yield FetchResult(points=[], cursor=None, api_calls=calls, throttle_waits=0)
+        if len(older) > MANY_CHANGED_DAYS:
+            window_start, older = older[0], []
+        for day in older:
+            async for page in self._days(window_start=day, window_end=day + timedelta(days=1)):
+                yield page
+        async for page in self._days(window_start=window_start, window_end=window_end, cursor=cursor):
+            yield page
+
+    async def _days(
         self,
         *,
         window_start: date,
@@ -353,20 +430,8 @@ class ShopifyConnector(Connector):
             page = orders.get("pageInfo") or {}
 
             for node in nodes:
-                # processedAt is what the platform attributes the sale to, and
-                # is the only one of the two that an import or a backfill can
-                # set. createdAt is the fallback, not the default, and a missing
-                # both is a hard error rather than an implicit today.
-                created = node.get("processedAt") or node.get("createdAt")
-                if not created:
-                    raise UpstreamBroken("order with neither processedAt nor createdAt")
-                # Shopify returns ISO-8601 with an offset. Convert to UTC before
-                # taking the date, otherwise a shop in +13 books orders on the
-                # wrong day for a third of its trading hours.
-                day = datetime.fromisoformat(created.replace("Z", "+00:00")).astimezone(
-                    timezone.utc
-                ).date()
-                if not window_start <= day < window_end:
+                day = _order_day(node)
+                if not window_start <= day < window_end or node.get("test"):
                     continue
 
                 bucket = daily.setdefault(
@@ -374,8 +439,11 @@ class ShopifyConnector(Connector):
                     {"orders": 0, "gross": 0, "refunds": 0, "currency": None, "customers": set()},
                 )
 
-                gross_set = ((node.get("currentTotalPriceSet") or {}).get("shopMoney") or {})
-                currency = gross_set.get("currencyCode")
+                # What is left of the order after returns and edits. Where money has been refunded, the sale is the order as it was
+                # placed (or as it grew), so the refund is taken off once: the current total has already lost a returned item.
+                current = ((node.get("currentTotalPriceSet") or {}).get("shopMoney") or {})
+                currency = current.get("currencyCode")
+                sold = refunded = 0
                 if currency:
                     if bucket["currency"] and bucket["currency"] != currency:
                         # Multi-currency shops exist; mixing them into one total
@@ -384,11 +452,16 @@ class ShopifyConnector(Connector):
                             f"two currencies on {day}: {bucket['currency']} and {currency}"
                         )
                     bucket["currency"] = currency
-                    bucket["gross"] += _money_to_minor(gross_set.get("amount", "0"), currency)
-
-                refund_set = ((node.get("totalRefundedSet") or {}).get("shopMoney") or {})
-                if refund_set.get("amount") and currency:
-                    bucket["refunds"] += _money_to_minor(refund_set["amount"], currency)
+                    sold = _money_to_minor(current.get("amount", "0"), currency)
+                    refund = ((node.get("totalRefundedSet") or {}).get("shopMoney") or {}).get("amount")
+                    refunded = _money_to_minor(refund, currency) if refund else 0
+                    placed = ((node.get("totalPriceSet") or {}).get("shopMoney") or {}).get("amount")
+                    if refunded and placed:
+                        sold = max(sold, _money_to_minor(placed, currency))
+                if node.get("cancelledAt") and not sold and not refunded:
+                    continue  # cancelled before any money moved: not a sale and not an order
+                bucket["gross"] += sold
+                bucket["refunds"] += refunded
 
                 bucket["orders"] += 1
                 cust = (node.get("customer") or {}).get("id")

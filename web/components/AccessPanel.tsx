@@ -104,6 +104,11 @@ export function AccessPanel() {
     // on Copy, which also brings it onto a phone's screen: copying twice loses nothing
     if (client) focusOn(clientBox.current?.querySelector("button"), true);
   }, [client]);
+  // the list read again afterwards adds a row above the form: what is shown once is kept on the screen
+  useEffect(() => {
+    const on = document.activeElement;
+    for (const box of [madeBox.current, clientBox.current]) if (box?.contains(on)) intoView(box);
+  }, [data]);
   const [connected, setConnected] = useState("");
   const [replaced, setReplaced] = useState("");
   // what a disconnect did, said on the page as well as aloud: it can cancel a draft order

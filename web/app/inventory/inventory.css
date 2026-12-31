@@ -33,6 +33,8 @@
 .inv-actions button:disabled, .inv-actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .inv-note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
 .inv-note.bad { color: var(--bad); }
+/* with the supplier list shut this block is hardly taller than its button, so an answer pinned to the window would lie over it */
+.stock-setup:not(:has(> details[open])) > .said { position: static; }
 /* the answer to a press anywhere on the page stays at the top of the window */
 .answers { position: sticky; top: 8px; z-index: 10; }
 /* a control reached by the keyboard is scrolled clear of the notice stuck to the top, not under it */

@@ -253,6 +253,14 @@ const MUTANTS = [
   { name: "arrival.over_typing", tests: ["tests/gap22-live.test.tsx"], edits: [e("components/operations/shared.tsx", " && !at.closest(\"nav.jumps\")) return;", " && false) return;")] },
   { name: "arrival.past_a_failed_read", tests: ["tests/gap22-live.test.tsx"], edits: [e("components/operations/shared.tsx", "!began.current || waiting.length > 0) return;", "!began.current || !waiting.every((r) => r.failed)) return;")] },
   { name: "arrival.box_left_above_the_window", tests: ["tests/gap22-live.test.tsx"], edits: [e("lib/focus.ts", "getBoundingClientRect().top < 0) held.scrollIntoView", "getBoundingClientRect().top < -1e9) held.scrollIntoView")] },
+  { name: "after_a_press.late_redraw_not_settled", tests: ["tests/after-a-press.test.tsx"], edits: [e("lib/focus.ts", "redrawn.observe(document.body, { subtree: true, childList: true, characterData: true });", "")] },
+  { name: "after_a_press.watched_after_the_answer", tests: ["tests/after-a-press.test.tsx"], edits: [e("lib/focus.ts", "      if (settle()) redrawn.disconnect();\n    });\n    watching = redrawn;", "      settle();\n    });\n    watching = redrawn;")] },
+  { name: "after_a_press.two_presses_watch_at_once", tests: ["tests/after-a-press.test.tsx"], edits: [e("lib/focus.ts", "  watching?.disconnect();", "")] },
+  { name: "after_a_press.search_box_not_held", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/TextingPanel.tsx", "    void held(async () => {", "    void (async (work) => work())(async () => {")] },
+  { name: "after_a_press.new_key_left_below", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/AccessPanel.tsx", "if (box?.contains(on)) intoView(box);", "if (box?.contains(on)) void box;")] },
+  { name: "after_a_press.notice_scrolls_the_page", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/InventoryPanel.tsx", "    focusOn(noticeBox.current, false, true);" , "    focusOn(noticeBox.current);")] },
+  { name: "after_a_press.answer_left_below", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/operations/shared.tsx", "if (under > 0 && box.current.parentElement?.contains(held))", "if (false)")] },
+  { name: "after_a_press.answer_below_moves_any_page", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/operations/shared.tsx", "if (under > 0 && box.current.parentElement?.contains(held))", "if (under > 0)")] },
 ];
 
 // ---------------------------------------------------------------------------------------------

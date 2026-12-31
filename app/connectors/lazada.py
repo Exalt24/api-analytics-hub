@@ -229,6 +229,7 @@ class LazadaConnector(Connector):
             self.refresh_count += 1
             if self._on_tokens is not None:
                 self._on_tokens({"access_token": access, "refresh_token": refresh, "access_token_expires_at": self._expires_at})
+            await self.keep_now()
 
     async def _get(self, api_path: str, params: Mapping[str, str]) -> tuple[Any, int, int]:
         """One signed API call. A refused access token is renewed once and the call repeated once."""

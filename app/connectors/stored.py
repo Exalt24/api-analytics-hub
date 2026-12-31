@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import socket
+from functools import partial
 from urllib.parse import urlparse
 
 from app.connectors.base import Connector
@@ -96,9 +97,11 @@ async def stored_connector(db, tenant_id: str, connection_id: str) -> Connector:
     except (CryptoError, ValueError):
         raise Unreadable("This server has no usable credential key, so it cannot sync. Nothing was started.") from None
     try:
-        return build(row["platform"], row["external_account"], _open(cipher, tenant_id, connection_id, row))
+        connector = build(row["platform"], row["external_account"], _open(cipher, tenant_id, connection_id, row))
     except (CryptoError, ValueError, KeyError, TypeError):
         raise Unreadable("The stored credential of this connection could not be read, so nothing was started.") from None
+    connector.keeper = partial(keep_rotated, db, tenant_id, connection_id, connector)
+    return connector
 
 
 async def keep_rotated(db, tenant_id: str, connection_id: str, connector: object) -> bool:
