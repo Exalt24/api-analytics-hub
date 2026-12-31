@@ -290,10 +290,12 @@ def test_a_report_that_cannot_be_built_is_a_422_with_the_reason_and_a_failed_row
     assert sql("select status, error from report_run where idempotency_key = %s", (key,)) == [("done", None)]
 
 
-def test_two_ad_accounts_and_none_named_is_a_422_and_naming_one_in_the_body_builds(client, seeded):
+def test_two_ad_accounts_and_none_named_still_build_a_deck_and_one_can_be_named(client, seeded):
     r = build(client, seeded, who="d_admin", key="two-ad-accounts-key-1")
-    assert r.status_code == 422 and "2 active paid media connections" in r.json()["detail"]
-    named = build(client, seeded, who="d_admin", key="two-ad-accounts-key-1", paid_connection_id=str(seeded["d_ads2"]))
+    assert r.status_code == 200 and r.json()["status"] == "created" and "store" in r.json()["sources"]
+    again = build(client, seeded, who="d_admin", key="two-ad-accounts-key-1", paid_connection_id=str(seeded["d_ads2"]))
+    assert again.json()["status"] == "replayed" and again.json()["sha256"] == r.json()["sha256"]
+    named = build(client, seeded, who="d_admin", key="two-ad-accounts-key-2", paid_connection_id=str(seeded["d_ads2"]))
     assert named.status_code == 200 and named.json()["sources"] == ["store", "ads"]
 
 

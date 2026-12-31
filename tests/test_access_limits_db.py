@@ -58,7 +58,8 @@ def world():
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
         for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "009_report_runs.sql", "016_esign.sql",
-                     "020_inventory_planning.sql", "053_key_limits.sql"):
+                     "020_inventory_planning.sql", "021_purchase_orders.sql",
+                     "033_ordered_since_plan.sql", "053_key_limits.sql", "053_receipt_correction.sql", "060_inventory_from_store.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'limits', 'Limits Co')", (tenant,))

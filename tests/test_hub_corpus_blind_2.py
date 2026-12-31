@@ -57,6 +57,11 @@ KNOWN_LIMITS = {
 #: the cases the old code failed and this change fixed; each is checked by its own predicate below
 FIXED = {"F1", "F2", "F3", "F3b"}
 
+#: cases whose promise was changed on purpose. Two active ad accounts are no longer refused: nothing in the dashboard or the monthly email could name one, so
+#: the client got no email at all. They are added when their currencies match and left out with a note when they differ, and the same key replays that deck.
+#: The same external account cannot be connected twice (001_init.sql), so adding two connections never counts one account twice.
+CHANGED = {"A6", "A7"}
+
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 NODE = shutil.which("node")
 
@@ -841,8 +846,8 @@ EXPECT = {
     "A3": lambda a: a == {"status": 403, "rows": 0},
     "A4": lambda a: a["status"] == 422 and "this key was used for 2026-10" in a["detail"],
     "A5": lambda a: a == {"bayside": 404, "harbor": 200},
-    "A6": lambda a: a["status"] == 422 and "name one" in a["detail"],
-    "A7": lambda a: a["status"] == 200 and a["state"] == "created" and "ads" in a["sources"],
+    "A6": lambda a: a == {"status": 200, "detail": None},
+    "A7": lambda a: a == {"status": 200, "state": "replayed", "sources": ["store"]},
     "A8": lambda a: a["status"] == 422 and "no active paid media connection found with that id" in a["detail"],
     "A9": lambda a: a["status"] == 422 and "no active connection found for this tenant" in a["detail"],
     "A10": lambda a: a["status"] == 422 and "ad spend in October 2026 is in USD and in September 2026 in EUR" in a["detail"],
@@ -944,12 +949,12 @@ def test_the_code_gives_the_outcome_the_corpus_expects(replayed, n, cid):
     assert EXPECT[cid](got), "case %d (%s): %s | expected %s | got %s" % (n, case_["expect"], case_["why"], case_["expected"], _actual_text(got))
 
 
-@pytest.mark.parametrize("n, cid", [_param(n, cid) for n, cid in NUMBERED if cid not in FIXED])
+@pytest.mark.parametrize("n, cid", [_param(n, cid) for n, cid in NUMBERED if cid not in FIXED | CHANGED])
 def test_the_recorded_actual_still_holds_for_every_case_that_was_not_fixed(replayed, n, cid):
     assert mask(_actual_text(replayed[cid])) == mask(CASES[n - 1]["actual"])
 
 
-@pytest.mark.parametrize("n, cid", [_param(n, cid) for n, cid in NUMBERED if cid in FIXED])
+@pytest.mark.parametrize("n, cid", [_param(n, cid) for n, cid in NUMBERED if cid in FIXED | CHANGED])
 def test_a_fixed_finding_no_longer_gives_what_71cffbb_gave(replayed, n, cid):
     assert mask(_actual_text(replayed[cid])) != mask(CASES[n - 1]["actual"]), "case %d still gives the recorded actual" % n
 

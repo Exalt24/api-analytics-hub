@@ -265,7 +265,7 @@ def test_a_cancelled_draft_frees_the_supplier_for_a_new_one(world):
 def test_a_draft_with_lines_in_two_currencies_is_refused(world):
     async def go(db):
         async with db.tenant(world.a) as conn:
-            await conn.execute("update inventory_plan_line set status = 'ok', supplier_name = 'Acme Goods', needs_reorder = true, suggested_qty = 10, currency = 'EUR' where sku = 'MUG-1'")
+            await conn.execute("update inventory_plan_line set status = 'ok', supplier_name = 'Acme Goods', needs_reorder = true, suggested_qty = 10, currency = 'EUR', cost_currency = 'EUR', unit_cost_minor = 500 where sku = 'MUG-1'")
             try:
                 await order_store.create_from_plan(conn, "Acme Goods", "buyer")
             except orders.NothingToOrder as exc:

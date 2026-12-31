@@ -58,6 +58,10 @@ KNOWN_LIMITS = {
 #: the cases the old code failed and this change fixed; each is checked by its own predicate below
 FIXED = {17, 18, 22}
 
+#: cases whose promise was changed on purpose: two active ad accounts are added together instead of refused (nothing could name one for the monthly email),
+#: so the run without a name builds the deck and the same key with a name replays it
+CHANGED = {12, 13}
+
 DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
 NODE = shutil.which("node")
 
@@ -388,7 +392,7 @@ def test_no_case_is_skipped_silently():
 
 # ---------------------------------------------------------------- the endpoint cases 0 to 19
 
-AGREE = [n for n in range(20) if n not in KNOWN_LIMITS and n not in FIXED]
+AGREE = [n for n in range(20) if n not in KNOWN_LIMITS and n not in FIXED | CHANGED]
 
 
 @needs_postgres
@@ -421,11 +425,6 @@ def test_the_endpoint_gives_the_outcome_the_corpus_expects(run, index):
         b = R["B2"]["body"]
         assert R["B2"]["status"] == 200 and b["status"] == "created" and b["slides"] == 7 and b["sources"] == ["store"], why
         assert b["sha256"] != R["A1"]["body"]["sha256"]
-    elif index == 12:
-        assert R["D1"]["status"] == 422 and "name one" in R["D1"]["body"]["detail"], why
-    elif index == 13:
-        b = R["D2"]["body"]
-        assert R["D2"]["status"] == 200 and b["status"] == "created" and b["slides"] == 8 and b["sources"] == ["store", "ads"], why
     elif index == 14:
         assert R["N1"]["status"] == 422 and "no active connection found for this tenant" in R["N1"]["body"]["detail"], why
     elif index == 15:
@@ -442,6 +441,14 @@ def test_the_endpoint_gives_the_outcome_the_corpus_expects(run, index):
 @pytest.mark.parametrize("index", AGREE)
 def test_the_recorded_actual_still_holds(run, index):
     assert mask(endpoint_actual(index, run["results"])) == mask(CASES[index]["actual"])
+
+
+@needs_postgres
+@needs_node
+def test_two_ad_accounts_build_one_deck_and_naming_one_under_the_same_key_replays_it(run):
+    first, again = run["results"]["D1"], run["results"]["D2"]
+    assert first["status"] == 200 and first["body"]["status"] == "created" and first["body"]["slides"] == 8 and first["body"]["sources"] == ["store", "ads"]
+    assert again["status"] == 200 and again["body"]["status"] == "replayed" and again["body"]["sha256"] == first["body"]["sha256"]
 
 
 #: what each known limit would look like if it had moved: a 422 reason where the code gives a 500, and a delivered replay of the workflow's key
