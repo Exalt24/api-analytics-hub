@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, Fragment, useState } from "react";
 import { amountText, api, ApiError, formatMoney, minorUnits, type DisputeItem, type OtherDispute } from "@/lib/api";
 import { announce } from "@/lib/announce";
 import { useChangedElsewhere } from "@/lib/changed";
@@ -149,7 +149,9 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
           <summary aria-label={`Add or change facts for order ${name}`}>Add or change facts</summary>
           <form className="signing-form" aria-label={`Facts for order ${name}`} onSubmit={save} noValidate key={JSON.stringify(item.typed)}>
             {TYPED.map(([key, label, kind]) => (
-              <label className="field" key={key}>
+              // the error is beside the label and not inside it, where it would be read as part of the box's name
+              <Fragment key={key}>
+              <label className="field">
                 {kind === "money" ? `${label} (${item.currency})` : label}
                 <input
                   name={key}
@@ -161,12 +163,13 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
                   aria-invalid={bad?.key === key || undefined}
                   aria-describedby={bad?.key === key ? `${note}-${key}` : undefined}
                 />
-                {bad?.key === key ? (
-                  <span className="bad small" id={`${note}-${key}`}>
-                    {bad.text}
-                  </span>
-                ) : null}
               </label>
+              {bad?.key === key ? (
+                <span className="bad small" id={`${note}-${key}`}>
+                  {bad.text}
+                </span>
+              ) : null}
+              </Fragment>
             ))}
             <button type="submit" className="primary">
               Save facts

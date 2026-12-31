@@ -141,6 +141,18 @@ describe("attaching the source document", () => {
     expect(host.textContent).toContain("Attached image.png.");
   });
 
+  it("leaves words copied with their picture to the box they are pasted into", async () => {
+    await mount();
+    const box = document.body.appendChild(document.createElement("input"));
+    // a copied spreadsheet cell: the words and a picture of them
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { files: [new File(["x"], "image.png", { type: "image/png" })], types: ["text/plain", "Files"] } });
+    await act(async () => void box.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+    expect(actionMocks.createUploadUrlAction).not.toHaveBeenCalled();
+    box.remove();
+  });
+
   it("says why a file is refused and sends nothing", async () => {
     await mount();
     await fire("drop", [csv("a.csv"), csv("b.csv")]);

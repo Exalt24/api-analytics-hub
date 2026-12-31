@@ -4,7 +4,7 @@ import pg from "pg";
 import { runExport, type ExportFile, type ExportFailure } from "@/lib/report/export";
 import { exportRequestSchema } from "@/lib/report/input";
 import { createDb, pgDialect, type Db } from "@/lib/server/db";
-import { CONN_A1, KEY_A, KEY_A_REVOKED, KEY_B, TENANT_A, TENANT_B } from "./fixtures";
+import { CONN_A1, KEY_A, KEY_A_REVOKED, KEY_B, TENANT_A, TENANT_B, sha256 } from "./fixtures";
 import { readCsv, readPdf, readXlsx } from "./readback";
 
 const adminDsn = inject("adminDsn");
@@ -177,70 +177,6 @@ run("exporting a tenant's month through the real database layer", () => {
     expect(r.message).toContain("August 2026");
   });
 
-  /** Runs `body` against the fixture rows as `change` leaves them, and puts them back. */
-  const changed = async (change: string[], restore: string[], body: () => Promise<void>) => {
-    const admin = new pg.Client({ connectionString: adminDsn });
-    await admin.connect();
-    try {
-      for (const statement of change) await admin.query(statement);
-      await body();
-    } finally {
-      for (const statement of restore) await admin.query(statement);
-      await admin.end();
-    }
-  };
-  const flatPdf = async (month: string) => (await readPdf(ok(await runExport(deps(), { ...base, month, apiKey: KEY_A, format: "pdf" })).bytes)).lines.join(" ");
-
-  it("compares only the days a stopped store was read, and says so", async () => {
-    await changed(
-      [
-        `insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values ('${TENANT_A}', '${CONN_A1}', 'orders', '2026-08-31', 1, null), ('${TENANT_A}', '${CONN_A1}', 'orders', '2026-09-01', 30, null)`,
-        `create table kept_run as select * from sync_run where tenant_id = '${TENANT_A}'`,
-        `update sync_run set finished_at = '2026-10-03 06:00+00', window_end = '2026-10-02' where tenant_id = '${TENANT_A}'`,
-      ],
-      [
-        "delete from metric_snapshot where observed_on in ('2026-08-31', '2026-09-01')",
-        "update sync_run r set finished_at = k.finished_at, window_end = k.window_end from kept_run k where k.id = r.id",
-        "drop table kept_run",
-      ],
-      async () => {
-        const flat = await flatPdf("2026-10");
-        expect(flat).toContain("Part month: 1 to 2 October only: the store has not been read in full after 2 October 2026.");
-        expect(flat).toContain("Change is against 1 to 2 September.");
-        // 23 orders on the two days read against 30: not the 38 of three days
-        expect(flat).toContain("Orders 38 3 days, down 23% (23)");
-      },
-    );
-  });
-
-  it("says which figures an account read from part way through the month feeds", async () => {
-    const late = "dddddddd-0000-4000-8000-0000000000dd";
-    await changed(
-      [
-        `insert into platform_connection (id, tenant_id, platform, external_account, credentials_enc) values ('${late}', '${TENANT_A}', 'shopify', 'late.myshopify.com', decode('00', 'hex'))`,
-        `insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values ('${TENANT_A}', '${late}', 'orders', '2026-10-12', 4, null)`,
-      ],
-      [`delete from metric_snapshot where connection_id = '${late}'`, `delete from platform_connection where id = '${late}'`],
-      async () => {
-        const said = "Orders is not whole before 12 October 2026: an account reporting it is read from that day.";
-        expect(await flatPdf("2026-10")).toContain(said);
-        const csv = readCsv(ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "csv" })).bytes).flat();
-        expect(csv).toContain(said);
-      },
-    );
-  });
-
-  it("says that no store is connected rather than to run a sync", async () => {
-    await changed(
-      [`update platform_connection set status = 'revoked' where tenant_id = '${TENANT_A}'`],
-      [`update platform_connection set status = 'active' where tenant_id = '${TENANT_A}'`],
-      async () => {
-        const r = fail(await runExport(deps(), { ...base, apiKey: KEY_A, format: "csv", month: "2026-08" }));
-        expect(r.message).toBe("No store is connected to this account yet, so there is nothing stored for August 2026.");
-      },
-    );
-  });
-
   it("holds each action to its own format", async () => {
     const r = fail(await runExport(deps(), { ...base, apiKey: KEY_A, format: "pdf" }, "csv"));
     expect(r.code).toBe("invalid_input");
@@ -305,5 +241,66 @@ describe("the request schema", () => {
     // a tenant id in the body is ignored: the tenant comes from the key
     const withTenant = exportRequestSchema.safeParse({ apiKey: KEY_A, format: "xlsx", month: "2026-10", includeSummary: true, tenantId: TENANT_B });
     expect(withTenant.success && "tenantId" in withTenant.data).toBe(false);
+  });
+});
+
+/** An account of its own, so that what these change is read by no other test file. */
+run("an export of an account that stopped, began late or has no store", () => {
+  const TENANT = "eeeeeeee-0000-4000-8000-0000000000ee";
+  const SHOP = "e1e1e1e1-0000-4000-8000-0000000000e1";
+  const LATE = "e2e2e2e2-0000-4000-8000-0000000000e2";
+  const KEY = "aah_test_echo_viewer_key_0005";
+  let db: Db;
+  let admin: pg.Client;
+  const deps = () => ({ db, model: null, now: NOW });
+  const request = { ...base, apiKey: KEY } as const;
+
+  const store = (id: string, account: string) =>
+    admin.query("insert into platform_connection (id, tenant_id, platform, external_account, credentials_enc) values ($1, $2, 'shopify', $3, decode('00', 'hex'))", [id, TENANT, account]);
+  const orders = (conn: string, day: string, value: number) =>
+    admin.query("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values ($1, $2, 'orders', $3, $4, null)", [TENANT, conn, day, value]);
+  const flatPdf = async (month: string) => (await readPdf(ok(await runExport(deps(), { ...request, month, format: "pdf" })).bytes)).lines.join(" ");
+
+  beforeAll(async () => {
+    db = createDb(pgDialect(adminDsn, 2));
+    admin = new pg.Client({ connectionString: adminDsn });
+    await admin.connect();
+    await admin.query("delete from tenant where id = $1", [TENANT]);
+    await admin.query("insert into tenant (id, slug, name) values ($1, 'echo', 'Echo Supply')", [TENANT]);
+    await admin.query("insert into api_key (tenant_id, key_hash, label, role) values ($1, $2, 'test-echo', 'viewer')", [TENANT, sha256(KEY)]);
+    await store(SHOP, "echo.invalid");
+    for (const [day, value] of [["2026-08-31", 1], ["2026-09-01", 30], ["2026-10-01", 15], ["2026-10-02", 8], ["2026-10-03", 15]] as const) await orders(SHOP, day, value);
+  });
+  afterAll(async () => {
+    await admin.query("delete from tenant where id = $1", [TENANT]);
+    await admin.end();
+    await db.destroy();
+  });
+
+  it("compares only the days a stopped store was read, and says so", async () => {
+    await admin.query(
+      "insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) values ($1, $2, 'manual', '2026-08-01', '2026-10-02', 'succeeded', '2026-10-03 06:00+00')",
+      [TENANT, SHOP],
+    );
+    const flat = await flatPdf("2026-10");
+    expect(flat).toContain("Part month: 1 to 2 October only: the store has not been read in full after 2 October 2026.");
+    expect(flat).toContain("Change is against 1 to 2 September.");
+    // 23 orders on the two days read against 30: not the 38 of three days
+    expect(flat).toContain("Orders 38 3 days, down 23% (23)");
+    await admin.query("delete from sync_run where tenant_id = $1", [TENANT]);
+  });
+
+  it("says which figures an account read from part way through the month feeds", async () => {
+    await store(LATE, "echo-two.invalid");
+    await orders(LATE, "2026-10-12", 4);
+    const said = "Orders is not whole before 12 October 2026: an account reporting it is read from that day.";
+    expect(await flatPdf("2026-10")).toContain(said);
+    expect(readCsv(ok(await runExport(deps(), { ...request, format: "csv" })).bytes).flat()).toContain(said);
+  });
+
+  it("says that no store is connected rather than to run a sync", async () => {
+    await admin.query("update platform_connection set status = 'revoked' where tenant_id = $1", [TENANT]);
+    const r = fail(await runExport(deps(), { ...request, format: "csv", month: "2026-07" }));
+    expect(r.message).toBe("No store is connected to this account yet, so there is nothing stored for July 2026.");
   });
 });

@@ -6,7 +6,7 @@ import { TrendChart } from "@/components/TrendChart";
 import { DOWNLOADS_OFF, LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
 import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSearch, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
-import { SIGN_STATUS_TEXT, listSigningRequests, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
+import { SIGN_STATUS_TEXT, listSigningRequests, namedDocument, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
 import { monthDays } from "@/lib/kpis";
 import { displayAmount, monthName } from "@/lib/report/format";
 import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wide";
@@ -31,16 +31,12 @@ const titleOf = (column: Column, columns: readonly Column[]): string =>
   columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;
 
 function Documents({ requests, all }: { requests: readonly SigningSummary[]; all: readonly SigningSummary[] }) {
-  /** A name two documents share, in either list, is numbered, so that two links are not the same words. */
-  const named = (r: SigningSummary) => {
-    const same = all.filter((other) => other.document_name === r.document_name);
-    return same.length < 2 ? r.document_name : `${r.document_name} (${same.indexOf(r) + 1} of ${same.length})`;
-  };
   return (
     <ul>
       {requests.map((r) => (
         <li key={r.id}>
-          <a href={`/sign/${r.id}`}>{named(r)}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small">{signingDates(r)}</span>
+          {/* a name two documents share, in either list, is numbered, so that two links are not the same words */}
+          <a href={`/sign/${r.id}`}>{namedDocument(r, all)}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small">{signingDates(r)}</span>
         </li>
       ))}
     </ul>

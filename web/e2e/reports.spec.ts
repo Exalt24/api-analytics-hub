@@ -136,7 +136,7 @@ test.describe("Reports page on the built dashboard", () => {
     const rows = readCsv(bytes);
     expect(rows).toContainEqual(["summary_source", "ai", "", "", "", ""]);
     expect(rows).toContainEqual(["summary", "Orders totalled 38 over 3 days.", "", "", "", ""]);
-    expect(rows).toContainEqual(["summary", "Gross sales totalled 3722.21 over 3 days.", "", "", "", ""]);
+    expect(rows).toContainEqual(["summary", "Gross sales totalled $3,722.21 over 3 days.", "", "", "", ""]);
     await expect(page.getByText("Summary written by the model. Every figure matched the data.")).toBeVisible();
     const log = (await (await request.get(`${MODEL}/__log`)).json()) as Array<{ month: string; prompt: string }>;
     expect(log.length).toBe(1);
@@ -173,7 +173,7 @@ test.describe("Reports page on the built dashboard", () => {
     await page.getByRole("button", { name: "Use key" }).click();
     await page.getByLabel("Month", { exact: true }).fill("2025-01");
     await page.getByRole("button", { name: "Export report" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "No stored data for 2025-01" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "No stored data for January 2025" })).toBeVisible();
   });
 
   test("an export that is stopped does not hold the next one back", async ({ page }) => {

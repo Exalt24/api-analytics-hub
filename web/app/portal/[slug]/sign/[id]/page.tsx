@@ -7,6 +7,8 @@ import {
   TYPED_NAME_MAX,
   fetchDocument,
   isRequestId,
+  listSigningRequests,
+  namedDocument,
   openSigningRequest,
   previewOf,
   readSignDraft,
@@ -126,6 +128,9 @@ export default async function Page({
 
   const req = found.value;
   const sender = senderName();
+  // the same number the portal's list gives it; without the list the name stands alone
+  const others = await listSigningRequests(key);
+  const title = others.ok ? namedDocument({ id, document_name: req.document_name }, others.value) : req.document_name;
   // the backend gives this key no file, so neither the document nor a link to it is offered
   const noFiles = access.principal.downloads === false;
   const preview: Preview = noFiles ? { kind: "unavailable" } : await readPreview(key, id);
@@ -146,7 +151,7 @@ export default async function Page({
     <main>
       <header className="top">
         <div>
-          <h1>{req.document_name}</h1>
+          <h1>{title}</h1>
           <p className="sub">
             {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {SIGN_STATUS_TEXT[req.status]}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
           </p>

@@ -150,6 +150,13 @@ export function signingOutcome(r: Dated): string {
   return at ? `${word} ${utcStamp(at)}.${why}` : why.trim();
 }
 
+/** A name two documents share is numbered by the order they were sent in, so that a document keeps its number once it is signed. */
+export function namedDocument(r: Pick<SigningSummary, "id" | "document_name">, all: readonly SigningSummary[]): string {
+  const same = all.filter((other) => other.document_name === r.document_name).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  const at = same.findIndex((other) => other.id === r.id);
+  return same.length < 2 || at < 0 ? r.document_name : `${r.document_name} (${at + 1} of ${same.length})`;
+}
+
 /** When a request was sent and what became of it, for a list. */
 export function signingDates(r: Dated & Pick<SigningSummary, "created_at">): string {
   return [`Sent ${utcStamp(r.created_at)}.`, signingOutcome(r)].filter(Boolean).join(" ");

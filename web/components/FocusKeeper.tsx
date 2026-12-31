@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { focusOn } from "@/lib/focus";
+import { focusOn, showWhole } from "@/lib/focus";
 
 /**
  * Keeps a person on the keyboard where they were.
@@ -32,7 +32,7 @@ export function FocusKeeper() {
       last = event.target;
       regions = [];
       for (let el = last.closest<HTMLElement>(REGION); el; el = el.parentElement?.closest<HTMLElement>(REGION) ?? null) regions.push(el);
-      row = last.closest<HTMLElement>("li");
+      row = last.closest<HTMLElement>("li, tbody > tr");
       const rows = row?.parentElement ? ([...row.parentElement.children] as HTMLElement[]) : [];
       const at = row ? rows.indexOf(row) : -1;
       beside = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()];
@@ -59,6 +59,15 @@ export function FocusKeeper() {
       focusOn(target, target.hasAttribute("data-again-safe"));
     };
 
+    // a press of the mouse is left alone: moving the table under it would lose the click
+    let pointing = false;
+    const point = () => void (pointing = true);
+    const key = () => void (pointing = false);
+    const reveal = (event: FocusEvent) => {
+      const target = event.target;
+      if (!pointing && target instanceof Element) requestAnimationFrame(() => showWhole(target));
+    };
+
     const observer = new MutationObserver(() => {
       clearTimeout(waiting);
       // a moment, so that code which moves the focus itself goes first
@@ -66,7 +75,13 @@ export function FocusKeeper() {
     });
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
     document.addEventListener("focusin", remember);
+    document.addEventListener("focusin", reveal);
+    document.addEventListener("pointerdown", point, true);
+    document.addEventListener("keydown", key, true);
     return () => {
+      document.removeEventListener("focusin", reveal);
+      document.removeEventListener("pointerdown", point, true);
+      document.removeEventListener("keydown", key, true);
       observer.disconnect();
       clearTimeout(waiting);
       document.removeEventListener("focusin", remember);

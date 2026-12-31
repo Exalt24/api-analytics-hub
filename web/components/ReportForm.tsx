@@ -211,6 +211,9 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
       receive(e.dataTransfer?.files);
     };
     const paste = (e: ClipboardEvent) => {
+      // copying a spreadsheet cell leaves the words and a picture of them: pasted into a box, the words are what was meant
+      const typing = e.target instanceof Element && e.target.closest("input:not([type=file]), textarea") !== null;
+      if (typing && e.clipboardData?.types.includes("text/plain")) return;
       if (receive(e.clipboardData?.files)) e.preventDefault();
     };
     window.addEventListener("dragover", over);
