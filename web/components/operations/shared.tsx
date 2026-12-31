@@ -7,6 +7,7 @@ import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
 import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks, markBox } from "@/lib/boxes";
+import { holdPlace } from "@/lib/focus";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -162,7 +163,9 @@ export function useChange(after: () => Promise<unknown>): Change {
     }
     running.current = press;
     setMissed(false);
+    const settle = holdPlace();
     if (form) clearMarks(form);
+    clearMarks(document.body, errorId);
     setDoing(what);
     setError(null);
     setDone("");
@@ -172,6 +175,7 @@ export function useChange(after: () => Promise<unknown>): Change {
       // an empty answer is a refusal the section has already spoken: announcing "" would cancel it before it is heard
       if (said) announce(said);
       await after();
+      settle();
       return true;
     } catch (err) {
       if (unanswered(err)) {
@@ -189,6 +193,7 @@ export function useChange(after: () => Promise<unknown>): Change {
   }
   /** Takes away what was said about the last press, when what it was said about has been replaced. */
   const quiet = () => {
+    clearMarks(document.body, errorId);
     setError(null);
     setDone("");
     setMissed(false);

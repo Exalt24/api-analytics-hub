@@ -6,7 +6,7 @@ import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
 import { DAY, orderRef, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView, OrdersResult } from "@/lib/inventory/orders";
 import { orderSeen } from "@/lib/inventory/seen";
-import { plural } from "@/lib/messages";
+import { plural, UNFINISHED_DATE } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
 import { focusOn } from "@/lib/focus";
 
@@ -215,6 +215,8 @@ const EXPORTS: [PoFormat, string][] = [
 
 function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFocus, onExport, onUnsaved, mayExport }: CardProps) {
   const [expected, setExpected] = useState(order.expectedOn ?? "");
+  // a date filled in only in part reads as empty: the box itself is asked
+  const dateBox = useRef<HTMLInputElement>(null);
   // COPY-OK: code, not screen text
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const [allowOver, setAllowOver] = useState(false);
@@ -446,6 +448,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   async function saveDate() {
     if (busy) return;
     setLocalError(undefined);
+    if (dateBox.current?.validity.badInput) return setLocalError({ box: "date", text: UNFINISHED_DATE });
     if (!DAY.test(expected)) {
       setLocalError({ box: "date", text: "Use a date like 2026-12-01" });
       return;
@@ -701,7 +704,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         <div className="inv-actions">
           <label className="inv-check">
             Expected date
-            <input type="date" aria-label={`Expected date for ${file}`} value={expected} onChange={(e) => setExpected(e.target.value)} onKeyDown={onEnter(() => void saveDate())} {...marks("date")} />
+            <input ref={dateBox} type="date" aria-label={`Expected date for ${file}`} value={expected} onChange={(e) => setExpected(e.target.value)} onKeyDown={onEnter(() => void saveDate())} {...marks("date")} />
           </label>
           <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} aria-label={which ? `Save date, order from ${file}` : undefined} onClick={() => void saveDate()}>
             {busy === "Saving date" ? "Saving date" : "Save date"}

@@ -57,7 +57,7 @@ def test_an_ad_account_added_lately_does_not_cut_the_month_before_to_a_few_days(
     new = part("google_ads", range(-4, 31), 20, covered=[(-4, 31)])
     got, note = combine_ads([old, new], DAY - timedelta(days=30), DAY + timedelta(days=31))
     assert min(r["observed_on"] for r in got.rows) == DAY, "the month before is left out whole, not shown as four days of it"
-    assert "The month before is not compared: google_ads has figures for only 4 days of September." in note
+    assert "Ad figures are not compared with September: google_ads has figures for only 4 days of it." in note
     steady = combine_ads([old, part("google_ads", range(-29, 31), 20, covered=[(-29, 31)])], DAY - timedelta(days=30), DAY + timedelta(days=31))
     assert min(r["observed_on"] for r in steady[0].rows) == DAY - timedelta(days=29) and "not compared" not in (steady[1] or "")
 

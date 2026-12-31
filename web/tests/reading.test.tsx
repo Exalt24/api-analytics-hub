@@ -162,6 +162,22 @@ describe("a month before anything is stored", () => {
     expect(server.syncNow.mock.calls[0]?.[1]).toBe(90);
   });
 
+  it("says what a sync still reads of a month it cannot reach the start of, for the store and for a platform connected later", async () => {
+    // read on 30 December, a sync reaches back to 2 October
+    const spend = (day: string): KpiPoint => ({ observed_on: day, metric_key: "ad_spend", value_numeric: 4100, currency: "USD" });
+    const catalog = { ad_spend: { label: "Ad spend", unit: "minor_currency", kind: "delta" } };
+    server.kpis.mockImplementation(async (_days: number, _connection?: string, month?: string) =>
+      month === "2026-10" ? { ...kpis([...days("2026-10", 1, 31), spend("2026-10-31")], days("2026-09", 2, 30)), catalog } : kpis(days("2026-12", 23, 30)),
+    );
+    await mount(<Dashboard />);
+    await put(monthBox(), "2026-10");
+    expect(text()).toContain("Ad spend is stored from 31 October 2026 only. Sync now reads this month from 2 October 2026, the furthest back it reaches.");
+    server.kpis.mockResolvedValue({ ...kpis(days("2026-10", 20, 31)), history_from: "2026-10-20" });
+    await press("30 days");
+    await put(monthBox(), "2026-10");
+    expect(text()).toContain("October 2026 holds 20 to 31 October only: the stored figures begin on 20 October 2026. Sync now reads this month from 2 October 2026");
+  });
+
   it("a visitor with no key is told where the syncs will show, not that there were none", async () => {
     window.localStorage.clear();
     await mount(<Dashboard />);

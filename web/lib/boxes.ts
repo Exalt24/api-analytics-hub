@@ -47,9 +47,11 @@ export function takeNewer<T extends Record<string, string | boolean>>(form: HTML
   return now;
 }
 
-export function clearMarks(form: HTMLFormElement): void {
+/** `messageId` narrows it to the marks that point at that sentence, for boxes in a form other than the one just pressed. */
+export function clearMarks(within: ParentNode, messageId?: string): void {
   // only the marks made here: a form that marks a box through its own state would not get the mark back
-  for (const box of form.querySelectorAll<HTMLElement>("[data-marked]")) {
+  for (const box of within.querySelectorAll<HTMLElement>("[data-marked]")) {
+    if (messageId && !box.getAttribute("aria-describedby")?.split(" ").includes(messageId)) continue;
     delete box.dataset.marked;
     box.removeAttribute("aria-invalid");
     if (box.dataset.described) box.setAttribute("aria-describedby", box.dataset.described);

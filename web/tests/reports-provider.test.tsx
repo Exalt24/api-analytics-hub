@@ -319,6 +319,19 @@ describe("the real ReportForm on the context", () => {
     expect(host.textContent).toContain("Use a month like 2026-10");
   });
 
+  it("a month filled in only in part is told to be finished, and the box is described by the reason", async () => {
+    const { call } = await mountForm();
+    const box = host.querySelector<HTMLInputElement>("#month") as HTMLInputElement;
+    await act(async () => setValue(box, ""));
+    Object.defineProperty(box, "validity", { value: { badInput: true }, configurable: true });
+    await submit();
+    expect(call).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Finish the month, or clear it.");
+    expect(host.textContent).not.toContain("Use a month like");
+    expect(box.getAttribute("aria-describedby")).toBe("month-limit month-error");
+    expect(host.querySelector("#month-error")?.textContent).toBe("Finish the month, or clear it.");
+  });
+
   it("the summary switch writes to the context and the submit sends it", async () => {
     const { call } = await mountForm();
     await act(async () => host.querySelector<HTMLElement>("#includeSummary")?.click());

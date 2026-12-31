@@ -272,6 +272,15 @@ describe("a refused field", () => {
     expect(server.addPromoAction).not.toHaveBeenCalled();
   });
 
+  it("asks for a date filled in only in part to be finished, not typed in a form the box cannot take", async () => {
+    await mount();
+    const from = host.querySelector<HTMLInputElement>('input[name="startsOn"]') as HTMLInputElement;
+    Object.defineProperty(from, "validity", { value: { badInput: true }, configurable: true });
+    await press("Save promotion");
+    expect(alerts()).toContain("From: Finish the date, or clear it.");
+    expect(server.addPromoAction).not.toHaveBeenCalled();
+  });
+
   it("asks the workbook for all three promotion fields or none", async () => {
     await mount();
     await fill('input[name="promoFrom"]', "2026-12-01");

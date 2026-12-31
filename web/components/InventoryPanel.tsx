@@ -990,6 +990,8 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
     setError(undefined);
     setNotice(undefined);
     setProblem(undefined);
+    const half = (["startsOn", "endsOn"] as const).find((name) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.validity.badInput);
+    if (half) return setProblem({ field: half, text: `${PROMO_FIELDS[half]}: ${UNFINISHED_DATE}` });
     const draft = { sku: sku || undefined, startsOn, endsOn, factor: Number(factor), note: note || undefined };
     const checked = promoFormSchema.safeParse(draft);
     if (!checked.success) {

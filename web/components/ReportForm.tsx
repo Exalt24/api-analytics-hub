@@ -102,6 +102,12 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
     await exportReport();
   }
 
+  /** A month filled in only in part reads as empty, and a form to type it in is not what the box takes. */
+  function unfinishedMonthBox(): void {
+    const box = document.getElementById("month") as HTMLInputElement | null;
+    if (box?.validity.badInput) form.setError("month", { type: "manual", message: "Finish the month, or clear it." });
+  }
+
   async function send(picked: Extract<Picked, { ok: true }>): Promise<void> {
     const { file, type } = picked;
     if (!state.tenantKey) {
@@ -226,7 +232,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
         <CardDescription>Pick a format and a month. The file downloads when it is ready.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5" noValidate aria-busy={busy}>
+        <form onSubmit={handleSubmit(onSubmit, unfinishedMonthBox)} className="flex flex-col gap-5" noValidate aria-busy={busy}>
           <div className="flex flex-col gap-2">
             <Label htmlFor="format">Format</Label>
             <Controller
@@ -266,7 +272,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
                   type="month"
                   max={thisMonth}
                   min={reportsFrom ?? undefined}
-                  aria-describedby="month-limit"
+                  aria-describedby={formState.errors.month ? "month-limit month-error" : "month-limit"}
                   readOnly={busy}
                   aria-disabled={busy || undefined}
                   aria-invalid={Boolean(formState.errors.month)}
@@ -287,7 +293,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
               {reportsFrom ? `Any month from ${monthName(reportsFrom)} up to this one.` : "Any month up to this one."}
             </p>
             {formState.errors.month ? (
-              <p className="text-destructive text-sm" role="alert">
+              <p className="text-destructive text-sm" role="alert" id="month-error">
                 {formState.errors.month.message}
               </p>
             ) : null}

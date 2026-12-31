@@ -17,7 +17,7 @@ export function Waiting({ what, onStop, quiet = false }: { what: string; onStop?
   }, []);
   // the words change once, after two seconds; the count beside them is for the eye and is not read out every second
   const words = `${what}.${seconds >= 2 ? " Still working" : ""}`;
-  useEffect(() => (quiet ? undefined : announce(words)), [words, quiet]);
+  useEffect(() => (quiet ? undefined : announce(words, true)), [words, quiet]);
   return (
     <p className="waiting">
       <span>

@@ -486,6 +486,14 @@ describe("what a client runs into", () => {
     expect(html).toMatch(/Declined 2026-10-02/);
   });
 
+  it("numbers a name that a waiting and a finished document share, so their links are not the same words", async () => {
+    const request = { document_sha256: "x", signer_name: "Ana", created_at: "2026-10-01T00:00:00Z", expires_at: "2026-10-04T00:00:00Z", document_name: "contract.txt" };
+    seen.signing.mockResolvedValue({ ok: true, value: [{ ...request, id: "a", status: "declined", declined_at: "2026-10-02T00:00:00Z" }, { ...request, id: "b", status: "pending" }] });
+    const names = [...(await home()).matchAll(/href="\/sign\/[ab]">([^<]*)</g)].map((found) => found[1]);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+  });
+
   it("returns to the document it was asked for after signing in", async () => {
     seen.key = "";
     expect(await sign()).toContain(`href="/?next=%2Fsign%2F${ID}"`);

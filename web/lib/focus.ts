@@ -22,4 +22,21 @@ export function focusOn(target: HTMLElement | null | undefined, harmless = false
   // COPY-OK: a selector in code, not screen text
   if (!words.matches(`${ACTS}, input, select, textarea, [tabindex]`)) words.tabIndex = -1;
   words.focus(still ? { preventScroll: true } : undefined);
+  // the first column of a wide table says which row this is: a table left scrolled sideways would cut it off
+  const wide = words.matches("tr > :first-child") ? words.closest(".table-wrap") : null;
+  if (wide) wide.scrollLeft = 0;
+}
+
+/** Holds the form box that has the focus where it is on the screen, when what arrives above it would push it out of view. */
+export function holdPlace(): () => void {
+  const held = typeof document === "undefined" ? null : document.activeElement;
+  if (!(held instanceof HTMLElement) || !held.closest("form")) return () => undefined;
+  const at = held.getBoundingClientRect().top;
+  return () => {
+    requestAnimationFrame(() => {
+      if (!held.isConnected || document.activeElement !== held) return;
+      const moved = held.getBoundingClientRect().top - at;
+      if (moved) window.scrollBy(0, moved);
+    });
+  };
 }

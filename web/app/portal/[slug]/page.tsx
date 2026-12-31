@@ -30,10 +30,10 @@ const LOST: Record<string, string> = { "3": "Your signature was not recorded. ",
 const titleOf = (column: Column, columns: readonly Column[]): string =>
   columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;
 
-function Documents({ requests }: { requests: readonly SigningSummary[] }) {
-  /** A name two documents share is numbered, so that two links are not the same words. */
+function Documents({ requests, all }: { requests: readonly SigningSummary[]; all: readonly SigningSummary[] }) {
+  /** A name two documents share, in either list, is numbered, so that two links are not the same words. */
   const named = (r: SigningSummary) => {
-    const same = requests.filter((other) => other.document_name === r.document_name);
+    const same = all.filter((other) => other.document_name === r.document_name);
     return same.length < 2 ? r.document_name : `${r.document_name} (${same.indexOf(r) + 1} of ${same.length})`;
   };
   return (
@@ -295,13 +295,13 @@ export default async function Page({
           ) : (
             <>
               <h3 id="waiting">Waiting for your signature</h3>
-              <Documents requests={waiting} />
+              <Documents requests={waiting} all={[...waiting, ...finished]} />
             </>
           )}
           {finished.length > 0 ? (
             <>
               <h3>Finished</h3>
-              <Documents requests={finished} />
+              <Documents requests={finished} all={[...waiting, ...finished]} />
             </>
           ) : null}
         </>

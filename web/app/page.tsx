@@ -233,6 +233,22 @@ export default function Page() {
   // a month that ends before anything is stored
   const tooEarly = Boolean(month && began && `${month}-31` < began);
   const reach = month ? syncReach(month, today) : null;
+  // what a sync would still bring in before the first day stored: the store's oldest days are out of reach, so the line says where it starts
+  const reachFrom = today ? shiftDay(today, 1 - SYNC_MAX_DAYS) : null;
+  const syncLine = (storedFrom: string) =>
+    !month || !reachFrom || reachFrom >= storedFrom || !mayWrite(account)
+      ? ""
+      : reachFrom <= `${month}-01`
+        ? " Sync now reads any earlier days the store still gives."
+        : ` Sync now reads this month from ${dayWords(reachFrom)}, the furthest back it reaches.`;
+  // a platform connected later than the store: its figures in this month start part way through, with none before
+  const lateFigures =
+    month && data && !part
+      ? [...new Set(otherPoints(data.points, data.catalog).map((p) => p.metric_key))].flatMap((key) => {
+          const of = all.filter((p) => p.metric_key === key).map((p) => p.observed_on).sort();
+          return of[0] > `${month}-03` && of[0].startsWith(month) ? [{ label: data.catalog?.[key]?.label ?? key, from: of[0] }] : [];
+        })
+      : [];
   // the chart's days are the period's own, with the matching earlier day behind each: one window back, or the same day of the month before
   const chartDays = data && today ? (month ? monthDays(month, today) : Array.from({ length: data.window_days }, (_, i) => shiftDay(today, i - data.window_days + 1))) : [];
   const figures = new Map(byDay(all).map((r) => [r.day, r.values]));
@@ -399,7 +415,13 @@ export default function Page() {
       {part && month && began && rows.length > 0 ? (
         <p className="muted small">
           {monthName(month)} holds {part} only: the stored figures begin on {dayWords(began)}.
-          {mayWrite(account) && reach !== null && reach < SYNC_MAX_DAYS ? " Sync now reads any earlier days the store still gives." : ""}
+          {syncLine(began)}
+        </p>
+      ) : null}
+      {month && lateFigures.length > 0 && rows.length > 0 ? (
+        <p className="muted small">
+          {lateFigures.map((f) => `${f.label} is stored from ${dayWords(f.from)} only.`).join(" ")}
+          {syncLine(lateFigures.map((f) => f.from).sort().at(-1)!)}
         </p>
       ) : null}
 

@@ -579,7 +579,7 @@ def test_an_ad_account_paused_or_connected_mid_month_is_stated_as_it_is(index, n
     if index == 37:
         assert "EUR 0.00" in got and "-100.0%" in got and "not reported" in got
     else:
-        assert "no earlier month stored; October: 14 days missing" in got
+        assert "no earlier month to compare; October: 14 days missing" in got
 
 
 # ---------------------------------------------------------------- case 39: 300 seeded ordinary months, store plus ads plus search, every template written and deck saved

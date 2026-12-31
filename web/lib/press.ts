@@ -1,9 +1,10 @@
 /** One press at a time on a page, and what became of it (components/Answer.tsx shows it). */
 import { useRef, useState } from "react";
-import { MISSED, type Answered } from "@/components/Answer";
+import { answerId, MISSED, type Answered } from "@/components/Answer";
 import { announce } from "@/lib/announce";
 import { errorText, unanswered } from "@/lib/api";
 import { clearMarks } from "@/lib/boxes";
+import { holdPlace } from "@/lib/focus";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -29,7 +30,9 @@ export function usePress(after: () => Promise<unknown>) {
       return;
     }
     running.current = { at, what, form, sent: written(form) };
+    const settle = holdPlace();
     if (form) clearMarks(form);
+    if (answer) clearMarks(document.body, answerId(answer.at));
     setAnswer({ at, doing: what, ...place });
     try {
       const said = await work();
@@ -41,6 +44,7 @@ export function usePress(after: () => Promise<unknown>) {
       setAnswer((shown) => ({ at, error, missed: shown?.missed, ...place }));
     } finally {
       await after();
+      settle();
       running.current = null;
     }
   }
