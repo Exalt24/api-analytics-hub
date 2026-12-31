@@ -414,6 +414,8 @@ def test_a_number_finds_its_own_texts_and_replies_and_older_ones_are_reached(cli
     first = over()
     assert len(first["messages"]) == 50 and len(first["inbound"]) == 20 and first["older_texts"] is True and first["older_replies"] is True
     assert "old-ready" not in [m["key"] for m in first["messages"]]
+    words = over(find="Maria")
+    assert words["messages"] == [] and words["inbound"] == [] and words["consents"] == [], "letters are no part of a number"
     theirs = over(find="0100077")
     assert [m["key"] for m in theirs["messages"]] == ["old-ready"] and [m["body"] for m in theirs["inbound"]] == ["thanks"]
     assert theirs["older_texts"] is False and theirs["older_replies"] is False

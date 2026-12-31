@@ -463,13 +463,16 @@ export const api = {
   connectStore: (shop: string, access_token: string, name: string) =>
     request<{ shop: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, access_token, ...(name ? { name } : {}) }) }),
   replaceStoreToken: (id: string, access_token: string) => request<{ id: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify({ access_token }) }),
-  disconnectStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
-  removeStore: (id: string) => request<{ figures_kept: boolean }>(`/api/access/connections/${id}/disconnect?remove_figures=true`, { method: "POST" }),
+  disconnectStore: (id: string) => request<{ figures_kept: boolean; draft_lines_removed?: number }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
+  removeStore: (id: string) => request<{ figures_kept: boolean; draft_lines_removed?: number }>(`/api/access/connections/${id}/disconnect?remove_figures=true`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
   newClientKey: (slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients/key", { method: "POST", body: JSON.stringify({ slug, agency_key }) }),
   testMail: () => request<{ sent_to: string }>("/api/reports/schedule/test", { method: "POST" }),
+  monthlyDeck: (month: string) => request<Blob>(`/api/reports/monthly/${month}/deck`, undefined, (res) => res.blob()),
+  buildDeck: (month: string) =>
+    request<{ month: string }>("/api/reports/monthly", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": `page:${month}:${Date.now()}` }, body: JSON.stringify({ month }) }),
   resumeSync: (connectionId: string) => request<{ id: string; resumed: boolean }>(`/api/connections/${encodeURIComponent(connectionId)}/resume`, { method: "POST" }),
   syncNow: (connectionId: string, days: number) =>
     request<{ accepted: boolean; queued_at: string }>("/api/sync", {

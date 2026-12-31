@@ -323,7 +323,7 @@ class Gateway:
             row = await conn.fetchval("insert into sms_inbound (tenant_id, from_number, to_number, body) values ($1::uuid, $2, $3, $4) returning id",
                                       tenant, inbound.source, inbound.destination, inbound.text.replace("\x00", ""))
             word = inbound.text.strip().upper()
-            if word in tendlc.STOP_WORDS:
+            if tendlc.said(inbound.text) in tendlc.STOP_WORDS:
                 await conn.execute("insert into sms_opt_out (tenant_id, from_number, recipient) values ($1::uuid, $2, $3) on conflict do nothing",
                                    tenant, inbound.destination, inbound.source)
             elif word in tendlc.START_WORDS:

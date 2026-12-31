@@ -29,6 +29,7 @@ from app import access_rules
 from app.api.auth import Principal, generate_key, hash_key, requires
 from app.api.esign import portal_link_base
 from app.crypto import CredentialCipher, CryptoError
+from app.inventory import order_store
 from app.inventory import store as inventory_store
 from app.sync.clock import restart
 
@@ -246,6 +247,7 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
         planned = await conn.fetchval("select exists (select 1 from information_schema.columns where table_name = 'inventory_variant' and column_name = 'connection_id')")
         kept = not remove_figures and (await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
                                        or planned and await conn.fetchval("select exists (select 1 from inventory_variant where connection_id = $1::uuid)", found))
+        dropped = await order_store.drop_draft_lines(conn, str(found), "api key %s" % principal.key_id[:8]) if planned else 0
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:
@@ -258,7 +260,7 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
                 await inventory_store.recalculate(conn, principal.tenant_id, datetime.now(timezone.utc).date())
             except LookupError:
                 pass
-    return {"id": found, "figures_kept": kept}
+    return {"id": found, "figures_kept": kept, **({"draft_lines_removed": dropped} if dropped else {})}
 
 
 @router.post("/api/access/clients", status_code=status.HTTP_201_CREATED)

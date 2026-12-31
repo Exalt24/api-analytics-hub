@@ -167,6 +167,8 @@ async def overview(request: Request, find: str = Query(default="", max_length=60
     """The registration, who agreed and who stopped, the newest texts both ways, and whether this server has a link to send them on. `find` keeps
     the agreements, texts and replies of the numbers holding those digits."""
     digits = "".join(ch for ch in tidy_number(find) if ch in "+0123456789")
+    if find.strip() and not digits:
+        digits = "none"  # words are no part of a number, so they find nothing rather than everything
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         brands = await conn.fetch("select brand_id, type, status, tax_id from sms_brand order by brand_id")
         campaigns = await conn.fetch("select campaign_id, brand_id, use_case, marketing, status, opt_out_reply, help_reply from sms_campaign order by campaign_id")

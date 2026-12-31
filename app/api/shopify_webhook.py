@@ -18,6 +18,7 @@ import hmac
 import json
 import logging
 import os
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
@@ -25,6 +26,8 @@ from app.api.auth import Principal, requires
 from app.automations import shipping, tools
 from app.connectors.shopify_webhooks import SHOP_HEADER, TOPIC_HEADER, WEBHOOK_ID_HEADER, WebhookRejected, verify_signature
 from app.conversions import meta, sale
+from app.inventory import order_store
+from app.inventory import store as inventory_store
 from app.social import service as social_service
 from app.sync.clock import ensure_schedules, mark_due
 
@@ -133,6 +136,8 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
         return {"result": "no connection for this shop"}
     if not fresh:
         return {"result": "already received"}
+    if topic == "app/uninstalled":
+        background.add_task(_gone, request.app.state.db, list(zip(owners, fresh)))
     if topic in CHANGES_FIGURES:
         background.add_task(request.app.state.run_due)
     if topic == "orders/paid":
@@ -140,6 +145,22 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     if topic in FOLLOWS_SHIPPING:
         background.add_task(_shipped, db, request.app.state.db, sorted(set(owners)), body)
     return {"result": "received"}
+
+
+async def _gone(db, stores: list[tuple[str, str]]) -> None:
+    """An uninstalled store leaves the draft orders and the stock plan, as one disconnected on the page does."""
+    for tenant_id, connection_id in stores:
+        try:
+            async with db.tenant(tenant_id) as conn:
+                if await conn.fetchval("select to_regclass('inventory_plan_run') is null"):
+                    continue
+                await order_store.drop_draft_lines(conn, connection_id, "the shop uninstalled the app")
+            async with db.tenant(tenant_id) as conn:
+                await inventory_store.recalculate(conn, tenant_id, datetime.now(timezone.utc).date())
+        except LookupError:
+            pass
+        except Exception:  # noqa: BLE001 - the store is already revoked; the next Recalculate works the plan out
+            log.exception("uninstall clean up failed", extra={"event": "uninstall_cleanup_failed", "tenant_id": tenant_id})
 
 
 @router.get("/deliveries")

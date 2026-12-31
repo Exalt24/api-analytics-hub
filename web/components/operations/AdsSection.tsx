@@ -7,7 +7,7 @@ import { emptier } from "@/lib/boxes";
 
 type Stat = AdPlan["stats"][number];
 
-const LABEL: Record<string, string> = { WINNER: "Winner", DEAD: "No sales", LEARNING: "Too early to say", HOLD: "Keep as it is" };
+const LABEL: Record<string, string> = { WINNER: "Winner", DEAD: "No sales", LEARNING: "Too early to say", HOLD: "Not changed" };
 const STATE: Record<string, string> = { ACTIVE: "running", PAUSED: "paused" };
 /** The three amounts a plan is made from, with what a new account starts at, in minor units. */
 const AMOUNTS = [
@@ -27,7 +27,10 @@ function why(s: Stat, plan: AdPlan): string {
   const wins = times(p.winner_roas_pct * 100);
   if (s.label === "DEAD") return `Spent ${money(s.tail_spend, plan.currency)} in the last ${p.dead_days} days with no sale.`;
   if (s.label === "WINNER") return `Returned ${back} times its cost: ${spent} spent, ${s.purchases} sales.`;
-  if (s.label === "HOLD") return `Returned ${back} times its cost, under the winning ${wins}.`;
+  if (s.label === "HOLD") {
+    const lost = (s.roas_bp ?? 0) < 10000 ? " It brought back less than was spent on it." : "";
+    return `Returned ${back} times its cost, under the winning ${wins}.${lost}`;
+  }
   if (s.spend < p.min_spend) return `${spent} spent, judged after ${money(p.min_spend, plan.currency)}.`;
   if (s.reason.includes("not reported")) return "Meta did not report sales for every day it spent.";
   if (s.purchases < p.min_purchases) return `Sales so far: ${s.purchases}, judged after ${p.min_purchases}.`;

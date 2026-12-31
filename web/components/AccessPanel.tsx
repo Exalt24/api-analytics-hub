@@ -321,7 +321,8 @@ export function AccessPanel() {
       if (!here()) return;
       setConnected("");
       setReplaced("");
-      announce(answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`);
+      const off = answer.draft_lines_removed ? ` Its products were taken off your draft orders (lines: ${answer.draft_lines_removed}).` : "";
+      announce((answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`) + off);
     }, "No answer came back. Check in the list whether the store is still connected.");
   }
 

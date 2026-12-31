@@ -13,7 +13,9 @@ from inventory_fixtures import admin_rows, needs_db
 
 pytestmark = needs_db
 
+from app import messaging_inbound  # noqa: E402
 from app.connectors.base import AuthExpired, RateLimited  # noqa: E402
+from app.smsgate import tendlc  # noqa: E402
 from app.inventory import store, sync  # noqa: E402
 from app.report.service import combine_ads  # noqa: E402
 
@@ -138,4 +140,30 @@ def test_a_store_removed_while_it_is_being_read_leaves_the_others_stored(world, 
     got = client("post", "/api/inventory/stock")
     assert got.status_code == 200, got.text
     assert got.json()["store"] == "one.myshopify.com" and got.json()["not_read"] == ["two.myshopify.com was disconnected while it was being read."]
+    empty(tenant)
+
+
+def test_a_stop_is_a_stop_with_punctuation_or_in_the_rules_other_words():
+    for reply in ("Stop.", "STOP!", "Opt out", "opt-out", "revoke", " stop ", "Quit."):
+        assert tendlc.said(reply) in tendlc.STOP_WORDS, reply
+        assert messaging_inbound.keyword(reply) == "stop", reply
+    for reply in ("please stop by at 5", "do not stop", "the end of the month"):
+        assert tendlc.said(reply) not in tendlc.STOP_WORDS, reply
+        assert messaging_inbound.keyword(reply) is None, reply
+
+
+def test_a_disconnected_stores_products_leave_the_draft_orders(world, client, monkeypatch):
+    tenant = world[0]
+    empty(tenant)
+    one, two = connect(tenant, "shopify", "main.myshopify.com"), connect(tenant, "shopify", "outlet.myshopify.com")
+    shops(monkeypatch, {one: ([stock(1, "Tee", "TEE", 10)], [sale(1, 1, 112, 4000)]), two: ([stock(2, "Rye", "RYE", 10)], [sale(2, 2, 112, 4000)])})
+    read_and_name(tenant, client)
+    made = client("post", "/api/inventory/orders", json={"supplier": "Acme"}).json()
+    assert len(made["lines"]) == 2, made
+    gone = client("post", "/api/access/connections/%s/disconnect" % two).json()
+    assert gone["draft_lines_removed"] == 1, gone
+    assert [r[0] for r in admin_rows("select sku from inventory_purchase_order_line where order_id = %s", (made["id"],))] == ["TEE"]
+    gone = client("post", "/api/access/connections/%s/disconnect" % one).json()
+    assert gone["draft_lines_removed"] == 1, gone
+    assert admin_rows("select status from inventory_purchase_order where id = %s", (made["id"],))[0][0] == "cancelled"
     empty(tenant)

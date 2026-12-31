@@ -1,6 +1,7 @@
 /* The Inventory page: plain CSS on the dashboard tokens in globals.css, so it follows the same light and dark scheme. */
 .inv-section { margin-top: 28px; }
 .inv-tag {
+  white-space: nowrap;
   display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
   border: 1px solid var(--line); background: var(--card); color: var(--fg);
 }

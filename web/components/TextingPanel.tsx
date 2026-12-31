@@ -278,7 +278,13 @@ export function TextingPanel() {
 
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    find.current = read(event.currentTarget, "find");
+    const typed = read(event.currentTarget, "find");
+    if (typed.trim() && !/[0-9]/.test(typed)) {
+      const words = "Type part of a number to find it.";
+      setAnswer({ at: "find", done: words });
+      return announce(words);
+    }
+    find.current = typed;
     more.current = { texts: 0, replies: 0 };
     void load().then((found) => {
       if (!found) return;

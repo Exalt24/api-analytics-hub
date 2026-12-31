@@ -24,19 +24,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import re
 from enum import Enum
 from typing import Mapping
 from zoneinfo import ZoneInfo
 
 from . import segments
 
-STOP_WORDS = frozenset({"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"})
+STOP_WORDS = frozenset({"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT", "OPT OUT"})
 START_WORDS = frozenset({"START", "YES", "UNSTOP"})
 HELP_WORDS = frozenset({"HELP", "INFO"})
 
 QUIET_START_HOUR, QUIET_END_HOUR = 8, 21  # allowed from 08:00 up to, not including, 21:00 local
 #: In place of a sending number: the person asked, by phone or mail, to be texted by none of them.
 EVERY_NUMBER = "*"
+
+
+def said(text: str) -> str:
+    """The words of a reply as one keyword is compared: no punctuation around or between them, one space, capitals."""
+    return " ".join(re.findall(r"\w+", text or "")).upper()
 
 
 class BrandType(Enum):
@@ -179,14 +185,14 @@ class Registry:
         campaign = self.campaigns[owner]
         word = text.strip().upper()
         key = (tenant_id, sending_number, sender)
-        if word in STOP_WORDS:
+        if said(text) in STOP_WORDS:
             self.opt_outs.add(key)
             return campaign.opt_out_reply
         if word in START_WORDS:
             self.opt_outs.discard(key)
             self.opt_outs.discard((tenant_id, EVERY_NUMBER, sender))
             return None
-        if word in HELP_WORDS:
+        if said(text) in HELP_WORDS:
             return campaign.help_reply
         return None
 

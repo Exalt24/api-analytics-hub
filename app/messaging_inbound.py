@@ -31,7 +31,7 @@ __all__ = [
     "verify_resend", "verify_twilio",
 ]
 
-STOP_WORDS = frozenset({"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"})
+STOP_WORDS = frozenset({"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT"})
 START_WORDS = frozenset({"START", "YES", "UNSTOP"})
 HELP_WORDS = frozenset({"HELP", "INFO"})
 #: Twilio's error code for "message to a number that replied STOP".
@@ -109,7 +109,8 @@ def verify_twilio(auth_token: str, url: str, params: Mapping[str, str], header: 
 
 def keyword(body: str) -> str | None:
     """'stop', 'start', 'help' or None. The whole message must be the word, so 'please stop texting' is not one."""
-    word = re.sub(r"[^\w]", "", body or "").upper() if len((body or "").split()) <= 1 else ""
+    joined = re.sub(r"[^\w]", "", body or "").upper()
+    word = joined if len((body or "").split()) <= 1 or joined == "OPTOUT" else ""
     if word in STOP_WORDS:
         return "stop"
     if word in START_WORDS:

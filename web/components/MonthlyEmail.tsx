@@ -6,6 +6,7 @@ import { announce } from "@/lib/announce";
 import { focusOn } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
 import { monthName } from "@/lib/report/format";
+import { saveBlob } from "@/lib/report/download";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
@@ -30,7 +31,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   // counts the refusals, so that the same sentence said again is a new line and is read out again
   const [refusals, setRefusals] = useState(0);
   const [saved, setSaved] = useState("");
-  const [busy, setBusy] = useState(false);
+  // what is being done, in the words said while it is waited for
+  const [busy, setBusy] = useState("");
   const keyNow = useRef(apiKey);
   keyNow.current = apiKey;
   // the key whose read failed, and how often it was asked again
@@ -76,9 +78,40 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   if (!apiKey || !state?.available) return null;
   const { schedule, mail_set: mailSet, last_sent: lastSent, stores = 0, problem } = state;
 
+  // the month the next or the last report is about, as the server counts it
+  const today = new Date();
+  const before = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
+  const reported = `${before.getUTCFullYear()}-${String(before.getUTCMonth() + 1).padStart(2, "0")}`;
+
+  async function deck() {
+    if (busy) return;
+    setBusy("Getting the deck");
+    setError("");
+    setSaved("");
+    try {
+      let file: Blob;
+      try {
+        file = await api.monthlyDeck(reported);
+      } catch (err) {
+        // none built yet for that month: it is built now, by someone who may
+        if (!writer || !(err instanceof ApiError && err.status === 404)) throw err;
+        await api.buildDeck(reported);
+        file = await api.monthlyDeck(reported);
+      }
+      saveBlob(file, `monthly_report_${reported}.pptx`);
+      const words = `The deck for ${monthName(reported)} is downloaded.`;
+      setSaved(words);
+      announce(words);
+    } catch (err) {
+      setError(errorText(err, UNREACHED));
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function test() {
     if (busy) return;
-    setBusy(true);
+    setBusy("Sending the test");
     setError("");
     setSaved("");
     try {
@@ -89,7 +122,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     } catch (err) {
       setError(errorText(err, UNREACHED));
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -105,7 +138,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       return setError("Type one email address.");
     }
     setBadAddress(false);
-    setBusy(true);
+    setBusy("Saving");
     setError("");
     setSaved("");
     try {
@@ -126,7 +159,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         }
       }
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -156,7 +189,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
           <label className="check">
             <input type="checkbox" name="enabled" defaultChecked={schedule?.enabled ?? true} /> Send it
           </label>
-          <button type="submit" className="primary" aria-disabled={busy || undefined}>
+          <button type="submit" className="primary" aria-disabled={busy !== "" || undefined}>
             Save email
           </button>
         </form>
@@ -171,7 +204,14 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         </p>
       ) : null}
       {schedule?.enabled && mailSet ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
-      {busy ? <Waiting what="Saving" /> : null}
+      {writer || lastSent ? (
+        <p>
+          <button type="button" className="linkish" onClick={() => void deck()}>
+            Download the deck for {monthName(reported)}
+          </button>
+        </p>
+      ) : null}
+      {busy ? <Waiting what={busy} /> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}
       {error ? (
