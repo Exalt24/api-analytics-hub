@@ -11,7 +11,7 @@ const ZERO_DECIMAL: ReadonlySet<string> = new Set([
   "JPY", "KRW", "VND", "CLP", "ISK", "XAF", "XOF", "BIF", "DJF", "GNF", "KMF", "MGA", "PYG", "RWF", "UGX", "VUV", "XPF",
 ]);
 
-export type Unit = "minor_currency" | "count";
+export type Unit = "minor_currency" | "count" | "milli_count";
 
 export function currencyExponent(currency: string): number {
   return ZERO_DECIMAL.has(currency.toUpperCase()) ? 0 : 2;
@@ -20,6 +20,12 @@ export function currencyExponent(currency: string): number {
 /** `123456n`, USD gives `1234.56`; a count gives `42`. No thousands separator: this is the machine form used in CSV and Excel. */
 export function plainAmount(value: bigint, unit: Unit, currency: string | null): string {
   if (unit === "count") return value.toString();
+  // conversions are stored in thousandths: 14000 reads 14, 14500 reads 14.5
+  if (unit === "milli_count") {
+    const size = value < 0n ? -value : value;
+    const part = (size % 1000n).toString().padStart(3, "0").replace(/0+$/, "");
+    return `${value < 0n ? "-" : ""}${size / 1000n}${part ? `.${part}` : ""}`;
+  }
   const exponent = currencyExponent(currency ?? "USD");
   const negative = value < 0n;
   const abs = negative ? -value : value;
@@ -41,7 +47,7 @@ export function displayAmount(value: bigint, unit: Unit, currency: string | null
   const body = negative ? plain.slice(1) : plain;
   const [whole = "0", frac] = body.split(".");
   const grouped = groupThousands(whole) + (frac !== undefined ? `.${frac}` : "");
-  if (unit === "count") return `${negative ? "-" : ""}${grouped}`;
+  if (unit !== "minor_currency") return `${negative ? "-" : ""}${grouped}`;
   const code = (currency ?? "USD").toUpperCase();
   const prefix = code === "USD" ? "$" : `${code} `;
   return `${negative ? "-" : ""}${prefix}${grouped}`;

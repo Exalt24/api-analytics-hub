@@ -113,6 +113,8 @@ class KpiResponse(BaseModel):
     history_from: date | None = None
     #: The first day the store's own figures begin. On all connections the ads can reach further back, and sales are compared only over days the store has.
     store_from: date | None = None
+    #: The first day at least one store has not been read in full. It and the days after it are not compared.
+    read_to: date | None = None
 
 
 class SyncRequest(BaseModel):
@@ -343,6 +345,11 @@ async def kpis(
         store_from = await conn.fetchval(
             "select max(first) from (select min(m.observed_on) as first from metric_snapshot m join platform_connection c on c.id = m.connection_id "
             "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores", connection_id, list(STORE_PLATFORMS))
+        # a day is read in full by a successful sync made after it; a store disconnected before both periods has nothing in either and is left out
+        read_to = await conn.fetchval(
+            "select min(until) from (select max(least(r.finished_at::date, r.window_end + 1)) as until from sync_run r join platform_connection c on c.id = r.connection_id "
+            "where r.status in ('succeeded', 'partial') and c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) "
+            "group by c.id having c.status <> 'revoked' or max(r.finished_at)::date > $3::date) stores", connection_id, list(STORE_PLATFORMS), today - timedelta(days=2 * days))
         # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
         floor = access_rules.first_day(principal)
         if floor is not None:
@@ -368,6 +375,7 @@ async def kpis(
         earlier_points=[KpiPoint(**r) for r in earlier],
         history_from=history_from,
         store_from=store_from,
+        read_to=read_to,
     )
 
 

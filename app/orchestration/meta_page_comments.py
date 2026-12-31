@@ -133,7 +133,9 @@ class MetaPageClient:
         except ApiError as err:
             code, sub = error_code(err.body)
             if code in AUTH_CODES:
-                raise AuthError(err.status, err.messages) from err
+                refused = AuthError(err.status, err.messages)
+                refused.code = code  # type: ignore[attr-defined]
+                raise refused from err
             err.code, err.subcode = code, sub  # type: ignore[attr-defined]
             raise
         self.last_usage = read_usage_any(response)
@@ -395,7 +397,11 @@ class CommentBot:
     def _hide(self, comment: PageComment, d: Decision) -> Outcome:
         if self.dry_run:
             return Outcome(comment.id, HIDE, "PLANNED", d.reason)
-        if not self.ledger.begin(comment.id, HIDE):
+        taken = self.ledger.get(comment.id, HIDE)
+        # a claim still pending is a hide cut off before its answer was written down: hiding twice ends the same, so it is made again
+        if taken is not None and taken.get("state") != "pending":
+            return Outcome(comment.id, HIDE, "ALREADY_DONE", "this comment was already taken")
+        if taken is None and not self.ledger.begin(comment.id, HIDE):
             return Outcome(comment.id, HIDE, "ALREADY_DONE", "this comment was already taken")
         try:
             self.client.hide(comment.id)

@@ -86,6 +86,23 @@ run("exporting a tenant's month through the real database layer", () => {
     ]);
   });
 
+  it("pdf: a figure from an account not read for the month before is not compared, and the file says so", async () => {
+    const admin = new pg.Client({ connectionString: adminDsn });
+    await admin.connect();
+    await admin.query("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values ($1, $2, 'orders', '2026-08-31', 1, null)", [TENANT_A, CONN_A1]);
+    // the second account read only from October, as one connected that month is
+    const run = await admin.query("update sync_run set window_start = '2026-10-01' where tenant_id = $1 returning id", [TENANT_A]);
+    try {
+      const flat = (await readPdf(ok(await runExport(deps(), { ...base, apiKey: KEY_A, format: "pdf" })).bytes)).lines.join("\n");
+      expect(flat).not.toContain("down 68%");
+      expect(flat).toContain("No change is shown for Orders");
+    } finally {
+      await admin.query("delete from metric_snapshot where observed_on = '2026-08-31'");
+      await admin.query("update sync_run set window_start = '2026-09-01' where id = $1", [run.rows[0].id]);
+      await admin.end();
+    }
+  });
+
   it("pdf: the text extracted from the file has the tenant, the totals, the change on September and every day", async () => {
     // the figures otherwise begin part way through September: a day in August makes September a whole month to compare with
     const admin = new pg.Client({ connectionString: adminDsn });

@@ -101,8 +101,9 @@ class _Queue(ReviewQueue):
     def seen(self, comment: PageComment) -> None:
         """What a person needs to answer it. A delivery that says less keeps what an earlier read said."""
         self._write("execute", "update page_comment set parent_id = coalesce($2, parent_id), author = coalesce($3, author), written_at = coalesce($4, written_at), "
-                    "permalink = coalesce($5, permalink), post_message = coalesce($6, post_message) where comment_id = $1 and status = 'open'",
-                    comment.id, comment.parent_id, comment.from_name, comment.created_time, comment.permalink, self.posts.get(comment.post_id or "") or None)
+                    "permalink = coalesce($5, permalink), post_message = coalesce($6, post_message), message = coalesce(nullif($7, ''), message) where comment_id = $1 and status = 'open'",
+                    comment.id, comment.parent_id, comment.from_name, comment.created_time, comment.permalink, self.posts.get(comment.post_id or "") or None,
+                    comment.message[:4000])
 
     def sort(self, comment_id: str, reason: str, suggested: str | None, reply: str | None) -> None:
         """A waiting comment judged again, by the rules as they are now."""
@@ -167,12 +168,20 @@ SINCE = "the Page has written in this thread since, so check before you answer"
 GONE_LOOKS = 50
 
 
+#: Meta refuses one object with these (no permission for it); any other sign-in code, or the rate limit, would refuse every later call too.
+ONE_OBJECT = (10, 200)
+
+
+def _all_refused(err: ApiError) -> bool:
+    return isinstance(err, RateLimitedError) or (isinstance(err, AuthError) and getattr(err, "code", None) not in ONE_OBJECT)
+
+
 def _gone(bot: CommentBot, comment_id: str) -> bool:
     """Whether Meta says this comment does not exist. Any other refusal says nothing about it, so the comment stays."""
     try:
         bot.client.get_comment(comment_id)
     except ApiError as err:
-        if isinstance(err, (AuthError, RateLimitedError)):
+        if _all_refused(err):
             raise
         return getattr(err, "code", None) == 100
     return False
@@ -257,10 +266,25 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
     def work():
         counts: dict[str, int] = {}
         found = comments
+        #: what Meta refused while reading; what was read before and after it is still handled, and then it is said
+        refused: ApiError | None = None
         if found is None:
-            posts = [post for post in bot.client.iter_posts() if post.get("id")]
+            found, posts = [], []
+            try:
+                for post in bot.client.iter_posts():
+                    if post.get("id"):
+                        posts.append(post)
+            except ApiError as err:
+                refused = err
             bot.queue.posts = {str(post["id"]): str(post.get("message") or "")[:200] for post in posts}
-            found = (c for post in posts for c in bot.client.iter_comments(post["id"]))
+            for post in posts:
+                try:
+                    for comment in bot.client.iter_comments(post["id"]):
+                        found.append(comment)
+                except ApiError as err:
+                    refused = err
+                    if _all_refused(err):
+                        break  # every later call would be refused too; a refusal of this post alone leaves the others to be read
         seen: set[str] = set()
         statuses: dict[str, str] = {}
         #: what was waiting before this read, and what the read says was dealt with on Facebook
@@ -271,7 +295,8 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
         page_last: dict[str, float] = {}
         for comment in found:
             at = _when(comment.created_time)
-            if comment.from_id == bot.client.page_id and comment.parent_id and at is not None:
+            # a delivery gives a comment made directly on a post the post as its parent, and that is not a thread
+            if comment.from_id == bot.client.page_id and comment.parent_id and comment.parent_id != comment.post_id and at is not None:
                 page_last[comment.parent_id] = max(at, page_last.get(comment.parent_id, at))
         for comment in found:
             seen.add(comment.id)
@@ -296,13 +321,15 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
                 at = _when(row["written_at"])
                 if at is not None and at < last and not str(row["reason"]).startswith((_NOT_POSTED, _NOT_HIDDEN)):
                     bot.queue.sort(row["comment_id"], SINCE, None, None)
-        if comments is None:
+        if comments is None and not (refused is not None and _all_refused(refused)):
             # a whole read: what waits and was not returned is asked about, and taken off the list when Meta no longer has it
             unread = [i for i, held in bot.queue.items.items() if held.get("status") == "open" and i not in seen]
             for comment_id in unread[:GONE_LOOKS]:
                 if _gone(bot, comment_id):
                     bot.queue.close(comment_id, GONE)
                     counts["GONE"] = counts.get("GONE", 0) + 1
+        if refused is not None:
+            raise refused
         return counts
 
     try:
@@ -312,7 +339,7 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
 
 
 async def sweep(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
-    """Every comment on the Page's feed. A rate limit or a refusal ends it and is said on the connection; the next sweep takes up the rest."""
+    """Every comment on the Page's feed. A rate limit ends the reading and a post that cannot be read is passed over; what was read is handled, and the refusal is said on the connection."""
     try:
         done = await _take(app_db, worker_db, tenant_id, None)
     except tools.NotConnected:

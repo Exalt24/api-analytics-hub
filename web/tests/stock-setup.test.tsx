@@ -195,6 +195,7 @@ describe("changing a supplier from its record", () => {
     box.querySelector<HTMLInputElement>('input[name="product"]')!.checked = false;
     await press("Save supplier");
     expect(calls.saveSupplier).toHaveBeenLastCalledWith({ name: "Acme Goods", lead_time_days: 9, products: [], remove_products: ["v1"] });
+    expect(box.textContent).toContain("1 product no longer has this supplier.");
     await change();
     type("name", "Another");
     await press("Save supplier");

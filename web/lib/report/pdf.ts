@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { ReportData } from "@/lib/report/data";
-import { displayAmount, monthName } from "@/lib/report/format";
+import { displayAmount, monthName, type Unit } from "@/lib/report/format";
 import { AOV_KEY, averageOrder, columnChange, comparedFigure, percentChange, wide } from "@/lib/report/wide";
 import type { ReportSummary } from "@/lib/report/summary-types";
 
@@ -112,9 +112,10 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
 
   heading("Totals");
   const against = data.comparison;
-  if (against) draw(`Change is against ${against.against}.`, text, 9);
-  if (against?.days) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
-  const moved = (metricKey: string, currency: string | null, total: bigint, unit: "count" | "minor_currency"): string => {
+  if (against?.previous.length) draw(`Change is against ${against.against}.`, text, 9);
+  if (against?.days && against.previous.length) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
+  if (against?.unread) draw(against.unread, text, 9);
+  const moved = (metricKey: string, currency: string | null, total: bigint, unit: Unit): string => {
     const change = columnChange({ metricKey, currency }, against);
     if (!change) return "";
     const figure = comparedFigure({ metricKey, currency }, against, total);

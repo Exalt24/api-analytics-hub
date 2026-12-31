@@ -173,7 +173,7 @@ def _note_text(report: MonthlyReport, row: KpiRow) -> str:
         elif note == "zero baseline":
             parts.append("%s was zero" % prev.short)
         elif note == "no previous month":
-            parts.append("no earlier month stored")
+            parts.append("no earlier month to compare")
         elif note == "no previous value":
             parts.append("no %s figure" % prev.short)
         elif note == "not available":
@@ -440,7 +440,7 @@ _HALF_W = (BODY_W - Inches(0.3)) // 2
 
 def _web_chart_notes(report: MonthlyReport) -> list[str]:
     web, shop = report.web, report.current
-    lines = ["Day of the month across. Left: website sessions. Right: orders. The grey line is the month before."]
+    lines = ["Day of the month across. Left: website sessions. Right: orders.%s" % (" The grey line is the month before." if web.previous else "")]
     for name, stats, quiet in (("Sessions", web.current, "no sessions reported"), ("Orders", shop, "no orders")):
         bits = []
         if stats.quiet_days:
@@ -488,7 +488,7 @@ def _web_note_text(web: WebReport, row: KpiRow) -> str:
         elif note == "zero baseline":
             parts.append("%s was zero" % prev.short)
         elif note == "no previous month":
-            parts.append("no earlier month stored")
+            parts.append("no earlier month to compare")
         elif note == "no previous value":
             parts.append("no %s figure" % prev.short)
         elif note == "not available":
@@ -597,7 +597,7 @@ def _source_note_text(src, row: KpiRow, *, flagged: frozenset[str] = frozenset()
         elif note == "zero baseline":
             parts.append("%s was zero" % prev.short)
         elif note == "no previous month":
-            parts.append("no earlier month stored")
+            parts.append("no earlier month to compare")
         elif note == "no previous value":
             parts.append("no %s figure" % prev.short)
         elif note == "not available":
@@ -665,8 +665,8 @@ def _source_footer(src, noun_quiet: str, first: str, side: str, extra: Sequence[
     if prev is not None and prev.missing_days:
         bits.append("the grey line has no data on %s" % days_text(prev.missing_days))
     joined = "; ".join(bits)
-    lines.append("Day of the month across. %s The grey line is the month before.%s" % (
-        side, (" " + joined[:1].upper() + joined[1:] + ".") if bits else ""))
+    lines.append("Day of the month across. %s%s%s" % (
+        side, " The grey line is the month before." if prev is not None else "", (" " + joined[:1].upper() + joined[1:] + ".") if bits else ""))
     return lines + list(extra)
 
 

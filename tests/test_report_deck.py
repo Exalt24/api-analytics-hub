@@ -121,7 +121,7 @@ def test_the_first_month_keeps_a_note_for_both_the_baseline_and_the_missing_days
     prs, _, _, _ = saved(tmp_path, rows=october_rows(), covered=OCTOBER_COVERED)
     rows = table_rows(prs.slides[1])
     assert rows[0][2] == "Previous month" and rows[1][2:5] == ["n/a", "n/a", "n/a"]
-    assert rows[1][5] == "no earlier month stored; October partial: 2 days missing"
+    assert rows[1][5] == "no earlier month to compare; October partial: 2 days missing"
     assert prs.slides[1].shapes.title.text_frame.text == "Net sales came to $210.00 in October (October is missing 2 days)"
     (chart,) = charts(prs.slides[2])
     assert [s.name for s in chart.plots[0].series] == ["October 2026", "Day with no data"]

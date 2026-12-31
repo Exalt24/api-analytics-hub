@@ -185,3 +185,22 @@ def test_a_bad_tenant_id_exits_2_without_a_traceback(world, tmp_path):
     done = _cli(["--month", "2026-10", "--tenant", "not-a-uuid", "--out", str(tmp_path / "y.pptx")])
     assert done.returncode == 2
     assert "Traceback" not in done.stderr
+
+
+def test_an_account_disconnected_since_still_has_its_saved_days_in_the_month(world):
+    a, _, _ = world
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("select set_config('app.tenant_id', %s, false)", (str(a),))
+        cur.execute("insert into platform_connection (tenant_id, platform, external_account, display_name, credentials_enc, status) "
+                    "values (%s, 'google_ads', '123', 'Old ads', %s, 'revoked') returning id", (a, b"ciphertext"))
+        cid = cur.fetchone()[0]
+        cur.execute("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s, %s, 'gross_sales', '2026-10-03', 4200, 'USD')", (a, cid))
+    try:
+        paid = run(_inputs(a)).paid
+        assert [r["value_numeric"] for r in paid.rows] == [4200] and paid.label == "Old ads"
+    finally:
+        with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+            cur.execute("select set_config('app.tenant_id', %s, false)", (str(a),))
+            cur.execute("delete from metric_snapshot where connection_id = %s", (cid,))
+            cur.execute("delete from platform_connection where id = %s", (cid,))
+    assert run(_inputs(a)).paid is None

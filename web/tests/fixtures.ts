@@ -78,6 +78,11 @@ export async function seed(client: pg.Client): Promise<void> {
       [tenant, conn, metric, day, value, currency],
     );
   }
+  // the second connection was read for September and held no orders then, so its month compares with that one
+  await client.query(
+    "insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) values ($1, $2, 'manual', '2026-09-01', '2026-11-01', 'succeeded', now())",
+    [TENANT_A, CONN_A2],
+  );
   for (const [key, tenant, role, revoked] of [
     [KEY_A, TENANT_A, "viewer", false],
     [KEY_A_REVOKED, TENANT_A, "admin", true],

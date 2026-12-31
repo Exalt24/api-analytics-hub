@@ -84,7 +84,7 @@ export function OtherFigures({ points, catalog, fileName, download = true }: { p
               key={c.key}
               label={c.label}
               value={value === null ? null : shownValue(value, c.info.unit, c.currency)}
-              hint={value === null ? "choose one connection" : day ? `as of ${day}` : `total of ${days.length} days`}
+              hint={value === null ? "choose one connection" : day ? `as of ${day}` : days.length === 1 ? `for ${days[0]} only` : `total of ${days.length} days`}
             />
           );
         })}

@@ -32,7 +32,10 @@ export type Attachment = { filename: string; objectKey: string };
  * The month's totals against the month before, over the same days of each. `days` names them ("1 to 29 December") while the month is still
  * running, when `current` is not the month's own total.
  */
-export type Comparison = { against: string; current: TotalRow[]; previous: TotalRow[]; days?: string; why?: "history" };
+export type Comparison = { against: string; current: TotalRow[]; previous: TotalRow[]; days?: string; why?: "history"; unread?: string };
+
+/** An account whose first stored or asked day is this many days into the earlier month still counts as read for it. */
+const LATE_START_DAYS = 3;
 
 /** A month that is still running. `partialDay` is today, when figures for it are already stored. */
 export type Unfinished = { note: string; partialDay?: string };
@@ -52,7 +55,7 @@ export type ReportData = {
 };
 
 /** Only these units are exported: a count or an amount of money, both integers. Ratios, seconds and milli counts are not mixed in. */
-const EXPORT_UNITS = ["count", "minor_currency"] as const;
+const EXPORT_UNITS = ["count", "minor_currency", "milli_count"] as const;
 
 export class NoDataError extends Error {
   constructor(
@@ -123,7 +126,7 @@ export function unfinishedMonth(month: string, daily: readonly DailyRow[], today
  * month before, so that a part month is never read as a drop. When the stored figures begin part way through the month before, only the
  * days both months have are compared, and nothing when less than half of it is there. Undefined when either side has no figures.
  */
-export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRow[], today?: string, began?: string | null): Comparison | undefined {
+export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRow[], today?: string, began?: string | null, late: ReadonlySet<string> = new Set()): Comparison | undefined {
   const last = monthBefore(month);
   const from = firstDayStored(last, began);
   if (from > HALF_A_MONTH) return undefined;
@@ -133,8 +136,10 @@ export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRo
   const dayOf = (r: DailyRow): number => Number(r.date.slice(8));
   const kept = (r: DailyRow): boolean => dayOf(r) >= from && dayOf(r) <= through;
   const current = daily.filter(kept);
-  const previous = earlier.filter(kept);
-  if (current.length === 0 || previous.length === 0) return undefined;
+  const previous = earlier.filter((r) => kept(r) && !late.has(r.metricKey));
+  const left = [...new Set(current.filter((r) => late.has(r.metricKey)).map((r) => r.label))].sort();
+  // with nothing left to compare there is still why to be said
+  if (current.length === 0 || (previous.length === 0 && left.length === 0)) return undefined;
   const before = monthName(last);
   const first = through === 1 ? "the first day" : `the first ${through} days`;
   return {
@@ -143,6 +148,7 @@ export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRo
     previous: computeTotals(previous),
     ...(running || from > 1 ? { days: spanWords(month, from, through) } : {}),
     ...(from > 1 ? { why: "history" as const } : {}),
+    ...(left.length ? { unread: `No change is shown for ${left.join(", ")}: an account reporting them was not read for all of ${before}.` } : {}),
   };
 }
 
@@ -157,7 +163,9 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: 
   const daily = await readDaily(trx, month);
   const began = await readBegan(trx);
   if (daily.length === 0) throw new NoDataError(month, began);
-  const comparison = compareMonths(month, daily, await readDaily(trx, monthBefore(month)), today, began);
+  const last = monthBefore(month);
+  const late = await readLate(trx, month, `${last}-${String(firstDayStored(last, began)).padStart(2, "0")}`);
+  const comparison = compareMonths(month, daily, await readDaily(trx, last), today, began, late);
   const unfinished = unfinishedMonth(month, daily, today, began);
   const from = firstDayStored(month, began);
   const partial = from > 1 && began ? `${spanWords(month, from, today?.startsWith(month) ? Number(today.slice(8)) : daysIn(month))} only: the stored figures begin on ${dayWords(began)}` : undefined;
@@ -173,6 +181,22 @@ async function readBegan(trx: TenantTx): Promise<string | null> {
     .where("m.kind", "=", "delta").where("m.unit", "in", [...EXPORT_UNITS])
     .executeTakeFirst();
   return found?.first ?? null;
+}
+
+/**
+ * The figures of `month` that come from an account read only from some days after `from` on: a month before compared with them would hold part of
+ * that account. An account is read from the first day it has a figure for or a successful sync asked about.
+ */
+async function readLate(trx: TenantTx, month: string, from: string): Promise<ReadonlySet<string>> {
+  const { start, end } = monthBounds(month);
+  const found = await sql<{ metricKey: string }>`
+    with read_from as (
+      select s.connection_id, least(min(s.observed_on), (select min(r.window_start) from sync_run r where r.connection_id = s.connection_id and r.status in ('succeeded', 'partial'))) as first
+      from metric_snapshot s group by s.connection_id)
+    select distinct s.metric_key as "metricKey" from metric_snapshot s join read_from f on f.connection_id = s.connection_id
+    where s.observed_on >= ${start} and s.observed_on < ${end} and f.first > ${from}::date + ${LATE_START_DAYS}::int
+  `.execute(trx);
+  return new Set(found.rows.map((r) => r.metricKey));
 }
 
 /** One month's stored figures, one row for each day, metric and currency. */
@@ -194,7 +218,7 @@ async function readDaily(trx: TenantTx, month: string): Promise<DailyRow[]> {
       date: r.date,
       metricKey: r.metricKey,
       label: r.label,
-      unit: r.unit === "count" ? ("count" as const) : ("minor_currency" as const),
+      unit: r.unit as Unit,
       currency: r.currency,
       value: BigInt(r.value),
     })),

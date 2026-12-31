@@ -8,6 +8,7 @@ import { averageOrder, wide } from "@/lib/report/wide";
 function cellValue(value: bigint, unit: Unit, currency: string | null): { value: number; numFmt: string } {
   const plain = plainAmount(value, unit, currency);
   if (unit === "count") return { value: Number(plain), numFmt: "#,##0" };
+  if (unit === "milli_count") return { value: Number(plain), numFmt: plain.includes(".") ? "#,##0.###" : "#,##0" };
   const exponent = currencyExponent(currency ?? "USD");
   return { value: Number(plain), numFmt: exponent === 0 ? "#,##0" : "#,##0.00" };
 }

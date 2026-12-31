@@ -292,15 +292,24 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             if entry.get(".tag") not in ("file", "folder") or path == watcher_root:
                 continue
             reason = "Folders inside the folder read are not opened. Put receipts straight into it." if entry[".tag"] == "folder" else _cannot_take(path, int(entry.get("size") or 0))
+            shown = str(entry.get("name") or path)[:200]
+            data = b""
+            if not reason:
+                try:
+                    data = await asyncio.to_thread(client.download, path, max_bytes=MAX_BYTES)
+                except ConflictError as exc:
+                    # Dropbox answers 409 about this one file, so the others are still read. One renamed or removed since the listing is not named:
+                    # its new name arrives by itself.
+                    if "not_found" in str(exc):
+                        continue
+                    reason = "Dropbox would not hand this file over. Upload it here instead."
             if reason:
-                shown = str(entry.get("name") or path)[:200]
                 count["skipped"] += 1
                 count["skipped_files"].append({"name": shown, "reason": reason})
                 async with app_db.tenant(tenant_id) as conn:
                     await conn.execute("insert into receipt_skipped (tenant_id, path, name, reason) values ($1::uuid, $2, $3, $4) on conflict (tenant_id, path) "
                                        "do update set name = excluded.name, reason = excluded.reason, at = now(), removed_at = null", tenant_id, path, shown, reason)
                 continue
-            data = await asyncio.to_thread(client.download, path, max_bytes=MAX_BYTES)
             result = await read(app_db, worker_db, tenant_id, str(entry.get("name") or path), data, "dropbox")
             count["already_read" if result.get("already_read") else "read"] += 1
         watcher.commit(listing)

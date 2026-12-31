@@ -204,8 +204,9 @@ export default async function Page({
           <p className="sub">
             {today.startsWith(report.month) ? `${monthName(report.month)} so far, latest day ${summary.latestDay}.` : `${monthName(report.month)}.`}
             {report.partial ? ` This month holds ${report.partial}.` : ""}
-            {report.comparison ? ` Each change is against ${report.comparison.against}.` : ""}
-            {report.comparison?.days ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}
+            {report.comparison?.previous.length ? ` Each change is against ${report.comparison.against}.` : ""}
+            {report.comparison?.unread ? ` ${report.comparison.unread}` : ""}
+            {report.comparison?.days && report.comparison.previous.length ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}
           </p>
           <div className="cards">
             {figures.columns.map((column, i) => {

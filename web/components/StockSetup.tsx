@@ -202,7 +202,9 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
         (form.current.elements.namedItem("name") as HTMLInputElement).value = saved.name;
         (form.current.elements.namedItem("lead_time_days") as HTMLInputElement).value = String(saved.lead_time_days);
       }
-      return `${saved.name} is saved, with a lead time of ${plural(saved.lead_time_days, "day")}${saved.products ? `, for ${plural(saved.products, "product")}` : ""}.${own}`;
+      const off = body.remove_products?.length ?? 0;
+      const dropped = off ? ` ${plural(off, "product")} no longer ${off === 1 ? "has" : "have"} this supplier.` : "";
+      return `${saved.name} is saved, with a lead time of ${plural(saved.lead_time_days, "day")}${saved.products ? `, for ${plural(saved.products, "product")}` : ""}.${dropped}${own}`;
     });
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KpiPoint } from "@/lib/api";
-import { byDay, changeText, compare, daysCsv, moneyByCurrency, totals } from "@/lib/kpis";
+import { byDay, changeText, compare, compareMonth, daysCsv, moneyByCurrency, totals } from "@/lib/kpis";
 
 const pt = (
   observed_on: string,
@@ -173,5 +173,30 @@ describe("compare", () => {
     expect(changeText(3, 4, 7)).toBe("Down 25% on the 7 days before");
     expect(changeText(3, 0, 7)).toBe("None in the 7 days before");
     expect(changeText(null, 4, 7)).toBeUndefined();
+  });
+});
+
+describe("days not read in full are not compared", () => {
+  const day = (i: number) => new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10);
+  // ten a day from 1 December, read up to and including the 27th: nothing is stored from the 28th on
+  const points = Array.from({ length: 27 }, (_, i) => ({ observed_on: day(i), metric_key: "orders", value_numeric: 10, currency: null }));
+
+  it("compares the same number of days of each period", () => {
+    const moved = compare(points, day(30), 7, day(0), day(27));
+    expect(moved?.through).toBe(day(26));
+    expect(moved?.current.orders.value).toBe(40);
+    expect(moved?.previous.orders.value).toBe(40);
+  });
+
+  it("gives no comparison when less than half of the period has been read", () => {
+    expect(compare(points, day(30), 7, day(0), day(26))).toBeNull();
+  });
+
+  it("ends a running month at the first day not read", () => {
+    const earlier = Array.from({ length: 30 }, (_, i) => ({ observed_on: day(i - 30), metric_key: "orders", value_numeric: 10, currency: null }));
+    const moved = compareMonth(points, earlier, "2026-12", day(30), day(-30), day(26));
+    expect(moved?.through).toBe(26);
+    expect(moved?.current.orders.value).toBe(moved?.previous.orders.value);
+    expect(compareMonth(points, earlier, "2026-12", day(30), day(-30), "2026-11-20")).toBeNull();
   });
 });

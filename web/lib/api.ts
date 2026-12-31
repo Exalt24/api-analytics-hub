@@ -88,6 +88,8 @@ export type KpiResponse = {
   history_from?: string | null;
   /** The first day the store's own figures begin. */
   store_from?: string | null;
+  /** The first day at least one store has not been read in full. */
+  read_to?: string | null;
 };
 
 export type Connection = {

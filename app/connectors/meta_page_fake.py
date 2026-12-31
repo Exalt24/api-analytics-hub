@@ -37,6 +37,9 @@ class FakeMetaPage(FakeHTTP):
         self._throttle: list[tuple[int, float]] = []
         #: Comment ids whose hide is refused with a permissions error (200).
         self.deny_hide: set[str] = set()
+        #: Post ids whose comment list is refused: with a permissions error (200), or with the Page rate limit (80001).
+        self.deny_read: set[str] = set()
+        self.throttle_read: set[str] = set()
         #: The next n writes are APPLIED and then their answer is dropped.
         self.lose_answers = 0
         #: (call_count percent, minutes to regain) sent in the usage header of every success; None sends no header.
@@ -138,6 +141,10 @@ class FakeMetaPage(FakeHTTP):
         return 200, {}, out
 
     def _list_comments(self, object_id: str, seen: Seen) -> Answer:
+        if object_id in self.deny_read:
+            return self._error(200, "(#200) Requires pages_read_user_content permission to read the object")
+        if object_id in self.throttle_read:
+            return self._error(80001, "(#80001) Calls to this api have exceeded the rate limit.")
         if object_id in self.posts:
             rows = [c for c in self.comments.values() if c["post_id"] == object_id and (seen.query.get("filter") == "stream" or c["parent"] is None)]
         elif object_id in self.comments:

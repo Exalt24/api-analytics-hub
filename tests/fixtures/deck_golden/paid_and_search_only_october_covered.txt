@@ -9,10 +9,10 @@ Refunds | $30.00 | $10.00 | +$20.00 | +200.0% | October partial: 2 days missing;
 Net sales | $210.00 | $140.00 | +$70.00 | +50.0% | October partial: 2 days missing; per reported day up 55.2%
 Average order value | $12.00 | $10.00 | +$2.00 | +20.0% | October partial: 2 days missing
 Buyers per active day | 8.0 | 6.5 | +1.5 | +23.1% | October partial: 2 days missing
-Ad spend | EUR 180.00 | n/a | n/a | n/a | no earlier month stored
-Return on ad spend | 4.50 | n/a | n/a | n/a | no earlier month stored; on 1 of 31 days
-Search clicks | 20 | n/a | n/a | n/a | no earlier month stored
-Average position | 6.0 | n/a | n/a | n/a | no earlier month stored
+Ad spend | EUR 180.00 | n/a | n/a | n/a | no earlier month to compare
+Return on ad spend | 4.50 | n/a | n/a | n/a | no earlier month to compare; on 1 of 31 days
+Search clicks | 20 | n/a | n/a | n/a | no earlier month to compare
+Average position | 6.0 | n/a | n/a | n/a | no earlier month to compare
 Source: the store's daily order records.
 Ad rows: Meta, in the ad account's currency (EUR), purchases in a 7 day click window. Search rows: Search Console, Pacific time, a lower position is nearer the top.
 Change % is the change over September's figure, n/a when that was zero. Buyers per active day is the average of each day's distinct buyers, over days with orders. Average order value is gross sales divided by orders.
@@ -52,7 +52,7 @@ Return on ad spend | 4.50 | n/a | n/a
 chart series 'October 2026' (31 points): [120.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 chart series 'October 2026' (31 points): [60.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 Source: Meta Marketing API, in the ad account's currency (EUR) and time zone; store days follow UTC. Purchases are Meta's own count in a 7 day click window, not the store's orders.
-Day of the month across. Top chart: ad spend. Bottom chart: clicks. The grey line is the month before. A dot on the zero line is a day with no ad delivery, on either line.
+Day of the month across. Top chart: ad spend. Bottom chart: clicks. A dot on the zero line is a day with no ad delivery, on either line.
 --- slide 7: Search clicks came to 20 in October
 chart series 'October 2026' (31 points): [12.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 chart series 'October 2026' (31 points): [150.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -72,7 +72,7 @@ Page | Clicks | Impr. | Pos.
 /a | 14 | 140 | 6.7
 /b | 4 | 10 | 2.0
 Source: Google Search Console. Search days are Pacific time, store days follow UTC. A lower average position is nearer the top of the results.
-Day of the month across. Left: search clicks. Right: search impressions. The grey line is the month before. A dot on the zero line is a day with no search traffic, on either line.
+Day of the month across. Left: search clicks. Right: search impressions. A dot on the zero line is a day with no search traffic, on either line.
 Top queries and pages add up each day's top rows over 2 days, so a key outside a day's top rows is not counted: they are lower bounds, not totals.
 --- slide 8: October refunds total is 200.0% above September, but October is missing 2 days: per reported day it is up 210.3%
 Net sales total was $210.00 in October, 50.0% above September ($140.00), but October is missing 2 days: per reported day, net sales are up 55.2% ($7.24 against $4.67).
@@ -216,16 +216,16 @@ A day with nothing to report is one where a data pull ran and found none. A day 
 }
 ## exact xml, one hash for each slide and each chart
 slide 1 5a2f95fb30827af4
-slide 2 2174f90d069673b8
+slide 2 faa41c0976ae210a
 slide 3 12f14e94bf79fe5d
 slide 3 chart Chart 2 0c19789c7f32091b
 slide 4 556767c777ada1e7
 slide 4 chart Chart 2 ccda486c91a43afb
 slide 5 b8fec3ba8844b08f
-slide 6 c42aeb583cad129a
+slide 6 31d531c78d84e36f
 slide 6 chart Chart 3 f1c44afb90ca7121
 slide 6 chart Chart 4 3217457a05121eea
-slide 7 cb5136e5ac877a81
+slide 7 11af0f831d0cdfac
 slide 7 chart Chart 2 e2a8e20649c7ca18
 slide 7 chart Chart 3 c5998fad5e26f8cb
 slide 8 05341960fe2d2acc

@@ -25,7 +25,7 @@ chart series 'Day with no data' (31 points): [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 chart series 'October 2026' (31 points): [12.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None, None, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 chart series 'September 2026' (30 points): [10.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 chart series 'Day with no data' (31 points): [None, None, None, None, None, None, None, None, None, 0.0, 0.0, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None]
-Day of the month across. Left: website sessions. Right: orders. The grey line is the month before.
+Day of the month across. Left: website sessions. Right: orders.
 Sessions: a break with an X is a day with no data (Oct 1, Oct 2, Oct 3, Oct 4, Oct 5, Oct 6, Oct 7, Oct 8, Oct 9, Oct 10 and 21 more).
 Orders: a dot on the zero line is a day with no orders, a break with an X is a day with no data (Oct 10, Oct 11).
 --- slide 5: Order value, buyers and best days in October
@@ -158,7 +158,7 @@ slide 1 5a2f95fb30827af4
 slide 2 d32dbe64b65b3eac
 slide 3 12f14e94bf79fe5d
 slide 3 chart Chart 2 0c19789c7f32091b
-slide 4 bd7e14acf0f51783
+slide 4 23493f79ac4d21e0
 slide 4 chart Chart 2 449edec7a748e51e
 slide 4 chart Chart 3 46b3a1e3974d279f
 slide 5 b8fec3ba8844b08f

@@ -634,3 +634,87 @@ def test_the_newest_written_are_listed_first_and_one_put_back_can_be_seen(world,
     finally:
         world.rows("delete from page_comment where comment_id like 'bulk-%%' or comment_id like 'w-%%'")
         world.rows("delete from page_comment_action where key like '%%:w-back'")
+
+
+def test_a_refused_post_or_a_rate_limit_leaves_the_rest_of_the_sweep_handled(world, connected):
+    assert world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False}).status_code == 200
+    posts = [world.page.add_post("Refusal %d" % n) for n in range(3)]
+    complaints = [world.page.add_comment(post, "mine arrived broken", from_id="9040") for post in posts]
+
+    def waiting():
+        return {c["comment_id"] for c in world.call("GET", "/api/comments?all=true").json()["queue"]}
+
+    for refusal, held in ((world.page.deny_read, {complaints[0], complaints[2]}), (world.page.throttle_read, {complaints[0]})):
+        world.rows("delete from page_comment where comment_id = any(%s)", complaints)
+        refusal.add(posts[1])
+        try:
+            swept = world.call("POST", "/api/comments/sweep", key="operator")
+            assert swept.status_code != 200, "the refusal is still said"
+            # a post that cannot be read is passed over; a rate limit ends the reading there
+            assert held <= waiting() and complaints[1] not in waiting()
+        finally:
+            refusal.clear()
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    assert set(complaints) <= waiting()
+
+
+def test_a_new_comment_of_the_page_on_its_own_post_leaves_what_waits_there_alone(world, connected):
+    # an earlier test disconnects the Page, so the address its deliveries go to is asked for again
+    hook = world.call("POST", "/api/tools/meta_page", json={"fields": TOOL_FIELDS["meta_page"]}).json()["hook_path"]
+    rules = {"reply_rules": [{"name": "price", "keywords": ["how much"], "reply": "It is 499 pesos."}]}
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": False}).status_code == 200
+    post = world.page.add_post("Free shipping")
+    asked = world.page.add_comment(post, "how much is it?", from_id="9041")
+    note = world.page.add_comment(post, "Free shipping this weekend, everyone!", from_id=meta_page_fake.PAGE_ID)
+    world.page.comments[note]["created_time"] = "2026-12-03T00:00:00+0000"
+
+    def push(comment_id):
+        body = world.page.webhook_body(comment_id)
+        signature = "sha256=" + hmac.new(meta_page_fake.APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+        assert httpx.post(world.base + hook, content=body, headers={"X-Hub-Signature-256": signature, "Content-Type": "application/json"}, timeout=30).status_code == 200
+
+    def held():
+        return {c["comment_id"]: c for c in world.call("GET", "/api/comments?all=true").json()["queue"]}.get(asked)
+
+    push(asked)
+    world.until(held)
+    push(note)
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    assert held()["suggested_reply"] == "It is 499 pesos.", held()
+
+    # an edit is read back: the words shown are the words judged
+    world.page.comments[asked]["message"] = "how much? never mind, this shop is a scam"
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    assert held()["message"] == "how much? never mind, this shop is a scam", held()
+
+
+def test_a_hide_cut_off_before_its_answer_is_made_again(world, connected):
+    rules = {"hide_links": True}
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": True, "confirm": True}).status_code == 200
+    try:
+        spam = world.page.add_comment(world.page.add_post("Cut off"), "win big http://spam.example", from_id="9042")
+        world.rows("insert into page_comment_action (tenant_id, key, detail) values (%s, %s, %s)", world.tenant, "HIDE:%s" % spam, json.dumps({"state": "pending"}))
+        assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+        assert world.page.comments[spam]["is_hidden"]
+    finally:
+        world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})
+
+
+def test_one_file_dropbox_will_not_hand_over_does_not_stop_the_folder(world, connected):
+    good = b"\x89PNG-after-the-refused-one"
+    world.textract.load(good, [textract_fake.field(k, v) for k, v in (("SUBTOTAL", "30.00"), ("TAX", "3.00"), ("TOTAL", "33.00"))])
+    assert world.call("POST", "/api/receipts/inbox", key="operator").status_code == 200
+    folder = world.rows("select settings from tool_connection where tool = 'dropbox' and tenant_id = %s", world.tenant)
+    inbox = "/scans" if "/scans" in str(world.call("GET", "/api/tools").json()) else "/receipts/inbox"
+    world.dropbox.put("%s/0-locked.png" % inbox, b"\x89PNG-locked")
+    world.dropbox.put("%s/1-taxi.png" % inbox, good)
+    world.dropbox.restricted.add("%s/0-locked.png" % inbox)
+    try:
+        answer = world.call("POST", "/api/receipts/inbox", key="operator")
+        assert answer.status_code == 200, answer.text
+        body = answer.json()
+        assert body["read"] == 1 and [f["name"] for f in body["skipped_files"]] == ["0-locked.png"], (body, folder)
+        assert "would not hand this file over" in body["skipped_files"][0]["reason"]
+        assert world.call("POST", "/api/receipts/inbox", key="operator").json()["skipped"] == 0, "the folder has moved on"
+    finally:
+        world.dropbox.restricted.clear()

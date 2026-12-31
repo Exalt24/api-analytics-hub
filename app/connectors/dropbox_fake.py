@@ -44,6 +44,8 @@ class FakeDropbox(FakeHTTP):
         self._ids = itertools.count(1)
         self._throttle: list[float] = []
         self.lose_answers = 0
+        #: Lower case paths whose download is refused (409 restricted_content).
+        self.restricted: set[str] = set()
         #: Endpoint names (a substring of the path): the next success on each is applied and then its answer is dropped.
         self.lose_on: list[str] = []
         #: When set, the next append stores only this many bytes of its body and answers nothing (a connection that broke mid body).
@@ -107,7 +109,10 @@ class FakeDropbox(FakeHTTP):
         if endpoint.startswith("files/upload"):
             return self._upload_family(endpoint, seen)
         if endpoint == "files/download":
-            held = self.files.get(str(json.loads(seen.headers.get("dropbox-api-arg") or "{}").get("path", "")).lower())
+            path = str(json.loads(seen.headers.get("dropbox-api-arg") or "{}").get("path", "")).lower()
+            if path in self.restricted:
+                return self._conflict("path/restricted_content/", {".tag": "path", "path": {".tag": "restricted_content"}})
+            held = self.files.get(path)
             if held is None:
                 return self._conflict("path/not_found/", {".tag": "path", "path": {".tag": "not_found"}})
             return 200, {"Content-Type": "application/octet-stream"}, held["data"]

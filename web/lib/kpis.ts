@@ -275,17 +275,23 @@ export function shiftDay(day: string, by: number): string {
 /**
  * The last `days` full days against the `days` before them. Today is left out of both, because it is still filling up and would read as a
  * drop. Null when the stored figures do not reach back far enough for the earlier period to be a whole one. `began` is the first day of the figures
- * that begin last (the store's, when ads reach further back).
+ * that begin last (the store's, when ads reach further back). `readTo` is the first day not read in full: it and the days after it are left out of
+ * both periods, so each holds the same number of days, and there is no comparison when less than half of the period has been read.
  */
-export function compare(points: readonly KpiPoint[], today: string, days: number, began?: string | null): { current: Totals; previous: Totals } | null {
+export function compare(points: readonly KpiPoint[], today: string, days: number, began?: string | null, readTo?: string | null): { current: Totals; previous: Totals; through: string | null } | null {
   const start = shiftDay(today, -days);
   const before = shiftDay(today, -2 * days);
   // a day or so missing at the far end still compares, half a period does not
   const reaches = shiftDay(before, Math.floor(days / 10));
   if (!points.some((p) => p.observed_on <= reaches) || (began && began > reaches)) return null;
+  const until = readTo && readTo < today ? readTo : today;
+  let read = 0;
+  while (read < days && shiftDay(start, read) < until) read += 1;
+  if (read * 2 < days) return null;
   return {
-    current: totals(points.filter((p) => p.observed_on >= start && p.observed_on < today)),
-    previous: totals(points.filter((p) => p.observed_on >= before && p.observed_on < start)),
+    current: totals(points.filter((p) => p.observed_on >= start && p.observed_on < shiftDay(start, read))),
+    previous: totals(points.filter((p) => p.observed_on >= before && p.observed_on < shiftDay(before, read))),
+    through: read < days ? shiftDay(start, read - 1) : null,
   };
 }
 
@@ -294,11 +300,14 @@ export function compare(points: readonly KpiPoint[], today: string, days: number
  * compared over its full days only. `began` is the first day anything is stored for: when that is part way through the month before, only the
  * days both months have are compared, and not at all when less than half of the earlier month is there. Null when there is nothing to compare.
  */
-export function compareMonth(points: readonly KpiPoint[], earlier: readonly KpiPoint[], month: string, today: string, began?: string | null): { current: Totals; previous: Totals; from: number; through: number | null } | null {
+export function compareMonth(points: readonly KpiPoint[], earlier: readonly KpiPoint[], month: string, today: string, began?: string | null, readTo?: string | null): { current: Totals; previous: Totals; from: number; through: number | null } | null {
   const before = monthBefore(month);
   const from = firstDayStored(before, began);
   if (from > HALF_A_MONTH) return null;
-  let through = today.slice(0, 7) === month ? Number(today.slice(8)) - 1 : null;
+  // the first day of the month not read in full ends it, as today does
+  const until = readTo && readTo < today ? readTo : today;
+  if (until.slice(0, 7) < month) return null;
+  let through = until.slice(0, 7) === month ? Number(until.slice(8)) - 1 : null;
   if (from > 1) through = Math.min(through ?? 31, daysIn(before), daysIn(month));
   const kept = (p: KpiPoint) => {
     const day = Number(p.observed_on.slice(8));

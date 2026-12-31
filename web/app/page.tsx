@@ -192,8 +192,11 @@ export default function Page() {
   // ads can reach further back than the store, so a change is worked out only over days the store has
   const comparedFrom = data?.store_from ?? began;
   const beginsText = comparedFrom ? (comparedFrom === began ? `The stored figures begin on ${dayWords(comparedFrom)}.` : `The store's figures begin on ${dayWords(comparedFrom)}.`) : "";
-  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today, comparedFrom) : null;
-  const moved = data && today ? (month ? byMonth : compare(all, today, data.window_days, comparedFrom)) : null;
+  const readTo = data?.read_to && today && data.read_to < today ? data.read_to : null;
+  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today, comparedFrom, readTo) : null;
+  const byDays = data && today && !month ? compare(all, today, data.window_days, comparedFrom, readTo) : null;
+  const moved = month ? byMonth : byDays;
+  const unread = readTo ? ` Nothing from ${dayWords(readTo)} on has been read in full.` : "";
   // what each change is against, the days it is of when they are not all of those on the card, and the sentence under the cards
   let against: number | string = data?.window_days ?? 0;
   let compared = `the last ${data?.window_days} full days`;
@@ -208,11 +211,21 @@ export default function Page() {
     against = through === null ? before : spanWords(earlier, from, through);
     note = through === null ? `Each change compares ${monthName(month)} with ${before}.` : `Each change compares ${compared} with ${against}.`;
     if (from > 1 && comparedFrom) note += ` ${beginsText}`;
-    if (today?.startsWith(month)) note += " Today is left out.";
+    if (readTo?.startsWith(month)) note += unread;
+    else if (today?.startsWith(month)) note += " Today is left out.";
     missing = `Not enough history to compare ${monthName(month)} with ${before}.`;
+    if (readTo && readTo <= `${month}-01`) missing = `There is no change to show for ${monthName(month)}.${unread}`;
     if (comparedFrom && firstDayStored(earlier, comparedFrom) > 1) missing += ` ${beginsText}`;
   } else if (comparedFrom && comparedFrom !== began) {
     missing += ` ${beginsText}`;
+  }
+  if (!month && readTo && data && today) {
+    if (byDays?.through) {
+      compared = `the days read, up to ${dayWords(byDays.through)}`;
+      note = `Each change compares ${compared}, with the same days ${data.window_days} days earlier.${unread}`;
+    } else if (!byDays && readTo < shiftDay(today, -Math.floor(data.window_days / 2))) {
+      missing = `There is no change to show.${unread}`;
+    }
   }
   // the month the figures begin in holds only part of itself
   const partFrom = month ? firstDayStored(month, began) : 1;

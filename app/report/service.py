@@ -77,13 +77,14 @@ async def _read(conn, connection_id, start: date, end: date, label: str) -> Repo
     )
 
 
-async def _first(conn, platforms: tuple[str, ...], connection_id: str | None, noun: str):
-    """The named connection, or the oldest active one of these platforms, and a note saying others are left out."""
+async def _first(conn, platforms: tuple[str, ...], connection_id: str | None, noun: str, month_start: date | None = None, month_end: date | None = None):
+    """The named connection, or the oldest active one of these platforms (else a disconnected one with saved days in the month), and a note saying others are left out."""
     found = await conn.fetch(
-        "select id, coalesce(display_name, external_account) as label from platform_connection "
-        "where status = 'active' and platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) "
-        "order by created_at, id",
-        connection_id, list(platforms),
+        "select id, coalesce(display_name, external_account) as label from platform_connection c "
+        "where (status = 'active' or ($3::date is not null and exists (select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $3 and m.observed_on < $4))) "
+        "and platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) "
+        "order by (status = 'active') desc, created_at, id",
+        connection_id, list(platforms), month_start, month_end,
     )
     if connection_id and not found:
         raise ReportError("no active %s connection found with that id" % noun)
@@ -149,11 +150,9 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, l
     # an account added lately knows only the end of the month before: comparing over the shared days alone would report the others' month as a few days of it
     most_before = max(len(s & before) for _, _, s in kept)
     short = [(p, s) for _, p, s in kept if len(s & before) < most_before - AD_LAG_DAYS or (most_before and not s & before)]
-    for p, s in short:
-        if s & before:
-            notes.append("The month before is not compared: %s has figures for only %s of %s." % (p.label, _days(len(s & before)), max(before).strftime("%B")))
-        else:
-            notes.append("The month before is not compared: %s has no figures for it." % p.label)
+    if short:
+        held = ["%s has figures for only %s of it" % (p.label, _days(len(s & before))) if s & before else "%s has no figures for it" % p.label for p, s in short]
+        notes.append("Ad figures are not compared with %s: %s." % (max(before).strftime("%B"), ", ".join(held)))
 
     common = set.intersection(*(s for _, _, s in kept))
     if short:
@@ -213,13 +212,14 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
         if left:
             what = " and ".join([", ".join(left[:-1]), left[-1]] if len(left) > 1 else left)
             stores_note = "%s figures are left out: this account has %d stores, and these figures cannot be told apart by store." % (what.capitalize(), active_stores)
-        site, site_note = (None, None) if shared and not web_connection_id else await _first(conn, WEB_PLATFORMS, web_connection_id, "website")
-        search, search_note = (None, None) if shared and not search_connection_id else await _first(conn, SEARCH_PLATFORMS, search_connection_id, "search")
+        site, site_note = (None, None) if shared and not web_connection_id else await _first(conn, WEB_PLATFORMS, web_connection_id, "website", first, end)
+        search, search_note = (None, None) if shared and not search_connection_id else await _first(conn, SEARCH_PLATFORMS, search_connection_id, "search", first, end)
         ads = await conn.fetch(
-            "select id, platform, coalesce(display_name, external_account) as label from platform_connection "
-            "where status = 'active' and platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) "
+            "select id, platform, coalesce(display_name, external_account) as label from platform_connection c "
+            "where (status = 'active' or exists (select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $3 and m.observed_on < $4)) "
+            "and platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) "
             "order by created_at, id",
-            paid_connection_id, list(PAID_PLATFORMS),
+            paid_connection_id, list(PAID_PLATFORMS), first, end,
         )
         if shared and not paid_connection_id:
             ads = []
