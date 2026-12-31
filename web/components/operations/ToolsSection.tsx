@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { api, ApiError, type Tool } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { useChangedElsewhere } from "@/lib/changed";
@@ -13,6 +13,8 @@ const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 export function ToolsSection({ onChanged }: { onChanged: () => void }) {
   const { data, error, reload } = useLoaded(api.tools);
   useChangedElsewhere("tools", reload);
+  // what is typed in the box a tool's link is made from, by tool
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const change = useChange(async () => {
     await reload();
     onChanged();
@@ -43,6 +45,7 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
         throw err;
       });
       empty();
+      setTyped((held) => ({ ...held, [tool.tool]: "" }));
       return `${tool.label} is connected (${answer.account}).`;
     });
   }
@@ -56,6 +59,7 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
             <strong>{tool.label}</strong> ({tool.connected ? tool.connected.account : "not connected"})
             <div className="muted small">It {tool.does}.</div>
             {tool.connected?.problem ? <div className="bad small">{tool.connected.problem}</div> : null}
+            {tool.connected?.notice ? <p className="notice small">{tool.connected.notice}</p> : null}
             {tool.connected?.hook_path ? (
               <div className="muted small">
                 Webhook address: <code>{BASE + tool.connected.hook_path}</code>
@@ -63,19 +67,46 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
             ) : null}
             <details className="ask">
               <summary aria-label={`${tool.connected ? "Replace credentials of" : "Connect"} ${tool.label}`}>{tool.connected ? "Replace credentials" : "Connect"}</summary>
+              {tool.steps?.length ? (
+                <ol className="small">
+                  {tool.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              ) : null}
               <form className="signing-form" aria-label={tool.label} onSubmit={(e) => connect(e, tool)} noValidate>
                 {tool.fields.map((f) => (
                   <div className="field-box" key={f.key}>
                     <label className="field">
                       {f.label}
                       {f.optional ? " (optional)" : ""}
-                      <input type={f.secret ? "password" : "text"} name={f.key} autoComplete="off" maxLength={4000} aria-describedby={f.hint ? `hint-${tool.tool}-${f.key}` : undefined} />
+                      <input
+                        type={f.secret ? "password" : "text"}
+                        name={f.key}
+                        autoComplete="off"
+                        maxLength={4000}
+                        aria-describedby={f.hint ? `hint-${tool.tool}-${f.key}` : undefined}
+                        onChange={tool.link?.field === f.key ? (e) => setTyped((held) => ({ ...held, [tool.tool]: e.target.value.trim() })) : undefined}
+                      />
                     </label>
                     {f.hint ? (
             <p className="muted small" id={`hint-${tool.tool}-${f.key}`}>
               {f.hint}
             </p>
           ) : null}
+                    {tool.link?.field === f.key ? (
+                      <p className="small">
+                        {typed[tool.tool] ? (
+                          <a href={tool.link.url.replace("{value}", encodeURIComponent(typed[tool.tool]))} rel="noreferrer" target="_blank">
+                            {tool.link.text}
+                          </a>
+                        ) : (
+                          <span className="muted">
+                            {tool.link.text}: the link appears once {f.label} is typed.
+                          </span>
+                        )}
+                      </p>
+                    ) : null}
                   </div>
                 ))}
                 <button type="submit" className="primary" aria-disabled={change.doing !== "" || undefined}>

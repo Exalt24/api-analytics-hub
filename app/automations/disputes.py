@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
-from app.automations.words import why
+from app.automations.words import again, why
 from app.connectors.stored import keep_rotated
 from app.orchestration.dispute_desk import OrderFacts, build_desk, evidence_packet, EVIDENCE
 from app.orchestration.shopify_risk import Dispute, read_disputes
@@ -69,7 +69,7 @@ async def refresh(app_db, worker_db, connector_for, tenant_id: str, connection_i
         found = await read_disputes(connector)
     except Exception as exc:  # noqa: BLE001  whatever it was, the store is listed with it
         log.warning("disputes not read", extra={"event": "disputes_not_read"})
-        problem = why("Shopify", exc)[:300]
+        problem = (why("Shopify", exc) + again(exc))[:300]  # `refresh_due` reads a failed store again
     finally:
         if connector is not None:
             await keep_rotated(worker_db, tenant_id, connection_id, connector)

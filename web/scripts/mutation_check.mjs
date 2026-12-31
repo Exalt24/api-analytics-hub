@@ -305,6 +305,11 @@ const MUTANTS = [
   { name: "after_a_press.notice_scrolls_the_page", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/InventoryPanel.tsx", "    focusOn(noticeBox.current, false, true);" , "    focusOn(noticeBox.current);")] },
   { name: "after_a_press.answer_left_below", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/operations/shared.tsx", "if (under > 0 && box.current.parentElement?.contains(held))", "if (false)")] },
   { name: "after_a_press.answer_below_moves_any_page", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/operations/shared.tsx", "if (under > 0 && box.current.parentElement?.contains(held))", "if (under > 0)")] },
+  { name: "months.late_store_compared", tests: ["tests/reading.test.tsx"], edits: [e("lib/kpis.ts", "if (began?.startsWith(month)) return null;", "")] },
+  { name: "orders.second_question_keeps_the_box", tests: ["tests/inventory-panel.test.tsx"], edits: [e("components/PurchaseOrders.tsx", "key={asking}", "")] },
+  { name: "orders.second_line_keeps_the_box", tests: ["tests/inventory-panel.test.tsx"], edits: [e("components/PurchaseOrders.tsx", "key={dropping.id} ", "")] },
+  { name: "receipts.filed_one_called_not_filed", tests: ["tests/gap29.test.tsx"], edits: [e("components/operations/ReceiptsSection.tsx", '{r.filed_path ? "" : "Not filed: "}', "Not filed: ")] },
+  { name: "tools.typed_key_not_in_the_link", tests: ["tests/gap29.test.tsx"], edits: [e("components/operations/ToolsSection.tsx", "encodeURIComponent(typed[tool.tool])", '""')] },
 ];
 
 // ---------------------------------------------------------------------------------------------

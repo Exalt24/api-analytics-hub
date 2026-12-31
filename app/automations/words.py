@@ -1,6 +1,9 @@
 """A vendor's failure as a sentence a person can act on: who failed, and whether to replace a key, wait, or read what the vendor said.
 
 The exception's own text carries class names and status codes, which belong in the log and not on a page.
+
+`why` says only what happened. What happens next belongs to the caller, which alone knows whether anything tries the same thing again: one that does appends
+`again(exc)`, and one that does not says what the person can press.
 """
 from __future__ import annotations
 
@@ -15,15 +18,32 @@ from app.orchestration.errors import ApiError, AuthError, OutcomeUnknown, RateLi
 #: A refusal over a permission says which one, so the vendor's words are kept; a refusal of the key itself only says to replace it.
 _PERMISSION = re.compile(r"permission|scope|_manage|ads_read|access denied", re.I)
 
+#: Said only where something does try again.
+AGAIN = " It will be tried again."
+
 
 def said(exc: BaseException) -> str:
     """The vendor's own words, without the status code this server puts in front of them."""
     return "; ".join(str(m) for m in getattr(exc, "messages", []) or []) or str(exc)
 
 
+def passing(exc: BaseException) -> bool:
+    """Whether waiting can mend it: the vendor was not reached, had a fault of its own, or asked us to slow down."""
+    if isinstance(exc, (AuthExpired, AuthError)):
+        return False
+    if isinstance(exc, (RateLimited, RateLimitedError, OutcomeUnknown, httpx.HTTPError)):
+        return True
+    return isinstance(exc, ApiError) and (exc.retryable or exc.status >= 500)
+
+
+def again(exc: BaseException) -> str:
+    """The promise a caller that does try again adds, for a failure that waiting can mend."""
+    return AGAIN if passing(exc) else ""
+
+
 def why(vendor: str, exc: BaseException, *, replace: str = "Replace it under Connected tools.") -> str:
-    unreachable = "%s could not be reached. It will be tried again." % vendor
-    slow = "%s asked us to slow down. It will be tried again." % vendor
+    unreachable = "%s could not be reached." % vendor
+    slow = "%s asked us to slow down." % vendor
     if isinstance(exc, AuthExpired):
         return "%s refused the store's token. Replace it on the Access page." % vendor
     if isinstance(exc, AuthError):

@@ -434,6 +434,30 @@ def test_the_stores_first_day_is_said_apart_from_ads_that_reach_further_back(cli
         _rows("delete from platform_connection where id = %s returning id", ads, tenant=tenant)
 
 
+def test_a_store_that_began_after_the_month_shown_does_not_hide_one_that_began_inside_it(client, seeded):
+    tenant = seeded["tenants"]["a"]
+    today = _rows("select current_date", tenant=tenant)[0][0]
+    this_month = today.replace(day=1)
+    inside = (this_month - timedelta(days=1)).replace(day=4)  # part way through last month, the month shown
+    made = []
+    try:
+        for account, first in (("second.myshopify.com", inside), ("third.myshopify.com", this_month)):
+            made.append(_rows("insert into platform_connection (tenant_id, platform, external_account, credentials_enc) values (%s,'shopify',%s,%s) returning id",
+                              tenant, account, b"ciphertext", tenant=tenant)[0][0])
+            _rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s,%s,'orders',%s, 1, null) returning id",
+                  tenant, made[-1], first, tenant=tenant)
+        get = lambda query: call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()
+        # in the month shown the second store has figures and the third has none yet
+        assert get("&month=%s" % inside.strftime("%Y-%m"))["store_from"] == inside.isoformat()
+        # up to today every store counts, the seeded one too
+        seeded_first = get("&connection_id=%s" % seeded["connections"]["tenant-a"])["store_from"]
+        assert get("")["store_from"] == max(this_month.isoformat(), seeded_first)
+    finally:
+        for cid in made:
+            _rows("delete from metric_snapshot where connection_id = %s returning id", cid, tenant=tenant)
+            _rows("delete from platform_connection where id = %s returning id", cid, tenant=tenant)
+
+
 def test_the_figures_say_the_first_day_anything_is_stored_for(client, seeded):
     tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
     first = lambda query: call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()["history_from"]

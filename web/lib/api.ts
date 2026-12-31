@@ -152,7 +152,16 @@ export type Platform = { platform: string; label: string; metrics: string[]; fie
 export type Store = { id: string; shop: string; name: string | null };
 
 /** The flows that act (app/api/automations.py). */
-export type Tool = { tool: string; label: string; does: string; fields: PlatformField[]; connected: { account: string; problem: string | null; hook_path: string | null; since: string } | null };
+/** `steps` is what a person does at the vendor before there is anything to paste; `link` is a page there, its address holding what was typed in `field` where it says {value}. */
+export type Tool = {
+  tool: string;
+  label: string;
+  does: string;
+  fields: PlatformField[];
+  steps?: string[];
+  link?: { text: string; url: string; field: string } | null;
+  connected: { account: string; problem: string | null; notice?: string | null; hook_path: string | null; since: string } | null;
+};
 export type ShipmentRow = {
   order_id: string;
   tracking_number: string;

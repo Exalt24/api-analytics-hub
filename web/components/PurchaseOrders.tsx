@@ -660,7 +660,8 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         </div>
       ) : undefined}
       {dropping ? (
-        <div className="inv-ask" role="alertdialog" aria-label={`Remove a line from the order to ${label}`} aria-describedby={`drop-${order.id}`} onKeyDown={(e) => (e.key === "Escape" ? keepLine() : undefined)}>
+        // a new node for each line asked about, so that its safe answer takes the focus again
+        <div key={dropping.id} className="inv-ask" role="alertdialog" aria-label={`Remove a line from the order to ${label}`} aria-describedby={`drop-${order.id}`} onKeyDown={(e) => (e.key === "Escape" ? keepLine() : undefined)}>
           <p id={`drop-${order.id}`}>
             Remove {dropping.sku ?? dropping.description} from the draft? To get it back, cancel the order and make it again.
           </p>
@@ -675,7 +676,9 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         </div>
       ) : undefined}
       {asking ? (
+        // and for each step: in a box kept from the last question `autoFocus` does not run
         <div
+          key={asking}
           className="inv-ask"
           role="alertdialog"
           aria-label={`${STEPS[asking].name} the order from ${label}`}
