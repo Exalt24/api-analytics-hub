@@ -178,10 +178,12 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: 
   const late = await readLate(trx, month, `${last}-${String(firstDayStored(last, began)).padStart(2, "0")}`);
   const until = await readUntil(trx, month);
   const through = readThroughDay(month, until);
-  const comparison = compareMonths(month, daily, await readDaily(trx, last), today, began, late, through);
+  const gone = await readGoneNote(trx, month, today);
+  // a store that stops inside one of the two months is in one and not the other, so no change is said across it
+  const comparison = gone ? undefined : compareMonths(month, daily, await readDaily(trx, last), today, began, late, through);
   const unfinished = unfinishedMonth(month, daily, today, began);
   const partial = partMonth(month, today, began, until);
-  const lateNote = [await readGoneNote(trx, month), await readLateNote(trx, month, began)].filter(Boolean).join(" ");
+  const lateNote = [gone, await readLateNote(trx, month, began)].filter(Boolean).join(" ");
   return {
     tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily),
     ...(comparison ? { comparison } : {}), ...(unfinished ? { unfinished } : {}), ...(partial ? { partial } : {}), ...(lateNote ? { late: lateNote } : {}),
@@ -229,18 +231,20 @@ async function readUntil(trx: TenantTx, month: string): Promise<string | null> {
   return found.rows[0]?.until ?? null;
 }
 
-/** The disconnected stores whose sales in `month` end before it does, when another store is connected. */
-async function readGoneNote(trx: TenantTx, month: string): Promise<string | undefined> {
-  const { start, end } = monthBounds(month);
+/** The disconnected stores whose sales end inside `month` or the month before it, when another store is connected. */
+async function readGoneNote(trx: TenantTx, month: string, today?: string): Promise<string | undefined> {
+  const { end } = monthBounds(month);
+  const before = monthBounds(monthBefore(month)).start;
   const found = await sql<{ label: string; last: string }>`
     select coalesce(c.display_name, c.external_account) as label, to_char(max(least(r.finished_at::date, r.window_end + 1)) - 1, 'YYYY-MM-DD') as last
     from sync_run r join platform_connection c on c.id = r.connection_id
     where r.status in ('succeeded', 'partial') and c.platform in (${sql.join(STORE_PLATFORMS)}) and c.status = 'revoked'
       and exists (select 1 from platform_connection where platform in (${sql.join(STORE_PLATFORMS)}) and status <> 'revoked')
-    group by c.id having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= ${start}::date and max(least(r.finished_at::date, r.window_end + 1)) - 1 < ${end}::date - 1
+    group by c.id having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= ${before}::date
+      and max(least(r.finished_at::date, r.window_end + 1)) - 1 < least(${end}::date, coalesce(${today ?? null}::date, current_date)) - 1
     order by 1
   `.execute(trx);
-  const said = found.rows.map((r) => `${r.label} is disconnected, so its sales are here to ${dayWords(r.last)} only.`);
+  const said = found.rows.map((r) => `${r.label} is disconnected, so its sales are here to ${dayWords(r.last)} only, and no change from the month before is shown.`);
   return said.length ? said.join(" ") : undefined;
 }
 

@@ -361,14 +361,15 @@ async def kpis(
             # a disconnected store counts only when it is all there is to show; beside a connected one it is named below
             "where connected or $1::uuid is not null or not exists (select 1 from platform_connection where platform = any($2::text[]) and status <> 'revoked')",
             connection_id, list(STORE_PLATFORMS), today - timedelta(days=2 * days))
-        shown_from = start if month is not None else today - timedelta(days=days)
-        shown_to = end if month is not None else today
+        # from the start of the period compared with: a store whose sales stop anywhere after that is not in both periods alike
+        compared_from = before if month is not None else today - timedelta(days=2 * days)
+        shown_to = min(end, today) if month is not None else today
         gone = await conn.fetch(
             "select coalesce(c.display_name, c.external_account) as label, max(least(r.finished_at::date, r.window_end + 1)) - 1 as last from sync_run r "
             "join platform_connection c on c.id = r.connection_id where r.status in ('succeeded', 'partial') and c.platform = any($1::text[]) and c.status = 'revoked' "
             "and $4::uuid is null and exists (select 1 from platform_connection where platform = any($1::text[]) and status <> 'revoked') group by c.id "
             "having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= $2::date and max(least(r.finished_at::date, r.window_end + 1)) - 1 < $3::date - 1 order by 1",
-            list(STORE_PLATFORMS), shown_from, shown_to, connection_id)
+            list(STORE_PLATFORMS), compared_from, shown_to, connection_id)
         # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
         floor = access_rules.first_day(principal)
         if floor is not None:

@@ -94,7 +94,7 @@ describe("the monthly deck", () => {
   it("says that an account with no store is sent nothing", async () => {
     server.mailSchedule.mockResolvedValue({ ...schedule, stores: 0, decks: [] });
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
-    expect(host.textContent).toContain("none is connected, so nothing is sent until one is.");
+    expect(host.textContent).toContain("none is connected, so a month with no saved sales is not sent until one is.");
   });
 
   it("offers the corrected deck once a month that went out short has been read", async () => {

@@ -131,6 +131,10 @@ async def list_dead_letters(db: Database, tenant_id: str, *, open_only: bool = T
 
 # ----------------------------------------------------------------------------------------------------- sending
 
+def _may_hold(code: str | None) -> bool:
+    """Whether the partner may already have the order: a later refusal does not take back an earlier send that was not clearly refused."""
+    return code is not None and (code in ("sending", "no_answer") or code.startswith(("http_5", "held_")))
+
 async def cancel_order(db: Database, tenant_id: str, order_id: str, *, actor: str) -> dict:
     """created -> cancelled, before the partner has it. An order the partner already has is cancelled by the partner's own event, not here. Cancelling a cancelled order returns it."""
     async with db.tenant(tenant_id) as conn:
@@ -142,8 +146,8 @@ async def cancel_order(db: Database, tenant_id: str, order_id: str, *, actor: st
         if order["status"] != "created":
             raise OrderStateError("order is %s, so only the partner can cancel it" % order["status"])
         sent = await conn.fetchval("select last_error_code from fulfillment_submission where order_id = $1::uuid for update", order_id)
-        if sent is not None and (sent in ("sending", "no_answer") or sent.startswith("http_5")):
-            raise OrderStateError("the partner gave no answer when this order was sent, so it may hold it. Send it again (requeue it first if it is in the "
+        if _may_hold(sent):
+            raise OrderStateError("the partner gave no answer, or an unclear one, when this order was sent, so it may hold it. Send it again (requeue it first if it is in the "
                                   "dead letter): the partner does not make a second order, and from then on only the partner can cancel it")
         updated = await conn.fetchrow("update fulfillment_order set status = 'cancelled', updated_at = now() where id = $1::uuid returning *", order_id)
         await audit.append(conn, tenant_id, order_id, str(order["clinic_id"]), "transition", actor, from_status="created", to_status="cancelled")
@@ -165,7 +169,8 @@ async def submit_order(db: Database, client: PartnerClient, tenant_id: str, orde
             raise OrderStateError("the order is in the dead letter; requeue it before sending again")
         clinic_code = await conn.fetchval("select code from clinic where id = $1::uuid", str(order["clinic_id"]))
         # kept until the partner has answered, so that a cancel cannot slip in while the order is on its way, or after a crash in the middle
-        await conn.execute("update fulfillment_submission set last_error_code = 'sending', updated_at = now() where order_id = $1::uuid", order_id)
+        held = _may_hold(sub["last_error_code"])
+        await conn.execute("update fulfillment_submission set last_error_code = $2, updated_at = now() where order_id = $1::uuid", order_id, "held_sending" if held else "sending")
     try:
         receipt = await client.submit_order(order_ref=order["order_ref"], clinic_ref=clinic_code, idempotency_key=sub["idempotency_key"])
     except (PartnerRejected, PartnerUnavailable) as exc:
@@ -174,11 +179,14 @@ async def submit_order(db: Database, client: PartnerClient, tenant_id: str, orde
         if isinstance(exc, PartnerUnavailable) and exc.status is None:
             reason = "unreachable"
         code = exc.code if isinstance(exc, PartnerRejected) else ("no_answer" if exc.status is None else "http_%d" % exc.status)
+        code = code if re.match(r"^[a-z0-9_]{1,40}$", code) else "error"
+        if (held or getattr(exc, "may_hold", False)) and not _may_hold(code):
+            code = ("held_" + code)[:40]
         async with db.tenant(tenant_id) as conn:
             order = await _lock(conn, tenant_id, order_id)
             if order["status"] == "created":
                 await conn.execute("update fulfillment_submission set state = 'dead', attempts = attempts + $2, last_error_code = $3, updated_at = now() where order_id = $1::uuid",
-                                   order_id, exc.attempts, code if re.match(r"^[a-z0-9_]{1,40}$", code) else "error")
+                                   order_id, exc.attempts, code)
                 await conn.execute("insert into fulfillment_dead_letter (tenant_id, order_id, clinic_id, reason_code, http_status, attempts) values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)",
                                    tenant_id, order_id, str(order["clinic_id"]), reason, status, exc.attempts)
                 await audit.append(conn, tenant_id, order_id, str(order["clinic_id"]), "submit_attempt", actor, detail={"attempts": exc.attempts, "http_status": status, "reason": reason})

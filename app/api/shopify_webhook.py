@@ -20,6 +20,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
+import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from app.api.auth import Principal, requires
@@ -88,6 +89,24 @@ def _sent_at(header: str) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
+async def _name_of(conn, connection_id: str, number: str) -> str | None:
+    """What an earlier delivery called the order Shopify numbers `number`. None on a database without migration 071."""
+    try:
+        async with conn.transaction():
+            return await conn.fetchval("select order_id from shopify_delivery where connection_id = $1::uuid and shop_id = $2 and order_id <> shop_id "
+                                       "order by received_at desc limit 1", connection_id, number)
+    except asyncpg.UndefinedColumnError:
+        return None
+
+
+async def _keep_number(conn, connection_id: str, webhook_id: str, number: str | None) -> None:
+    try:
+        async with conn.transaction():
+            await conn.execute("update shopify_delivery set shop_id = $3 where connection_id = $1::uuid and webhook_id = $2", connection_id, webhook_id, number)
+    except asyncpg.UndefinedColumnError:
+        pass
+
+
 @router.post("/shopify")
 async def shopify_webhook(request: Request, background: BackgroundTasks):
     secret = os.environ.get("SHOPIFY_WEBHOOK_SECRET", "")
@@ -116,6 +135,7 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     named = str(body.get("name") or "").split(".")[0] if topic.startswith(("orders/", "fulfillments/")) else ""
     called = named[:40] or (None if order_id is None else str(order_id))
 
+    number = None if order_id is None else str(order_id)
     db = request.app.state.worker_db
     fresh: list[str] = []
     owners: list[str] = []
@@ -128,13 +148,18 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
             await ensure_schedules(conn)
         for row in connections:
             connection_id = str(row["id"])
+            kept = called
+            if topic.startswith("refunds/") and number is not None:
+                # a refund carries no name: an earlier message about the same order did
+                kept = await _name_of(conn, connection_id, number) or called
             added = await conn.fetchval(
                 "insert into shopify_delivery (connection_id, webhook_id, tenant_id, topic, order_id) values ($1::uuid, $2, $3, $4, $5) "
                 "on conflict (connection_id, webhook_id) do nothing returning 1",
-                connection_id, webhook_id, row["tenant_id"], topic, called,
+                connection_id, webhook_id, row["tenant_id"], topic, kept,
             )
             if not added:
                 continue
+            await _keep_number(conn, connection_id, webhook_id, number)
             fresh.append(connection_id)
             owners.append(str(row["tenant_id"]))
             if topic in CHANGES_FIGURES:
@@ -143,7 +168,7 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
                 # Shopify sends a delivery again for hours. A store read well since this uninstall has been connected again, and stays connected.
                 revoked = await conn.fetchval(
                     "update platform_connection set status = 'revoked' where id = $1::uuid and not exists "
-                    "(select 1 from sync_run r where r.connection_id = $1::uuid and r.status = 'succeeded' and r.started_at > $2::timestamptz) returning 1",
+                    "(select 1 from sync_run r where r.connection_id = $1::uuid and r.status in ('succeeded', 'partial') and r.started_at > $2::timestamptz) returning 1",
                     connection_id, _sent_at(request.headers.get("x-shopify-triggered-at", "")))
                 if revoked:
                     gone.append((str(row["tenant_id"]), connection_id))

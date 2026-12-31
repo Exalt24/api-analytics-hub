@@ -98,11 +98,12 @@ async def _drop_raised(app_db, tenant_id: str, plan: Plan, names: dict[str, dict
     if not keys:
         return []
     async with app_db.tenant(tenant_id) as conn:
-        last = {r["key"]: r for r in await conn.fetch("select distinct on (key) key, object_id, before, after, outcome from ad_write where key = any($1::text[]) and " + _OWN + " order by key, id desc", keys)}
+        last = {r["key"]: r for r in await conn.fetch("select distinct on (key) key, object_id, before, after, outcome from ad_write where key = any($1::text[]) "
+                                                   "and outcome in ('APPLIED', 'ALREADY', 'UNKNOWN', 'SENDING') and " + _OWN + " order by key, id desc", keys)}
     landed, kept = [], []
     for action in plan.actions:
         earlier = last.get(action.key)
-        unknown = earlier is not None and earlier["outcome"] == "UNKNOWN" and action.before == earlier["after"]
+        unknown = earlier is not None and earlier["outcome"] in ("UNKNOWN", "SENDING") and action.before == earlier["after"]
         if earlier is None or not (unknown or earlier["outcome"] in ("APPLIED", "ALREADY")):
             kept.append(action)
             continue
@@ -166,7 +167,9 @@ async def _currency(app_db, worker_db, tenant_id: str) -> str | None:
 async def overview(app_db, tenant_id: str, worker_db=None) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("select * from ad_plan where " + _OWN + " order by created_at desc limit 1")
-        writes = await conn.fetch("select kind, object_id, before, after, outcome, detail, at from ad_write where " + _OWN + " order by id desc limit 50")
+        writes = await conn.fetch("select kind, object_id, before, after, case when outcome = 'SENDING' then 'UNKNOWN' else outcome end as outcome, detail, at from ad_write w "
+                                  "where not (outcome = 'SENDING' and exists (select 1 from ad_write l where l.key = w.key and l.plan_id is not distinct from w.plan_id and l.id > w.id)) "
+                                  "and " + _OWN + " order by id desc limit 50")
         changes = await conn.fetch("select kind, object_id, after, detail, outcome from ad_write where (outcome in ('APPLIED', 'ALREADY') or (outcome = 'UNKNOWN' and kind <> 'CREATE_CAMPAIGN')) "
                                    "and kind in ('CREATE_CAMPAIGN', 'SET_STATUS', 'SPEND_CAP', 'REMOVE_SPEND_CAP') and ($1::timestamptz is null or at > $1) and " + _OWN + " order by id",
                                    None if row is None else row["created_at"])
@@ -221,14 +224,16 @@ class _StoredAudit(AuditLog):
         self._write(row)
 
 
-def _problems(rows: list[AuditRow], names: dict[str, dict[str, str]]) -> list[str]:
+def _problems(rows: list[AuditRow], names: dict[str, dict[str, str]], unsure: set[str] = frozenset()) -> list[str]:
     """A sentence for each change of a plan that did not happen, with why."""
     out = []
     for r in rows:
         pause = r.kind == "PAUSE_AD"
         name = names.get("ads" if pause else "adsets", {}).get(r.object_id, r.object_id)
         what = "Pausing ad %s" % name if pause else "Changing the daily budget of ad set %s" % name
-        if r.outcome == "FAILED":
+        if r.outcome in ("FAILED", "DEFERRED") and r.key in unsure:
+            out.append("%s may already have happened on an earlier try, and Meta did not answer this time. Make a new plan to see." % what)
+        elif r.outcome == "FAILED":
             out.append("%s did not happen. Meta said: %s" % (what, _meta(r.detail)))
         elif r.outcome == "UNKNOWN":
             out.append("%s may or may not have happened. Make a new plan to see." % what)
@@ -261,7 +266,8 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         loop = asyncio.get_running_loop()
         audit = _StoredAudit(earlier, lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor), loop).result(timeout=30))
         try:
-            result = await asyncio.to_thread(apply_plan, writer, Plan(row["day"], row["currency"], [], actions), audit)
+            sending = lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor), loop).result(timeout=30)  # noqa: E731
+            result = await asyncio.to_thread(apply_plan, writer, Plan(row["day"], row["currency"], [], actions), audit, about_to_raise=sending)
         finally:
             writer.close()
         # a plan with a change that did not happen is not applied: it can be applied again once the reason is gone
@@ -270,7 +276,7 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update ad_plan set lease_until = null, applied_at = case when $2 then now() else applied_at end where id = $1::uuid", plan_id, done)
     return {"dry_run": False, "writes": [dataclasses.asdict(r) for r in result.rows], "skipped": result.skipped, "stopped_by": result.stopped_by,
-            "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]))}
+            "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]), {r.key for r in earlier if r.outcome in ("UNKNOWN", "SENDING")})}
 
 
 def _in_place(landed, writer) -> bool:

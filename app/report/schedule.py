@@ -24,9 +24,9 @@ from typing import Callable, Mapping, Sequence
 import asyncpg
 
 from app.db import Database
-from app.report.monthly import ReportError
+from app.report.monthly import ReportError, month_bounds
 from app.report.runs import RunInProgress, build, claim, mark_keys_delivered
-from app.report.service import PAID_PLATFORMS, STORE_PLATFORMS, load_inputs
+from app.report.service import PAID_PLATFORMS, STORE_PLATFORMS, load_inputs, month_stores
 
 log = logging.getLogger("hub")
 
@@ -162,7 +162,7 @@ async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessa
     for row in switched_on:
         tenant_id = str(row["tenant_id"])
         try:
-            months = await _owed(db, tenant_id, month)
+            months = await _owed(db, tenant_id, month, row["day_of_month"])
         except Exception:  # noqa: BLE001  this account's earlier months are looked for again tomorrow, and the others are still sent
             log.exception("owed reports not read", extra={"event": "report_owed_unread", "tenant_id": tenant_id})
             months = []
@@ -177,16 +177,30 @@ async def send_due(db: Database, worker_db: Database, send: Callable[[EmailMessa
 OWED_MONTHS = 3
 
 
-async def _owed(db: Database, tenant_id: str, month: str) -> list[str]:
-    """The months before `month` whose report was tried and never went out, oldest first. A mail fault at the end of a month would otherwise drop it for good."""
+async def _owed(db: Database, tenant_id: str, month: str, day_of_month: int) -> list[str]:
+    """The months before `month` whose report never went out, oldest first: tried and failed, or fallen due while the email was on with no run to try it (the server
+    was down, say). A mail fault or an outage at the end of a month would otherwise drop it for good."""
     first = date(int(month[:4]), int(month[5:]), 1)
+    earlier: list[date] = []
     for _ in range(OWED_MONTHS):
         first = (first - timedelta(days=1)).replace(day=1)
+        earlier.append(first)
     async with db.tenant(tenant_id) as conn:
-        rows = await conn.fetch("select distinct r.month from report_run r where r.idempotency_key like 'schedule:%' and r.month >= $1 and r.month < $2 "
-                                "and not exists (select 1 from report_run d where d.month = r.month and d.delivered_at is not null) order by 1",
-                                "%04d-%02d" % (first.year, first.month), month)
-    return [r["month"] for r in rows]
+        rows = await conn.fetch("select month, bool_or(delivered_at is not null) as delivered, bool_or(idempotency_key like 'schedule:%') as tried from report_run "
+                                "where month >= $1 and month < $2 group by month", "%04d-%02d" % (first.year, first.month), month)
+        # the day the setting was last saved: a month due before it was not promised by this setting
+        since = await conn.fetchval("select updated_at::date from report_schedule where enabled")
+    runs = {r["month"]: r for r in rows}
+    owed = []
+    for start in reversed(earlier):
+        name = "%04d-%02d" % (start.year, start.month)
+        due = (start + timedelta(days=32)).replace(day=day_of_month)
+        run = runs.get(name)
+        if run is not None and run["delivered"]:
+            continue
+        if (run is not None and run["tried"]) or (since is not None and since <= due):
+            owed.append(name)
+    return owed
 
 
 async def _send_months(db: Database, tenant_id: str, email: str, months: list[str], send: Callable[[EmailMessage], None], today: date) -> list[Outcome]:
@@ -208,11 +222,16 @@ async def _send_months(db: Database, tenant_id: str, email: str, months: list[st
             outcome, failed = Outcome(tenant_id, month, "failed", type(exc).__name__), exc
         done.append(outcome)
         if failed is not None:
-            problem = problem or (month, "The %s report did not go out on %s: %s. The server tries again every day."
+            problem = problem or (month, "The %s report did not go out on %s: %s. The server tries again every day, for three months."
                                   % (month_name(month), today.isoformat(), plain_reason(failed, month)))
         elif outcome.state in ("sent", "unsure"):
-            note = (month, outcome.detail or None)
+            # a later month with nothing to say does not take away what an earlier one in this run had
+            if outcome.detail or note is None or note[1] is None:
+                note = (month, outcome.detail or None)
+    # a month that cannot go out does not hide what there is to say about one that went
     said = problem or note
+    if problem and note and note[1]:
+        said = (note[0], "%s %s" % (problem[1], note[1]))
     if said is not None:
         try:
             await _note_problem(db, tenant_id, *said)
@@ -241,6 +260,29 @@ async def behind(conn, month: str, today: date, said: list[str]) -> list[str]:
     return lines
 
 
+def _may_have_gone(month: str, today: date) -> str:
+    return ("The %s report may have gone out on %s: the mail server stopped answering, or the job was stopped, before it was recorded as sent. "
+            "It is not sent again by itself, so ask whether it arrived." % (month_name(month), today.isoformat()))
+
+
+async def _sending(db: Database, tenant_id: str, keys: list[str], on: bool) -> None:
+    """Mark the runs as being handed to the mail server, or take the mark off. A database without migration 071 keeps no mark."""
+    try:
+        async with db.tenant(tenant_id) as conn:
+            await conn.execute("update report_run set sending_at = case when $2 then now() end where idempotency_key = any($1::text[]) and delivered_at is null", keys, on)
+    except asyncpg.UndefinedColumnError:
+        pass
+
+
+async def _half_sent(db: Database, tenant_id: str, month: str) -> list[str]:
+    try:
+        async with db.tenant(tenant_id) as conn:
+            return [r["idempotency_key"] for r in await conn.fetch(
+                "select idempotency_key from report_run where month = $1 and idempotency_key like 'schedule:%' and status = 'done' and sending_at is not null and delivered_at is null", month)]
+    except asyncpg.UndefinedColumnError:
+        return []
+
+
 async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: Callable[[EmailMessage], None], today: date) -> Outcome:
     key = "schedule:%s:%s" % (tenant_id, month)
     async with db.tenant(tenant_id) as lock:
@@ -249,13 +291,20 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             return Outcome(tenant_id, month, "busy")
         if await lock.fetchval("select exists (select 1 from report_run where month = $1 and delivered_at is not null)", month):
             return Outcome(tenant_id, month, "already_sent")
+        half = await _half_sent(db, tenant_id, month)
+        if half:
+            # a job stopped between handing the report over and writing that down: sending it again could put a second copy in the client's inbox
+            await mark_keys_delivered(db, tenant_id, half)
+            return Outcome(tenant_id, month, "unsure", _may_have_gone(month, today))
         account = await lock.fetchval("select name from tenant")
-        stores = await lock.fetch("select id, coalesce(display_name, external_account) as label from platform_connection "
-                                  "where status = 'active' and platform = any($1::text[]) order by created_at, id", list(STORE_PLATFORMS))
+        first, end = month_bounds(int(month[:4]), int(month[5:]))
+        stores = await month_stores(lock, first, end)
         # one store keeps the account's own key; with several each has a deck of its own, so their sales are never added together
         wanted = [(key, {}, None)] if len(stores) < 2 else [("%s:%s" % (key, s["id"]), {"connection_id": str(s["id"])}, s["label"]) for s in stores]
         decks, keys, left_out = [], [], []
         first_failure: ReportError | None = None
+        if len(stores) > 1:
+            left_out.extend("%s is disconnected. Its deck holds the sales saved for %s." % (s["label"], month_name(month)) for s in stores if not s["active"])
         for run_key, named, label in wanted:
             try:
                 state, run = await claim(db, tenant_id, run_key, month)
@@ -277,13 +326,18 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
                 continue
             left_out.extend(line for line in stopped if line not in left_out)
         left_out.extend(await behind(lock, month, today, left_out))
+        message = report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out)
+        await _sending(db, tenant_id, keys, True)
         try:
-            send(report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out))
+            send(message)
         except MaybeSent:
             # sending it again could put a second copy in the client's inbox, so a person decides
             await mark_keys_delivered(db, tenant_id, keys)
-            return Outcome(tenant_id, month, "unsure", "The %s report may have gone out on %s: the mail server stopped answering before it said it had it. "
-                                                       "It is not sent again by itself, so ask whether it arrived." % (month_name(month), today.isoformat()))
+            return Outcome(tenant_id, month, "unsure", _may_have_gone(month, today))
+        except Exception:
+            # it did not leave, so the next run sends it
+            await _sending(db, tenant_id, keys, False)
+            raise
         await mark_keys_delivered(db, tenant_id, keys)
     detail = "The %s report went out. %s" % (month_name(month), " ".join(left_out)) if left_out else ""
     return Outcome(tenant_id, month, "sent", detail)

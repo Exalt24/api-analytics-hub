@@ -277,6 +277,8 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
     client = Named("Dropbox", dropbox.client())
     count: dict[str, Any] = {"read": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
     unread: list[str] = []
+    # the files already dealt with in a listing that is offered again, so what a person has removed since stays removed
+    done: list[str] = list(dropbox.settings.get("done") or [])
     try:
         watcher_root = dropbox.values["inbox_folder"].rstrip("/").lower()
         watcher = FolderWatcher(client, dropbox.values["inbox_folder"].rstrip("/"), dropbox.settings.get("cursor"))
@@ -294,6 +296,9 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
                 continue
             reason = "Folders inside the folder read are not opened. Put receipts straight into it." if entry[".tag"] == "folder" else _cannot_take(path, int(entry.get("size") or 0))
             shown = str(entry.get("name") or path)[:200]
+            mark = "%s|%s" % (path, entry.get("rev") or entry.get("content_hash") or entry.get("server_modified") or entry.get("size"))
+            if mark in done:
+                continue
             data = b""
             if not reason:
                 try:
@@ -310,6 +315,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
                 async with app_db.tenant(tenant_id) as conn:
                     await conn.execute("insert into receipt_skipped (tenant_id, path, name, reason) values ($1::uuid, $2, $3, $4) on conflict (tenant_id, path) "
                                        "do update set name = excluded.name, reason = excluded.reason, at = now(), removed_at = null", tenant_id, path, shown, reason)
+                done.append(mark)
                 continue
             try:
                 result = await read(app_db, worker_db, tenant_id, str(entry.get("name") or path), data, "dropbox")
@@ -319,15 +325,19 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
                 # the reader failed on this one file: the ones after it are still read, and the folder is offered again next time
                 unread.append(shown)
                 continue
+            done.append(mark)
             count["already_read" if result.get("already_read") else "read"] += 1
         if unread:
             count["problem"] = ("Amazon Textract could not read %s just now. It is tried again the next time the folder is read." % ", ".join(unread))[:300]
+            await tools.set_setting(app_db, tenant_id, "dropbox", "done", done)
             await tools.set_problem(app_db, tenant_id, "dropbox", count["problem"])
         else:
             watcher.commit(listing)
             await tools.set_setting(app_db, tenant_id, "dropbox", "cursor", watcher.cursor)
+            await tools.set_setting(app_db, tenant_id, "dropbox", "done", [])
             await tools.set_problem(app_db, tenant_id, "dropbox", None)
     except Exception as exc:
+        await tools.set_setting(app_db, tenant_id, "dropbox", "done", done)
         await tools.set_problem(app_db, tenant_id, "dropbox", ("The folder could not be read. %s" % why(getattr(exc, "vendor", "Dropbox"), exc))[:300])
         raise
     finally:

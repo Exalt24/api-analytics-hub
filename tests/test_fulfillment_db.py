@@ -693,3 +693,30 @@ def test_an_order_whose_send_had_no_answer_is_not_cancelled_as_if_the_partner_ne
         with pytest.raises(OrderStateError, match="only the partner can cancel"):
             await service.cancel_order(db, world.a.tenant, order["id"], actor="clinic1")
     with_fulfilment(go)
+
+
+@pytest.mark.parametrize("later", [["429"] * 3, ["409"] * 3, ["503", "401"]])
+def test_a_later_refusal_does_not_take_back_a_send_that_had_no_answer(world, later):
+    async def go(rig, partner, client, sleeps):
+        partner.fail_posts = ["lost"] + later
+        order = await new_order(rig, world)
+        db = rig.acting(world.a, "clinic1")
+        assert (await service.submit_order(db, client, world.a.tenant, order["id"], actor="clinic1")).status == "dead_letter" and len(partner.orders) == 1
+        with pytest.raises(OrderStateError, match="may hold it"):
+            await service.cancel_order(db, world.a.tenant, order["id"], actor="clinic1")
+        await service.requeue(db, world.a.tenant, order["id"], actor="clinic1")
+        partner.fail_posts = ["401"]
+        assert (await service.submit_order(db, client, world.a.tenant, order["id"], actor="clinic1")).status == "dead_letter"
+        with pytest.raises(OrderStateError, match="may hold it"):
+            await service.cancel_order(db, world.a.tenant, order["id"], actor="clinic1")
+    with_fulfilment(go)
+
+
+def test_an_order_the_partner_plainly_refused_can_still_be_cancelled(world):
+    async def go(rig, partner, client, sleeps):
+        partner.fail_posts = ["429", "400"]
+        order = await new_order(rig, world)
+        db = rig.acting(world.a, "clinic1")
+        assert (await service.submit_order(db, client, world.a.tenant, order["id"], actor="clinic1")).status == "dead_letter"
+        assert (await service.cancel_order(db, world.a.tenant, order["id"], actor="clinic1"))["status"] == "cancelled"
+    with_fulfilment(go)

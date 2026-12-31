@@ -272,7 +272,8 @@ class ApplyResult:
         return sum(1 for r in self.rows if r.outcome == outcome)
 
 
-def apply_plan(writer: MetaAdsWriter, plan: Plan, audit: AuditLog, *, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> ApplyResult:
+def apply_plan(writer: MetaAdsWriter, plan: Plan, audit: AuditLog, *, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+               about_to_raise: Callable[[AuditRow], None] | None = None) -> ApplyResult:
     """Carry out a plan. Each action is read back first: a pause of an ad already paused and a budget already at its target are recorded ALREADY and not written, a budget that is neither the planned
     start nor the planned target has DRIFTED (someone changed it since the plan) and is left alone. A key settled by an earlier apply is skipped, so a second apply of one plan writes nothing."""
     result = ApplyResult()
@@ -305,6 +306,9 @@ def apply_plan(writer: MetaAdsWriter, plan: Plan, audit: AuditLog, *, now: Calla
                 elif current != int(a.before):
                     record(a, "DRIFTED", "the budget is %d, the plan was made at %s" % (current, a.before))
                 else:
+                    if about_to_raise is not None:
+                        # a server stopped between the write and its answer leaves this behind, so the next plan does not raise on top of it
+                        about_to_raise(AuditRow(a.key, a.kind, a.object_id, a.before, a.after, "SENDING", "sent to Meta, no answer recorded", now().isoformat(timespec="seconds")))
                     new = writer.scale_adset_budget(a.object_id, current, Fraction(a.step_pct, 100), ceiling=a.ceiling)  # type: ignore[arg-type]
                     if new != int(a.after):
                         record(a, "FAILED", "the step gave %d, the plan said %s" % (new, a.after))

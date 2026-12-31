@@ -25,7 +25,7 @@ import os
 import smtplib
 import tempfile
 import time
-from datetime import date
+from datetime import date, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -37,10 +37,10 @@ from app import access_rules
 from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
-from app.report.monthly import ReportError
-from app.report.schedule import MailNotSet, MaybeSent, behind, month_name, plain_reason, smtp_sender
+from app.report.monthly import ReportError, month_bounds
+from app.report.schedule import MailNotSet, MaybeSent, behind, month_before, month_name, plain_reason, smtp_sender
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
-from app.report.service import STORE_PLATFORMS, generate, load_inputs
+from app.report.service import PAID_PLATFORMS, STORE_PLATFORMS, generate, load_inputs, month_stores
 
 log = logging.getLogger("hub")
 router = APIRouter()
@@ -124,11 +124,20 @@ async def monthly_deck(month: str, request: Request, principal: Principal = Depe
         "Content-Disposition": 'attachment; filename="monthly_report_%s.pptx"' % month, "X-Report-Sha256": run.sha256 or ""})
 
 
-async def _stores(conn) -> list[dict]:
-    """The connected stores, in the order the monthly email takes them."""
-    rows = await conn.fetch("select id::text as id, coalesce(display_name, external_account) as label from platform_connection "
-                            "where status = 'active' and platform = any($1::text[]) order by created_at, id", list(STORE_PLATFORMS))
-    return [{"connection_id": r["id"], "name": r["label"]} for r in rows]
+async def _stores(conn, month: str) -> list[dict]:
+    """The stores with a deck of `month`, in the order the monthly email takes them: the connected ones, and a disconnected one with saved figures in the month."""
+    first, end = month_bounds(*parse_month(month))
+    return [{"connection_id": str(r["id"]), "name": r["label"]} for r in await month_stores(conn, first, end)]
+
+
+async def _never_read(conn, month: str, today: date, said: str) -> list[str]:
+    """The accounts the sent report was short of (`said` names them) that have since been disconnected: their missing days were never read and are not going to be."""
+    first, end = month_bounds(*parse_month(month))
+    rows = await conn.fetch(
+        "select coalesce(c.display_name, c.external_account) as label from platform_connection c join sync_run r on r.connection_id = c.id and r.status in ('succeeded', 'partial') "
+        "where c.status = 'revoked' and c.platform = any($1::text[]) group by c.id having max(least(r.finished_at::date, r.window_end + 1)) < least($2::date, $3::date) order by 1",
+        list(STORE_PLATFORMS) + list(PAID_PLATFORMS), end, today - timedelta(days=1))
+    return [r["label"] for r in rows if r["label"] in said]
 
 
 @router.get("/api/reports/monthly/{month}/download")
@@ -145,7 +154,7 @@ async def monthly_download(month: str, request: Request, connection_id: str | No
     access_rules.require(principal, access_rules.DOWNLOAD_REPORT, month=month)
     db = request.app.state.db
     async with db.tenant(principal.tenant_id) as conn:
-        stores = await _stores(conn)
+        stores = await _stores(conn, month)
         ids = [s["connection_id"] for s in stores]
         if connection_id is None and len(ids) > 1:
             raise HTTPException(status_code=422, detail="Choose which store's deck to download.")
@@ -210,7 +219,10 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             row = await conn.fetchrow("select email, day_of_month, enabled from report_schedule")
             last = await conn.fetchval("select max(month) from report_run where delivered_at is not null")
-            decks = await _stores(conn)
+            today = await conn.fetchval("select current_date")
+            connected = await conn.fetchval("select count(*) from platform_connection where status = 'active' and platform = any($1::text[])", list(STORE_PLATFORMS))
+            # the page offers the deck of the month just ended
+            decks = await _stores(conn, month_before(today))
     except asyncpg.UndefinedTableError:
         return {"available": False, "mail_set": _mail_set(), "schedule": None, "last_sent": None, "stores": 0, "decks": [], "problem": None}
     try:
@@ -219,11 +231,28 @@ async def get_schedule(request: Request, principal: Principal = Depends(requires
     except asyncpg.UndefinedColumnError:
         kept = None
     problem, stale_month = (kept["problem"], None) if kept else (None, None)
-    if problem and " went out. " in problem and "No report for" not in problem and await _read_since(request.app.state.db, principal.tenant_id, kept["problem_month"], decks):
-        stale_month = kept["problem_month"]
-        problem = ("The %s report went out before everything was read, so the copy sent is short. It has been read since: download the corrected deck and "
-                   "send it yourself, as it is not sent again." % month_name(stale_month))
-    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": len(decks), "decks": decks,
+    if problem:
+        # a month that could not go out is said first, and what is said about one that went follows it
+        head, found, tail = problem.partition("for three months. ")
+        head, tail = (head + found, tail) if found else ("", problem)
+        if " went out. " in tail and "No report for" not in tail:
+            month = kept["problem_month"]
+            async with request.app.state.db.tenant(principal.tenant_id) as conn:
+                lost = await _never_read(conn, month, today, tail)
+                decks_then = await _stores(conn, month)
+            if lost:
+                tail = ("The %s report went out before everything was read, so the copy sent is short. %s %s since been disconnected, so the missing days were never read. "
+                        "Connect %s again and run a sync to fill them." % (month_name(month), " and ".join(lost), "has" if len(lost) == 1 else "have", "it" if len(lost) == 1 else "them"))
+            elif await _read_since(request.app.state.db, principal.tenant_id, month, decks_then):
+                said = "The %s report went out before everything was read, so the copy sent is short. It has been read since: " % month_name(month)
+                # a key that cannot build a deck is only ever given the copy that was sent
+                if principal.may("write:report"):
+                    stale_month = month
+                    tail = said + "download the corrected deck and send it yourself, as it is not sent again."
+                else:
+                    tail = said + "someone with an admin or operator key can download the corrected deck and send it."
+        problem = head + tail
+    return {"available": True, "mail_set": _mail_set(), "schedule": None if row is None else dict(row), "last_sent": last, "stores": connected, "decks": decks,
             "problem": problem, "stale_month": stale_month}
 
 

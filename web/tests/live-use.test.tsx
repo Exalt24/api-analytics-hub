@@ -102,6 +102,21 @@ describe("a change and the figure it is of", () => {
     expect(host.textContent).toContain("Up 21% on the 7 days before for the last 7 full days (68)");
   });
 
+  it("is not worked out across a store disconnected part way, and the page says why", async () => {
+    const today = "2026-12-30";
+    const days = (from: number, count: number) => Array.from({ length: count }, (_, i) => new Date(Date.UTC(2026, 11, from + i)).toISOString().slice(0, 10));
+    server.kpis.mockResolvedValue({
+      window_days: 7, metrics: ["orders"], today, last_synced_at: null,
+      points: days(24, 7).map((d) => point(d, "orders", 10)),
+      earlier_points: days(16, 8).map((d) => point(d, "orders", 18)),
+      disconnected: [{ label: "Pop-up store", last: "2026-12-22" }],
+    });
+    await mount(<Dashboard />);
+    expect(host.textContent).not.toMatch(/(Up|Down) \d+%/);
+    expect(host.textContent).toContain("There is no change to show: the two periods do not hold the same stores.");
+    expect(host.textContent).toContain("Pop-up store is disconnected, so its sales are here to 22 December 2026 only.");
+  });
+
   it("is written so on the PDF of a month that is still running", async () => {
     const row = (date: string, value: bigint): DailyRow => ({ date, metricKey: "orders", label: "Orders", unit: "count", currency: null, value });
     const daily = [row("2026-12-01", 500n), row("2026-12-02", 47n), row("2026-12-03", 13n)];

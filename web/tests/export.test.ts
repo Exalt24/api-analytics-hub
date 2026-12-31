@@ -305,7 +305,8 @@ run("an export of an account that stopped, began late or has no store", () => {
     await admin.query("update platform_connection set status = 'revoked' where id = $1", [LATE]);
     const flat = await flatPdf("2026-10");
     expect(flat).not.toContain("Part month");
-    expect(flat).toContain("echo-two.invalid is disconnected, so its sales are here to 12 October 2026 only.");
+    expect(flat).toContain("echo-two.invalid is disconnected, so its sales are here to 12 October 2026 only, and no change from the month before is shown.");
+    expect(flat).not.toMatch(/(Up|Down) [0-9.]+%/);
     await admin.query("delete from sync_run where tenant_id = $1", [TENANT]);
   });
 

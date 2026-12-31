@@ -116,4 +116,53 @@ def test_a_file_the_reader_fails_on_does_not_keep_the_later_ones_unread(world):
     assert body["read"] == 1 and "0-broken.png" in body["problem"], body
     world.textract.broken.clear()
     after = world.call("POST", "/api/receipts/inbox", key="operator").json()
-    assert after["read"] == 1 and after["already_read"] == 1 and "problem" not in after, after
+    assert after["read"] == 1 and after["already_read"] == 0 and "problem" not in after, after
+    assert len(world.call("GET", "/api/receipts").json()["receipts"]) == 2
+
+
+def adsets_raised(made):
+    return [a for a in made["actions"] if a["kind"] == "SCALE_ADSET"]
+
+
+def test_a_later_try_that_meta_does_not_answer_keeps_the_lost_raise_in_mind(world):
+    [adset] = winning_sets(world, new_campaign(world, "Winter"), "Set D")
+    first = plan(world)
+    world.ads.lose_answers = 1
+    apply(world, first)
+    assert world.ads.adsets[adset]["daily_budget"] == 1200
+    # a limit too long to wait out, so this try gives up without writing
+    world.ads.throttle(1, minutes=600)
+    again = apply(world, first)
+    assert [w["outcome"] for w in again["writes"]] == ["DEFERRED"]
+    assert again["problems"] == ["Changing the daily budget of ad set Set D may already have happened on an earlier try, and Meta did not answer this time. Make a new plan to see."]
+    assert [a for a in adsets_raised(plan(world)) if a["object_id"] == adset] == []
+    assert world.ads.adsets[adset]["daily_budget"] == 1200
+
+
+def test_a_raise_is_written_down_before_meta_is_asked_so_a_stopped_server_does_not_raise_twice(world):
+    [adset] = winning_sets(world, new_campaign(world, "Monsoon"), "Set E")
+    apply(world, plan(world))
+    outcomes = world.rows("select outcome from ad_write where object_id = %s order by id", adset)
+    assert [o for (o,) in outcomes] == ["SENDING", "APPLIED"]
+    shown = [w["outcome"] for w in world.call("GET", "/api/ads").json()["writes"] if w["object_id"] == adset]
+    assert shown == ["APPLIED"], "the note before the call is not listed beside its answer"
+    # the server stopped between the write and its answer: only the note before the call is left
+    world.rows("delete from ad_write where object_id = %s and outcome = 'APPLIED' returning 1", adset)
+    assert [w["outcome"] for w in world.call("GET", "/api/ads").json()["writes"] if w["object_id"] == adset] == ["UNKNOWN"]
+    assert [a for a in adsets_raised(plan(world)) if a["object_id"] == adset] == []
+
+
+def test_a_receipt_a_person_removed_stays_removed_while_another_file_keeps_failing(world):
+    bad, keep = b"\x89PNG-fails-every-time", b"\x89PNG-to-be-removed"
+    world.textract.load(keep, [textract_fake.field(k, v) for k, v in (("SUBTOTAL", "10.00"), ("TAX", "1.00"), ("TOTAL", "11.00"))])
+    world.textract.broken.add(hashlib.sha256(bad).hexdigest())
+    world.dropbox.put("/receipts/inbox/2-broken.png", bad)
+    world.dropbox.put("/receipts/inbox/3-mine.png", keep)
+    assert "2-broken.png" in world.call("POST", "/api/receipts/inbox", key="operator").json()["problem"]
+    listed = lambda: world.call("GET", "/api/receipts").json()["receipts"]
+    [mine] = [r for r in listed() if r["name"] == "3-mine.png"]
+    assert world.call("POST", "/api/receipts/%s/remove" % mine["id"], key="operator").status_code == 200
+    body = world.call("POST", "/api/receipts/inbox", key="operator").json()
+    assert body["read"] == 0 and "2-broken.png" in body["problem"], body
+    assert "3-mine.png" not in [r["name"] for r in listed()]
+    world.textract.broken.clear()

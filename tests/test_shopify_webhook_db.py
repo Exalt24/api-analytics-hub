@@ -53,7 +53,7 @@ def world():
     tenant, connection = str(uuid.uuid4()), None
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "032_tracked_events.sql", "038_shopify_deliveries.sql", "068_sync_failure_spacing.sql", "070_conversion_retry.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "032_tracked_events.sql", "038_shopify_deliveries.sql", "068_sync_failure_spacing.sql", "070_conversion_retry.sql", "071_send_marks.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'hooked', 'hooked')", (tenant,))
@@ -467,3 +467,12 @@ def test_a_store_message_is_listed_under_the_name_the_shop_gives_the_order(clien
     deliver(client, {"id": 700, "order_id": 6123456789012, "name": "#1088.1", "status": "success"}, topic="fulfillments/create", delivery="d-named-ship")
     assert rows("select topic, order_id from shopify_delivery where webhook_id like 'd-named%%' order by webhook_id") == [
         ("orders/paid", "#1088"), ("fulfillments/create", "#1088")]
+
+
+def test_a_refund_is_kept_under_the_name_of_its_order(client, world, woken):
+    assert deliver(client, {"id": 6123456789012, "name": "#1088"}, topic="orders/updated", delivery="d-name").status_code == 200
+    assert deliver(client, {"id": 900, "order_id": 6123456789012}, topic="refunds/create", delivery="d-refund").status_code == 200
+    assert rows("select order_id from shopify_delivery where webhook_id = 'd-refund'") == [("#1088",)]
+    # an order never heard of before keeps Shopify's number
+    assert deliver(client, {"id": 901, "order_id": 7000000000001}, topic="refunds/create", delivery="d-other").status_code == 200
+    assert rows("select order_id from shopify_delivery where webhook_id = 'd-other'") == [("7000000000001",)]

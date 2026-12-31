@@ -50,7 +50,7 @@ MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_
               "009_report_runs.sql", "016_esign.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql", "035_esign_withdraw.sql",
               "036_report_schedule.sql", "039_report_schedule_problem.sql", "053_key_limits.sql",
               "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql", "066_variant_listed_on.sql",
-              "068_sync_failure_spacing.sql")
+              "068_sync_failure_spacing.sql", "071_send_marks.sql")
 CREDENTIAL_KEYS = "1:" + base64.urlsafe_b64encode(b"k" * 32).decode().rstrip("=")
 AGENCY = "agency-secret-for-tests-only"
 DOCUMENT = b"%PDF-1.4\nService agreement.\n%%EOF\n"
@@ -584,7 +584,7 @@ def test_a_send_that_fails_is_said_on_the_page_in_plain_words_until_one_succeeds
 
     assert mail_job(refuse, date(2026, 11, 2))[tenant].state == "failed"
     assert call(client, "get", "/api/reports/schedule", key).json()["problem"] == (
-        "The October 2026 report did not go out on 2026-11-02: the mail server could not be reached or did not accept the message. The server tries again every day.")
+        "The October 2026 report did not go out on 2026-11-02: the mail server could not be reached or did not accept the message. The server tries again every day, for three months.")
     assert mail_job(lambda message: None, date(2026, 11, 3))[tenant].state == "sent"
     assert call(client, "get", "/api/reports/schedule", key).json()["problem"] is None
 
@@ -704,3 +704,103 @@ def test_a_disconnected_store_does_not_end_the_days_read_beside_a_connected_one(
     admin_rows("delete from sync_run where connection_id = %s returning 1", (new,))
     alone = call(client, "get", "/api/kpis?month=%s" % start.strftime("%Y-%m"), key).json()
     assert alone["read_to"] == (start + timedelta(days=9)).isoformat() and alone["disconnected"] == []
+
+
+def short_report(name: str, shop: str, day: int = 1):
+    """An account whose October report went out with its store read only to the 19th."""
+    admin_rows("delete from report_schedule")
+    tenant, key = account(name)
+    store = add_store(tenant, "%s-%s.myshopify.com" % (name, tenant[:6]), shop)
+    admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+               "values (%s, %s, 'manual', '2026-10-01', '2026-10-20', 'succeeded', '2026-10-20 09:00+00') returning 1", (tenant, store))
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month) values (%s, 'x@example.com', %s)", (tenant, day))
+    return tenant, key, store
+
+
+def test_disconnecting_the_store_a_report_was_short_of_is_not_called_reading_it(client, world):
+    tenant, key, store = short_report("gaveup", "Kape shop")
+    assert mail_job(lambda message: None, date(2026, 11, 2))[tenant].state == "sent"
+    admin_rows("update platform_connection set status = 'revoked' where id = %s returning 1", (store,))
+    after = call(client, "get", "/api/reports/schedule", key).json()
+    assert after["stale_month"] is None
+    assert after["problem"] == ("The October 2026 report went out before everything was read, so the copy sent is short. Kape shop has since been disconnected, "
+                                "so the missing days were never read. Connect it again and run a sync to fill them.")
+
+
+def test_a_key_that_cannot_build_a_deck_is_not_offered_a_corrected_one(client, world):
+    tenant, key, store = short_report("readers", "Kape shop")
+    assert mail_job(lambda message: None, date(2026, 11, 2))[tenant].state == "sent"
+    admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+               "values (%s, %s, 'manual', '2026-10-01', '2026-10-31', 'succeeded', '2026-11-05 09:00+00') returning 1", (tenant, store))
+    seen = call(client, "get", "/api/reports/schedule", add_key(tenant, "viewer")).json()
+    assert seen["stale_month"] is None and "someone with an admin or operator key can download the corrected deck" in seen["problem"]
+    assert call(client, "get", "/api/reports/schedule", key).json()["stale_month"] == "2026-10"
+
+
+def test_a_job_stopped_after_the_report_was_handed_over_does_not_send_it_again(client, world):
+    admin_rows("delete from report_schedule")
+    tenant, key = account("stopped")
+    add_store(tenant, "stopped-%s.myshopify.com" % tenant[:6], None)
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month) values (%s, 'x@example.com', 1)", (tenant,))
+    marked = []
+
+    def refuse(_message):
+        marked.append(admin_rows("select count(*) from report_run where tenant_id = %s and sending_at is not null", (tenant,))[0][0])
+        raise smtplib.SMTPServerDisconnected("gone")
+
+    assert mail_job(refuse, date(2026, 11, 2))[tenant].state == "failed"
+    assert marked == [1], "marked before the mail server is given it"
+    assert admin_rows("select count(*) from report_run where tenant_id = %s and sending_at is not null", (tenant,))[0][0] == 0, "it did not leave"
+    # what a job killed in the middle of the send leaves behind
+    admin_rows("update report_run set sending_at = now() where tenant_id = %s returning 1", (tenant,))
+    sent: list = []
+    assert mail_job(sent.append, date(2026, 11, 3))[tenant].state == "unsure" and sent == []
+    assert "may have gone out" in call(client, "get", "/api/reports/schedule", key).json()["problem"]
+
+
+def test_a_month_the_job_never_ran_for_is_sent_late_and_an_older_promise_is_not_made_up(client, world):
+    admin_rows("delete from report_schedule")
+    tenant, key = account("downtime")
+    add_store(tenant, "downtime-%s.myshopify.com" % tenant[:6], None)
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month, updated_at) values (%s, 'x@example.com', 28, '2026-10-15')", (tenant,))
+    sent: list = []
+    mail_job(sent.append, date(2026, 12, 2))
+    assert [m["Subject"].split("report for ")[1] for m in sent] == ["October 2026"], "September fell due before the email was saved"
+
+
+def test_a_month_that_cannot_go_out_does_not_hide_what_is_said_about_one_that_went(client, world):
+    tenant, key, store = short_report("twofaults", "Kape shop")
+    admin_rows("update report_schedule set updated_at = '2026-08-15' returning 1")
+    mail_job(lambda message: None, date(2026, 11, 2))
+    problem = call(client, "get", "/api/reports/schedule", key).json()["problem"]
+    assert "report did not go out on 2026-11-02" in problem and "Kape shop was last read in full for 19 October" in problem, problem
+
+
+def test_a_disconnected_stores_saved_month_has_its_own_deck(client, world):
+    admin_rows("delete from report_schedule")
+    tenant, key = account("popup")
+    add_store(tenant, "main-%s.myshopify.com" % tenant[:6], "Main shop")
+    gone = add_store(tenant, "popup-%s.myshopify.com" % tenant[:6], "Pop-up store")
+    admin_rows("update platform_connection set status = 'revoked' where id = %s returning 1", (gone,))
+    assert call(client, "get", "/api/reports/monthly/2026-10/download", key).json()["detail"] == "Choose which store's deck to download."
+    assert call(client, "get", "/api/reports/monthly/2026-10/download?connection_id=%s" % gone, key).status_code == 200
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month) values (%s, 'x@example.com', 1)", (tenant,))
+    sent: list = []
+    assert mail_job(sent.append, date(2026, 11, 2))[tenant].state == "sent"
+    assert len(list(sent[0].iter_attachments())) == 2
+    assert "Pop-up store is disconnected. Its deck holds the sales saved for October 2026." in " ".join(sent[0].get_body().get_content().split())
+
+
+def test_a_store_disconnected_after_its_last_sale_of_the_period_compared_with_is_named(client, world):
+    tenant, key = account("across")
+    old = add_store(tenant, "old-%s.myshopify.com" % tenant[:6], "Pop-up", month_rows=False)
+    new = add_store(tenant, "new-%s.myshopify.com" % tenant[:6], "Main shop", month_rows=False)
+    today = date.today()
+    this = today.replace(day=1)
+    before = (this - timedelta(days=1)).replace(day=1)
+    for cid, window_end, finished in ((old, before + timedelta(days=19), before + timedelta(days=19)), (new, today, today)):
+        admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+                   "values (%s, %s, 'manual', %s, %s, 'succeeded', %s) returning 1", (tenant, cid, before, window_end, "%s 09:00+00" % finished))
+    admin_rows("update platform_connection set status = 'revoked' where id = %s returning 1", (old,))
+    got = call(client, "get", "/api/kpis?month=%s" % this.strftime("%Y-%m"), key).json()
+    assert got["disconnected"] == [{"label": "Pop-up", "last": (before + timedelta(days=18)).isoformat()}]

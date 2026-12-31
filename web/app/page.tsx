@@ -193,8 +193,10 @@ export default function Page() {
   const comparedFrom = data?.store_from ?? began;
   const beginsText = comparedFrom ? (comparedFrom === began ? `The stored figures begin on ${dayWords(comparedFrom)}.` : `The store's figures begin on ${dayWords(comparedFrom)}.`) : "";
   const readTo = data?.read_to && today && data.read_to < today ? data.read_to : null;
-  const byMonth = data && today && month ? compareMonth(data.points, data.earlier_points ?? [], month, today, comparedFrom, readTo) : null;
-  const byDays = data && today && !month ? compare(all, today, data.window_days, comparedFrom, readTo) : null;
+  // a disconnected store whose sales stop inside one of the two periods is in one and not the other, so no change is worked out across it
+  const gone = data?.disconnected?.length ? data.disconnected : null;
+  const byMonth = data && today && month && !gone ? compareMonth(data.points, data.earlier_points ?? [], month, today, comparedFrom, readTo) : null;
+  const byDays = data && today && !month && !gone ? compare(all, today, data.window_days, comparedFrom, readTo) : null;
   const moved = month ? byMonth : byDays;
   const unread = readTo ? ` Nothing from ${dayWords(readTo)} on has been read in full.` : "";
   // what each change is against, the days it is of when they are not all of those on the card, and the sentence under the cards
@@ -227,6 +229,7 @@ export default function Page() {
       missing = `There is no change to show.${unread}`;
     }
   }
+  if (gone) missing = "There is no change to show: the two periods do not hold the same stores.";
   // the month the figures begin in holds only part of itself
   const partFrom = month ? firstDayStored(month, began) : 1;
   const part = month && today && partFrom > 1 ? spanWords(month, partFrom, today.startsWith(month) ? Number(today.slice(8)) : daysIn(month)) : null;
@@ -477,7 +480,12 @@ export default function Page() {
                 The stored figures begin on {dayWords(began)}, so there is nothing for {monthName(month)}.
               </p>
             ) : (
-              <p>No stored data for {month ? monthName(month) : "this window"}. Run a sync, or widen the range.</p>
+              <p>
+                No stored data for {month ? monthName(month) : "this window"}.{" "}
+                {connections.find((c) => c.id === selected)?.status === "revoked"
+                  ? "This connection is disconnected, so nothing new is read for it: widen the range or pick an earlier month to see its saved figures."
+                  : "Run a sync, or widen the range."}
+              </p>
             )}
             {connections.length === 0 && !connectionsUnread ? (
               account.state === "ok" && account.role === "admin" ? (

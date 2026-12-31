@@ -177,6 +177,18 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, l
     return combined, " ".join(notes) or None
 
 
+async def month_stores(conn, first: date, end: date, connection_id: str | None = None) -> list:
+    """The stores a report of the month [first, end) is about: the connected ones, oldest first, then any disconnected one with saved figures in the month, so a
+    month is not sent short of a store without a word."""
+    return await conn.fetch(
+        "select id, coalesce(display_name, external_account) as label, status = 'active' as active from platform_connection c "
+        "where platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) and (status = 'active' or (status = 'revoked' and exists "
+        "(select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $3 and m.observed_on < $4))) "
+        "order by (status = 'active') desc, created_at, id",
+        connection_id, list(STORE_PLATFORMS), first, end,
+    )
+
+
 async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
                       connection_id: str | None = None, web_connection_id: str | None = None,
                       paid_connection_id: str | None = None, search_connection_id: str | None = None) -> ReportInputs:
@@ -189,12 +201,9 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
     start = date(*previous_month(year, month), 1)
     first, end = month_bounds(year, month)
     async with db.tenant(tenant_id) as conn:
-        stores = await conn.fetch(
-            "select id, coalesce(display_name, external_account) as label from platform_connection "
-            "where status = 'active' and platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) "
-            "order by created_at",
-            connection_id, list(STORE_PLATFORMS),
-        )
+        found = await month_stores(conn, first, end, connection_id)
+        # the connected store is the report's own; a disconnected one is it when it is named, or when it is all there is
+        stores = [s for s in found if s["active"]] or found
         if not stores:
             raise ReportError("no active connection found for this tenant")
         if len(stores) > 1:
@@ -202,7 +211,12 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
             raise ReportError("this tenant has %d active connections, name one with --connection" % len(stores))
         # With several stores, an ad account, a website or a search property cannot be told apart by store: only one named for this report goes in.
         active_stores = await conn.fetchval("select count(*) from platform_connection where status = 'active' and platform = any($1::text[])", list(STORE_PLATFORMS))
-        shared = active_stores > 1
+        shared = active_stores > (1 if stores[0]["active"] else 0)
+        gone_note = None
+        if connection_id is None:
+            gone = [s["label"] for s in found if s["id"] != stores[0]["id"]]
+            if gone:
+                gone_note = "%s %s disconnected, so %s sales for the month are not in this deck." % (" and ".join(gone), "is" if len(gone) == 1 else "are", "its" if len(gone) == 1 else "their")
         left = []
         if shared:
             for noun, platforms, named in (("ad", PAID_PLATFORMS, paid_connection_id), ("website", WEB_PLATFORMS, web_connection_id), ("search", SEARCH_PLATFORMS, search_connection_id)):
@@ -211,7 +225,7 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
         stores_note = None
         if left:
             what = " and ".join([", ".join(left[:-1]), left[-1]] if len(left) > 1 else left)
-            stores_note = "%s figures are left out: this account has %d stores, and these figures cannot be told apart by store." % (what.capitalize(), active_stores)
+            stores_note = "%s figures are left out: this account has %d stores, and these figures cannot be told apart by store." % (what.capitalize(), active_stores + (0 if stores[0]["active"] else 1))
         site, site_note = (None, None) if shared and not web_connection_id else await _first(conn, WEB_PLATFORMS, web_connection_id, "website", first, end)
         search, search_note = (None, None) if shared and not search_connection_id else await _first(conn, SEARCH_PLATFORMS, search_connection_id, "search", first, end)
         ads = await conn.fetch(
@@ -237,7 +251,7 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
             parts = [(a["platform"], await _read(conn, a["id"], start, end, _account_name(a["platform"], a["label"]))) for a in ads]
             inputs.paid, ad_note = combine_ads(parts, start, end, stopped)
         inputs.stopped = tuple(stopped)
-        inputs.notes = tuple(n for n in (stores_note, site_note, ad_note, search_note) if n)
+        inputs.notes = tuple(n for n in (gone_note, stores_note, site_note, ad_note, search_note) if n)
         if search:
             inputs.search = await _read(conn, search["id"], start, end, search["label"])
             top = await conn.fetch(

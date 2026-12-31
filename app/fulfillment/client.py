@@ -61,6 +61,11 @@ def _error_code(resp: httpx.Response) -> str:
     return code if isinstance(code, str) and _CODE.match(code) else "error"
 
 
+def _marked(exc: Exception, may_hold: bool) -> Exception:
+    exc.may_hold = may_hold  # type: ignore[attr-defined]
+    return exc
+
+
 class PartnerClient:
     """`http` is an httpx.AsyncClient; `api_key` is held and sent but never logged or stored. `sleep` and `rand` are injected so a test waits for nothing and knows each delay exactly."""
 
@@ -83,24 +88,27 @@ class PartnerClient:
         headers = {"Authorization": "Bearer " + self._key, "Idempotency-Key": idempotency_key, "Content-Type": "application/json"}
         body = {"order_ref": order_ref, "clinic_ref": clinic_ref}
         last_status: int | None = None
+        #: whether any attempt may have reached the partner and been acted on: no answer, a server error, "in progress", or a yes that could not be read
+        unclear = False
         for attempt in range(self._max_attempts):
             resp: httpx.Response | None = None
             try:
                 resp = await self._http.post(self._base + "/v1/orders", json=body, headers=headers)
             except httpx.TransportError:
-                last_status = None
+                last_status, unclear = None, True
             else:
                 last_status = resp.status_code
+                unclear = unclear or resp.status_code >= 500 or resp.status_code == 409 or 200 <= resp.status_code < 300
                 if 200 <= resp.status_code < 300:
                     try:
                         partner_id = resp.json().get("partner_order_id")
                     except (ValueError, AttributeError):
                         partner_id = None
                     if not isinstance(partner_id, str) or not _PARTNER_ID.match(partner_id):
-                        raise PartnerRejected(resp.status_code, "bad_response", attempt + 1)
+                        raise _marked(PartnerRejected(resp.status_code, "bad_response", attempt + 1), unclear)
                     return Receipt(partner_id, resp.headers.get("Idempotent-Replayed") == "true", attempt + 1)
                 if resp.status_code not in RETRYABLE:
-                    raise PartnerRejected(resp.status_code, _error_code(resp), attempt + 1)
+                    raise _marked(PartnerRejected(resp.status_code, _error_code(resp), attempt + 1), unclear)
             if attempt + 1 < self._max_attempts:
                 await self._sleep(self._delay(attempt, resp))
-        raise PartnerUnavailable(self._max_attempts, last_status)
+        raise _marked(PartnerUnavailable(self._max_attempts, last_status), unclear)

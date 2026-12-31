@@ -1549,8 +1549,8 @@ MUTATIONS = [
     (
         "service",
         "the website connection is picked from the stores",
-        "where status = 'active' and platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) ",
-        "where status = 'active' and platform <> all($2::text[]) and ($1::uuid is null or id = $1::uuid) ",
+        "where platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) ",
+        "where platform <> all($2::text[]) and ($1::uuid is null or id = $1::uuid) ",
         "a store must never be read as the website",
     ),
     (
