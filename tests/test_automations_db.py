@@ -373,3 +373,9 @@ def test_another_folder_or_ad_account_starts_clean(world, connected):
     save("meta_ads", ad_account_id="act_7654321")
     assert kept("dropbox") == {} and kept("meta_ads") == {}
     assert world.call("GET", "/api/ads").json()["plan"] is None, "the other account's plan is not shown"
+    world.rows("update tool_connection set settings = %s::jsonb where tool = 'meta_page' and tenant_id = %s", json.dumps({"auto": True, "rules": {"hide": ["spam"]}}), world.tenant)
+    world.rows("insert into page_comment (tenant_id, comment_id, message, reason) values (%s, 'c-old', 'old page', 'question')", world.tenant)
+    world.rows("update tool_connection set account = 'another-page' where tool = 'meta_page' and tenant_id = %s", world.tenant)
+    save("meta_page")
+    assert kept("meta_page") == {}, "another Page starts with no rules and no automatic replies"
+    assert world.rows("select status from page_comment where comment_id = 'c-old' and tenant_id = %s", world.tenant) == [("closed",)]
