@@ -134,15 +134,15 @@ async def upsert_variants(conn: asyncpg.Connection, tenant_id: str, variants: Se
     ids: dict[str, str] = {}
     for v in variants:
         row = await conn.fetchrow(
-            """insert into inventory_variant (tenant_id, variant_gid, inventory_item_gid, product_gid, product_title, variant_title, sku, tracked, unit_cost_minor, currency, connection_id)
-               values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid)
+            """insert into inventory_variant (tenant_id, variant_gid, inventory_item_gid, product_gid, product_title, variant_title, sku, tracked, unit_cost_minor, currency, connection_id, listed_on)
+               values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12)
                on conflict (tenant_id, variant_gid) do update set inventory_item_gid = excluded.inventory_item_gid, product_gid = excluded.product_gid,
                    product_title = excluded.product_title, variant_title = excluded.variant_title, sku = excluded.sku, tracked = excluded.tracked,
                    unit_cost_minor = coalesce(excluded.unit_cost_minor, inventory_variant.unit_cost_minor),
                    currency = case when excluded.unit_cost_minor is null then inventory_variant.currency else excluded.currency end,
-                   connection_id = coalesce(excluded.connection_id, inventory_variant.connection_id), gone_at = null, updated_at = now()
+                   connection_id = coalesce(excluded.connection_id, inventory_variant.connection_id), listed_on = coalesce(excluded.listed_on, inventory_variant.listed_on), gone_at = null, updated_at = now()
                returning id""",
-            tenant_id, v.variant_gid, v.inventory_item_gid, v.product_gid, v.product_title, v.variant_title, v.sku, v.tracked, v.unit_cost_minor, v.currency, connection_id)
+            tenant_id, v.variant_gid, v.inventory_item_gid, v.product_gid, v.product_title, v.variant_title, v.sku, v.tracked, v.unit_cost_minor, v.currency, connection_id, v.listed_on)
         ids[v.variant_gid] = str(row["id"])
     return ids
 
@@ -285,7 +285,7 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
         total = totals.get(key)
         inputs.append(VariantInput(
             key=key, available=int(snap["available"]) + arrived.get(key, 0) if snap else 0, incoming=int(snap["incoming"]) if snap else 0, tracked=v["tracked"], stock_known=snap is not None,
-            snapshots=snaps.get(key, {}), sales=sales.get(key, {}), units_all=int(total["units"]) if total else 0, revenue_minor=int(total["revenue"]) if total else 0,
+            listed_on=v["listed_on"], snapshots=snaps.get(key, {}), sales=sales.get(key, {}), units_all=int(total["units"]) if total else 0, revenue_minor=int(total["revenue"]) if total else 0,
             lead_time_days=v["lead_time_days"], lead_time_sd_days=float(v["lead_time_sd_days"] or 0.0), moq=v["moq"], pack_size=v["pack_size"],
             promos=tuple(promos.get(None, [])) + tuple(promos.get(key, [])), arrivals=tuple(arrivals.get(key, [])),
             # a sale dated after the last stock reading was read since, so the days are known up to it

@@ -58,6 +58,15 @@ PY = venv_python()
 # (target, name, old text, new text, test-name fragments of which at least one must fail, why it matters)
 MUTATIONS = [
     # -- which days were on sale
+    ("model", "velocity: days before the variant existed are counted",
+     "recent_days = [d for d in recent_days if d >= first or", "recent_days = [d for d in recent_days if True or",
+     ["before_it_existed"], "a new product would look several times slower than it is and be reordered too late"),
+    ("model", "velocity: one first day is read as the rate",
+     "first = min(item.listed_on, through - timedelta(days=NEW_VARIANT_MIN_DAYS))", "first = item.listed_on",
+     ["before_it_existed"], "a product listed yesterday would be ordered as if every day were its first"),
+    ("reader", "reader: the creation date is not read",
+     "if node.get(\"createdAt\") else None,", "if False else None,",
+     ["creation_date"], "the plan would count days before the product existed"),
     ("model", "velocity: a sale does not prove stock",
      "        if sales.get(day, 0) > 0:\n            states[day] = IN_STOCK", "        if False:\n            states[day] = IN_STOCK",
      ["a_sale_proves_stock", "hand_worked_velocity"], "the last unit can sell and leave the snapshot at zero"),

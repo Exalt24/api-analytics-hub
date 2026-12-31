@@ -276,6 +276,8 @@ class VariantInput:
     arrivals: Sequence[Arrival] = ()
     #: The day the stock and sales were last read. Days from it on are unknown; None counts every day before the plan's.
     sales_through: date | None = None
+    #: The day the shop made the variant; None counts every day of the window.
+    listed_on: date | None = None
 
 
 @dataclass(frozen=True)
@@ -308,12 +310,21 @@ class PlanRow:
     inbound_late: bool = False
 
 
+#: A variant made a day or two ago is still averaged over a week, so that one busy first day is not read as its rate.
+NEW_VARIANT_MIN_DAYS = 7
+
+
 def plan_variant(item: VariantInput, as_of: date, abc: str, params: PlanParams) -> PlanRow:
     """Everything the plan says about one variant, over the complete days before `as_of` that are known."""
     # days since the sales were last read are not known to have had none, so the windows end at that reading
     through = min(as_of, item.sales_through) if item.sales_through else as_of
     recent_days = date_range(through - timedelta(days=params.recent_days), through)
     prior_days = date_range(through - timedelta(days=params.recent_days + params.prior_days), through - timedelta(days=params.recent_days))
+    if item.listed_on:
+        # the days before the variant existed are not days it sold nothing; a day with a sale on it always counts
+        first = min(item.listed_on, through - timedelta(days=NEW_VARIANT_MIN_DAYS))
+        recent_days = [d for d in recent_days if d >= first or item.sales.get(d, 0) > 0]
+        prior_days = [d for d in prior_days if d >= first or item.sales.get(d, 0) > 0]
     states = stock_states(prior_days + recent_days, item.snapshots, item.sales)
     recent = stockout_adjusted_velocity(recent_days, item.sales, states, params.unknown_policy)
     prior = stockout_adjusted_velocity(prior_days, item.sales, states, params.unknown_policy)

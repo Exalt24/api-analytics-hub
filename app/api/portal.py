@@ -307,6 +307,14 @@ async def create_payment(body: TopupBody, request: Request, key: str = Depends(k
     return {"payment_id": res.payment_id, "status": res.status, "replayed": res.replayed, "failure_code": res.failure_code}
 
 
+@router.get("/notices")
+async def list_notices(request: Request, principal: PortalPrincipal = Depends(requires_access("payments", "update"))):
+    """What billing queued for a person: a dispute opened or lost, a subscription past due, a bank refusing a rep, an event set aside. Newest first, for whoever manages payments."""
+    async with principal.acting(rt(request).db).tenant(principal.tenant_id) as conn:
+        rows = await conn.fetch("select kind, subject_ref, message, created_at from billing_notification order by id desc limit 100")
+    return {"notices": [{"kind": r["kind"], "about": r["subject_ref"], "message": r["message"], "at": r["created_at"].isoformat()} for r in rows]}
+
+
 class PayoutAccountBody(Body):
     rep_user_id: uuid.UUID
     email: str = Field(max_length=254, pattern=r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")

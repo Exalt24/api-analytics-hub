@@ -45,7 +45,7 @@ Shopify serves the current quantity and no daily history, so the history is accu
 | out of stock | the snapshot that day shows none and nothing sold, or there is no snapshot and the nearest earlier snapshot shows none and no later one shows stock |
 | unknown | every other day with no snapshot, which includes every day before the first sync ever ran |
 
-An out of stock day is never counted. An unknown day is counted as on sale by default (no record of a stockout is not a stockout), or left out when the plan is run with the `exclude` policy. Each plan line says how many days it counted, how many were out of stock and how many were assumed, and `coverage` is the share of the window whose state was observed.
+An out of stock day is never counted, and neither is a day before the shop made the product (its Shopify creation date), unless something sold on it; a product less than a week old is averaged over a week. An unknown day is counted as on sale by default (no record of a stockout is not a stockout), or left out when the plan is run with the `exclude` policy. Each plan line says how many days it counted, how many were out of stock and how many were assumed, and `coverage` is the share of the window whose state was observed.
 
 ## The formulas
 

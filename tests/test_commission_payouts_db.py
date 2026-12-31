@@ -346,6 +346,11 @@ def test_a_bank_refusal_is_on_the_payout_list_until_a_later_payment_reaches_the_
         assert await told("payout.failed", 2_500) == "ignored" and await said() is None
         assert (await open_and_pay(world, http)).json()["status"] == "paid"
         assert [p["rep"] for p in (await listing(world, http))["payouts"]] == ["rep1"]
+        # the notice queued for a person can be read by whoever manages payments, and by nobody else
+        notices = (await http.get("/api/portal/notices", headers=auth(world, "admin"))).json()["notices"]
+        assert [(n["kind"], n["about"]) for n in notices] == [("rep_payout_problem", rep)] and "account_closed" in notices[0]["message"]
+        for other in ("clinic1", "rep1"):
+            assert (await http.get("/api/portal/notices", headers=auth(world, other))).status_code == 403
     with_reps(go)
 
 

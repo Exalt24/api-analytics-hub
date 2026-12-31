@@ -28,6 +28,7 @@ query Variants($first: Int!, $after: String) {
       id
       sku
       title
+      createdAt
       product { id title }
       inventoryItem {
         id
@@ -115,6 +116,8 @@ class VariantStock:
     unit_cost_minor: int | None
     currency: str | None
     levels: tuple[LocationLevel, ...] = field(default_factory=tuple)
+    #: The day the shop made the variant (UTC), so that the days before it existed are not read as days it sold nothing.
+    listed_on: date | None = None
 
     @property
     def available(self) -> int:
@@ -173,6 +176,7 @@ def parse_variant(node: dict[str, Any]) -> VariantStock:
         unit_cost_minor=_money_to_minor(cost["amount"], cost["currencyCode"]) if cost and cost.get("amount") is not None else None,
         currency=cost["currencyCode"] if cost and cost.get("amount") is not None else None,
         levels=tuple(levels),
+        listed_on=datetime.fromisoformat(node["createdAt"].replace("Z", "+00:00")).astimezone(timezone.utc).date() if node.get("createdAt") else None,
     )
 
 

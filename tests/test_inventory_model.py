@@ -36,6 +36,21 @@ def day(n: int) -> date:
 
 # ------------------------------------------------------------------------------------------------ which days were on sale
 
+def test_a_product_is_not_counted_as_selling_nothing_before_it_existed():
+    def rate(listed, sales):
+        item = VariantInput(key="v", available=5, sales=sales, listed_on=listed, snapshots={WINDOW[-1]: 5})
+        return plan_variant(item, AS_OF, "A", PlanParams()).velocity
+
+    ten_days = {day(n): 2 for n in range(19, 29)}
+    assert rate(None, ten_days).mean == pytest.approx(20 / 28)
+    listed = rate(day(19), ten_days)
+    assert (listed.mean, listed.counted_days) == (pytest.approx(2.0), 10)
+    # listed two days ago: the two days it sold are averaged over a week, not over themselves
+    assert rate(day(27), {day(27): 7, day(28): 7}).mean == pytest.approx(2.0)
+    # a sale dated before the listing still counts
+    assert rate(day(19), {**ten_days, day(1): 2}).units == 22
+
+
 def test_a_sale_proves_stock_even_when_the_snapshot_that_day_is_zero():
     states = stock_states([day(1)], {day(1): 0}, {day(1): 3})
     assert states[day(1)] == IN_STOCK

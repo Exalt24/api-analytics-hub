@@ -48,6 +48,12 @@ def test_a_unit_cost_is_exact_minor_units_and_a_missing_cost_is_none():
     assert (b.unit_cost_minor, b.currency) == (None, None)
 
 
+def test_the_creation_date_of_a_variant_is_read_in_utc_and_a_missing_one_is_none():
+    node = variant_node(1, product="A")
+    assert parse_variant({**node, "createdAt": "2026-11-20T23:30:00-03:00"}).listed_on.isoformat() == "2026-11-21"
+    assert parse_variant({k: v for k, v in node.items() if k != "createdAt"}).listed_on is None
+
+
 def test_a_level_that_does_not_report_available_is_refused_rather_than_read_as_zero():
     with pytest.raises(UpstreamBroken, match="no available quantity"):
         parse_variant(variant_node(1, product="A", withhold_available=True))
