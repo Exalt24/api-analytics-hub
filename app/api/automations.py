@@ -122,7 +122,7 @@ class NewShipment(Body):
     order_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9#._-]+$")
     tracking_number: str = Field(min_length=5, max_length=64, pattern=r"^[A-Za-z0-9 -]+$")
     email: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
-    carrier: int | None = Field(default=None, ge=1)
+    carrier: int | None = Field(default=None, ge=1, le=2_147_483_647)  # the column is a 32 bit integer
     value: float | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     items: list[str] = Field(default_factory=list, max_length=50)

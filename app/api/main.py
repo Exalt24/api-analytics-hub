@@ -58,7 +58,7 @@ from app.obs import Metrics, configure_logging, new_request_id
 from app.report.service import STORE_PLATFORMS
 from app.automations.clock import run_all
 from app.sync.clock import recovered, restart
-from app.sync.clock import LONGEST_HAND_DAYS
+from app.sync.clock import LONGEST_HAND_DAYS, SAMPLE_ACCOUNT
 from app.sync.runner import SyncRunner
 
 #: Every platform whose sales the dashboard sums: the report's stores, and Amazon, whose days can still be filling in.
@@ -426,12 +426,13 @@ async def connections(principal: Principal = Depends(requires("read:kpis"))):
             """
             select c.id, c.platform, c.external_account, c.display_name, c.status,
                    c.token_expires_at,
-                   -- a disconnected account is not read at all, so it has no pause to lift
-                   case when c.status = 'active' and not s.enabled then s.paused_reason end as paused_reason
+                   -- a disconnected account is not read at all, so it has no pause to lift; nor is a sample one
+                   case when c.status = 'active' and c.external_account not ilike $1 and not s.enabled then s.paused_reason end as paused_reason
               from platform_connection c
               left join sync_schedule s on s.connection_id = c.id
              order by c.platform, c.external_account
-            """
+            """,
+            SAMPLE_ACCOUNT,
         )
     # credentials_enc is not in the SELECT, and that is deliberate rather than
     # incidental: the read path has no reason to load a credential, and a column

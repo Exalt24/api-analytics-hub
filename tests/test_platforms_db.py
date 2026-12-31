@@ -299,6 +299,25 @@ def paused_reason(client, world, cid):
     return next(c["paused_reason"] for c in listed if c["id"] == cid)
 
 
+def test_a_sample_store_is_never_queued_for_the_clock_and_says_nothing_of_a_pause(client, world):
+    """Its address is under .invalid, which never resolves, so a clock that took it would fail until it paused and then tell every visitor."""
+    cid = str(uuid.uuid4())
+    rows(world, "insert into platform_connection (id, tenant_id, platform, external_account, display_name, credentials_enc, scopes) "
+                "values (%s, %s, 'shopify', 'demo-store.INVALID', 'Sample store', %s, %s)", cid, world["tenant"], b"sample", ["read_orders"])
+    loop, _, app = client
+    loop.run_until_complete(app.state.run_due())
+    assert rows(world, "select count(*) from sync_schedule where connection_id = %s", cid) == [(0,)]
+
+    # a row an earlier version made: it is not announced while paused, and not taken while on
+    rows(world, "insert into sync_schedule (connection_id, tenant_id, cadence_seconds) values (%s, %s, 3600)", cid, world["tenant"])
+    rows(world, PAUSE, cid)
+    assert paused_reason(client, world, cid) is None
+    rows(world, "update sync_schedule set enabled = true, consecutive_failures = 0, paused_reason = null, next_run_at = now() where connection_id = %s", cid)
+    loop.run_until_complete(app.state.run_due())
+    assert rows(world, "select consecutive_failures, next_run_at <= now() from sync_schedule where connection_id = %s", cid) == [(0, True)]
+    rows(world, "delete from platform_connection where id = %s", cid)
+
+
 def test_a_paused_schedule_is_said_on_the_connection_and_resumed_by_a_key_that_may_sync(client, world):
     cid = connect(client, world, "https://paused.odoo.com")
     assert paused_reason(client, world, cid) is None

@@ -41,7 +41,7 @@ run("the Kysely read path against Neon", () => {
     for (const offset of [-1, 0]) {
       const month = monthOf(offset);
       const data = await withTenant(db, tenant, (trx) => readMonthlySnapshot(trx, month));
-      expect(data.tenantName).toContain("invented data");
+      expect(data.tenantName).toContain("sample data");
       expect(data.daily.length).toBeGreaterThan(0);
       out.push(
         `${month}: ${data.daily.length} daily rows, ` +

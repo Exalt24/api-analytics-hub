@@ -98,7 +98,7 @@ async def seed_features(conn, tenant_id: str, connection_id: str, today: date) -
             "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, 'person')",
             tenant_id, until - timedelta(days=6), until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
             json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes),
-            json.dumps([{"id": "demo-campaign", "name": "Invented demo campaign", "status": "ACTIVE", "effective_status": "ACTIVE", "spend_cap": None}]))
+            json.dumps([{"id": "demo-campaign", "name": "Sample campaign", "status": "ACTIVE", "effective_status": "ACTIVE", "spend_cap": None}]))
 
     for comment_id, message, why, action, reply in COMMENTS:
         await conn.execute(

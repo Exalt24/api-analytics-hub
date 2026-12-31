@@ -157,6 +157,13 @@ def test_a_shopify_fulfillment_is_registered_told_and_tasked_and_both_webhooks_k
     assert world.call("POST", "/api/shipments", key="viewer", json={"order_id": "5003", "tracking_number": "RR000000005CN"}).status_code == 403
 
 
+def test_a_carrier_code_the_column_cannot_hold_is_refused_in_words_and_nothing_is_saved(world):
+    body = {"order_id": "5009", "tracking_number": "RR000000005CN", "carrier": 2147483648}
+    refused = world.call("POST", "/api/shipments", key="operator", json=body)
+    assert refused.status_code == 422, refused.text
+    assert "5009" not in shipments(world)
+
+
 def test_a_status_17track_stopped_pushing_is_asked_about_and_an_older_push_or_message_changes_nothing(world, connected, monkeypatch):
     first, right = "RR111111111CN", "RR222222222CN"
     wrong = {"order_id": 5101, "status": "success", "tracking_number": first, "email": "late@example.test", "created_at": "2026-12-20T10:00:00+08:00",

@@ -79,11 +79,11 @@ async def seed_inventory(conn: asyncpg.Connection, tenant_id: str, today: date) 
         await store.replace_order_lines(conn, tenant_id, today - timedelta(days=SALES_DAYS), today, lines, ids)
 
         for name, lead, deviation in SUPPLIERS:
-            await store.upsert_supplier(conn, tenant_id, name=name, lead_time_days=lead, lead_time_sd_days=deviation, note="invented")
+            await store.upsert_supplier(conn, tenant_id, name=name, lead_time_days=lead, lead_time_sd_days=deviation, note="sample data")
         for row in CATALOGUE:
             await store.assign_supplier(conn, row[0], row[7], moq=row[8], pack_size=row[9])
         if not await conn.fetchval("select count(*) from inventory_promo where entered_by = $1", BY):
-            await store.add_promo(conn, tenant_id, ref=None, starts_on=today + timedelta(days=10), ends_on=today + timedelta(days=16), factor=1.3, entered_by=BY, note="invented")
+            await store.add_promo(conn, tenant_id, ref=None, starts_on=today + timedelta(days=10), ends_on=today + timedelta(days=16), factor=1.3, entered_by=BY, note="sample data")
         await store.make_plan(conn, tenant_id, today)
 
         # one order already placed and one still a draft, so the order list shows both states
