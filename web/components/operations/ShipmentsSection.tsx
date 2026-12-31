@@ -3,6 +3,7 @@
 import { type FormEvent } from "react";
 import { api, ApiError, type NewShipment, type ShipmentRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
+import { plural } from "@/lib/messages";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 
 const STATUS: Record<string, string> = {
@@ -119,7 +120,9 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
 }
 
 export function ShipmentsSection({ canRun }: { canRun: boolean }) {
-  const { data, error, reload, sought, look } = useFound(api.shipments);
+  const { data, error, reload, sought, look } = useFound(api.shipments, (answer, asked) =>
+    answer.shipments.length === 0 && asked ? "No order or tracking number like that." : `${plural(answer.shipments.length, "order")} listed.`,
+  );
   const change = useChange(reload);
 
   function add(event: FormEvent<HTMLFormElement>) {

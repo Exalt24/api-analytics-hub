@@ -336,3 +336,39 @@ describe("a refusal for the key's role", () => {
     expect(errorText(new ApiError(403, "role viewer may not write:sync"), "x")).toBe("This key may not do that. Use a key with a higher role.");
   });
 });
+
+describe("what happens while nothing is being pressed, and names that tell two rows apart", () => {
+  it("says that a text which was on its way was not delivered", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const sent = { ...TEXTING.messages[0], state: "sent", detail: "" };
+      server.texting.mockResolvedValue({ ...TEXTING, messages: [sent] });
+      await mount(<TextingPanel />);
+      expect(said()).not.toContain("+15550000009");
+      server.texting.mockResolvedValue({ ...TEXTING, messages: [{ ...sent, state: "undelivered" }] });
+      await act(async () => vi.advanceTimersByTimeAsync(5100));
+      await settle();
+      expect(said()).toContain("The text to +15550000009 is");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the account on the buttons of a waiting post", async () => {
+    server.social.mockResolvedValue({ ...SOCIAL, posts: [{ ...SOCIAL.posts[0], state: "queued", url: null, publish_at: "2027-03-05T01:00:00+00:00" }] });
+    await mount(<PublishPanel />);
+    const names = [...host.querySelectorAll("summary")].map((s) => s.getAttribute("aria-label") ?? "");
+    expect(names.find((n) => n.startsWith("Edit: "))).toContain("Bluesky: alpha.bsky.social");
+    expect(names.find((n) => n.startsWith("Cancel: "))).toContain("Bluesky: alpha.bsky.social");
+  });
+
+  it("says what Find an order found", async () => {
+    server.shipments.mockResolvedValue({ shipments: [], older: true });
+    await mount(<OperationsPanel />);
+    const find = form("Find an order");
+    box(find, "find").value = "nothing-like-this";
+    await act(async () => find.querySelector("button")?.click());
+    await settle();
+    expect(said()).toBe("No order or tracking number like that.");
+  });
+});

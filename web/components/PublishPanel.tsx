@@ -334,7 +334,8 @@ export function PublishPanel() {
   function row(p: SocialPost, list: string, index: number) {
     const at = `post:${p.id}`;
     const place = { list, place: index };
-    const what = `${shortWords(p.text || p.title, "the post with no text")}, ${hereStamp(p.publish_at)}`;
+    // the account is part of the name: the same words are often queued for two accounts at the same minute
+    const what = `${shortWords(p.text || p.title, "the post with no text")}, ${NAMES[p.network] ?? p.network}: ${p.account}, ${hereStamp(p.publish_at)}`;
     const unusable = p.state === "queued" && !usable.some((one) => { return one.id === p.account_id; });
     const again = AGAIN[p.state];
     return (

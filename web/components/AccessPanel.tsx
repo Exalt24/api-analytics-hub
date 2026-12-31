@@ -406,7 +406,7 @@ export function AccessPanel() {
                   </div>
                   {!k.current && !k.revoked_at ? (
                     <details className="ask">
-                      <summary aria-label={`Revoke the key of ${k.label}`}>Revoke</summary>
+                      <summary aria-label={`Revoke the key of ${k.label}, made ${utcStamp(k.created_at)}`}>Revoke</summary>
                       <p>This key stops working. This cannot be undone.</p>
                       <button
                         type="button"

@@ -3,6 +3,7 @@
 import { type FormEvent } from "react";
 import { api, ApiError, type ReceiptRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
+import { plural } from "@/lib/messages";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -131,7 +132,9 @@ function Receipt({ r, canRun, change, reload }: { r: ReceiptRow; canRun: boolean
 }
 
 export function ReceiptsSection({ canRun }: { canRun: boolean }) {
-  const { data, error, reload, sought, look } = useFound(api.receipts);
+  const { data, error, reload, sought, look } = useFound(api.receipts, (answer, asked) =>
+    answer.receipts.length === 0 && asked ? "No receipt like that." : `${plural(answer.receipts.length, "receipt")} listed.`,
+  );
   const change = useChange(reload);
   const skipped = data?.skipped ?? [];
 

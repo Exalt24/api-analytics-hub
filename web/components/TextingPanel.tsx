@@ -179,6 +179,8 @@ export function TextingPanel() {
   const viewer = account.state === "ok" && account.role === "viewer";
   const maySend = !viewer;
 
+  // each text's state as last read, so that one that ends while the page is open is said
+  const states = useRef(new Map<string, string>());
   const load = useCallback(async () => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return void setData(null);
@@ -186,6 +188,10 @@ export function TextingPanel() {
       const { texts, replies } = more.current;
       const read = await (texts || replies ? api.texting(find.current || undefined, texts || TEXTS, replies || REPLIES) : api.texting(find.current || undefined));
       if (mine !== latest.current) return;
+      const onItsWay = ["queued", "sending", "sent"];
+      const ended = read.messages.filter((m) => onItsWay.includes(states.current.get(m.key) ?? "") && !onItsWay.includes(m.state));
+      states.current = new Map(read.messages.map((m) => [m.key, m.state]));
+      if (ended.length > 0) announce(ended.map((m) => `The text to ${m.to_number} is ${smsState(m.state)}.`).join(" "));
       setData(read);
       setSearched(find.current);
       setUnread(null);

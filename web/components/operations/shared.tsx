@@ -79,18 +79,25 @@ export function useLoaded<T>(read: () => Promise<T>) {
 }
 
 /** A list that shows only its newest entries takes what is looked for from here; `read` is its call, with or without it. */
-export function useFound<T>(read: (find?: string) => Promise<T>) {
+export function useFound<T>(read: (find?: string) => Promise<T>, found?: (answer: T, asked: string) => string) {
   const find = useRef("");
+  // set by a press of Find, so that what it found is said once and a later reading of the list says nothing
+  const tell = useRef(false);
   const [sought, setSought] = useState("");
   const list = useLoaded(async () => {
     const asked = find.current;
     const answer = await (asked ? read(asked) : read());
     setSought(asked);
+    if (tell.current && found) {
+      tell.current = false;
+      announce(found(answer, asked));
+    }
     return answer;
   });
   const look = useCallback(
     (words: string) => {
       find.current = words;
+      tell.current = true;
       void list.reload();
     },
     [list.reload],
