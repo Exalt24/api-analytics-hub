@@ -221,6 +221,11 @@ h1, h3, li, p { overflow-wrap: anywhere; }
 .signing-form textarea { font-family: inherit; }
 /* a line that belongs to the form but must not push its button along when it appears */
 .signing-form > .under { flex-basis: 100%; margin: 0; }
+/* a tall group of boxes takes its own row: beside the other boxes it pushed them far down, out of the order Tab goes in */
+.signing-form > fieldset { flex-basis: 100%; min-width: 0; margin: 0; }
+.product-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
+.product-list { max-height: 280px; overflow: auto; }
+.product-list [hidden] { display: none; }
 .sub-heading { font-size: 14px; margin: 20px 0 8px; }
 /* the second selector outranks the plain look of a box inside a sign-in card, which left a refused one grey */
 .signing-form input[aria-invalid="true"], .signing-form select[aria-invalid="true"], .signing-form textarea[aria-invalid="true"], .keygate form input[aria-invalid="true"]:not([type="checkbox"]), .keygate input[aria-invalid="true"] { border-color: var(--bad); }

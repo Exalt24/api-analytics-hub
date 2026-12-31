@@ -355,7 +355,7 @@ export function PublishPanel() {
         </div>
         {unusable ? <div className="bad small">This account is not connected, so this post will fail. Connect it again below.</div> : null}
         {p.url ? (
-          <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${p.text || p.title}`}>
+          <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${what}`}>
             View post
           </a>
         ) : null}

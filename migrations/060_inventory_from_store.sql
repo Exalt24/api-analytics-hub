@@ -154,3 +154,22 @@ begin
     return o;
 end
 $$;
+
+-- A product the shop no longer returns keeps its history and is left out of the plan.
+alter table inventory_variant add column if not exists gone_at timestamptz;
+
+-- Removing a connected store with its figures takes its stock alerts and their waiting messages too. Only that removal may delete an alert, and nothing may change one.
+create or replace function inventory_alert_keep() returns trigger language plpgsql as $$
+begin
+    if tg_op = 'DELETE' and current_setting('inventory.removing_store', true) = 'on' then
+        return old;
+    end if;
+    raise exception '% is append only: % refused', tg_table_name, tg_op;
+end
+$$;
+
+drop trigger if exists inventory_alert_append_only on inventory_alert;
+create trigger inventory_alert_append_only before update or delete on inventory_alert
+    for each row execute function inventory_alert_keep();
+alter table inventory_alert_outbox drop constraint if exists inventory_alert_outbox_event_id_fkey;
+alter table inventory_alert_outbox add constraint inventory_alert_outbox_event_id_fkey foreign key (event_id) references inventory_alert (id) on delete cascade;

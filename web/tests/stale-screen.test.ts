@@ -53,6 +53,7 @@ const BACKEND: Record<string, string> = {
   removeStore: ONE,
   readStock: "reads what the store says now, not what was shown",
   saveSupplier: "sets the one supplier named, and only the products ticked, whatever they were",
+  clearSupplier: "takes the supplier off only the products ticked, whichever it was",
   connectPlatform: NEW,
   connectSocial: NEW,
   removeSocial: ONE,

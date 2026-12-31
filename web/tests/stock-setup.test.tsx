@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ stockSetup: vi.fn(), readStock: vi.fn(), saveSupplier: vi.fn() }));
+const calls = vi.hoisted(() => ({ stockSetup: vi.fn(), readStock: vi.fn(), saveSupplier: vi.fn(), clearSupplier: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), api: calls }));
 
 import { StockSetup } from "@/components/StockSetup";
@@ -100,5 +100,62 @@ describe("setting up stock planning from the page", () => {
     await press("Save supplier");
     expect(calls.saveSupplier).not.toHaveBeenCalled();
     expect(box.textContent).toContain("Lead time in days: write a whole number of 0 or more.");
+  });
+});
+
+describe("finding, skipping and clearing products", () => {
+  const many = Array.from({ length: 12 }, (_, n) => ({ id: `p${n}`, product_title: n === 3 ? "Rye Loaf" : `Apron ${n}`, variant_title: "Default Title", sku: null, supplier: n === 3 ? "Mill" : null }));
+
+  beforeEach(async () => {
+    await act(async () => root.unmount());
+    calls.stockSetup.mockResolvedValue({ suppliers: [], products: many });
+    root = createRoot(box);
+    await act(async () => root.render(createElement(StockSetup, { changed })));
+    await act(async () => new Promise((done) => setTimeout(done, 0)));
+  });
+
+  const shown = () => [...box.querySelectorAll<HTMLElement>(".product-list label")].filter((l) => !l.hidden).length;
+  const search = async (words: string) => {
+    const input = box.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      set.call(input, words);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("narrows a long list and keeps what was ticked before", async () => {
+    box.querySelector<HTMLInputElement>('input[value="p0"]')!.checked = true;
+    await search("rye");
+    expect(shown()).toBe(1);
+    expect(new FormData(box.querySelector("form")!).getAll("product")).toEqual(["p0"]);
+  });
+
+  it("can be skipped to the next box", async () => {
+    await press("Skip the product list");
+    expect((document.activeElement as HTMLInputElement).name).toBe("moq");
+  });
+
+  it("takes the ticked products off their supplier", async () => {
+    calls.clearSupplier.mockResolvedValue({ products: 1 });
+    await press("Take the ticked products off their supplier");
+    expect(box.textContent).toContain("Tick the products to take off their supplier first.");
+    expect(calls.clearSupplier).not.toHaveBeenCalled();
+    box.querySelector<HTMLInputElement>('input[value="p3"]')!.checked = true;
+    await press("Take the ticked products off their supplier");
+    expect(calls.clearSupplier).toHaveBeenCalledWith(["p3"]);
+    expect(box.textContent).toContain("1 product taken off the supplier.");
+  });
+
+  it("hands a stock read to the page where the block will not stay", async () => {
+    await act(async () => root.unmount());
+    const read = vi.fn();
+    root = createRoot(box);
+    await act(async () => root.render(createElement(StockSetup, { changed, read })));
+    await act(async () => new Promise((done) => setTimeout(done, 0)));
+    calls.readStock.mockResolvedValue({ variants: 2, store: "Bakery" });
+    await press("Read stock from the store");
+    expect(read).toHaveBeenCalledWith("Read 2 products from Bakery. The plan is made.");
+    expect(box.textContent).not.toContain("The plan is made.");
   });
 });

@@ -252,3 +252,71 @@ def test_every_store_is_read_and_one_that_cannot_be_is_named_and_keeps_what_it_h
     assert kept.json()["figures_kept"] is True, "a store with only its stock read still has figures to keep"
     assert [r[0] for r in admin_rows("select sku from inventory_variant where tenant_id = %s", (tenant,))] == ["CAP"]
     empty(tenant)
+
+
+def test_a_store_that_raised_a_stock_alert_can_still_be_removed_with_its_figures(world, client, monkeypatch):
+    tenant = world[0]
+    empty(tenant)
+    one = connect(tenant, "shopify", "one.myshopify.com")
+    shops(monkeypatch, {one: ([stock(1, "Cap", "CAP", 1)], [sale(1, 1, 5, 4000)])})
+    assert client("post", "/api/inventory/stock").status_code == 200
+    variant = admin_rows("select id from inventory_variant where tenant_id = %s", (tenant,))[0][0]
+    alert = admin_rows("insert into inventory_alert (tenant_id, variant_id, kind, event_ref, as_of, detail) values (%s, %s, 'out_of_stock', 'cycle-1', %s, '{}') returning id", (tenant, variant, TODAY))[0][0]
+    admin_rows("insert into inventory_alert_outbox (event_id, tenant_id, idempotency_key, payload) values (%s, %s, %s, '{}')", (alert, tenant, "gap12-%s" % uuid.uuid4()))
+    with pytest.raises(psycopg.Error, match="append only"):
+        admin_rows("delete from inventory_alert where id = %s", (alert,))
+    got = client("post", "/api/access/connections/%s/disconnect?remove_figures=true" % one)
+    assert got.status_code == 200, got.text
+    assert admin_rows("select count(*) from inventory_alert where tenant_id = %s", (tenant,))[0][0] == 0
+    assert admin_rows("select count(*) from inventory_alert_outbox where tenant_id = %s", (tenant,))[0][0] == 0
+    empty(tenant)
+
+
+def test_the_plan_holds_only_what_a_connected_store_still_sells_and_says_which_store(world, client, monkeypatch):
+    tenant = world[0]
+    empty(tenant)
+    one, two = connect(tenant, "shopify", "bakery.myshopify.com"), connect(tenant, "shopify", "outlet.myshopify.com")
+    answers = {one: ([stock(1, "Loaf", "LOAF", 3), stock(2, "Rye", "RYE", 4)], []), two: ([stock(3, "Loaf", "LOAF", 30)], [])}
+    shops(monkeypatch, answers)
+    plan = "select product_title from inventory_plan_line where tenant_id = %s order by product_title"
+    assert client("post", "/api/inventory/stock").json()["variants"] == 3
+    assert [r[0] for r in admin_rows(plan, (tenant,))] == ["Loaf (bakery)", "Loaf (outlet)", "Rye (bakery)"]
+    assert [p["product_title"] for p in client("get", "/api/inventory/suppliers").json()["products"]] == ["Loaf (bakery)", "Loaf (outlet)", "Rye (bakery)"]
+
+    answers[one] = ([stock(1, "Loaf", "LOAF", 3)], [])
+    assert client("post", "/api/inventory/stock").json()["variants"] == 2
+    assert [r[0] for r in admin_rows(plan, (tenant,))] == ["Loaf (bakery)", "Loaf (outlet)"], "Rye was deleted in the shop"
+
+    assert client("post", "/api/access/connections/%s/disconnect" % two).json()["figures_kept"] is True
+    assert [r[0] for r in admin_rows(plan, (tenant,))] == ["Loaf"], "a closed store is not ordered for, and one store needs no name"
+    assert admin_rows("select count(*) from inventory_variant where tenant_id = %s", (tenant,))[0][0] == 3, "their figures are kept"
+
+    answers[one] = ([stock(1, "Loaf", "LOAF", 3), stock(2, "Rye", "RYE", 9)], [])
+    assert client("post", "/api/inventory/stock").status_code == 200
+    assert [r[0] for r in admin_rows(plan, (tenant,))] == ["Loaf", "Rye"], "a product that comes back is planned again"
+    empty(tenant)
+
+
+def test_a_supplier_is_found_in_any_letter_case_and_a_product_can_be_taken_off(world, client):
+    tenant = world[0]
+    empty(tenant)
+
+    async def add(db):
+        async with db.tenant(tenant) as conn:
+            ids = await store.upsert_variants(conn, tenant, [stock(1, "Cap", "CAP", 5)])
+            await store.save_snapshots(conn, tenant, TODAY, [stock(1, "Cap", "CAP", 5)], ids)
+            return list(ids.values())[0]
+
+    cap = with_db(add)
+    assert client("post", "/api/inventory/suppliers", json={"name": "Flour Mill", "lead_time_days": 5, "products": [cap]}).status_code == 200
+    again = client("post", "/api/inventory/suppliers", json={"name": "flour mill", "lead_time_days": 14})
+    assert again.json()["name"] == "Flour Mill"
+    assert [tuple(r) for r in admin_rows("select name, lead_time_days from inventory_supplier where tenant_id = %s", (tenant,))] == [("Flour Mill", 14)]
+
+    got = client("post", "/api/inventory/suppliers/clear", json={"products": [cap]})
+    assert got.status_code == 200 and got.json() == {"products": 1}, got.text
+    assert admin_rows("select supplier_id from inventory_variant where tenant_id = %s", (tenant,))[0][0] is None
+    assert admin_rows("select status from inventory_plan_line where tenant_id = %s", (tenant,))[0][0] == "no_supplier"
+    assert client("post", "/api/inventory/suppliers/clear", json={"products": [cap]}).json() == {"products": 0}
+    assert client("post", "/api/inventory/suppliers/clear", json={"products": []}).status_code == 422
+    empty(tenant)

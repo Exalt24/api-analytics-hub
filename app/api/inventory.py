@@ -211,8 +211,9 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
     except (ValueError, LookupError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     async with db.tenant(principal.tenant_id) as conn:
-        as_of, variants = await _plan(conn, principal.tenant_id)
-    return {"as_of": as_of, "variants": variants, "store": " and ".join(names), "not_read": not_read}
+        as_of, _ = await _plan(conn, principal.tenant_id)
+    # what the stores returned just now, not how many rows the plan has
+    return {"as_of": as_of, "variants": sum(len(read.variants) for read in reads), "store": " and ".join(names), "not_read": not_read}
 
 
 @router.get("/api/inventory/suppliers")
@@ -240,12 +241,27 @@ async def save_supplier(body: SupplierBody, request: Request, principal: Princip
     if (body.unit_cost_minor is None) != (body.currency is None):
         raise HTTPException(status_code=422, detail="Give the unit cost and its currency together.")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        name = await store.supplier_named(conn, name) or name
         supplier_id = await store.upsert_supplier(conn, principal.tenant_id, name=name, lead_time_days=body.lead_time_days)
         named = await store.assign_many(conn, supplier_id, [str(p) for p in body.products], moq=body.moq, pack_size=body.pack_size,
                                         unit_cost_minor=body.unit_cost_minor, currency=body.currency) if body.products else 0
         if await conn.fetchval("select exists (select 1 from inventory_variant)"):
             await _plan(conn, principal.tenant_id)
     return {"name": name, "lead_time_days": body.lead_time_days, "products": named}
+
+
+class ClearBody(Strict):
+    products: list[uuid.UUID] = Field(min_length=1, max_length=2000)
+
+
+@router.post("/api/inventory/suppliers/clear")
+async def clear_supplier(body: ClearBody, request: Request, principal: Principal = Depends(requires("write:inventory"))):
+    """Take products off their supplier, for one named by mistake, and work the plan out again."""
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        cleared = await store.clear_suppliers(conn, [str(p) for p in body.products])
+        if cleared:
+            await _plan(conn, principal.tenant_id)
+    return {"products": cleared}
 
 
 @router.post("/api/inventory/late-check")

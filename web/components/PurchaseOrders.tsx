@@ -228,7 +228,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   const [edits, setEdits] = useState<Record<number, string>>({});
   const editable = writer && order.status === "draft";
   // COPY-OK: code, not screen text
-  const [localError, setLocalError] = useState<{ box: number | "date"; text: string } | undefined>(undefined);
+  const [localError, setLocalError] = useState<{ box: number | "date" | `back-${number}`; text: string } | undefined>(undefined);
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!localError) return;
@@ -237,11 +237,13 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     // COPY-OK: a selector in code, not screen text
     card.current?.querySelector<HTMLElement>('[id^="refused-"]')?.scrollIntoView?.({ block: "nearest" });
   }, [localError]);
-  const marks = (box: number | "date") => (localError?.box === box ? { "aria-invalid": true, "aria-describedby": `refused-${order.id}` } : {});
+  const marks = (box: number | "date" | `back-${number}`) => (localError?.box === box ? { "aria-invalid": true, "aria-describedby": `refused-${order.id}` } : {});
   const key = apiKey ?? "";
   const label = order.supplier;
   // what a download button is named for: with several orders from one supplier, which one of them
   const file = which ? `${label}, ${which}` : label;
+  // and what every other control of this order is named for
+  const named = (what: string) => (which ? `${what}, ${which}` : what);
   // COPY-OK: code, not screen text
   const heading = useRef<HTMLHeadingElement>(null);
   // COPY-OK: code, not screen text
@@ -427,13 +429,13 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     setLocalError(undefined);
     const quantity = Number(typed.trim());
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > line.received) {
-      setLocalError({ box: line.id, text: `Take back from 1 to ${line.received} of ${line.sku ?? line.description}.` });
+      setLocalError({ box: `back-${line.id}`, text: `Take back from 1 to ${line.received} of ${line.sku ?? line.description}.` });
       return false;
     }
     setBusy("Correcting");
     const outcome = await apply(
       () => correctReceiptAction({ apiKey: key, orderId: order.id, lineId: line.id, quantity, received: line.received }),
-      `${label}: ${plural(quantity, "unit")} of ${line.sku ?? line.description} taken back. Press Recalculate plan to update the suggested quantities.`,
+      `${file}: ${plural(quantity, "unit")} of ${line.sku ?? line.description} taken back. Press Recalculate plan to update the suggested quantities.`,
       "No answer came back. Check the Received column before correcting again.",
     );
     setBusy("");
@@ -477,7 +479,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         {ended ? `. ${ended}` : order.expectedOn ? `, expected ${order.expectedOn}` : ""}
         {order.total ? `, ${order.total}` : ""}
       </div>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label={`Lines ordered from ${label}, scrollable`}>
+      <div className="table-wrap" tabIndex={0} role="region" aria-label={`Lines ordered from ${file}, scrollable`}>
         <table>
           <thead>
             <tr>
@@ -501,7 +503,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                       <input
                         className="inv-qty"
                         inputMode="numeric"
-                        aria-label={`Quantity of ${l.sku ?? l.description} to order`}
+                        aria-label={named(`Quantity of ${l.sku ?? l.description} to order`)}
                         value={edits[l.id] ?? String(l.ordered)}
                         disabled={busy !== ""}
                         onChange={(e) => setEdits({ ...edits, [l.id]: e.target.value })}
@@ -517,7 +519,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                           className="linkish inv-drop"
                           disabled={!ready}
                           aria-disabled={busy !== "" || undefined}
-                          aria-label={`Remove ${l.sku ?? l.description} from the draft`}
+                          aria-label={named(`Remove ${l.sku ?? l.description} from the draft`)}
                           onClick={() => askToDrop(l)}
                         >
                           Remove
@@ -533,7 +535,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                   {l.overReceived ? <span className="muted"> accepted over</span> : undefined}
                   {writer && l.received > 0 && order.status !== "cancelled" ? (
                     <details className="ask">
-                      <summary aria-label={`Correct the received count of ${l.sku ?? l.description}`}>Correct</summary>
+                      <summary aria-label={named(`Correct the received count of ${l.sku ?? l.description}`)}>Correct</summary>
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -543,7 +545,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                         noValidate
                       >
                         <label>
-                          Units to take back <input className="inv-qty" name="back" inputMode="numeric" autoComplete="off" />
+                          Units to take back <input className="inv-qty" name="back" inputMode="numeric" autoComplete="off" {...marks(`back-${l.id}`)} />
                         </label>
                         <button type="submit" className="linkish" disabled={!ready} aria-disabled={busy !== "" || undefined}>
                           Take back
@@ -558,7 +560,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                     <input
                       className="inv-qty"
                       inputMode="numeric"
-                      aria-label={`Received for ${l.sku ?? l.description}`}
+                      aria-label={named(`Received for ${l.sku ?? l.description}`)}
                       value={quantities[l.id] ?? ""}
                       disabled={busy !== ""}
                       onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
@@ -583,7 +585,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
       {writer ? (
         <div className="inv-actions">
           {editable ? (
-            <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={() => void saveQuantities()}>
+            <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} aria-label={which ? `Save quantities, order from ${file}` : undefined} onClick={() => void saveQuantities()}>
               {busy === "Saving" ? "Saving" : "Save quantities"}
             </button>
           ) : undefined}
@@ -598,7 +600,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                 disabled={!ready}
                 aria-disabled={busy !== "" || undefined}
                 // two orders can be open, so the cancel buttons are told apart by name
-                aria-label={to === "cancelled" ? `Cancel order for ${label}` : undefined}
+                aria-label={to === "cancelled" ? `Cancel order for ${file}` : which ? `${ORDER_ACTION_TEXT[to]}, order from ${file}` : undefined}
                 onClick={() => ask(to)}
               >
                 {ORDER_ACTION_TEXT[to]}
@@ -615,6 +617,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                   type="button"
                   disabled={!ready}
                   aria-disabled={busy !== "" || undefined}
+                  aria-label={which ? `Record receipt, order from ${file}` : undefined}
                   onClick={() => ask("receipt")}
                 >
                   Record receipt
@@ -628,6 +631,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                   type="button"
                   disabled={!ready}
                   aria-disabled={busy !== "" || undefined}
+                  aria-label={which ? `Receive all open, order from ${file}` : undefined}
                   onClick={receiveAll}
                 >
                   Receive all open
@@ -696,9 +700,9 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         <div className="inv-actions">
           <label className="inv-check">
             Expected date
-            <input type="date" aria-label={`Expected date for ${label}`} value={expected} onChange={(e) => setExpected(e.target.value)} onKeyDown={onEnter(() => void saveDate())} {...marks("date")} />
+            <input type="date" aria-label={`Expected date for ${file}`} value={expected} onChange={(e) => setExpected(e.target.value)} onKeyDown={onEnter(() => void saveDate())} {...marks("date")} />
           </label>
-          <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} onClick={() => void saveDate()}>
+          <button type="button" disabled={!ready} aria-disabled={busy !== "" || undefined} aria-label={which ? `Save date, order from ${file}` : undefined} onClick={() => void saveDate()}>
             {busy === "Saving date" ? "Saving date" : "Save date"}
           </button>
         </div>

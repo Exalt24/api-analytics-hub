@@ -8,8 +8,9 @@ export const ANNOUNCER_ID = "announcer";
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-export function announce(message: string): void {
-  if (typeof document === "undefined") return;
+/** Says the words. What it returns takes them back, for something that left the page before they were said. */
+export function announce(message: string): () => void {
+  if (typeof document === "undefined") return () => undefined;
   let region = document.getElementById(ANNOUNCER_ID);
   if (!region) {
     region = document.createElement("div");
@@ -23,7 +24,9 @@ export function announce(message: string): void {
   // emptied first and filled a moment later, so the same words said twice are heard twice
   target.textContent = "";
   clearTimeout(timer);
-  timer = setTimeout(() => {
+  const mine = setTimeout(() => {
     target.textContent = message;
   }, 50);
+  timer = mine;
+  return () => clearTimeout(mine);
 }

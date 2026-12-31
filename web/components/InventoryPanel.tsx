@@ -532,6 +532,7 @@ export function InventoryPanel() {
 
   const lines = plan ? plan.lines.filter((l) => matchesFilter(l, filter) && found(l, query)) : [];
   const shortages = plan ? plan.lines.filter((l) => l.shortage) : [];
+  const unsupplied = plan ? plan.lines.filter((l) => l.status === "no_supplier").length : 0;
 
   return (
     <>
@@ -584,7 +585,15 @@ export function InventoryPanel() {
       {noPlan ? (
         <div className="empty">
           <p>{NO_PLAN}{writer ? "" : " Ask someone with an operator or admin key to do it, then press Check again."}</p>
-          {writer ? <StockSetup changed={again} /> : null}
+          {writer ? (
+            <StockSetup
+              changed={again}
+              read={(words) => {
+                toNotice.current = true;
+                say(words);
+              }}
+            />
+          ) : null}
           <button type="button" className="linkish" onClick={again}>
             Check again
           </button>
@@ -600,6 +609,12 @@ export function InventoryPanel() {
             <p className="inv-note bad">
               An order this plan counted on was cancelled, so some suggested quantities are too low or missing.{" "}
               {writer ? "Press Recalculate plan to get them." : "They are right again once the plan is recalculated."}
+            </p>
+          ) : null}
+          {unsupplied > 0 ? (
+            <p className="inv-note">
+              {plural(unsupplied, "variant")} {unsupplied === 1 ? "has" : "have"} no supplier, so no shortage is worked out for {unsupplied === 1 ? "it" : "them"} and nothing is drafted.
+              {writer ? " Name one under Suppliers and lead times." : ""}
             </p>
           ) : null}
           {writer ? (

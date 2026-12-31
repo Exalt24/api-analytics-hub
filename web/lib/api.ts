@@ -404,6 +404,7 @@ export type SupplierBody = { name: string; lead_time_days: number; products: str
 export const api = {
   stockSetup: () => request<StockSetupView>("/api/inventory/suppliers"),
   readStock: () => request<{ as_of: string; variants: number; store: string; not_read?: string[] }>("/api/inventory/stock", { method: "POST" }),
+  clearSupplier: (products: string[]) => request<{ products: number }>("/api/inventory/suppliers/clear", { method: "POST", body: JSON.stringify({ products }) }),
   saveSupplier: (body: SupplierBody) => request<{ name: string; lead_time_days: number; products: number }>("/api/inventory/suppliers", { method: "POST", body: JSON.stringify(body) }),
   me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>

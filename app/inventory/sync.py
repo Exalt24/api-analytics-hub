@@ -62,6 +62,9 @@ async def save_stores(db: Database, tenant_id: str, reads: list[StoreRead], *, t
         ids: dict[str, str] = {}
         for read in reads:
             stored = await store.upsert_variants(conn, tenant_id, read.variants, read.connection_id)
+            # a product this store no longer returns has been deleted there
+            await conn.execute("update inventory_variant set gone_at = now() where connection_id = $1::uuid and gone_at is null and variant_gid <> all($2::text[])",
+                               read.connection_id, [v.variant_gid for v in read.variants])
             await store.save_snapshots(conn, tenant_id, today, read.variants, stored)
             ids.update(stored)
         lines = [line for read in reads for line in read.lines]

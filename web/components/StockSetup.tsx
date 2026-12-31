@@ -1,8 +1,10 @@
 "use client";
 
-import { type FormEvent, useRef } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { Said, useChange, useLoaded } from "@/components/operations/shared";
+import { announce } from "@/lib/announce";
 import { api, ApiError, minorUnits, type StockProduct, type SupplierBody } from "@/lib/api";
+import { focusOn } from "@/lib/focus";
 import { plural } from "@/lib/messages";
 
 const productName = (p: StockProduct) => `${p.product_title}${p.variant_title && p.variant_title !== "Default Title" ? `, ${p.variant_title}` : ""}${p.sku ? ` (${p.sku})` : ""}`;
@@ -38,18 +40,46 @@ function supplierOf(filled: FormData): SupplierBody {
   };
 }
 
-/** The store's stock read into the hub, and the suppliers the plan orders from. `changed` reads the plan again. */
-export function StockSetup({ changed }: { changed: () => unknown }) {
+/** A list longer than this can be narrowed and skipped, so that nobody presses Tab through every product to pass it. */
+const LONG_LIST = 8;
+
+/**
+ * The store's stock read into the hub, and the suppliers the plan orders from. `changed` reads the plan again. Where this
+ * block leaves the page once there is a plan, `read` is given what a stock read came to, so the page itself can say it.
+ */
+export function StockSetup({ changed, read: said }: { changed: () => unknown; read?: (words: string) => void }) {
   const { data, error, reload } = useLoaded(api.stockSetup);
   const change = useChange(reload);
   const form = useRef<HTMLFormElement>(null);
+  const [sought, setSought] = useState("");
+  const matches = (p: StockProduct, words: string) => productName(p).toLowerCase().includes(words.trim().toLowerCase());
+
+  function find(words: string) {
+    setSought(words);
+    if (data) announce(`${data.products.filter((p) => matches(p, words)).length} of ${data.products.length} products`);
+  }
 
   const readStock = () =>
     void change.run("Reading the stock from the store", async () => {
       const read = await api.readStock();
+      const words = [`Read ${plural(read.variants, "product")} from ${read.store}. The plan is made.`, ...(read.not_read ?? [])].join(" ");
+      said?.(words);
       await changed();
-      return [`Read ${plural(read.variants, "product")} from ${read.store}. The plan is made.`, ...(read.not_read ?? [])].join(" ");
+      return said ? "" : words;
     });
+
+  function takeOff() {
+    if (!form.current) return;
+    const ticked = new FormData(form.current).getAll("product").map(String);
+    void change.run("Taking the products off their supplier", async () => {
+      if (ticked.length === 0) throw new ApiError(422, "Tick the products to take off their supplier first.", ["product"]);
+      const { products } = await api.clearSupplier(ticked);
+      form.current?.reset();
+      setSought("");
+      await changed();
+      return products ? `${plural(products, "product")} taken off the supplier.` : "None of the ticked products had a supplier.";
+    });
+  }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,6 +87,7 @@ export function StockSetup({ changed }: { changed: () => unknown }) {
     void change.run("Saving the supplier", async () => {
       const saved = await api.saveSupplier(supplierOf(filled));
       form.current?.reset();
+      setSought("");
       await changed();
       return `${saved.name} is saved, with a lead time of ${plural(saved.lead_time_days, "day")}${saved.products ? `, for ${plural(saved.products, "product")}` : ""}.`;
     });
@@ -90,12 +121,26 @@ export function StockSetup({ changed }: { changed: () => unknown }) {
             </label>
             <fieldset>
               <legend>Products ordered from this supplier</legend>
-              {data.products.map((p) => (
-                <label key={p.id} className="check">
-                  <input type="checkbox" name="product" value={p.id} /> {productName(p)}
-                  {p.supplier ? <span className="muted small"> now {p.supplier}</span> : null}
-                </label>
-              ))}
+              {data.products.length > LONG_LIST ? (
+                <div className="product-tools">
+                  <label className="field">
+                    Find a product in this list (optional)
+                    {/* Enter in this box narrows the list; it does not save the supplier */}
+                    <input type="search" autoComplete="off" value={sought} onChange={(e) => find(e.target.value)} onKeyDown={(e) => (e.key === "Enter" ? e.preventDefault() : undefined)} />
+                  </label>
+                  <button type="button" className="linkish" onClick={() => focusOn(form.current?.querySelector<HTMLInputElement>('[name="moq"]'))}>
+                    Skip the product list
+                  </button>
+                </div>
+              ) : null}
+              <div className="product-list">
+                {data.products.map((p) => (
+                  <label key={p.id} className="check" hidden={!matches(p, sought)}>
+                    <input type="checkbox" name="product" value={p.id} /> {productName(p)}
+                    {p.supplier ? <span className="muted small"> now {p.supplier}</span> : null}
+                  </label>
+                ))}
+              </div>
             </fieldset>
             <label className="field">
               Minimum order for the ticked products (optional)
@@ -116,6 +161,11 @@ export function StockSetup({ changed }: { changed: () => unknown }) {
             <button type="submit" className="primary">
               Save supplier
             </button>
+            {data.products.some((p) => p.supplier) ? (
+              <button type="button" className="linkish" onClick={takeOff}>
+                Take the ticked products off their supplier
+              </button>
+            ) : null}
           </form>
         </details>
       ) : null}

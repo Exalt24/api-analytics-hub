@@ -57,13 +57,39 @@ async def assign_supplier(conn: asyncpg.Connection, ref: str, supplier: str | No
     return str(variant["id"])
 
 
+async def live_variants(conn: asyncpg.Connection) -> list[dict]:
+    """The products the plan and the supplier form are about, with their supplier: not those the shop has deleted and not those of a store that was disconnected.
+    With more than one store connected each product says which store's it is, since the same product sells in both."""
+    several = await conn.fetchval("select count(*) > 1 from platform_connection where platform = 'shopify' and status <> 'revoked'")
+    rows = await conn.fetch(
+        """select v.*, s.name as supplier_name, s.lead_time_days, s.lead_time_sd_days, c.external_account as store_account
+             from inventory_variant v left join inventory_supplier s on s.id = v.supplier_id left join platform_connection c on c.id = v.connection_id
+            where v.gone_at is null and c.status is distinct from 'revoked' order by v.product_title, v.variant_title, v.id""")
+    found = [dict(r) for r in rows]
+    if several:
+        for v in found:
+            if v["store_account"]:
+                v["product_title"] = "%s (%s)" % (v["product_title"], v["store_account"].removesuffix(".myshopify.com"))
+    return found
+
+
+async def supplier_named(conn: asyncpg.Connection, name: str) -> str | None:
+    """The supplier already entered under this name in any letter case, as it was written."""
+    return await conn.fetchval("select name from inventory_supplier where lower(name) = lower($1) order by (name = $1) desc, name limit 1", name)
+
+
+async def clear_suppliers(conn: asyncpg.Connection, variant_ids: Sequence[str]) -> int:
+    """Take these products off their supplier. Their cost, minimum order and pack size stay."""
+    done = await conn.fetch("update inventory_variant set supplier_id = null, updated_at = now() where id = any($1::uuid[]) and supplier_id is not null returning id", list(variant_ids))
+    return len(done)
+
+
 async def setup(conn: asyncpg.Connection) -> dict:
     """The suppliers and the products they can be named for, as the screen that sets them up shows them."""
     suppliers = await conn.fetch("select name, lead_time_days from inventory_supplier order by name")
-    variants = await conn.fetch(
-        """select v.id, v.product_title, v.variant_title, v.sku, s.name as supplier, v.moq, v.pack_size, v.unit_cost_minor, v.currency
-             from inventory_variant v left join inventory_supplier s on s.id = v.supplier_id order by v.product_title, v.variant_title, v.id""")
-    return {"suppliers": [dict(r) for r in suppliers], "products": [{**dict(r), "id": str(r["id"])} for r in variants]}
+    shown = ("product_title", "variant_title", "sku", "moq", "pack_size", "unit_cost_minor", "currency")
+    products = [{"id": str(v["id"]), "supplier": v["supplier_name"], **{k: v[k] for k in shown}} for v in await live_variants(conn)]
+    return {"suppliers": [dict(r) for r in suppliers], "products": products}
 
 
 async def assign_many(conn: asyncpg.Connection, supplier_id: str, variant_ids: Sequence[str], *, moq: int | None, pack_size: int | None,
@@ -88,7 +114,7 @@ async def upsert_variants(conn: asyncpg.Connection, tenant_id: str, variants: Se
                    product_title = excluded.product_title, variant_title = excluded.variant_title, sku = excluded.sku, tracked = excluded.tracked,
                    unit_cost_minor = coalesce(excluded.unit_cost_minor, inventory_variant.unit_cost_minor),
                    currency = case when excluded.unit_cost_minor is null then inventory_variant.currency else excluded.currency end,
-                   connection_id = coalesce(excluded.connection_id, inventory_variant.connection_id), updated_at = now()
+                   connection_id = coalesce(excluded.connection_id, inventory_variant.connection_id), gone_at = null, updated_at = now()
                returning id""",
             tenant_id, v.variant_gid, v.inventory_item_gid, v.product_gid, v.product_title, v.variant_title, v.sku, v.tracked, v.unit_cost_minor, v.currency, connection_id)
         ids[v.variant_gid] = str(row["id"])
@@ -154,8 +180,7 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
     """Everything the plan needs for the tenant the connection is scoped to: each variant with its snapshots, daily sales over the two windows, all-time units and revenue,
     supplier lead time and the promotions that apply. Only complete days before `as_of` count, and the snapshot of `as_of` itself is the stock the plan starts from."""
     window_start = as_of - timedelta(days=params.recent_days + params.prior_days)
-    variants = await conn.fetch(
-        """select v.*, s.name as supplier_name, s.lead_time_days, s.lead_time_sd_days from inventory_variant v left join inventory_supplier s on s.id = v.supplier_id order by v.product_title, v.variant_title, v.id""")
+    variants = await live_variants(conn)
     snaps: dict[str, dict[date, int]] = defaultdict(dict)
     latest: dict[str, asyncpg.Record] = {}
     for r in await conn.fetch("select variant_id, observed_on, available, incoming from inventory_snapshot where observed_on <= $1 order by observed_on", as_of):

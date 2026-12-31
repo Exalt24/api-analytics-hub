@@ -19,7 +19,7 @@ import json
 import os
 import re
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -29,6 +29,7 @@ from app import access_rules
 from app.api.auth import Principal, generate_key, hash_key, requires
 from app.api.esign import portal_link_base
 from app.crypto import CredentialCipher, CryptoError
+from app.inventory import store as inventory_store
 from app.sync.clock import restart
 
 router = APIRouter()
@@ -246,7 +247,14 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:
+            await conn.execute("select set_config('inventory.removing_store', 'on', true)")
             await conn.execute("delete from platform_connection where id = $1::uuid", found)
+    # the plan is worked out again, so nothing is still ordered for a store that has gone
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        try:
+            await inventory_store.recalculate(conn, principal.tenant_id, datetime.now(timezone.utc).date())
+        except LookupError:
+            pass
     return {"id": found, "figures_kept": kept}
 
 
