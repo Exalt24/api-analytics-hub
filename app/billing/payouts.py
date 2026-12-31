@@ -15,9 +15,9 @@ from app.billing.errors import IdempotencyConflict
 from app.billing.provider import CardDeclined, ProviderError, RequestRejected
 
 OWED_SQL = """
-select c.rep_user_id, c.currency, c.earned - coalesce(p.paid, 0) as owed_minor, a.provider_account
+select c.rep_user_id, c.currency, c.earned - coalesce(p.paid, 0) as owed_minor, a.provider_account, a.ready
   from (select rep_user_id, currency, sum(amount_minor)::bigint as earned from commission group by 1, 2) c
-  left join (select rep_user_id, currency, sum(amount_minor)::bigint as paid from commission_payout where status <> 'failed' group by 1, 2) p
+  left join (select rep_user_id, currency, sum(amount_minor - reversed_minor)::bigint as paid from commission_payout where status <> 'failed' group by 1, 2) p
     on p.rep_user_id = c.rep_user_id and p.currency = c.currency
   left join commission_payout_account a on a.rep_user_id = c.rep_user_id
 """
@@ -27,7 +27,7 @@ UNSETTLED = ("sending", "unknown")
 
 
 def _payout(row: asyncpg.Record, *, replayed: bool = False) -> dict:
-    return {"id": str(row["id"]), "rep_user_id": str(row["rep_user_id"]), "currency": row["currency"].strip(), "amount_minor": row["amount_minor"], "status": row["status"],
+    return {"id": str(row["id"]), "rep_user_id": str(row["rep_user_id"]), "currency": row["currency"].strip(), "amount_minor": row["amount_minor"], "reversed_minor": row["reversed_minor"], "status": row["status"],
             "transfer_id": row["transfer_id"], "problem": row["problem"], "created_at": row["created_at"].isoformat(), "replayed": replayed,
             "needs_settling": row["status"] in UNSETTLED}
 
@@ -43,7 +43,7 @@ async def overview(db, tenant_id: str) -> dict:
         if p["status"] in UNSETTLED:
             waiting[p["rep_user_id"], p["currency"]] = waiting.get((p["rep_user_id"], p["currency"]), 0) + p["amount_minor"]
     return {"owed": [{"rep_user_id": str(r["rep_user_id"]), "currency": r["currency"].strip(), "owed_minor": r["owed_minor"],
-                      "unsettled_minor": waiting.get((r["rep_user_id"], r["currency"]), 0), "has_account": r["provider_account"] is not None} for r in owed],
+                      "unsettled_minor": waiting.get((r["rep_user_id"], r["currency"]), 0), "has_account": r["provider_account"] is not None, "account_ready": r["ready"]} for r in owed],
             "payouts": [_payout(r) for r in payouts]}
 
 
@@ -128,7 +128,8 @@ async def _send(db, provider, tenant_id: str, row: asyncpg.Record, account: str,
             status, problem = "unknown", str(exc)[:300]
     async with db.tenant(tenant_id) as conn:
         # two askers can be answered in either order: paid is final, and a failure already written is only overturned by a payment
-        written = await conn.fetchrow("update commission_payout set status = $2, transfer_id = $3, problem = $4 "
+        written = await conn.fetchrow("update commission_payout set status = case when reversed_minor >= amount_minor then 'failed' else $2 end, transfer_id = $3, "
+                                      "problem = case when reversed_minor > 0 then problem else $4 end "
                                       "where id = $1 and status <> 'paid' and ($2 = 'paid' or status <> 'failed') returning *", row["id"], status, transfer, problem)
         written = written or await conn.fetchrow("select * from commission_payout where id = $1", row["id"])
     return _payout(written)

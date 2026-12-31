@@ -29,7 +29,7 @@ alter table billing_webhook_event add column if not exists attempts integer not 
 
 alter table billing_notification drop constraint if exists billing_notification_kind_check;
 alter table billing_notification add constraint billing_notification_kind_check
-    check (kind in ('payment_failed', 'subscription_past_due', 'subscription_canceled', 'refund_held', 'dispute_opened', 'dispute_lost', 'dead_letter'));
+    check (kind in ('payment_failed', 'subscription_past_due', 'subscription_canceled', 'refund_held', 'dispute_opened', 'dispute_lost', 'dead_letter', 'rep_payout_problem'));  -- the last is 064's, listed so a re-run keeps its rows
 
 create table if not exists billing_dispute (
     id                   uuid        primary key default gen_random_uuid(),

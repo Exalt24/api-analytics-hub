@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -20,6 +21,7 @@ pytestmark = [needs_db, needs_stripe_mock]
 import asyncpg  # noqa: E402
 
 from app.billing import webhooks  # noqa: E402
+from app.billing.errors import WebhookUnroutable  # noqa: E402
 from app.billing.provider import OutcomeUnknown, RequestRejected  # noqa: E402
 from app.billing.stripe_connect import StripeConnectProvider, Transfer  # noqa: E402
 from test_access_api_db import LINES, _provider_id, auth, idem, make_app  # noqa: E402
@@ -32,7 +34,8 @@ def world():
     w = W()
     w.a, w.b = reset_world("tenant-a", "tenant-b")
     with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute((ROOT / "migrations" / "054_commission_payouts.sql").read_text(encoding="utf-8"))
+        for name in ("054_commission_payouts.sql", "064_payout_events.sql"):
+            conn.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
     return w
 
 
@@ -246,4 +249,94 @@ def test_settling_sends_what_never_left_and_owes_again_what_came_back(world):
         stripe.made[0] = (destination, payout_id, Transfer(sent.id, sent.amount, sent.currency, sent.destination, True))
         back = (await settle(world, http, lost["id"])).json()
         assert back["status"] == "failed" and "reversed" in back["problem"] and await owed(world, http) == {rep: 450}
+    with_reps(go)
+
+
+async def send_event(rig, kind, obj, *, account=None, created=None):
+    """One signed Connect event through the receiver, as Stripe would post it."""
+    event = {"id": "evt_" + uuid.uuid4().hex, "type": kind, "created": created or int(time.time()), "data": {"object": obj}}
+    if account:
+        event["account"] = account
+    body, header = rig.events.signed(event)
+    return await webhooks.receive(rig.db, rig.router, body, header, SECRETS, verify=rig.verify)
+
+
+def test_money_taken_back_by_stripe_is_owed_again_in_part_and_then_whole(world):
+    async def go(rig, http, app):
+        rep, _ = await ready_to_pay(world, rig, http, app)
+        paid = (await open_and_pay(world, http)).json()
+        transfer = {"id": paid["transfer_id"], "amount": 450, "amount_reversed": 200, "reversed": False,
+                    "metadata": {"tenant_id": world.a.tenant, "payout_id": paid["id"]}}
+        part = await send_event(rig, "transfer.reversed", transfer)
+        assert part.status == "processed" and await owed(world, http) == {rep: 200}, part.detail
+        row = (await listing(world, http))["payouts"][0]
+        assert (row["status"], row["reversed_minor"]) == ("paid", 200) and "owed again" in row["problem"]
+        again = await send_event(rig, "transfer.reversed", transfer)
+        assert again.status == "ignored" and await owed(world, http) == {rep: 200}
+        whole = await send_event(rig, "transfer.reversed", {**transfer, "amount_reversed": 450, "reversed": True})
+        assert whole.status == "processed" and await owed(world, http) == {rep: 450}
+        row = (await listing(world, http))["payouts"][0]
+        assert (row["status"], row["reversed_minor"]) == ("failed", 450)
+        older = await send_event(rig, "transfer.reversed", transfer)  # the first, smaller total arriving late
+        assert older.status == "ignored" and await owed(world, http) == {rep: 450}
+    with_reps(go)
+
+
+def test_a_reversal_that_beats_the_transfers_own_answer_is_kept(world):
+    async def go(rig, http, app):
+        rep, stripe = await ready_to_pay(world, rig, http, app)
+        stripe.lose_answer = True
+        lost = (await open_and_pay(world, http)).json()
+        assert lost["transfer_id"] is None
+        got = await send_event(rig, "transfer.reversed", {"id": "tr_1", "amount": 450, "amount_reversed": 450, "reversed": True, "metadata": {"payout_id": lost["id"]}})
+        assert got.status == "processed" and await owed(world, http) == {rep: 450}
+        assert (await listing(world, http))["payouts"][0]["status"] == "failed"
+    with_reps(go)
+
+
+def test_an_account_event_says_whether_the_rep_can_be_paid_and_an_older_one_changes_nothing(world):
+    async def go(rig, http, app):
+        await ready_to_pay(world, rig, http, app)
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            account = conn.execute("select provider_account from commission_payout_account").fetchone()[0]
+        assert (await listing(world, http))["owed"][0]["account_ready"] is None
+        done = {"id": account, "charges_enabled": True, "payouts_enabled": True}
+        assert (await send_event(rig, "account.updated", done, account=account, created=2_000)).status == "processed"
+        assert (await listing(world, http))["owed"][0]["account_ready"] is True
+        late = await send_event(rig, "account.updated", {**done, "payouts_enabled": False}, account=account, created=1_000)
+        assert late.status == "ignored" and (await listing(world, http))["owed"][0]["account_ready"] is True
+        assert (await send_event(rig, "account.updated", {**done, "payouts_enabled": False}, account=account, created=3_000)).status == "processed"
+        assert (await listing(world, http))["owed"][0]["account_ready"] is False
+    with_reps(go)
+
+
+def test_a_bank_that_refuses_tells_a_person_and_an_account_that_is_not_ours_is_sent_again(world):
+    async def go(rig, http, app):
+        rep, _ = await ready_to_pay(world, rig, http, app)
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            account = conn.execute("select provider_account from commission_payout_account").fetchone()[0]
+        got = await send_event(rig, "payout.failed", {"id": "po_1", "amount": 450, "failure_code": "account_closed"}, account=account)
+        assert got.status == "processed" and "account_closed" in got.detail
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            notices = conn.execute("select kind, subject_ref from billing_notification where kind = 'rep_payout_problem'").fetchall()
+        assert notices == [("rep_payout_problem", rep)] and await owed(world, http) == {rep: 450}
+        with pytest.raises(WebhookUnroutable):
+            await send_event(rig, "payout.failed", {"id": "po_2", "amount": 1}, account="acct_someone_else")
+    with_reps(go)
+
+
+def test_a_reversal_that_lands_while_the_transfer_is_being_answered_is_not_papered_over(world):
+    async def go(rig, http, app):
+        rep, stripe = await ready_to_pay(world, rig, http, app)
+        real = stripe.create_transfer
+
+        async def reversed_on_the_way(**kwargs):
+            sent = await real(**kwargs)
+            await send_event(rig, "transfer.reversed", {"id": sent.id, "amount": 450, "amount_reversed": 450, "reversed": True, "metadata": kwargs["metadata"]})
+            return sent
+
+        stripe.create_transfer = reversed_on_the_way
+        answered = (await open_and_pay(world, http)).json()
+        assert (answered["status"], answered["reversed_minor"]) == ("failed", 450) and "reversed" in answered["problem"]
+        assert await owed(world, http) == {rep: 450}
     with_reps(go)

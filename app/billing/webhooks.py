@@ -46,7 +46,7 @@ import asyncpg
 
 from app.db import Database
 
-from . import disputes, payments, signature, subscriptions
+from . import disputes, payments, payout_events, signature, subscriptions
 from .errors import NoSubscription, UnknownPlan, WebhookRejected, WebhookUnroutable
 
 log = logging.getLogger("billing.webhooks")
@@ -54,7 +54,7 @@ log = logging.getLogger("billing.webhooks")
 #: the event types this module acts on. Any other verified event is stored as ignored.
 HANDLED = ("payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "charge.dispute.created", "charge.dispute.closed",
            "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted",
-           "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed")
+           "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed") + payout_events.TYPES
 
 #: a held event that has been tried this many times is dead-lettered: it stays stored, is never retried by itself, and `requeue_dead` puts it back
 MAX_ATTEMPTS = 5
@@ -92,7 +92,7 @@ def _uuid_or_none(value: Any) -> str | None:
         return None
 
 
-async def find_tenant(router: Database, event_type: str, obj: Mapping[str, Any]) -> str | None:
+async def find_tenant(router: Database, event_type: str, obj: Mapping[str, Any], account: str | None = None) -> str | None:
     """Whose event is this, from our own rows. `router` is a Database connected as billing_router. None when nothing of ours matches yet."""
     async with router.unscoped() as conn:
         if event_type.startswith("payment_intent."):
@@ -113,6 +113,8 @@ async def find_tenant(router: Database, event_type: str, obj: Mapping[str, Any])
         elif event_type.startswith("customer.subscription."):
             rows = await conn.fetch("select tenant_id from billing_subscription where provider_subscription_id = $1 or provider_customer_id = $2",
                                     obj.get("id"), obj.get("customer"))
+        elif event_type in payout_events.TYPES:
+            rows = await payout_events.find_tenants(conn, event_type, obj, account)
         else:
             rows = []
         tenants = {str(r["tenant_id"]) for r in rows}
@@ -160,6 +162,8 @@ async def _dispatch(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str
         return await subscriptions.on_subscription_updated(conn, tenant_id, obj, created)
     if et == "customer.subscription.deleted":
         return await subscriptions.on_subscription_deleted(conn, tenant_id, obj, created)
+    if et in payout_events.TYPES:
+        return await payout_events.apply(conn, tenant_id, event, at)
     return "ignored", "an event type this module does not act on"
 
 
@@ -268,9 +272,9 @@ async def receive(db: Database, router: Database, payload: bytes, header: str | 
         event = _shape(json.loads(payload))
     except ValueError as exc:       # not JSON; WebhookRejected is not a ValueError, so it passes through untouched
         raise WebhookRejected("body is not JSON") from exc
-    tenant = await find_tenant(router, event["type"], event["data"]["object"])
+    tenant = await find_tenant(router, event["type"], event["data"]["object"], event.get("account"))
     if tenant is None:
-        raise WebhookUnroutable("no payment or subscription of ours matches %s %s" % (event["type"], event["id"]))
+        raise WebhookUnroutable("no payment, subscription or rep payout of ours matches %s %s" % (event["type"], event["id"]))
     return await process(db, tenant, event)
 
 
