@@ -32,6 +32,8 @@ export type PlanLine = {
   trendRatio: number | null;
   revenueMinor: bigint;
   currency: string | null;
+  /** The currency of the unit cost, which need not be the one the sales are in. */
+  costCurrency?: string | null;
   coverDays: number | null;
   forecastCoverDays: number | null;
   stockoutDate: string | null;
@@ -127,7 +129,7 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
            coalesce(sum((e.detail->>'quantity')::integer) filter (where exists (
              select 1 from inventory_po_event o where o.order_id = e.order_id and o.kind = 'status' and o.to_status = 'ordered' and o.created_at > r.created_at)), 0)::integer as of_new_orders
       from inventory_plan_run r
-      join inventory_po_event e on e.tenant_id = r.tenant_id and e.kind = 'receipt' and e.created_at > r.created_at
+      join inventory_po_event e on e.tenant_id = r.tenant_id and e.kind = 'receipt' and coalesce((e.detail->>'receipt_at')::timestamptz, e.created_at) > r.created_at
       join inventory_purchase_order_line l on l.id = (e.detail->>'line_id')::bigint
      where r.id = ${run.id}::uuid
      group by l.variant_id`.execute(trx);
@@ -174,6 +176,8 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
       trendRatio: r.trend_ratio,
       revenueMinor: BigInt(r.revenue_minor),
       currency: r.currency === null ? null : r.currency.trim(),
+      // a plan made before the two were kept apart holds the cost's currency in `currency`
+      costCurrency: (r.cost_currency ?? r.currency)?.trim() ?? null,
       coverDays: r.cover_days,
       forecastCoverDays: r.forecast_cover_days,
       stockoutDate: r.stockoutDate,

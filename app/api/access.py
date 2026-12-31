@@ -241,7 +241,8 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
     Saved figures are kept unless `remove_figures` asks for them to go, for an account connected by mistake."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         found = await _store(conn, connection_id, any_platform=True)
-        kept = not remove_figures and await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
+        kept = not remove_figures and await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid) "
+                                                          "or exists (select 1 from inventory_variant where connection_id = $1::uuid)", found)
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:

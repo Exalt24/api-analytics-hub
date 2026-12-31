@@ -103,6 +103,7 @@ export interface InventoryPlanLineTable {
   trend_ratio: number | null;
   revenue_minor: string;
   currency: string | null;
+  cost_currency: string | null;
   cover_days: number | null;
   forecast_cover_days: number | null;
   stockout_date: string | null;

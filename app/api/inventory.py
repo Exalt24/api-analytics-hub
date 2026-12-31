@@ -21,7 +21,7 @@ from app.connectors import stored
 from app.connectors.base import ConnectorError
 from app.inventory import alerts, order_store, orders, store, workbook
 from app.inventory.reader import ShopifyInventoryReader
-from app.inventory.sync import sync_tenant
+from app.inventory.sync import read_store, save_stores
 
 router = APIRouter()
 
@@ -168,27 +168,51 @@ async def _plan(conn, tenant_id: str) -> tuple[date, int]:
 
 @router.post("/api/inventory/stock")
 async def read_stock(request: Request, principal: Principal = Depends(requires("write:inventory"))):
-    """Read the connected store's stock and recent orders, store them, and work the plan out."""
+    """Read the stock and recent orders of every connected store, store them, and work the plan out. A store that cannot be read is named and keeps what it had."""
     db = request.app.state.db
     async with db.tenant(principal.tenant_id) as conn:
-        shop = await conn.fetchrow("select id, external_account from platform_connection where platform = 'shopify' and status = 'active' order by created_at, id limit 1")
-    if shop is None:
+        shops = await conn.fetch("select id, external_account from platform_connection where platform = 'shopify' and status = 'active' order by created_at, id")
+    if not shops:
         raise HTTPException(status_code=409, detail=NO_STORE_FOR_STOCK)
+    reads, names, not_read, refused = [], [], [], None
+    currency = None
+    for shop in shops:
+        name = shop["external_account"]
+        try:
+            connector = await stored.stored_connector(request.app.state.worker_db, principal.tenant_id, str(shop["id"]))
+        except stored.Unreadable as exc:
+            refused = refused or HTTPException(status_code=409, detail=str(exc))
+            not_read.append("%s was not read: %s." % (name, str(exc).rstrip(".")))
+            continue
+        try:
+            read = await read_store(str(shop["id"]), ShopifyInventoryReader(connector), today=_today())
+        except ConnectorError as exc:
+            why = "The stock of %s could not be read: %s. The store's token needs to read products, inventory and orders." % (name, exc)
+            refused = refused or HTTPException(status_code=424, detail=why)
+            not_read.append(why)
+            continue
+        except (ValueError, LookupError) as exc:
+            refused = refused or HTTPException(status_code=422, detail=str(exc))
+            not_read.append("%s was not read: %s." % (name, str(exc).rstrip(".")))
+            continue
+        finally:
+            await connector.aclose()
+        sells_in = {line.currency for line in read.lines}
+        if currency and sells_in and sells_in != {currency}:
+            not_read.append("%s was not read: it sells in %s and the plan is in %s." % (name, ", ".join(sorted(sells_in)), currency))
+            continue
+        currency = currency or next(iter(sorted(sells_in)), None)
+        reads.append(read)
+        names.append(name)
+    if not reads:
+        raise refused or HTTPException(status_code=422, detail=" ".join(not_read))
     try:
-        connector = await stored.stored_connector(request.app.state.worker_db, principal.tenant_id, str(shop["id"]))
-    except stored.Unreadable as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
-    try:
-        await sync_tenant(db, principal.tenant_id, ShopifyInventoryReader(connector), today=_today())
-    except ConnectorError as exc:
-        raise HTTPException(status_code=424, detail="The stock of %s could not be read: %s. The store's token needs to read products, inventory and orders." % (shop["external_account"], exc)) from None
+        await save_stores(db, principal.tenant_id, reads, today=_today(), unowned=reads[0].connection_id == str(shops[0]["id"]))
     except (ValueError, LookupError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    finally:
-        await connector.aclose()
     async with db.tenant(principal.tenant_id) as conn:
         as_of, variants = await _plan(conn, principal.tenant_id)
-    return {"as_of": as_of, "variants": variants, "store": shop["external_account"]}
+    return {"as_of": as_of, "variants": variants, "store": " and ".join(names), "not_read": not_read}
 
 
 @router.get("/api/inventory/suppliers")
@@ -199,7 +223,7 @@ async def suppliers(request: Request, principal: Principal = Depends(requires("r
 
 class SupplierBody(Strict):
     name: str = Field(min_length=1, max_length=120)
-    lead_time_days: int = Field(ge=0, le=730)
+    lead_time_days: int = Field(ge=0, le=365)
     products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
     moq: int | None = Field(default=None, ge=1, le=1_000_000)
     pack_size: int | None = Field(default=None, ge=1, le=1_000_000)

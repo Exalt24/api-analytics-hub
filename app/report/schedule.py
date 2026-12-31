@@ -26,7 +26,7 @@ import asyncpg
 from app.db import Database
 from app.report.monthly import ReportError
 from app.report.runs import RunInProgress, build, claim, mark_keys_delivered
-from app.report.service import STORE_PLATFORMS
+from app.report.service import STORE_PLATFORMS, load_inputs
 
 log = logging.getLogger("hub")
 
@@ -212,6 +212,13 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
             keys.append(run_key)
         if not decks:
             raise first_failure
+        # an ad account that stopped syncing is said in the mail and on the Reports page, since only a person can reconnect it
+        for _, named, _ in wanted:
+            try:
+                stopped = (await load_inputs(db, tenant_id, int(month[:4]), int(month[5:]), named.get("connection_id"))).stopped
+            except ReportError:
+                continue
+            left_out.extend(line for line in stopped if line not in left_out)
         try:
             send(report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out))
         except MaybeSent:

@@ -61,7 +61,7 @@ export function buildPurchaseOrders(lines: readonly PlanLine[], asOf: string, on
         quantity: l.suggestedQty,
         unitCostMinor: l.unitCostMinor,
         lineTotalMinor: l.unitCostMinor === null ? null : l.unitCostMinor * BigInt(l.suggestedQty),
-        currency: l.currency,
+        currency: l.costCurrency === undefined ? l.currency : l.costCurrency,
         coverDays: l.coverDays,
         label: l.label,
       }));

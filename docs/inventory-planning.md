@@ -25,7 +25,9 @@ Run `sync` daily (a stock history only exists for the days a sync ran), then `pl
 
 ## Setting it up from the page
 
-The first plan needs no command line. **Read stock from the store** on the Inventory page takes today's snapshot and the recent orders and works the plan out, and **Suppliers and lead times** adds a supplier, names it for the ticked products and takes its minimum order, pack size and unit cost. The commands above do the same and also hold the lead time deviation and promotions for one variant.
+The first plan needs no command line. **Read stock from the store** on the Inventory page takes today's snapshot and the recent orders and works the plan out, and **Suppliers and lead times** adds a supplier, names it for the ticked products and takes its minimum order, pack size and unit cost. The commands above do the same and also hold the lead time deviation and promotions for one variant; saving a supplier on the page keeps the deviation and note it already has.
+
+Every connected Shopify store is read. One that cannot be read, or that sells in another currency than the first, is named and keeps what was read before. A cost may be in the supplier's own currency: sales stay in the store's, and a purchase order is in the currency of its costs. Disconnecting a store and deleting its figures also removes its products and sales from the plan. These need `migrations/060_inventory_from_store.sql`.
 
 ## What is read from Shopify
 

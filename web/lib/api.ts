@@ -403,7 +403,7 @@ export type SupplierBody = { name: string; lead_time_days: number; products: str
 
 export const api = {
   stockSetup: () => request<StockSetupView>("/api/inventory/suppliers"),
-  readStock: () => request<{ as_of: string; variants: number; store: string }>("/api/inventory/stock", { method: "POST" }),
+  readStock: () => request<{ as_of: string; variants: number; store: string; not_read?: string[] }>("/api/inventory/stock", { method: "POST" }),
   saveSupplier: (body: SupplierBody) => request<{ name: string; lead_time_days: number; products: number }>("/api/inventory/suppliers", { method: "POST", body: JSON.stringify(body) }),
   me: () => request<{ role: string; account?: string; slug?: string; downloads?: boolean; reports_from?: string | null }>("/api/me"),
   kpis: (days: number, connectionId?: string, month?: string) =>
@@ -517,7 +517,8 @@ export const api = {
  * cannot leak back into a stored value.
  */
 // Zero-decimal currencies exist. Dividing JPY by 100 invents a fractional yen.
-const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND", "CLP", "ISK"]);
+// the same currencies as the plan's figures, so a cost typed here reads back as typed
+const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND", "CLP", "ISK", "XAF", "XOF", "BIF", "DJF", "GNF", "KMF", "MGA", "PYG", "RWF", "UGX", "VUV", "XPF"]);
 
 /** An amount as a box takes it, "12.50" for 1250 US cents. */
 export function amountText(minor: number, currency: string | null): string {

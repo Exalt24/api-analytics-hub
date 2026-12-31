@@ -38,3 +38,32 @@ async def sync_tenant(db: Database, tenant_id: str, reader: ShopifyInventoryRead
         snaps = await store.save_snapshots(conn, tenant_id, today, variants, ids)
         stored = await store.replace_order_lines(conn, tenant_id, window_start, window_end, lines, ids)
     return SyncResult(len(variants), snaps, stored, orders_read, reader.api_calls, today)
+
+
+@dataclass(frozen=True)
+class StoreRead:
+    """What one connected store answered."""
+
+    connection_id: str
+    variants: list
+    lines: list
+
+
+async def read_store(connection_id: str, reader: ShopifyInventoryReader, *, today: date, order_days: int = ORDER_WINDOW_DAYS) -> StoreRead:
+    variants = await reader.read_variants()
+    lines, _ = await reader.read_order_lines(today - timedelta(days=order_days), today)
+    return StoreRead(connection_id, variants, lines)
+
+
+async def save_stores(db: Database, tenant_id: str, reads: list[StoreRead], *, today: date, unowned: bool, order_days: int = ORDER_WINDOW_DAYS) -> None:
+    """Store several stores' reads together. A store that is not among them keeps what it had; `unowned` also replaces lines that name no store."""
+    window_start, window_end = today - timedelta(days=order_days), today
+    async with db.tenant(tenant_id) as conn:
+        ids: dict[str, str] = {}
+        for read in reads:
+            stored = await store.upsert_variants(conn, tenant_id, read.variants, read.connection_id)
+            await store.save_snapshots(conn, tenant_id, today, read.variants, stored)
+            ids.update(stored)
+        lines = [line for read in reads for line in read.lines]
+        stores = {line.line_gid: read.connection_id for read in reads for line in read.lines}
+        await store.replace_order_lines(conn, tenant_id, window_start, window_end, lines, ids, stores, [read.connection_id for read in reads], unowned)

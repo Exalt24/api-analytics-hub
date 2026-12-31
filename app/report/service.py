@@ -51,6 +51,8 @@ class ReportInputs:
     platforms: tuple[str, ...] = ()
     #: what the deck has to say about what it left out
     notes: tuple[str, ...] = ()
+    #: the ad accounts left out of the totals, one sentence each
+    stopped: tuple[str, ...] = ()
 
 
 async def _read(conn, connection_id, start: date, end: date, label: str) -> ReportInputs:
@@ -93,28 +95,56 @@ async def _first(conn, platforms: tuple[str, ...], connection_id: str | None, no
     return found[0], note
 
 
-def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date) -> tuple[ReportInputs | None, str | None]:
-    """Add several ad accounts' rows into one, over the days every account can speak for.
+#: An account this many days of the report month behind the fullest one is an ordinary late sync; one further behind would take the others' days with it.
+AD_LAG_DAYS = 3
 
-    A day one account was never asked about is left out for all of them, so it is drawn as missing and no total
-    is short without saying so. An account with nothing stored for either month is left out of the reckoning.
-    Returns the combined inputs, or None and the reason when their currencies differ.
+
+def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, left_out: list[str] | None = None) -> tuple[ReportInputs | None, str | None]:
+    """Add several ad accounts' rows into one, over the days every account that is added can speak for.
+
+    An account that has far fewer days of the report month than another (its token ran out, it was never synced) is left out and named, so it does not remove the
+    others' spend. A day one of the added accounts was never asked about is left out for all of them, so it is drawn as missing and no total is short without
+    saying so. Returns the combined inputs, or None and the reason, and in both cases what a reader must be told. `left_out` is given the sentences that name an
+    account left out, for whoever has to reconnect it.
     """
-    parts = [(platform, p) for platform, p in parts if p.rows or p.covered]
     if not parts:
         return None, None
-    if len({r["currency"].upper() for _, p in parts for r in p.rows if r["currency"]}) > 1:
-        return None, "The ad accounts are billed in different currencies, so their figures are not added together."
     days = [start + timedelta(days=i) for i in range((end - start).days)]
+    first = (end - timedelta(days=1)).replace(day=1)
+    month = {d for d in days if d >= first}
+    before = {d for d in days if d < first}
 
     def speaks_for(p: ReportInputs) -> set[date]:
         with_rows = {r["observed_on"] for r in p.rows}
         return {d for d in days if d in with_rows or any(a <= d < b for a, b in p.covered)}
 
-    common = set.intersection(*(speaks_for(p) for _, p in parts))
-    mixed = any(platform != "meta" for platform, _ in parts)
+    spoken = [(platform, p, speaks_for(p)) for platform, p in parts]
+    best = max(len(s & month) for _, _, s in spoken)
+    kept = [x for x in spoken if x[2] and len(x[2] & month) >= best - AD_LAG_DAYS]
+    notes = []
+    for _, p, s in spoken:
+        if any(p is q for _, q, _ in kept):
+            continue
+        if s & month:
+            notes.append("Ad figures leave out %s, which has figures for only %d days of %s (the last is %d %s)."
+                         % (p.label, len(s & month), first.strftime("%B"), max(s & month).day, first.strftime("%B")))
+        else:
+            notes.append("Ad figures leave out %s, which has no figures for %s." % (p.label, first.strftime("%B")))
+    if left_out is not None:
+        left_out.extend(notes)
+    if not kept:
+        return None, " ".join(notes) or None
+    if len({r["currency"].upper() for _, p, _ in kept for r in p.rows if r["currency"]}) > 1:
+        return None, " ".join(["The ad accounts are billed in different currencies, so their figures are not added together."] + notes)
+    if any(s & before for _, _, s in kept):
+        for _, p, s in kept:
+            if not s & before:
+                notes.append("The month before is not compared: %s has no figures for it." % p.label)
+
+    common = set.intersection(*(s for _, _, s in kept))
+    mixed = any(platform != "meta" for platform, _, _ in kept)
     totals: dict[tuple[date, str], dict] = {}
-    for _, p in parts:
+    for _, p, _ in kept:
         for row in p.rows:
             if row["observed_on"] not in common or (mixed and row["metric_key"] in PURCHASE_KEYS):
                 continue
@@ -124,11 +154,12 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date) -
             else:
                 totals[key] = dict(row)
     covered = [(d, d + timedelta(days=1)) for d in sorted(common)
-               if all(any(a <= d < b for a, b in p.covered) for _, p in parts)]
-    note = "Purchases are left out: the ad platforms count them differently." if mixed else None
-    combined = ReportInputs(label=", ".join(p.label for _, p in parts), rows=[totals[k] for k in sorted(totals)],
-                            covered=covered, platforms=tuple(sorted({platform for platform, _ in parts})))
-    return combined, note
+               if all(any(a <= d < b for a, b in p.covered) for _, p, _ in kept)]
+    if mixed:
+        notes.insert(0, "Purchases are left out: the ad platforms count them differently.")
+    combined = ReportInputs(label=", ".join(p.label for _, p, _ in kept), rows=[totals[k] for k in sorted(totals)],
+                            covered=covered, platforms=tuple(sorted({platform for platform, _, _ in kept})))
+    return combined, " ".join(notes) or None
 
 
 async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
@@ -154,27 +185,43 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
         if len(stores) > 1:
             # Two connections would be summed into one doubled total.
             raise ReportError("this tenant has %d active connections, name one with --connection" % len(stores))
-        site, site_note = await _first(conn, WEB_PLATFORMS, web_connection_id, "website")
-        search, search_note = await _first(conn, SEARCH_PLATFORMS, search_connection_id, "search")
+        # With several stores, an ad account, a website or a search property cannot be told apart by store: only one named for this report goes in.
+        active_stores = await conn.fetchval("select count(*) from platform_connection where status = 'active' and platform = any($1::text[])", list(STORE_PLATFORMS))
+        shared = active_stores > 1
+        left = []
+        if shared:
+            for noun, platforms, named in (("ad", PAID_PLATFORMS, paid_connection_id), ("website", WEB_PLATFORMS, web_connection_id), ("search", SEARCH_PLATFORMS, search_connection_id)):
+                if not named and await conn.fetchval("select exists (select 1 from platform_connection where status = 'active' and platform = any($1::text[]))", list(platforms)):
+                    left.append(noun)
+        stores_note = None
+        if left:
+            what = " and ".join([", ".join(left[:-1]), left[-1]] if len(left) > 1 else left)
+            stores_note = "%s figures are left out: this account has %d stores, and these figures cannot be told apart by store." % (what.capitalize(), active_stores)
+        site, site_note = (None, None) if shared and not web_connection_id else await _first(conn, WEB_PLATFORMS, web_connection_id, "website")
+        search, search_note = (None, None) if shared and not search_connection_id else await _first(conn, SEARCH_PLATFORMS, search_connection_id, "search")
         ads = await conn.fetch(
             "select id, platform, coalesce(display_name, external_account) as label from platform_connection "
             "where status = 'active' and platform = any($2::text[]) and ($1::uuid is null or id = $1::uuid) "
             "order by created_at, id",
             paid_connection_id, list(PAID_PLATFORMS),
         )
+        if shared and not paid_connection_id:
+            ads = []
         if paid_connection_id and not ads:
             raise ReportError("no active paid media connection found with that id")
         inputs = await _read(conn, stores[0]["id"], start, end, stores[0]["label"])
         if site:
             inputs.web = await _read(conn, site["id"], start, end, site["label"])
         ad_note = None
+        stopped: list[str] = []
         if len(ads) == 1:
             inputs.paid = await _read(conn, ads[0]["id"], start, end, ads[0]["label"])
             inputs.paid.platforms = (ads[0]["platform"],)
         elif ads:
             parts = [(a["platform"], await _read(conn, a["id"], start, end, a["label"])) for a in ads]
-            inputs.paid, ad_note = combine_ads(parts, start, end)
-        inputs.notes = tuple(n for n in (site_note, ad_note, search_note) if n)
+            inputs.paid, ad_note = combine_ads(parts, start, end, stopped)
+        inputs.stopped = tuple(stopped)
+        inputs.notes = tuple(n for n in (stores_note, site_note, ad_note, search_note) if n)
         if search:
             inputs.search = await _read(conn, search["id"], start, end, search["label"])
             top = await conn.fetch(

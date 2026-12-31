@@ -20,10 +20,12 @@ from .reader import OrderLine, VariantStock
 
 # ------------------------------------------------------------------------------------------------------- suppliers and variants
 
-async def upsert_supplier(conn: asyncpg.Connection, tenant_id: str, *, name: str, lead_time_days: int, lead_time_sd_days: float = 0.0, note: str | None = None) -> str:
+async def upsert_supplier(conn: asyncpg.Connection, tenant_id: str, *, name: str, lead_time_days: int, lead_time_sd_days: float | None = None, note: str | None = None) -> str:
+    """Add a supplier or change it. The spread of its lead time and its note are kept when they are not given: the page that names products asks for neither."""
     row = await conn.fetchrow(
-        """insert into inventory_supplier (tenant_id, name, lead_time_days, lead_time_sd_days, note) values ($1::uuid, $2, $3, $4, $5)
-           on conflict (tenant_id, name) do update set lead_time_days = excluded.lead_time_days, lead_time_sd_days = excluded.lead_time_sd_days, note = excluded.note
+        """insert into inventory_supplier (tenant_id, name, lead_time_days, lead_time_sd_days, note) values ($1::uuid, $2, $3, coalesce($4::double precision, 0), $5)
+           on conflict (tenant_id, name) do update set lead_time_days = excluded.lead_time_days, lead_time_sd_days = coalesce($4::double precision, inventory_supplier.lead_time_sd_days),
+               note = coalesce($5, inventory_supplier.note)
            returning id""", tenant_id, name, lead_time_days, lead_time_sd_days, note)
     return str(row["id"])
 
@@ -74,20 +76,21 @@ async def assign_many(conn: asyncpg.Connection, supplier_id: str, variant_ids: S
     return len(done)
 
 
-async def upsert_variants(conn: asyncpg.Connection, tenant_id: str, variants: Sequence[VariantStock]) -> dict[str, str]:
+async def upsert_variants(conn: asyncpg.Connection, tenant_id: str, variants: Sequence[VariantStock], connection_id: str | None = None) -> dict[str, str]:
     """Add or refresh the variants the shop reports. The supplier, minimum order quantity and pack size a person set are never overwritten; a cost the shop reports replaces ours,
     one it does not report leaves ours. Returns variant gid -> variant id."""
     ids: dict[str, str] = {}
     for v in variants:
         row = await conn.fetchrow(
-            """insert into inventory_variant (tenant_id, variant_gid, inventory_item_gid, product_gid, product_title, variant_title, sku, tracked, unit_cost_minor, currency)
-               values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            """insert into inventory_variant (tenant_id, variant_gid, inventory_item_gid, product_gid, product_title, variant_title, sku, tracked, unit_cost_minor, currency, connection_id)
+               values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid)
                on conflict (tenant_id, variant_gid) do update set inventory_item_gid = excluded.inventory_item_gid, product_gid = excluded.product_gid,
                    product_title = excluded.product_title, variant_title = excluded.variant_title, sku = excluded.sku, tracked = excluded.tracked,
                    unit_cost_minor = coalesce(excluded.unit_cost_minor, inventory_variant.unit_cost_minor),
-                   currency = case when excluded.unit_cost_minor is null then inventory_variant.currency else excluded.currency end, updated_at = now()
+                   currency = case when excluded.unit_cost_minor is null then inventory_variant.currency else excluded.currency end,
+                   connection_id = coalesce(excluded.connection_id, inventory_variant.connection_id), updated_at = now()
                returning id""",
-            tenant_id, v.variant_gid, v.inventory_item_gid, v.product_gid, v.product_title, v.variant_title, v.sku, v.tracked, v.unit_cost_minor, v.currency)
+            tenant_id, v.variant_gid, v.inventory_item_gid, v.product_gid, v.product_title, v.variant_title, v.sku, v.tracked, v.unit_cost_minor, v.currency, connection_id)
         ids[v.variant_gid] = str(row["id"])
     return ids
 
@@ -107,9 +110,17 @@ async def save_snapshots(conn: asyncpg.Connection, tenant_id: str, day: date, va
     return len(variants)
 
 
-async def replace_order_lines(conn: asyncpg.Connection, tenant_id: str, window_start: date, window_end: date, lines: Sequence[OrderLine], ids: dict[str, str]) -> int:
-    """Make the stored lines of [window_start, window_end) exactly the lines read: an order cancelled, edited or removed since the last sync leaves no stale line behind."""
-    await conn.execute("delete from inventory_order_line where processed_on >= $1 and processed_on < $2", window_start, window_end)
+async def replace_order_lines(conn: asyncpg.Connection, tenant_id: str, window_start: date, window_end: date, lines: Sequence[OrderLine], ids: dict[str, str],
+                              stores: dict[str, str] | None = None, read: Sequence[str] = (), unowned: bool = True) -> int:
+    """Make the stored lines of [window_start, window_end) exactly the lines read: an order cancelled, edited or removed since the last sync leaves no stale line behind.
+
+    With `read` (the connections that were read) only their lines are replaced, and `unowned` says whether lines that name no store go too. A store that could not be read
+    keeps what it had. `stores` gives each line's connection by its line gid."""
+    if read:
+        await conn.execute("delete from inventory_order_line where processed_on >= $1 and processed_on < $2 and (connection_id = any($3::uuid[]) or ($4 and connection_id is null))",
+                           window_start, window_end, list(read), unowned)
+    else:
+        await conn.execute("delete from inventory_order_line where processed_on >= $1 and processed_on < $2", window_start, window_end)
     for ln in lines:
         await conn.execute(
             """insert into inventory_order_line (tenant_id, order_gid, line_gid, variant_id, variant_gid, sku, processed_on, quantity, net_revenue_minor, currency)
@@ -119,6 +130,8 @@ async def replace_order_lines(conn: asyncpg.Connection, tenant_id: str, window_s
                    currency = excluded.currency, synced_at = now()""",
             tenant_id, ln.order_gid, ln.line_gid, ids.get(ln.variant_gid) if ln.variant_gid else None, ln.variant_gid, ln.sku, ln.processed_on, ln.quantity,
             ln.net_revenue_minor, ln.currency)
+        if stores and ln.line_gid in stores:
+            await conn.execute("update inventory_order_line set connection_id = $2::uuid where line_gid = $1", ln.line_gid, stores[ln.line_gid])
     return len(lines)
 
 
@@ -158,7 +171,7 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
                  from inventory_po_event e
                  join inventory_purchase_order_line l on l.id = (e.detail->>'line_id')::bigint
                  join lateral (select s.synced_at from inventory_snapshot s where s.variant_id = l.variant_id and s.observed_on <= $1 order by s.observed_on desc limit 1) read on true
-                where e.kind = 'receipt' and e.created_at > read.synced_at
+                where e.kind = 'receipt' and coalesce((e.detail->>'receipt_at')::timestamptz, e.created_at) > read.synced_at
                 group by l.variant_id""", as_of)}
     sales: dict[str, dict[date, int]] = defaultdict(dict)
     for r in await conn.fetch(
@@ -166,7 +179,7 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
                 where variant_id is not null and processed_on >= $1 and processed_on < $2 group by variant_id, processed_on""", window_start, as_of):
         sales[str(r["variant_id"])][r["processed_on"]] = int(r["units"])
     totals = {str(r["variant_id"]): r for r in await conn.fetch(
-        """select variant_id, sum(quantity)::bigint as units, sum(net_revenue_minor)::bigint as revenue from inventory_order_line
+        """select variant_id, sum(quantity)::bigint as units, sum(net_revenue_minor)::bigint as revenue, max(currency) as currency from inventory_order_line
             where variant_id is not null and processed_on < $1 group by variant_id""", as_of)}
     promos: dict[str | None, list[Promo]] = defaultdict(list)
     for r in await conn.fetch("select variant_id, starts_on, ends_on, factor from inventory_promo where ends_on >= $1", as_of):
@@ -196,12 +209,16 @@ async def load_inputs(conn: asyncpg.Connection, as_of: date, params: PlanParams)
 async def make_plan(conn: asyncpg.Connection, tenant_id: str, as_of: date, params: PlanParams | None = None) -> tuple[str, list[PlanRow]]:
     """Work the plan out from what is stored, keep it (one run for a tenant and an as-of date; running it again replaces that run) and return its id and rows."""
     params = params or PlanParams()
+    # one run for a tenant and a day, replaced whole: two presses of Recalculate at the same moment are taken one after the other
+    await conn.execute("select pg_advisory_xact_lock(hashtextextended('inventory_plan:' || $1, 0))", str(tenant_id))
     inputs, by_key = await load_inputs(conn, as_of, params)
     rows = model.plan_all(inputs, as_of, params)
     items = {i.key: i for i in inputs}
     read_on = {str(r["variant_id"]): r["observed_on"] for r in await conn.fetch(
         "select distinct on (variant_id) variant_id, observed_on from inventory_snapshot where observed_on <= $1 order by variant_id, observed_on desc", as_of)}
     fallback_currency = await _currency(conn)
+    sold_in = {str(r["variant_id"]): r["currency"] for r in await conn.fetch(
+        "select variant_id, max(currency) as currency from inventory_order_line where variant_id is not null group by variant_id")}
     await conn.execute("delete from inventory_plan_run where as_of = $1", as_of)
     run_id = await conn.fetchval(
         "insert into inventory_plan_run (tenant_id, as_of, params, variants) values ($1::uuid, $2, $3::jsonb, $4) returning id", tenant_id, as_of, json.dumps(params.as_json()), len(rows))
@@ -212,14 +229,15 @@ async def make_plan(conn: asyncpg.Connection, tenant_id: str, as_of: date, param
             """insert into inventory_plan_line (tenant_id, run_id, variant_id, product_title, variant_title, sku, supplier_id, supplier_name, status, available, incoming, velocity,
                    velocity_sd, counted_days, out_days, unknown_days, window_days, units_recent, units_prior, units_all, trend_ratio, revenue_minor, currency, cover_days,
                    forecast_cover_days, stockout_date, promo_factor, lead_time_days, lead_time_sd_days, safety_stock, reorder_point, needs_reorder, suggested_qty,
-                   unit_cost_minor, abc_class, label, stock_read_on, shortage, inbound_source, inbound_expected_on, inbound_late)
+                   unit_cost_minor, abc_class, label, stock_read_on, shortage, inbound_source, inbound_expected_on, inbound_late, cost_currency)
                values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28,
-                       $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41)""",
+                       $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42)""",
             tenant_id, run_id, r.key, v["product_title"], v["variant_title"], v["sku"], v["supplier_id"], v["supplier_name"], r.status, r.available, r.incoming,
             r.velocity.mean, r.velocity.sd, r.velocity.counted_days, r.velocity.out_days, r.velocity.unknown_days, r.velocity.window_days, r.velocity.units,
-            r.prior_velocity.units, item.units_all, r.trend_ratio, item.revenue_minor, v["currency"] or fallback_currency, r.cover_days, r.forecast_cover_days, r.stockout_date,
+            r.prior_velocity.units, item.units_all, r.trend_ratio, item.revenue_minor, sold_in.get(r.key) or fallback_currency or v["currency"], r.cover_days, r.forecast_cover_days, r.stockout_date,
             r.promo_factor, r.lead_time_days, r.lead_time_sd_days, r.safety_stock, r.reorder_point, r.needs_reorder, r.suggested_qty, v["unit_cost_minor"], r.abc_class, r.label, read_on.get(r.key),
-            alerts.shortage_kind(r.status, r.velocity.mean, r.available, r.lead_time_days, r.alert_cover_days, r.forecast_cover_days), r.inbound_source, r.inbound_expected_on, r.inbound_late)
+            alerts.shortage_kind(r.status, r.velocity.mean, r.available, r.lead_time_days, r.alert_cover_days, r.forecast_cover_days), r.inbound_source, r.inbound_expected_on, r.inbound_late,
+            v["currency"] if v["unit_cost_minor"] is not None else None)
     return str(run_id), rows
 
 
@@ -237,7 +255,7 @@ async def recalculate(conn: asyncpg.Connection, tenant_id: str, today: date) -> 
 
 
 async def _currency(conn: asyncpg.Connection) -> str | None:
-    """The currency of the order lines (one per tenant: a second would be refused at sync), for a variant that has no cost currency of its own."""
+    """The currency of the sales (stores selling in another currency are left unread), for a variant that has sold nothing yet."""
     return await conn.fetchval("select currency from inventory_order_line limit 1")
 
 

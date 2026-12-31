@@ -2,35 +2,39 @@
 
 import { type FormEvent, useRef } from "react";
 import { Said, useChange, useLoaded } from "@/components/operations/shared";
-import { api, ApiError, type StockProduct, type SupplierBody } from "@/lib/api";
+import { api, ApiError, minorUnits, type StockProduct, type SupplierBody } from "@/lib/api";
 import { plural } from "@/lib/messages";
 
 const productName = (p: StockProduct) => `${p.product_title}${p.variant_title && p.variant_title !== "Default Title" ? `, ${p.variant_title}` : ""}${p.sku ? ` (${p.sku})` : ""}`;
 
 /** What one box holds as a whole number, or nothing when it is left empty. */
-function whole(filled: FormData, name: string, label: string, least: number): number | undefined {
+function whole(filled: FormData, name: string, label: string, least: number, most?: number): number | undefined {
   const text = String(filled.get(name) ?? "").trim();
   if (!text) return undefined;
   if (!/^\d{1,7}$/.test(text) || Number(text) < least) throw new ApiError(422, `${label}: write a whole number of ${least} or more.`, [name]);
+  if (most !== undefined && Number(text) > most) throw new ApiError(422, `${label}: ${most} is the most.`, [name]);
   return Number(text);
 }
 
 function supplierOf(filled: FormData): SupplierBody {
   const name = String(filled.get("name") ?? "").trim();
   if (!name) throw new ApiError(422, "Give the supplier a name.", ["name"]);
-  const lead = whole(filled, "lead_time_days", "Lead time in days", 0);
+  const lead = whole(filled, "lead_time_days", "Lead time in days", 0, 365);
   if (lead === undefined) throw new ApiError(422, "Give the lead time in days.", ["lead_time_days"]);
   const cost = String(filled.get("unit_cost") ?? "").trim();
   const currency = String(filled.get("currency") ?? "").trim().toUpperCase();
   if (cost && !/^\d{1,9}(\.\d{1,2})?$/.test(cost)) throw new ApiError(422, "Unit cost: write an amount like 12.50.", ["unit_cost"]);
   if (cost && !/^[A-Z]{3}$/.test(currency)) throw new ApiError(422, "Currency: write the three letter code, like USD.", ["currency"]);
+  // yen, won and the like have no cents, so their amount is stored as typed
+  const minor = cost ? minorUnits(cost, currency) : null;
+  if (cost && minor === null) throw new ApiError(422, `Unit cost: ${currency} has no cents, so write a whole amount.`, ["unit_cost"]);
   return {
     name,
     lead_time_days: lead,
     products: filled.getAll("product").map(String),
     moq: whole(filled, "moq", "Minimum order", 1),
     pack_size: whole(filled, "pack_size", "Units in a pack", 1),
-    ...(cost ? { unit_cost_minor: Math.round(Number(cost) * 100), currency } : {}),
+    ...(minor === null ? {} : { unit_cost_minor: minor, currency }),
   };
 }
 
@@ -44,7 +48,7 @@ export function StockSetup({ changed }: { changed: () => unknown }) {
     void change.run("Reading the stock from the store", async () => {
       const read = await api.readStock();
       await changed();
-      return `Read ${plural(read.variants, "product")} from ${read.store}. The plan is made.`;
+      return [`Read ${plural(read.variants, "product")} from ${read.store}. The plan is made.`, ...(read.not_read ?? [])].join(" ");
     });
 
   function save(event: FormEvent<HTMLFormElement>) {
