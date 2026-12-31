@@ -66,6 +66,11 @@ def order(created_at, total, currency="USD", refunded=None, customer="gid://c/1"
 
 def connector_with(handler, **kw):
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    async def no_wait(seconds):
+        return None
+
+    kw.setdefault("sleep", no_wait)
     return ShopifyConnector(
         shop_domain="test.myshopify.com", access_token="shpat_x", client=client, **kw
     )

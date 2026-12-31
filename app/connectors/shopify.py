@@ -32,7 +32,7 @@ import asyncio
 import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, AsyncIterator, Mapping
+from typing import Any, AsyncIterator, Awaitable, Callable, Mapping
 
 import httpx
 
@@ -118,7 +118,11 @@ query ChangedOrders($first: Int!, $after: String, $q: String!) {
 CHANGED_SLACK = timedelta(minutes=10)
 #: Past this many changed days one long read costs less than a read for each.
 MANY_CHANGED_DAYS = 10
-#: How far behind the window a changed day is still read. An older day read alone would stand in the stored history with nothing between.
+#: A shop that is busy or out of reach is asked this many times, and a wait longer than LONGEST_WAIT seconds is left to the next run.
+ATTEMPTS = 4
+LONGEST_WAIT = 30.0
+#: How far back from the window's end a changed day is still read: the days a store serves whole without the approval for older orders. A day
+#: past that would be written from the part of it still served.
 CHANGED_REACH = timedelta(days=60)
 
 
@@ -164,7 +168,9 @@ class ShopifyConnector(Connector):
         access_token: str,
         client: httpx.AsyncClient | None = None,
         page_size: int = 100,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
+        self._sleep = sleep
         # myshopify.com domain, not the storefront domain. Getting this wrong
         # yields a 404 that reads like a malformed query.
         self.shop_domain = shop_domain.replace("https://", "").strip("/")
@@ -235,6 +241,19 @@ class ShopifyConnector(Connector):
         return waits
 
     async def _graphql(self, query: str, variables: Mapping[str, Any] | None = None) -> tuple[dict, int]:
+        """`_graphql_once`, asked again while the shop is busy or out of reach: one refused page must not lose a read of many."""
+        for attempt in range(ATTEMPTS):
+            try:
+                data, waits = await self._graphql_once(query, variables)
+                return data, waits + attempt
+            except RateLimited as exc:
+                delay = exc.retry_after_seconds or float(2 ** attempt)
+                if attempt == ATTEMPTS - 1 or delay > LONGEST_WAIT:
+                    raise
+                await self._sleep(delay)
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _graphql_once(self, query: str, variables: Mapping[str, Any] | None = None) -> tuple[dict, int]:
         # Estimate before the first response teaches us the real cost. Page size
         # is the dominant term in Shopify's static analysis.
         estimated = float(self._page_size)
@@ -334,7 +353,7 @@ class ShopifyConnector(Connector):
             raise UpstreamBroken("shop query returned no name")
         return f"{name} ({shop.get('myshopifyDomain')})"
 
-    async def _changed_before(self, first: date) -> tuple[list[date], int]:
+    async def _changed_before(self, first: date, end: date) -> tuple[list[date], int]:
         """The UTC days before `first` that hold an order changed since the last scheduled read, and the calls it took to ask."""
         if self.changed_since is None:
             return [], 0
@@ -347,7 +366,7 @@ class ShopifyConnector(Connector):
             data, _ = await self._graphql(CHANGED_QUERY, {"first": self._page_size, "after": after, "q": q})
             calls += 1
             orders = data.get("orders") or {}
-            days.update(day for day in map(_order_day, orders.get("nodes") or []) if first - CHANGED_REACH <= day < first)
+            days.update(day for day in map(_order_day, orders.get("nodes") or []) if end - CHANGED_REACH <= day < first)
             page = orders.get("pageInfo") or {}
             if not page.get("hasNextPage"):
                 return sorted(days), calls
@@ -361,7 +380,7 @@ class ShopifyConnector(Connector):
         cursor: str | None = None,
     ) -> AsyncIterator[FetchResult]:
         """The window's days, and before them any older day the store has changed an order of since the last scheduled read."""
-        older, calls = await self._changed_before(window_start) if cursor is None else ([], 0)
+        older, calls = await self._changed_before(window_start, window_end) if cursor is None else ([], 0)
         if calls:
             yield FetchResult(points=[], cursor=None, api_calls=calls, throttle_waits=0)
         if len(older) > MANY_CHANGED_DAYS:

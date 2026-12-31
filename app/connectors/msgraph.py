@@ -216,6 +216,8 @@ class GraphTokens:
 class MicrosoftGraphConnector(Connector):
     platform = "msgraph"
     supported_metrics = SUPPORTED
+    #: The list answers only the rows it holds now, each with its latest change, so a deleted or later changed row must not come off a day.
+    counts_only_grow = frozenset({"sp_register_items_created", "sp_register_items_modified"})
 
     def __init__(
         self,

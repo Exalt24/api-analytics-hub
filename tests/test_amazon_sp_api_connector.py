@@ -316,13 +316,50 @@ def test_an_order_at_the_end_midnight_belongs_to_the_next_window_and_one_at_the_
     assert orders_calls(server)[0].query["CreatedBefore"] == "2026-10-04T00:00:00Z"
 
 
-def test_a_window_that_ended_less_than_two_minutes_ago_is_refused_before_any_call(server, clock):
-    clock.moment = datetime(2026, 10, 4, 0, 1, tzinfo=timezone.utc)
-    with pytest.raises(ValueError, match="two minutes"):
+def test_a_window_that_runs_up_to_now_is_read_as_far_as_two_minutes_ago(server, clock):
+    clock.moment = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)                 # the clock's window always ends tomorrow
+    server.add_order("1", "2026-10-03T11:00:00Z", total="5.00")
+    got = by_key(run(collect(make(server, clock), START, END)))
+    assert got[("amazon_orders", 3)] == 1
+    assert orders_calls(server)[0].query["CreatedBefore"] == "2026-10-03T11:57:30Z"
+
+
+def test_a_window_that_has_not_begun_is_refused_before_any_call(server, clock):
+    clock.moment = datetime(2026, 10, 1, 0, 1, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="nothing to ask"):
         run(collect(make(server, clock), START, END))
     assert not orders_calls(server)
-    clock.moment = datetime(2026, 10, 4, 0, 3, tzinfo=timezone.utc)
-    run(collect(make(server, clock), START, END))                                   # positive control
+
+
+def test_a_long_window_is_asked_a_week_at_a_time_newest_first(server, clock):
+    clock.moment = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
+    server.add_order("edge", "2026-10-08T00:00:00Z", total="1.00")                   # a slice boundary: counted once
+    got = run(collect(make(server, clock), date(2026, 9, 24), date(2026, 10, 15)))
+    asked = [(c.query["CreatedAfter"][:10], c.query["CreatedBefore"][:10]) for c in orders_calls(server)]
+    assert asked == [("2026-10-08", "2026-10-15"), ("2026-10-01", "2026-10-08"), ("2026-09-24", "2026-10-01")]
+    orders = [p for page in got for p in page.points if p.metric_key == "amazon_orders"]
+    assert len(orders) == 21 and sum(p.value_numeric for p in orders) == 1
+
+
+def test_a_rate_limit_after_the_newest_week_keeps_that_week_and_says_so(server, clock):
+    clock.moment = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
+    server.add_order("new", "2026-10-12T10:00:00Z", total="3.00")
+    connector = make(server, clock)
+    real = connector._get_orders
+    asked = []
+
+    async def slow_down(params):
+        asked.append(params)
+        if len(asked) > 1:
+            raise RateLimited(60.0, "asked to wait 60 seconds")
+        return await real(params)
+
+    connector._get_orders = slow_down
+    got = run(collect(connector, date(2026, 9, 24), date(2026, 10, 15)))
+    days = sorted({p.observed_on for page in got for p in page.points})
+    assert days[0] == date(2026, 10, 8) and days[-1] == date(2026, 10, 14)            # nothing is written for the weeks not read
+    assert connector.degraded_metrics == {"amazon_orders", "amazon_order_revenue"}
+    assert connector.partial_reason.startswith("Only the days from 8 October 2026 were read")
 
 
 def test_an_empty_window_and_a_cursor_are_refused(server, clock):

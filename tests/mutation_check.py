@@ -65,6 +65,14 @@ TARGETS = {
     "r23_webhook": ROOT / "app" / "api" / "shopify_webhook.py",
     "r23_events": ROOT / "app" / "api" / "events.py",
     "r23_reader": ROOT / "app" / "inventory" / "reader.py",
+    "r24_shopify": ROOT / "app" / "connectors" / "shopify.py",
+    "r24_busy": ROOT / "app" / "connectors" / "shopify.py",
+    "r24_runner": ROOT / "app" / "sync" / "runner.py",
+    "r24_beat": ROOT / "app" / "sync" / "runner.py",
+    "r24_ninjaone": ROOT / "app" / "connectors" / "ninjaone.py",
+    "r24_msgraph": ROOT / "app" / "connectors" / "msgraph.py",
+    "r24_stored": ROOT / "app" / "connectors" / "stored.py",
+    "r24_platforms": ROOT / "app" / "api" / "platforms.py",
     "aicopy": ROOT / "app" / "ai" / "catalog_copy.py",
     "crypto": ROOT / "app" / "crypto.py",
     "auth": ROOT / "app" / "api" / "auth.py",
@@ -2322,9 +2330,72 @@ MUTATIONS = [
     (
         'r23_shopify',
         'shopify: an older changed day is not read again',
-        'await self._changed_before(window_start) if cursor is None else ([], 0)',
+        'await self._changed_before(window_start, window_end) if cursor is None else ([], 0)',
         '([], 0)',
         'an order changed after its day left the window has that day read again',
+    ),
+    (
+        'r24_shopify',
+        'shopify: a day past what the store serves is read again',
+        'if end - CHANGED_REACH <= day < first)',
+        'if first - CHANGED_REACH <= day < first)',
+        'a day the store no longer serves whole',
+    ),
+    (
+        'r24_runner',
+        'sync: a count that only grows is lowered',
+        'max(p.value_numeric, stored.get((p.metric_key, p.observed_on), 0))',
+        'p.value_numeric',
+        'never takes a counted alert off its day',
+    ),
+    (
+        'r24_runner',
+        'sync: a partial read does not say why',
+        'detail=getattr(connector, "partial_reason", None)',
+        'detail=None',
+        'says in the sync log why it is partial',
+    ),
+    (
+        'r24_ninjaone',
+        'ninjaone: alerts are not marked as only growing',
+        'counts_only_grow = frozenset({"nj_alerts_created"})',
+        'counts_only_grow = frozenset()',
+        'never takes a counted alert off its day',
+    ),
+    (
+        'r24_msgraph',
+        'msgraph: rows are not marked as only growing',
+        'counts_only_grow = frozenset({"sp_register_items_created", "sp_register_items_modified"})',
+        'counts_only_grow = frozenset()',
+        'lists what is there now',
+    ),
+    (
+        'r24_busy',
+        'shopify: a refused page is not asked again',
+        '                await self._sleep(delay)\n',
+        '                raise\n',
+        'asked again',
+    ),
+    (
+        'r24_beat',
+        'sync: one failed heartbeat ends the beating',
+        '            except Exception as exc:  # noqa: BLE001  the run goes on, and the lease is three beats long\n',
+        '            except ImportError as exc:\n',
+        'heartbeat that failed',
+    ),
+    (
+        'r24_stored',
+        'stored: a run writes over a token saved while it ran',
+        '    if started is not None and any(values.get(key) != started.get(key) for key in changed):\n        return False\n',
+        '',
+        'saved by a person',
+    ),
+    (
+        'r24_platforms',
+        'connect: a busy platform keeps anything typed',
+        'any(values.get(k) != v for k, v in getattr(connector, "rotated_credentials", dict)().items())',
+        'bool(getattr(connector, "rotated_credentials", dict)())',
+        'saves nothing when no token was renewed',
     ),
     (
         'r23_shopee',
@@ -2364,7 +2435,7 @@ MUTATIONS = [
     (
         'r23_platforms',
         'connect: a spent token is dropped when the platform is busy',
-        '            if not getattr(connector, "rotated_credentials", dict)():\n                raise HTTPException(424, "The platform is busy',
+        '            if not renewed():\n                raise HTTPException(424, "The platform is busy',
         '            if True:\n                raise HTTPException(424, "The platform is busy',
         'keeps the new one',
     ),
@@ -2409,6 +2480,22 @@ BASELINE_TIMEOUT_SECONDS = 1800
 SCOPED_SUITE = {key: "tests/test_change_detection.py" for key in ("m005", "changes", "cli")}
 SCOPED_SUITE.update({key: "tests/test_gap22_failure.py tests/test_live_use_db.py" for key in ("r22_schedule", "r22_ads", "r22_fulfil", "r22_reports", "r22_service", "r22_main")})
 SCOPED_SUITE.update({key: "tests/test_gap23.py tests/test_platforms_db.py tests/test_shopify_webhook_db.py tests/test_events_api_db.py tests/test_inventory_reader.py" for key in ("r23_clock", "r23_shopify", "r23_shopee", "r23_lazada", "r23_tiktok", "r23_salesforce", "r23_stored", "r23_platforms", "r23_webhook", "r23_events", "r23_reader")})
+SCOPED_SUITE.update({key: "tests/test_gap24.py" for key in ("r24_shopify", "r24_runner", "r24_ninjaone", "r24_msgraph", "r24_busy", "r24_beat", "r24_stored", "r24_platforms")})
+SCOPED_SUITE.update({
+    "aicopy": "tests/test_catalog_copy.py tests/test_catalog_copy_transport.py tests/test_report_insights.py",
+    "apimain": "tests/test_api_rbac.py tests/test_live_use_db.py tests/test_observability_db.py tests/test_events_api_db.py tests/test_platforms_db.py",
+    "auth": "tests/test_api_rbac.py tests/test_access_limits_db.py tests/test_observability_db.py tests/test_platforms_db.py",
+    "base": "tests/test_shopify_connector.py tests/test_ga4_connector.py tests/test_connect_words.py",
+    "crypto": "tests/test_crypto.py tests/test_platforms_db.py",
+    "db": "tests/test_api_rbac.py tests/test_gsc_sync_db.py tests/test_live_use_db.py",
+    "health": "tests/test_alert_policy.py tests/test_db_backup.py tests/test_inventory_alerts.py",
+    "m004": "tests/test_observability_db.py tests/test_change_detection.py tests/test_live_use_db.py tests/test_older_rows_db.py",
+    "obs": "tests/test_faults_are_said.py tests/test_obs.py tests/test_observability_db.py",
+    "registry": "tests/test_shopify_connector.py tests/test_ga4_connector.py tests/test_meta_connector.py",
+    "shopify": "tests/test_shopify_connector.py tests/test_protected_data_degradation.py tests/test_processed_at_bucketing.py tests/test_gap23.py tests/test_gap24.py",
+    "tokens": "tests/test_tokens.py",
+    "webhooks": "tests/test_shopify_webhooks.py",
+})
 #: The report guards run the report's own test files (space separated), which see all of them in a few seconds.
 SCOPED_SUITE.update({key: "tests/test_monthly_report.py tests/test_report_insights.py tests/test_report_deck.py tests/test_report_service_db.py tests/test_report_cli.py tests/test_report_web.py tests/test_report_web_deck.py tests/test_report_paid.py tests/test_report_search.py tests/test_report_sources_deck.py" for key in ("report", "insights", "deck")})
 #: The GA4 connector's guards run its own tests (a real HTTP server on the loopback address, a few seconds) and the registry's.
@@ -2465,6 +2552,8 @@ def baseline_path(only: set[str] | None) -> str:
 def missing_targets() -> list[str]:
     """Guards whose old text is no longer in the file they aim at, or that change nothing. Such a guard proves nothing, and a full run takes about an hour to say so."""
     problems = []
+    for key in sorted({k for k, *_ in MUTATIONS if k not in SCOPED_SUITE}):
+        problems.append(f"{key}: has no test list of its own, so its faults would run the whole suite and a timeout would count as caught")
     for key, name, old, new, *_ in MUTATIONS:
         if old not in TARGETS[key].read_text(encoding="utf-8"):
             problems.append(f"{name}: its target text is no longer in {TARGETS[key].name}")

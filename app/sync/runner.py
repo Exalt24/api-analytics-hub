@@ -31,7 +31,7 @@ import logging
 import os
 import socket
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from app import similar_queries
@@ -112,7 +112,7 @@ class SyncRunner:
                 waits += page.throttle_waits
                 if page.points:
                     rows += await self._write_points(
-                        tenant_id, connection_id, page.points
+                        tenant_id, connection_id, await self._never_lowered(connection_id, page.points, getattr(connector, "counts_only_grow", frozenset()))
                     )
                 if page.rows:
                     rows += await self._write_dimension_rows(
@@ -124,7 +124,8 @@ class SyncRunner:
 
             degraded = sorted(getattr(connector, "degraded_metrics", set()) or [])
             status = "partial" if degraded else "succeeded"
-            await self._finish(run_id, token, status, rows, calls, waits)
+            # a connector that stopped early says in words what it left out; the sync log shows it
+            await self._finish(run_id, token, status, rows, calls, waits, detail=getattr(connector, "partial_reason", None))
             return RunOutcome(run_id, True, status, rows, calls, waits, degraded)
 
         except ProtectedDataDenied as exc:
@@ -160,6 +161,20 @@ class SyncRunner:
                 pass
 
     # ------------------------------------------------------------------ helpers
+
+    async def _never_lowered(self, connection_id, points, keys) -> list:
+        """The same points, with a stored count that is higher kept for the keys that only grow."""
+        counted = [p for p in points if p.metric_key in keys]
+        if not counted:
+            return points
+        async with self._db.unscoped() as conn:
+            found = await conn.fetch(
+                "select metric_key, observed_on, value_numeric from metric_snapshot "
+                "where connection_id = $1::uuid and metric_key = any($2::text[]) and observed_on between $3 and $4",
+                connection_id, sorted(keys), min(p.observed_on for p in counted), max(p.observed_on for p in counted),
+            )
+        stored = {(r["metric_key"], r["observed_on"]): int(r["value_numeric"]) for r in found}
+        return [replace(p, value_numeric=max(p.value_numeric, stored.get((p.metric_key, p.observed_on), 0))) if p.metric_key in keys else p for p in points]
 
     async def _write_points(self, tenant_id, connection_id, points) -> int:
         """Hand the whole page to upsert_snapshots as one statement.
@@ -262,10 +277,10 @@ class SyncRunner:
             )
 
     async def _heartbeat(self, run_id: str, token: str) -> None:
-        """Extend the lease while work is in progress."""
-        try:
-            while True:
-                await asyncio.sleep(HEARTBEAT_SECONDS)
+        """Extend the lease while work is in progress. A beat that fails is tried again at the next one, well inside the lease."""
+        while True:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            try:
                 async with self._db.unscoped() as conn:
                     await conn.execute(
                         """
@@ -277,5 +292,5 @@ class SyncRunner:
                         """,
                         run_id, token, self._lease,
                     )
-        except asyncio.CancelledError:
-            raise
+            except Exception as exc:  # noqa: BLE001  the run goes on, and the lease is three beats long
+                logging.getLogger("hub").warning("a heartbeat failed", extra={"event": "heartbeat_failed", "error": type(exc).__name__})

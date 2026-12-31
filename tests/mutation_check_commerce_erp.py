@@ -42,7 +42,7 @@ MUTATIONS = [
     # ------------------------------------------------------------------ Amazon: the window
     (AZ, "amazon end midnight kept", [("if placed == end:\n                continue", "if False:\n                continue")],
      ["end_midnight"], "CreatedBefore is inclusive, so an order at the end midnight is the next window's"),
-    (AZ, "amazon window too fresh", [("if end > self._clock() - MIN_AGE:", "if end > self._clock():")],
+    (AZ, "amazon window too fresh", [("cutoff = self._clock() - MIN_AGE - timedelta(seconds=30)", "cutoff = self._clock() - timedelta(seconds=30)")],
      ["two_minutes"], "Amazon refuses a CreatedBefore less than two minutes old"),
     (AZ, "amazon purchase day not utc", [("    return moment.astimezone(timezone.utc)\n\n\ndef _error_code", "    return moment\n\n\ndef _error_code")],
      ["another_offset", "random_worlds"], "a day is the UTC day of the purchase"),
