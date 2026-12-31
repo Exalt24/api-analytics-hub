@@ -64,7 +64,7 @@ async def live_variants(conn: asyncpg.Connection) -> list[dict]:
     rows = await conn.fetch(
         """select v.*, s.name as supplier_name, s.lead_time_days, s.lead_time_sd_days, c.external_account as store_account
              from inventory_variant v left join inventory_supplier s on s.id = v.supplier_id left join platform_connection c on c.id = v.connection_id
-            where v.gone_at is null and c.status is distinct from 'revoked' order by v.product_title, v.variant_title, v.id""")
+            where v.gone_at is null and c.status is distinct from 'revoked' order by v.product_title, v.variant_title, c.external_account, v.id""")
     found = [dict(r) for r in rows]
     if several:
         for v in found:
