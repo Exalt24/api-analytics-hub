@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import type { Account } from "@/lib/account";
 import { createPresetStore, listPresets, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
-import { focusOn } from "@/lib/focus";
+import { focusOn, held } from "@/lib/focus";
 
 const FORMAT_LABELS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
 /** Past this many, a box to find one by name appears. */
@@ -159,7 +159,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
           <p className="text-muted-foreground text-sm">Add your key above to see your presets.</p>
         ) : (
           <>
-            <form onSubmit={(e) => void onSave(e)} className="flex flex-col gap-2" noValidate>
+            <form onSubmit={(e) => void held(() => onSave(e))} className="flex flex-col gap-2" noValidate>
               <Label htmlFor="preset-name">Preset name</Label>
               <div className="flex gap-2">
                 <Input id="preset-name" value={name} maxLength={60} aria-invalid={problem ? true : undefined} aria-describedby={problem ? "preset-refused preset-limit" : "preset-limit"} onChange={(e) => setName(e.target.value)} />

@@ -106,7 +106,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
           </details>
           <details className="ask">
             <summary aria-label={`Remove order ${s.order_id}`}>Remove</summary>
-            <p>It is taken off this list and no longer followed. What the customer was already sent stays sent.</p>
+            <p>Order {s.order_id} is taken off this list and no longer followed. What the customer was already sent stays sent.</p>
             <button
               type="button"
               className="linkish"

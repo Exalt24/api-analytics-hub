@@ -11,7 +11,7 @@ import { Waiting } from "@/components/Waiting";
 import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { FILTERS, LABEL_TEXT, NO_PLAN, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
-import { focusOn } from "@/lib/focus";
+import { focusOn, held } from "@/lib/focus";
 import { draftSeen } from "@/lib/inventory/seen";
 import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView } from "@/lib/inventory/orders";
@@ -1033,7 +1033,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
     <>
       <p className="sub">A factor of 1.5 means half as much again. Leave the SKU empty for all variants.</p>
       <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year.</p>
-      <form className="inv-form" ref={form} onSubmit={(e) => void submit(e)} noValidate>
+      <form className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
         <label>
           SKU
           <input name="sku" value={sku} maxLength={80} onChange={(e) => setSku(e.target.value)} placeholder="all variants" {...marks("sku")} />
@@ -1109,7 +1109,7 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
       {/* COPY-OK: two short sentences a planner needs before the button */}
       <p className="sub">Excel with live formulas you can change. Leave all three promotion fields empty to use the one entered for all products. A promotion entered for a single product is not in the workbook.</p>
       <p className="inv-note">A promotion needs a factor above 0 and at most 20, a start date and an end date.</p>
-      <form className="inv-form" ref={form} onSubmit={(e) => void submit(e)} noValidate>
+      <form className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
         <label>
           Promotion factor
           <input name="promoFactor" inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} placeholder="as entered" {...marks("promoFactor")} />

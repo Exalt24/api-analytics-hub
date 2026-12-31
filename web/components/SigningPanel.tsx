@@ -11,7 +11,7 @@ import { emptier } from "@/lib/boxes";
 import { newKey } from "@/lib/send-key";
 import { signingDates } from "@/lib/esign";
 import { utcStamp } from "@/lib/messages";
-import { focusOn } from "@/lib/focus";
+import { focusOn, held, intoView } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
 
 /** The backend's bounds (app/esign/service.py), met here before a large file is read and sent. */
@@ -56,7 +56,7 @@ function ClientLink({ link, who, what }: { link: string; who: string; what: stri
 
 /** Said on the row that was pressed, and brought into view: the top of the page is off the screen of a phone by then. */
 function RowNote({ note }: { note: { text: string; bad: boolean } }) {
-  const show = useCallback((element: HTMLElement | null) => element?.scrollIntoView?.({ block: "nearest" }), []);
+  const show = useCallback((element: HTMLElement | null) => intoView(element), []);
   return note.bad ? (
     <div ref={show} className="error" role="alert" data-focus-target>
       {note.text}
@@ -282,7 +282,7 @@ export function SigningPanel() {
       {apiKey && mayWrite(account) && !isViewer(account) ? (
         <section data-focus-home aria-labelledby="send-heading">
           <h2 id="send-heading">Send a document</h2>
-          <form ref={form} className="signing-form" onSubmit={(e) => void submit(e)} noValidate>
+          <form ref={form} className="signing-form" onSubmit={(e) => void held(() => submit(e))} noValidate>
             <label className="field">
               Document, up to 5 MB
               <input type="file" name="file" {...marked("file")} />

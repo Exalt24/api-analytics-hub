@@ -9,7 +9,7 @@ import { PlatformSection } from "@/components/PlatformSection";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
-import { focusOn } from "@/lib/focus";
+import { focusOn, holdPlace, intoView } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
@@ -114,10 +114,10 @@ export function AccessPanel() {
   const saidBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // on a phone the form, and the button just pressed, can be a screen or more below the top
-    if (error && place.at) saidBox.current?.scrollIntoView?.({ block: "nearest" });
+    if (error && place.at) intoView(saidBox.current);
   }, [error, place]);
   useEffect(() => {
-    if (problem) document.getElementById(`access-problem-${problem.field}`)?.scrollIntoView?.({ block: "nearest" });
+    if (problem) intoView(document.getElementById(`access-problem-${problem.field}`));
   }, [problem]);
   const account = useAccount(apiKey, checkKey, data);
   // an answer for an earlier key is dropped
@@ -197,6 +197,7 @@ export function AccessPanel() {
     running.current = identity(what, where?.form);
     const mine = session.current;
     const here = () => mine === session.current;
+    const settle = holdPlace();
     setDoing(what);
     setError(null);
     setProblem(null);
@@ -223,6 +224,7 @@ export function AccessPanel() {
       }
     } finally {
       if (here()) setDoing("");
+      settle();
     }
   }
 

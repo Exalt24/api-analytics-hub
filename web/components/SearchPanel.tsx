@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { announce } from "@/lib/announce";
 import { api, errorText, type SearchQueries, type SearchRow } from "@/lib/api";
+import { holdPlace } from "@/lib/focus";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -45,6 +46,7 @@ export function SearchPanel() {
   const load = useCallback(async (like?: string) => {
     if (running.current) return;
     running.current = true;
+    const settle = holdPlace();
     setBusy(true);
     try {
       const answer = await api.searchQueries(like);
@@ -58,6 +60,7 @@ export function SearchPanel() {
     } finally {
       running.current = false;
       setBusy(false);
+      settle();
     }
   }, []);
 

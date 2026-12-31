@@ -10,7 +10,7 @@ import { announce } from "@/lib/announce";
 import { Waiting } from "@/components/Waiting";
 import { withFix } from "@/lib/messages";
 import { ACCEPTED_TEXT, pickFile, putFile, sentText, type Picked } from "@/lib/report/attach";
-import { focusOn } from "@/lib/focus";
+import { focusOn, held } from "@/lib/focus";
 import { LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
 import { monthName } from "@/lib/report/format";
 import { FORMATS, MONTH, UPLOAD_TYPES, exportFormSchema, monthNotInFuture, type ExportForm, type Format } from "@/lib/report/input";
@@ -235,7 +235,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
         <CardDescription>Pick a format and a month. The file downloads when it is ready.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit(onSubmit, unfinishedMonthBox)} className="flex flex-col gap-5" noValidate aria-busy={busy}>
+        <form onSubmit={(e) => void held(() => handleSubmit(onSubmit, unfinishedMonthBox)(e))} className="flex flex-col gap-5" noValidate aria-busy={busy}>
           <div className="flex flex-col gap-2">
             <Label htmlFor="format">Format</Label>
             <Controller

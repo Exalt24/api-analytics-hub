@@ -9,6 +9,34 @@
 // COPY-OK: a selector in code, not screen text
 const ACTS = 'button, a[href], summary, input[type="button"], input[type="submit"], input[type="reset"]';
 
+/** Set once the person has moved the page themselves since their last press: it is then left where they put it. */
+let wandered = false;
+const PAGES = new Set(["PageUp", "PageDown"]);
+const STEPS = new Set(["Home", "End", "ArrowUp", "ArrowDown", " "]);
+if (typeof window !== "undefined") {
+  const went = () => void (wandered = true);
+  window.addEventListener("wheel", went, { capture: true, passive: true });
+  window.addEventListener("touchmove", went, { capture: true, passive: true });
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      const on = event.target instanceof Element ? event.target : null;
+      // in a box the other keys move the caret, and on a button Space presses it: neither moves the page
+      if (PAGES.has(event.key) || (STEPS.has(event.key) && !on?.matches("input, textarea, select") && !(event.key === " " && on?.matches(ACTS)))) went();
+    },
+    true,
+  );
+  // the next press starts afresh
+  const pressed = () => void (wandered = false);
+  window.addEventListener("click", pressed, true);
+  window.addEventListener("submit", pressed, true);
+}
+
+/** Brings words just drawn into view, unless the person has moved the page since their press. */
+export function intoView(element: Element | null | undefined): void {
+  if (!wandered) element?.scrollIntoView?.({ block: "nearest" });
+}
+
 /** Shut a two press box once it has done its work, leaving a keyboard that was inside it on its name. */
 export function shut(box: HTMLDetailsElement): void {
   const inside = box.contains(document.activeElement);
@@ -21,7 +49,7 @@ export function focusOn(target: HTMLElement | null | undefined, harmless = false
   const words = harmless || !target.matches(ACTS) ? target : (target.parentElement ?? target);
   // COPY-OK: a selector in code, not screen text
   if (!words.matches(`${ACTS}, input, select, textarea, [tabindex]`)) words.tabIndex = -1;
-  words.focus(still ? { preventScroll: true } : undefined);
+  words.focus(still || wandered ? { preventScroll: true } : undefined);
   // the first column of a wide table says which row this is: a table left scrolled sideways would cut it off
   const wide = words.matches("tr > :first-child") ? words.closest(".table-wrap") : null;
   if (wide) wide.scrollLeft = 0;
@@ -44,34 +72,53 @@ export function showWhole(target: Element): void {
   else if (at.right > box.right) wide.scrollLeft += Math.min(at.right - box.right + 4, at.left - left);
 }
 
-/** The first answer drawn in or after `form`, which is where a press on it is answered. */
-function answerTo(form: Element): Element | undefined {
+/** Where a press is answered in words. A table cell that reads "failed" is a figure, not an answer. */
+const SAID = '.ok-note, .error, [role="alert"], p.bad, span.bad';
+
+/**
+ * What this press drew or changed, in or after `form`; else what the form itself says. An answer left standing elsewhere on the page is
+ * another press's.
+ */
+function answerTo(form: Element, before: ReadonlyMap<Element, string | null>): Element | undefined {
   const after = Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY;
-  return [...document.querySelectorAll(".ok-note, .error")].find((el) => form.compareDocumentPosition(el) & after);
+  const here = [...document.querySelectorAll(SAID)].filter((el) => form.compareDocumentPosition(el) & after);
+  return here.find((el) => before.get(el) !== el.textContent) ?? here.find((el) => form.contains(el));
 }
 
 /**
  * Holds the form box that has the focus where it is on the screen, when what arrives above it would push it out of view; and brings the answer
- * drawn below the window into view, as far as the box stays on screen.
+ * drawn below the window into view, as far as the box stays on screen. Neither is done once the person has moved the page themselves.
  */
 export function holdPlace(): () => void {
   const held = typeof document === "undefined" ? null : document.activeElement;
   const form = held instanceof HTMLElement ? held.closest("form") : null;
   if (!(held instanceof HTMLElement) || !form) return () => undefined;
   const at = held.getBoundingClientRect().top;
+  const before = new Map([...document.querySelectorAll(SAID)].map((el) => [el, el.textContent]));
   return () => {
     requestAnimationFrame(() => {
+      if (wandered) return;
       if (held.isConnected && document.activeElement === held) {
         const moved = held.getBoundingClientRect().top - at;
         if (moved) window.scrollBy(0, moved);
       }
       // a refusal may have moved the person to another box of the same form
       const box = document.activeElement;
-      const answer = form.isConnected && box instanceof HTMLElement && form.contains(box) ? answerTo(form) : undefined;
+      const answer = form.isConnected && box instanceof HTMLElement && form.contains(box) ? answerTo(form, before) : undefined;
       if (!answer || !(box instanceof HTMLElement)) return;
       const under = answer.getBoundingClientRect().bottom + 8 - window.innerHeight;
       const room = box.getBoundingClientRect().top - 8;
       if (under > 0 && room > 0) window.scrollBy(0, Math.min(under, room));
     });
   };
+}
+
+/** A press on a form: its place is held and its answer brought into view once `work` is over. */
+export async function held(work: () => unknown): Promise<void> {
+  const settle = holdPlace();
+  try {
+    await work();
+  } finally {
+    settle();
+  }
 }

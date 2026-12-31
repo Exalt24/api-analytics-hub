@@ -126,6 +126,9 @@ td.wrap { white-space: normal; min-width: 18rem; }
 /* what a two press box in a table says wraps beside its button, and is not cut off at the table's edge */
 :is(th, td) details.ask { white-space: normal; }
 :is(th, td) details.ask > p { min-width: 12rem; }
+/* an open box widens its column: the cells beside it wrap to make room, and the first one, which says whose row it is, stays in view */
+.table-wrap:has(details.ask[open]) td { white-space: normal; }
+.table-wrap:has(details.ask[open]) tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 /* the first cell of a row is its header for a screen reader, and reads like the other cells */
 tbody th { font-size: inherit; color: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; }
 tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }

@@ -48,7 +48,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 320, height: 640 }]) 
     await expect(yes).toBeFocused();
     const wrap = page.getByRole("region", { name: "Followed orders, scrollable" });
     await expect.poll(() => outside(yes, wrap)).toBeLessThanOrEqual(1);
-    await expect.poll(() => outside(page.getByText("It is taken off this list and no longer followed."), wrap)).toBeLessThanOrEqual(1);
+    await expect.poll(() => outside(page.getByText("Order 1003 is taken off this list and no longer followed."), wrap)).toBeLessThanOrEqual(1);
   });
 }
 
@@ -121,4 +121,84 @@ test("the sentence of an open two press box wraps in any table cell, head or bod
     return [...document.querySelectorAll("details.ask p")].map((p) => getComputedStyle(p).whiteSpace);
   });
   expect(wraps).toEqual(["normal", "normal", "normal"]);
+});
+
+/** Long enough in every column that the table only just fits a desktop window. */
+const LONG = { ...SHIPMENT, task_id: "86b4x9k2m", task_status: "waiting on the carrier", note: "The carrier has not scanned it since the 2nd" };
+
+for (const name of ["Edit order 1003", "Remove order 1003"]) {
+  test(`opening "${name}" keeps the order number whole and the table inside its frame`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await stub(page, (path) => (path === "me" ? { role: "admin" } : path === "shipments" ? { shipments: [LONG] } : undefined));
+    await page.goto("/operations");
+    await signIn(page, "aah_browser_test_key");
+    const wrap = page.getByRole("region", { name: "Followed orders, scrollable" });
+    await page.locator(`summary[aria-label="${name}"]`).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect.poll(() => outside(wrap.getByRole("rowheader", { name: "1003" }), wrap)).toBeLessThanOrEqual(1);
+    expect(await wrap.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
+}
+
+test("what a signing request came to is on the screen after Enter, at 200% zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  const row = { id: "r1", document_name: "contract.txt", signer_name: "Ben Cruz", signer_email: "ben@example.test", status: "pending", created_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-08T00:00:00Z", signed_at: null, client_link: "http://acme.localhost:3101/sign/r1" };
+  await stub(page, (path, method) => {
+    if (path === "me") return { role: "admin" };
+    if (path === "esign/requests") return method === "POST" ? row : { requests: [] };
+    return undefined;
+  });
+  await page.goto("/signing");
+  await signIn(page, "aah_browser_test_key");
+  const days = page.getByLabel(/Days to sign/);
+  const press = async () => {
+    await days.focus();
+    await days.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - window.innerHeight));
+    await page.keyboard.press("Enter");
+  };
+  await press();
+  await expect(page.locator("#signing-problem")).toBeInViewport({ ratio: 1 });
+  await page.locator('input[type="file"]').setInputFiles({ name: "contract.txt", mimeType: "text/plain", buffer: Buffer.from("We agree.") });
+  await page.getByLabel("Signer's name").fill("Ben Cruz");
+  await page.getByLabel("Signer's email").fill("ben@example.test");
+  await press();
+  await expect(page.getByText("Request made for Ben Cruz.", { exact: true })).toBeInViewport({ ratio: 1 });
+});
+
+test("a page moved on while a slow send is on its way is left where it was put", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
+  const consents = Array.from({ length: 30 }, (_, i) => ({ number: `+1555020${String(i).padStart(4, "0")}`, sender: "*", opted_in: true, at: "2026-12-01T00:00:00Z", source: "web form", evidence: "", marketing: false }));
+  const overview = {
+    can_send: true, brands: [{ brand_id: "acme", type: "low_volume_standard", status: "verified", tax_id: "12-345" }],
+    campaigns: [{ campaign_id: "visits", brand_id: "acme", use_case: "reminders", marketing: false, status: "approved", opt_out_reply: "stop", help_reply: "help" }],
+    numbers: [], opt_ins: 30, opt_outs: 0, consents, messages: [], inbound: [], older_texts: false, older_replies: false,
+  };
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await stub(page, (path, method) => {
+    if (path === "me") return { role: "admin" };
+    if (path === "sms") return overview;
+    if (path === "sms/numbers" && method === "POST") return { number: "+15550100009" };
+    return undefined;
+  });
+  await page.route(`${API}/sms/numbers`, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.fallback();
+  });
+  await page.goto("/texting");
+  await signIn(page, "aah_browser_test_key");
+  const box = page.getByLabel("Sending number");
+  await box.fill("+15550100009");
+  await box.press("Enter");
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 100);
+  // the keyboard's scroll is over before the answer is let through
+  await page.waitForTimeout(600);
+  const moved = await page.evaluate(() => window.scrollY);
+  answer();
+  await expect(page.locator(".ok-note").filter({ hasText: "+15550100009" })).toBeAttached();
+  await page.waitForTimeout(400);
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - moved)).toBeLessThanOrEqual(2);
 });

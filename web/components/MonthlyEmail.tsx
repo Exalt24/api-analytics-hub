@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Waiting } from "@/components/Waiting";
 import { MISSED } from "@/components/Answer";
 import { announce } from "@/lib/announce";
-import { focusOn } from "@/lib/focus";
+import { focusOn, held } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
 import { monthName } from "@/lib/report/format";
 import { saveBlob } from "@/lib/report/download";
@@ -181,7 +181,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       {!mailSet ? <p className="muted small">This server cannot send mail yet.</p> : null}
       {state.stores === 0 ? <p className="bad small">The deck is made from a store&apos;s sales and none is connected, so nothing is sent until one is.</p> : null}
       {writer ? (
-        <form key={reread} className="signing-form" onSubmit={(e) => void save(e)} noValidate>
+        <form key={reread} className="signing-form" onSubmit={(e) => void held(() => save(e))} noValidate>
           <label className="field">
             Send to
             <input type="email" name="email" autoComplete="off" maxLength={254} defaultValue={schedule?.email ?? ""} {...(badAddress ? { "aria-invalid": true, "aria-describedby": "email-refused" } : {})} />

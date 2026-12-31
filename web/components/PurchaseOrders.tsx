@@ -8,7 +8,7 @@ import type { OrderView, OrdersResult } from "@/lib/inventory/orders";
 import { orderSeen } from "@/lib/inventory/seen";
 import { plural, UNFINISHED_DATE } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
-import { focusOn } from "@/lib/focus";
+import { focusOn, holdPlace, intoView } from "@/lib/focus";
 
 /** What a change came to: done, refused by the server, or unanswered, in which case nobody here knows whether it happened. */
 type Outcome = "ok" | "refused" | "stale" | "lost";
@@ -85,6 +85,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
 
   /** Run a change, show its refusal or its notice, and take the orders it returns. With no answer the orders are read again. */
   const apply: Apply = async (change, done, lost) => {
+    const settle = holdPlace();
     setError(undefined);
     setNotice(undefined);
     try {
@@ -107,6 +108,8 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
       await load();
       onChanged();
       return "lost";
+    } finally {
+      settle();
     }
   };
 
@@ -237,7 +240,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     // COPY-OK: a selector in code, not screen text
     focusOn(card.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]'));
     // COPY-OK: a selector in code, not screen text
-    card.current?.querySelector<HTMLElement>('[id^="refused-"]')?.scrollIntoView?.({ block: "nearest" });
+    intoView(card.current?.querySelector('[id^="refused-"]'));
   }, [localError]);
   const marks = (box: number | "date" | `back-${number}`) => (localError?.box === box ? { "aria-invalid": true, "aria-describedby": `refused-${order.id}` } : {});
   const key = apiKey ?? "";
