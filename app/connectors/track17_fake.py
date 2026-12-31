@@ -13,6 +13,7 @@ is 100002; any other number needs a `carrier`), the HTTP status of a top level f
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import time
@@ -43,6 +44,8 @@ class Fake17Track(FakeHTTP):
         self._stamps: list[float] = []
         self.registered: dict[str, dict[str, Any]] = {}
         self.statuses: dict[str, tuple[str, str]] = {}
+        self.times: dict[str, str] = {}
+        self.news = 0
         self.webhook_url: str | None = None
         self.pushes: list[dict[str, Any]] = []
         self.waits: list[int] = []
@@ -118,19 +121,28 @@ class Fake17Track(FakeHTTP):
                 continue
             status, sub = self.statuses[number]
             accepted.append({"number": number, "carrier": self.registered[number]["carrier"], "tag": self.registered[number]["tag"],
-                             "track_info": {"latest_status": {"status": status, "sub_status": sub, "sub_status_descr": None}}})
+                             "track_info": self._track_info(number, status, sub)})
         return 200, {}, {"code": 0, "data": {"accepted": accepted, "rejected": rejected}}
 
     # -- the push side
     def set_status(self, number: str, status: str, sub_status: str | None = None) -> None:
         self.statuses[number] = (status, sub_status or status)
+        # each piece of news has its own carrier time, as the vendor's latest_event does
+        self.news += 1
+        self.times[number] = (datetime(2026, 3, 1, tzinfo=timezone.utc) + timedelta(minutes=self.news)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def _track_info(self, number: str, status: str, sub: str) -> dict[str, Any]:
+        info: dict[str, Any] = {"latest_status": {"status": status, "sub_status": sub, "sub_status_descr": None}}
+        if number in self.times:
+            info["latest_event"] = {"time_utc": self.times[number]}
+        return info
 
     def push(self, number: str, *, key: str | None = None, signature: str | None = None, event: str = "TRACKING_UPDATED") -> int:
         """One push of the number's current status to the saved webhook URL. Returns the HTTP status the receiver answered with."""
         assert self.webhook_url, "no webhook URL saved"
         status, sub = self.statuses[number]
         data = {"number": number, "carrier": self.registered[number]["carrier"], "param": None, "tag": self.registered[number]["tag"],
-                "track_info": {"latest_status": {"status": status, "sub_status": sub, "sub_status_descr": None}}}
+                "track_info": self._track_info(number, status, sub)}
         raw = json.dumps({"event": event, "data": data}, separators=(",", ":")).encode("utf-8")
         sign = signature if signature is not None else hashlib.sha256(raw + b"/" + (key or self.key).encode("utf-8")).hexdigest()
         request = urllib.request.Request(self.webhook_url, data=raw, method="POST", headers={"sign": sign, "Content-Type": "application/json"})

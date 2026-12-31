@@ -49,6 +49,8 @@ PY = venv_python()
 
 TARGETS = {
     "r22_schedule": ROOT / "app" / "report" / "schedule.py",
+    "r26_tracking": ROOT / "app" / "automations" / "shipping.py",
+    "r26_disputes": ROOT / "app" / "automations" / "disputes.py",
     "r22_ads": ROOT / "app" / "automations" / "ads.py",
     "r22_fulfil": ROOT / "app" / "fulfillment" / "service.py",
     "r22_reports": ROOT / "app" / "api" / "reports.py",
@@ -2527,6 +2529,27 @@ MUTATIONS = [
         ':',
         'a test order is not demand',
     ),
+    (
+        'r26_tracking',
+        'tracking: a later failure with the same status is taken for the one already held',
+        '(status == r["tracking_status"] and not newer):',
+        'status == r["tracking_status"]:',
+        'a second missed delivery whose pushes were lost would reach nobody',
+    ),
+    (
+        'r26_tracking',
+        'tracking: a missed delivery told late leaves the order as if nothing was wrong',
+        " when $3 = 'late' then 'problem'",
+        '',
+        'the row would not show that a delivery was missed',
+    ),
+    (
+        'r26_disputes',
+        'disputes: a count is labelled as if it took the messages themselves',
+        '"customer_messages": "Number of messages with the customer"',
+        '"customer_messages": "Messages with the customer"',
+        'the person pastes the conversation and is refused while the deadline runs',
+    ),
 ]
 
 
@@ -2549,6 +2572,8 @@ SCOPED_SUITE.update({key: "tests/test_gap22_failure.py tests/test_live_use_db.py
 SCOPED_SUITE.update({key: "tests/test_gap23.py tests/test_platforms_db.py tests/test_shopify_webhook_db.py tests/test_events_api_db.py tests/test_inventory_reader.py" for key in ("r23_clock", "r23_shopify", "r23_shopee", "r23_lazada", "r23_tiktok", "r23_salesforce", "r23_stored", "r23_platforms", "r23_webhook", "r23_events", "r23_reader")})
 SCOPED_SUITE.update({key: "tests/test_gap24.py" for key in ("r24_shopify", "r24_runner", "r24_ninjaone", "r24_msgraph", "r24_busy", "r24_beat", "r24_stored", "r24_platforms")})
 SCOPED_SUITE.update({key: "tests/test_gap25.py tests/test_amazon_sp_api_connector.py" for key in ("r25_clock", "r25_runner", "r25_amazon", "r25_main")})
+SCOPED_SUITE["r26_tracking"] = "tests/test_automations_db.py"
+SCOPED_SUITE["r26_disputes"] = "tests/test_gap8_a_db.py"
 SCOPED_SUITE.update({
     "aicopy": "tests/test_catalog_copy.py tests/test_catalog_copy_transport.py tests/test_report_insights.py",
     "apimain": "tests/test_api_rbac.py tests/test_live_use_db.py tests/test_observability_db.py tests/test_events_api_db.py tests/test_platforms_db.py",

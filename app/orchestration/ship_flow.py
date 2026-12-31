@@ -10,7 +10,7 @@ One order is one run of three steps, each with its own safeguard against a repea
   3. ClickUp task found or created by the tag `order-<order id>` (the create call has no idempotency key, so the flow looks first).
 
 A status push for a tracked number then does only what changes something: Delivered records a Klaviyo `Order Delivered` event and moves the task to the list's closed status; an exception or failed delivery comments once per
-distinct status and raises the task's priority; a stopped tracking comments once. The same push twice does nothing the second time.
+piece of carrier news (its status and the carrier's own time for it, so a second missed delivery is told again) and raises the task's priority; a stopped tracking comments. The same push twice does nothing the second time.
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ class ShipFlow:
         corrected = st.get("tracking_number") not in (None, shipment.tracking_number)
         recarried = bool(st.get("problem")) and shipment.carrier != st.get("carrier")
         if corrected:  # a person fixed the number the vendor refused: register the new one from scratch
-            for key in ("registered", "problem", "statuses_seen"):
+            for key in ("registered", "problem", "statuses_seen", "status_at"):
                 st.pop(key, None)
         elif recarried:  # the carrier was what was missing
             st.pop("problem", None)
@@ -166,16 +166,29 @@ class ShipFlow:
         return next((oid for oid, st in self.state.orders.items() if st.get("tracking_number") == number), None)
 
     def on_tracking_event(self, event: Mapping[str, Any]) -> str:
-        """Act on a parsed notification (`track17.parse_event`). Returns what was done: delivered, problem, stopped, ignored, unknown_order, stale or duplicate."""
+        """Act on a parsed notification (`track17.parse_event`). Returns what was done: delivered, problem, stopped, ignored, late (a problem told after newer news), unknown_order, stale or duplicate."""
         order_id = self.order_for(event.get("tag"), event["number"])
         if order_id is None:
             return "unknown_order"
         st = self.state.get(order_id)
         status = event.get("status") or ("Stopped" if event["event"] == "TRACKING_STOPPED" else None)
         seen = st.setdefault("statuses_seen", [])
-        marker = "%s/%s" % (status, event.get("sub_status"))
-        if marker in seen:
+        at = event.get("at")  # the carrier's time for its newest event, UTC, so a second missed delivery is not taken for the first one sent again
+        state = "%s/%s" % (status, event.get("sub_status"))
+        marker = "%s@%s" % (state, at) if at else state
+        told = [m.split("@")[0] for m in seen]
+        if status == "Delivered":
+            repeat = any(m.startswith("Delivered/") for m in told)  # a parcel arrives once, whatever the carrier adds afterwards
+        elif at:
+            repeat = marker in seen
+        else:
+            repeat = told[-1:] == [state]  # without a time only the last push sent again is a repeat: the same news after other news is new
+        if repeat:
             return "duplicate"
+        late = bool(at) and at < st.get("status_at", "")
+        # older news does not take the parcel back, but a missed delivery or an arrival nobody was told of (its first push failed here) is still told
+        if late and status not in ("Delivered", *PROBLEM_STATUSES):
+            return "stale"
         if status != "Delivered" and any(m.startswith("Delivered/") for m in seen):
             return "stale"  # a retry of an older push: nothing changes about a parcel after it arrived
         outcome = "ignored"
@@ -201,5 +214,9 @@ class ShipFlow:
                 self.clickup.add_comment(task_id, "17TRACK stopped tracking this number.")
             outcome = "stopped"
         seen.append(marker)  # recorded only after every call above went through, so a failure is pushed again
+        if late and status != "Delivered":
+            outcome = "late"  # told now, and the newer news stays as the parcel's status
+        elif at:
+            st["status_at"] = max(at, st.get("status_at", ""))
         self.state.save()
         return outcome

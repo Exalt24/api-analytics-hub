@@ -17,7 +17,7 @@ const TYPED = [
   ["customer_ip", "Customer IP address", "text"],
   ["policy_url", "Policy link", "url"],
   ["refunded_total", "Refunded", "money"],
-  ["customer_messages", "Messages with the customer", "count"],
+  ["customer_messages", "Number of messages with the customer", "count"],
 ] as const;
 const HELD_AS: Record<string, string> = { tracking_numbers: "Tracking numbers", ...Object.fromEntries(TYPED.map(([key, label]) => [key, label])) };
 

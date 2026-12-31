@@ -559,7 +559,7 @@ def test_a_date_and_a_link_are_checked_and_a_fact_can_be_changed_and_removed(wor
         ({"policy_url": "not a link"}, "Policy link: write a web address that starts with https://."),
         ({"refunded_total": 12.5}, "Refunded: write an amount of money, not a fraction of a cent."),
         ({"refunded_total": "abc"}, "Refunded: write an amount of money, not a fraction of a cent."),
-        ({"customer_messages": "two"}, "Messages with the customer: write a whole number."),
+        ({"customer_messages": "two"}, "Number of messages with the customer: write a whole number."),
     ):
         answer = facts(world, dispute_id, **typed)
         assert answer.status_code == 422 and answer.json()["detail"] == message, (typed, answer.text)
@@ -587,3 +587,18 @@ def test_a_store_that_refuses_is_said_in_words(world, disputed, monkeypatch):
     world.shopify.faults.clear()
     assert down == "Shopify could not be reached. It will be tried again.", down
     assert read_store(world)["problem"] is None
+
+
+def test_the_form_and_the_server_call_each_typed_fact_by_one_name_and_a_count_says_it_is_a_number():
+    """A box labelled "Messages with the customer" was taken for the messages themselves, then refused for not being a whole number."""
+    import re
+    from pathlib import Path
+
+    from app.automations import disputes
+
+    form = (Path(__file__).resolve().parents[1] / "web" / "components" / "operations" / "DisputesSection.tsx").read_text(encoding="utf-8")
+    typed = re.findall(r'\["(\w+)", "([^"]+)", "(\w+)"\]', form[form.index("const TYPED = ["):form.index("] as const;")])
+    assert {key for key, _, _ in typed} == set(disputes.TYPED_FACTS)
+    assert {key: label for key, label, _ in typed} == disputes.LABELS
+    counts = [label for _, label, kind in typed if kind == "count"]
+    assert counts and all(label.startswith("Number of ") for label in counts), counts
