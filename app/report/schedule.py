@@ -24,6 +24,7 @@ from typing import Callable, Mapping, Sequence
 
 import asyncpg
 
+from app import outside
 from app.db import Database
 from app.report.monthly import ReportError, month_bounds
 from app.report.runs import RunInProgress, build, claim, mark_keys_delivered
@@ -222,10 +223,20 @@ async def _said_before(db: Database, tenant_id: str, sent_earlier: set[str]) -> 
     return (row["problem_month"], said) if " went out" in said else None
 
 
+def _did_not_go_out(stuck: list[tuple[str, str]], today: date) -> tuple[str, str]:
+    """One sentence for each reason, naming the months it held back. It is kept under the oldest of them."""
+    months: dict[str, list[str]] = {}
+    for month, reason in stuck:
+        months.setdefault(reason, []).append(month_name(month))
+    said = ["The %s %s did not go out on %s: %s." % (names[0] if len(names) == 1 else "%s and %s" % (", ".join(names[:-1]), names[-1]),
+                                                     "report" if len(names) == 1 else "reports", today.isoformat(), reason) for reason, names in months.items()]
+    return stuck[0][0], " ".join([*said, "The server tries again every day, for three months."])
+
+
 async def _send_months(db: Database, tenant_id: str, email: str, months: list[str], send: Callable[[EmailMessage], None], today: date) -> list[Outcome]:
-    """Each month due for one account, and then what the Reports page says about them: the oldest that failed, or else what there was to say about one that went."""
+    """Each month due for one account, and then what the Reports page says about them: every month that failed, or else what there was to say about one that went."""
     done: list[Outcome] = []
-    problem: tuple[str, str] | None = None
+    stuck: list[tuple[str, str]] = []
     note: tuple[str, str | None] | None = None
     for month in months:
         failed: Exception | None = None
@@ -241,12 +252,12 @@ async def _send_months(db: Database, tenant_id: str, email: str, months: list[st
             outcome, failed = Outcome(tenant_id, month, "failed", type(exc).__name__), exc
         done.append(outcome)
         if failed is not None:
-            problem = problem or (month, "The %s report did not go out on %s: %s. The server tries again every day, for three months."
-                                  % (month_name(month), today.isoformat(), plain_reason(failed, month)))
+            stuck.append((month, plain_reason(failed, month)))
         elif outcome.state in ("sent", "unsure"):
             # a later month with nothing to say does not take away what an earlier one in this run had
             if outcome.detail or note is None or note[1] is None:
                 note = (month, outcome.detail or None)
+    problem = _did_not_go_out(stuck, today) if stuck else None
     if problem and not (note and note[1]):
         note = await _said_before(db, tenant_id, {o.month for o in done if o.state == "already_sent"}) or note
     # a month that cannot go out does not hide what there is to say about one that went
@@ -309,7 +320,7 @@ async def _hand_to_mail(db: Database, tenant_id: str, keys: list[str], send: Cal
         send(message)
         return
     loop = asyncio.get_running_loop()
-    await asyncio.to_thread(send, message, lambda: asyncio.run_coroutine_threadsafe(_sending(db, tenant_id, keys, True), loop).result(timeout=30))
+    await outside.run("mail", send, message, lambda: asyncio.run_coroutine_threadsafe(_sending(db, tenant_id, keys, True), loop).result(timeout=30))
 
 
 async def _half_sent(db: Database, tenant_id: str, month: str) -> list[str]:

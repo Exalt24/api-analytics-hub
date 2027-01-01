@@ -233,13 +233,20 @@ async def read_stock(request: Request, principal: Principal = Depends(requires("
         reads.append(read)
         names.append(name)
     if not reads:
-        raise refused or HTTPException(status_code=422, detail=" ".join(not_read))
+        # with more than one store to put right, every one is named now rather than one per press
+        if refused and len(not_read) == 1:
+            raise refused
+        raise HTTPException(status_code=refused.status_code if refused else 422, detail=" ".join(not_read))
     try:
         kept = await save_stores(db, principal.tenant_id, reads, today=_today(), unowned=reads[0].connection_id == str(shops[0]["id"]))
     except (ValueError, LookupError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if not kept:
-        raise HTTPException(status_code=409, detail="The store was disconnected while it was being read, so nothing was stored.")
+        gone = "The store was disconnected while it was being read, so nothing was stored."
+        if len(shops) > 1:
+            gone = " ".join(["%s %s being read, so nothing was stored." % (" and ".join(names), "was disconnected while it was" if len(names) == 1 else "were disconnected while they were"),
+                             *not_read])
+        raise HTTPException(status_code=409, detail=gone)
     not_read += ["%s was disconnected while it was being read." % name for read, name in zip(reads, names) if read.connection_id not in kept]
     names = [name for read, name in zip(reads, names) if read.connection_id in kept]
     reads = [read for read in reads if read.connection_id in kept]
