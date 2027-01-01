@@ -260,8 +260,12 @@ for (const [what, name] of [["a property address", null], ["a 120 character name
       await page.setViewportSize({ width, height: 667 });
       await page.goto("/");
       const box = page.getByLabel("API key");
-      if (await box.isVisible()) await signIn(page, "aah_browser_test_key");
-      await expect(page.locator("select option", { hasText: name ?? PROPERTY }).first()).toBeAttached();
+      const listed = page.locator("select option", { hasText: name ?? PROPERTY }).first();
+      // the key box can be drawn a moment after the load, and a key already kept shows none, so both are waited for
+      await expect(async () => {
+        if (await box.isVisible()) await signIn(page, "aah_browser_test_key");
+        await expect(listed).toBeAttached({ timeout: 2000 });
+      }).toPass({ timeout: 15_000 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `at ${width}` }).toBeLessThanOrEqual(0);
     }
   });
@@ -282,19 +286,21 @@ test("the Use button of a preset is not left under the sentence its press brings
   await stub(page, (path) => (path === "me" ? { role: "admin" } : undefined));
   await page.goto("/reports");
   await signIn(page, KEY_A_OPERATOR);
-  await page.getByLabel("Preset name").fill("Alpha");
+  // presets are kept on the test server, which every engine and repeat shares, so each run names its own
+  const preset = `Alpha ${test.info().project.name} ${Date.now()}`;
+  await page.getByLabel("Preset name").fill(preset);
   await page.getByRole("button", { name: "Save preset" }).click();
-  await expect(page.getByRole("button", { name: "Use Alpha" })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Use ${preset}` })).toBeVisible();
   // a reload before the write reaches IndexedDB loses it (persist-timing.spec.ts), which a busy machine does
-  expect(await persistedAfter(page, "Alpha", 10_000), "the preset never reached IndexedDB").toBeGreaterThanOrEqual(0);
+  expect(await persistedAfter(page, preset, 10_000), "the preset never reached IndexedDB").toBeGreaterThanOrEqual(0);
   // read again, so that no sentence is pinned yet
   await page.reload();
-  const use = page.getByRole("button", { name: "Use Alpha" });
+  const use = page.getByRole("button", { name: `Use ${preset}` });
   await expect(use).toBeVisible();
   await use.focus();
   await toFoot(use);
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Using Alpha:")).toBeVisible();
+  await expect(page.getByText(`Using ${preset}:`)).toBeVisible();
   await expect.poll(() => uncovered(use)).toBe(true);
 });
 
