@@ -14,9 +14,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-on-primary hover:bg-primary/90",
+        // the Tailwind reset is not loaded (reports.css), so a button keeps the browser's own 2px border unless told not to
+        default: "border-0 bg-primary text-on-primary hover:bg-primary/90",
         outline: "border border-border bg-background hover:bg-card",
-        ghost: "hover:bg-card",
+        ghost: "border-0 hover:bg-card",
       },
       size: { default: "h-9 px-4 py-2", sm: "h-8 px-3" },
     },

@@ -25,5 +25,5 @@ test("a saved preset reaches IndexedDB within 10 seconds in every engine", async
   expect(ms, "the preset never reached IndexedDB").toBeGreaterThanOrEqual(0);
   // leave the shared test tenant as it was found
   await page.getByRole("button", { name: "Delete TimingPack" }).click();
-  await expect(page.getByRole("list", { name: "Saved presets" })).toContainText("No presets yet.");
+  await expect(page.getByRole("list", { name: "Saved presets" })).toContainText("No presets are kept on this device.");
 });

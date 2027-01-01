@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Account } from "@/lib/account";
-import { createPresetStore, listPresets, syncStore, type PresetStore } from "@/lib/replicache/client";
+import { createPresetStore, listPresets, syncStore, watchPulls, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
 import { focusOn, held, uncover } from "@/lib/focus";
 
@@ -30,6 +30,9 @@ export function PresetsPanel({ account }: { account?: Account }) {
   const [presets, setPresets] = useState([] as Preset[]);
   const [pending, setPending] = useState(0);
   const [online, setOnline] = useState(true);
+  // whether the server has answered here at all, and whether it failed to the last time: until it has, an empty list says nothing of other devices
+  const [heard, setHeard] = useState(false);
+  const [failing, setFailing] = useState(false);
   const [name, setName] = useState("");
   const [find, setFind] = useState("");
   const [problem, setProblem] = useState("");
@@ -50,6 +53,8 @@ export function PresetsPanel({ account }: { account?: Account }) {
   useEffect(() => {
     setRemoved(undefined);
     setDone("");
+    setHeard(false);
+    setFailing(false);
     if (!key) {
       setStore(null);
       setPresets([]);
@@ -64,6 +69,10 @@ export function PresetsPanel({ account }: { account?: Account }) {
     setStore(rep);
     setOnline(rep.online);
     rep.onOnlineChange = setOnline;
+    watchPulls(rep, (ok) => {
+      setFailing(!ok);
+      if (ok) setHeard(true);
+    });
     const refreshPending = () => void rep.experimentalPendingMutations().then((m) => setPending(m.length));
     rep.onSync = (syncing) => {
       if (!syncing) refreshPending();
@@ -95,16 +104,15 @@ export function PresetsPanel({ account }: { account?: Account }) {
     const trimmed = name.trim();
     setDone("");
     setRemoved(undefined);
-    if (!trimmed) {
+    const nameBox = (e.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>("#preset-name");
+    // the keyboard goes to the box that needs filling, as on the other forms
+    const refuse = (why: string) => {
       setRefusals((n) => n + 1);
-      setProblem("Give the preset a name.");
-      return;
-    }
-    if (presets.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
-      setRefusals((n) => n + 1);
-      setProblem(`${trimmed} already exists. Pick another name.`);
-      return;
-    }
+      setProblem(why);
+      focusOn(nameBox);
+    };
+    if (!trimmed) return refuse("Give the preset a name.");
+    if (presets.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) return refuse(`${trimmed} already exists. Pick another name.`);
     setProblem("");
     await store.mutate.savePreset({ id: crypto.randomUUID(), name: trimmed.slice(0, 60), format: state.format, includeSummary: state.includeSummary });
     setName("");
@@ -144,11 +152,16 @@ export function PresetsPanel({ account }: { account?: Account }) {
     ? "Offline. Changes stay on this device."
     : pending > 0
       ? `${pending} ${pending === 1 ? "change" : "changes"} waiting to sync.`
-      : "Everything is synced.";
+      : failing
+        ? "The server could not sync the presets. It is tried again."
+        : heard
+          ? "Everything is synced."
+          : "Looking for saved presets.";
   const shown = find.trim() ? presets.filter((p) => p.name.toLowerCase().includes(find.trim().toLowerCase())) : presets;
 
   return (
-    <Card>
+    // the export card is drawn straight above, and nothing else puts room between the two
+    <Card className="mt-4">
       <CardHeader>
         <CardTitle>Saved presets</CardTitle>
         <CardDescription>Keep a format and summary choice under a name. They work offline and sync when you are back.</CardDescription>
@@ -189,7 +202,8 @@ export function PresetsPanel({ account }: { account?: Account }) {
             ) : null}
             <ul className="flex flex-col gap-2" aria-label="Saved presets">
               {/* COPY-OK: two short sentences, what is missing and what to do */}
-              {presets.length === 0 ? <li className="text-muted-foreground text-sm">No presets yet. Name this choice and save it.</li> : undefined}
+              {presets.length === 0 && heard ? <li className="text-muted-foreground text-sm">No presets yet. Name this choice and save it.</li> : undefined}
+              {presets.length === 0 && !heard && (failing || !online) ? <li className="text-muted-foreground text-sm">No presets are kept on this device. Any saved on others appear once it can sync.</li> : undefined}
               {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground text-sm">No preset has that name.</li> : undefined}
               {shown.map((p) => (
                 <li
