@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterator
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError
+from .errors import ApiError, AuthError, UnreadableAnswer
 
 PRODUCTION_AUTH = "https://auth.servicetitan.io"
 INTEGRATION_AUTH = "https://auth-integration.servicetitan.io"
@@ -45,9 +45,9 @@ class ServiceTitanClient:
             raise AuthError(response.status_code, ["the client id and secret were refused for this environment"])
         if response.status_code != 200:
             raise ApiError(response.status_code, ["the token endpoint answered %d" % response.status_code])
-        token = response.json().get("access_token")
+        token = http.parsed(response).get("access_token")
         if not isinstance(token, str) or not token:
-            raise ApiError(200, ["the token answer holds no access_token"])
+            raise UnreadableAnswer(200, ["the token answer holds no access_token"])
         self._token = token
         self.token_requests += 1
 
@@ -72,8 +72,8 @@ class ServiceTitanClient:
         path = "/%s/v2/tenant/%s/%s" % (module, self.tenant_id, resource)
         for page in range(1, MAX_PAGES + 1):
             response = self._send(path, {"page": str(page), "pageSize": str(page_size), **filters})
-            body = response.json()
-            if not isinstance(body, dict) or not isinstance(body.get("data"), list) or not isinstance(body.get("hasMore"), bool):
+            body = http.parsed(response)
+            if not isinstance(body.get("data"), list) or not isinstance(body.get("hasMore"), bool):
                 raise ApiError(response.status_code, ["the list answer has no data list and hasMore flag"])
             yield from body["data"]
             if not body["hasMore"]:

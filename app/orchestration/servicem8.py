@@ -18,7 +18,7 @@ from typing import Any, Callable, Iterator
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError
+from .errors import ApiError, AuthError, UnreadableAnswer
 
 DEFAULT_BASE = "https://api.servicem8.com"
 TOKEN_URL = "https://go.servicem8.com/oauth/access_token"
@@ -62,7 +62,9 @@ class ServiceM8Client:
                                                             "refresh_token": self._refresh})
         if response.status_code != 200:
             raise AuthError(response.status_code, ["the refresh token was refused"])
-        body = response.json()
+        body = http.parsed(response)
+        if not isinstance(body.get("access_token"), str):
+            raise UnreadableAnswer(response.status_code, ["the token answer holds no access_token"])
         self._access = body["access_token"]
         self._refresh = body.get("refresh_token", self._refresh)
         self.refreshes += 1
@@ -90,9 +92,7 @@ class ServiceM8Client:
             if filter:
                 params["$filter"] = filter
             response = self._send("GET", "/api_1.0/%s.json" % name, params=params)
-            rows = response.json()
-            if not isinstance(rows, list):
-                raise ApiError(response.status_code, ["a list endpoint answered something that is not a list"])
+            rows = http.parsed(response, list)
             yield from rows
             nxt = response.headers.get("x-next-cursor")
             if not nxt or not rows:

@@ -36,7 +36,7 @@ import httpx
 from app.connectors.meta_creatives import read_usage_any
 
 from . import http
-from .errors import ApiError, AuthError, OutcomeUnknown, OrchestrationError, RateLimitedError
+from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, RateLimitedError, UnreadableAnswer
 from .meta_ads_write import AUTH_CODES, DEFAULT_BASE, DEFAULT_VERSION, THROTTLE_CODES, error_code
 from .webhook import MAX_BODY, Reply
 
@@ -142,9 +142,9 @@ class MetaPageClient:
         try:
             body = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         if not isinstance(body, dict):
-            raise ApiError(response.status_code, ["the answer is not an object"])
+            raise UnreadableAnswer(response.status_code, ["the answer is not an object"])
         return body
 
     def _pages(self, path: str, params: dict[str, Any]) -> Iterator[dict[str, Any]]:

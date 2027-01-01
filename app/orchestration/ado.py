@@ -16,7 +16,7 @@ from typing import Any, Callable
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError
+from .errors import AuthError, UnreadableAnswer
 
 PATCH_CT = {"Content-Type": "application/json-patch+json"}
 API = "7.1"
@@ -51,7 +51,7 @@ class AdoClient:
         try:
             return response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
 
     # -- work items (Boards)
     def create_work_item(self, project: str, work_item_type: str, title: str, description: str, *, tags: list[str] | None = None, extra: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -308,7 +308,12 @@ class ShopifyConnector(Connector):
         if r.status_code != 200:
             raise UpstreamBroken(f"unexpected status {r.status_code}: {r.text[:200]}")
 
-        payload = r.json()
+        try:
+            payload = r.json()
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            raise UpstreamBroken("Shopify answered HTTP 200 with something that is not its data, such as a maintenance page or a sign-in page")
 
         # Record what Shopify says about the bucket BEFORE handling errors, so a
         # THROTTLED response still teaches us the real budget.
@@ -338,7 +343,8 @@ class ShopifyConnector(Connector):
                 # one is identifiable by the documentation link it carries, which
                 # is more reliable than matching prose that can be reworded.
                 if "protected-customer-data" in doc or "protected customer data" in message.lower():
-                    raise ProtectedDataDenied(message)
+                    # the screen tells a person to fill in Shopify's form only when these words say this is that refusal
+                    raise ProtectedDataDenied(message if "protected customer data" in message.lower() else "protected customer data: " + message)
                 raise AuthRevoked(message)
         if errors and not payload.get("data"):
             raise UpstreamBroken(f"GraphQL errors: {errors[:2]}")

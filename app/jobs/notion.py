@@ -40,7 +40,10 @@ class NotionBoard:
                 continue
             if r.status_code >= 400:
                 raise NotionError("%s %s answered %d: %s" % (method, path, r.status_code, r.text[:200]))
-            return r.json()
+            try:
+                return r.json()
+            except ValueError:
+                raise NotionError("%s %s answered %d with something that is not JSON" % (method, path, r.status_code)) from None
         raise NotionError("%s %s was rate limited on every attempt" % (method, path))
 
     def post_review(self, run_id: str, field_label: str, confidence: float, reason: str, proposed: str | None) -> str:

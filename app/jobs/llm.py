@@ -56,7 +56,7 @@ class LLM:
                 content = r.json()["choices"][0]["message"]["content"]
                 data = json.loads(content)
                 jsonschema.validate(data, schema)
-            except (KeyError, IndexError, ValueError, jsonschema.ValidationError) as exc:
+            except (KeyError, IndexError, TypeError, ValueError, jsonschema.ValidationError) as exc:
                 raise LLMError("the reply is not the shape asked for: %s" % str(exc)[:300]) from exc
             return data
         raise LLMError("gave up after %d attempts (%s)" % (self._attempts, last))

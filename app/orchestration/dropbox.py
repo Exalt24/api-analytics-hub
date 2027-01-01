@@ -41,7 +41,7 @@ from typing import Any, Callable, Iterator, Mapping
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown
+from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, UnreadableAnswer
 from .webhook import MAX_BODY, Reply
 
 API_URL = "https://api.dropboxapi.com/2"
@@ -237,9 +237,9 @@ class DropboxClient:
         try:
             body = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         if not isinstance(body, dict):
-            raise ApiError(response.status_code, ["the answer is not an object"])
+            raise UnreadableAnswer(response.status_code, ["the answer is not an object"])
         return body
 
     # -- folders

@@ -105,9 +105,9 @@ class TextractClient:
             headers.update(sign_v4(method="POST", host=self._host, path="/", headers=base_headers, body=body, region=self.region, access_key=self._ak,
                                    secret_key=self._sk, amz_date=self._now().strftime("%Y%m%dT%H%M%SZ"), session_token=self._token))
             try:
-                return http.send(self._client, "POST", self._endpoint + "/", sleep=self._sleep, max_retries=self._max_retries, max_wait=self._max_wait,
-                                 idempotent=True, content=body, headers=headers,
-                                 rate_limited=lambda r: r.status_code == 400 and any(t in r.text[:300] for t in THROTTLES)).json()
+                return http.parsed(http.send(self._client, "POST", self._endpoint + "/", sleep=self._sleep, max_retries=self._max_retries, max_wait=self._max_wait,
+                                             idempotent=True, content=body, headers=headers,
+                                             rate_limited=lambda r: r.status_code == 400 and any(t in r.text[:300] for t in THROTTLES)))
             except ApiError as exc:
                 if "SignatureDoesNotMatch" in exc.body or "UnrecognizedClientException" in exc.body:
                     raise AuthError(403, ["AWS refused the signature or the access key"]) from exc

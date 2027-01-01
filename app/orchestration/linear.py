@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterator
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, RateLimitedError
+from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, RateLimitedError, UnreadableAnswer
 
 DEFAULT_URL = "https://api.linear.app/graphql"
 PAGE = 50
@@ -140,7 +140,7 @@ class LinearClient:
         try:
             body = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         codes, messages = _codes_and_messages(body)
         if messages:
             if any(c in ("AUTHENTICATION_ERROR", "FORBIDDEN") for c in codes):

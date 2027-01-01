@@ -52,7 +52,8 @@ class KlaviyoClient:
     def check_key(self) -> None:
         """GET /api/accounts. A key Klaviyo does not know answers 401; one without `accounts:read` answers 403, which still shows it is a key."""
         try:
-            self._send("GET", "/api/accounts", idempotent=True)
+            # a maintenance page is a 200 as well, and passed for a working key
+            http.parsed(self._send("GET", "/api/accounts", idempotent=True))
         except AuthError as exc:
             if exc.status != 403:
                 raise
