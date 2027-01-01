@@ -13,6 +13,18 @@ const ZERO_DECIMAL: ReadonlySet<string> = new Set([
 
 export type Unit = "minor_currency" | "count" | "milli_count";
 
+/**
+ * How far a figure moved from the one before, as a percent to be read: whole, or one decimal where that would say 0. Two figures that differ are never
+ * said to be 0% apart, so a caller says "no change" only when they are equal.
+ */
+export function percentMoved(difference: number, before: number): string {
+  const percent = (difference / Math.abs(before)) * 100;
+  const whole = Math.abs(Math.round(percent));
+  if (whole !== 0) return `${whole}%`;
+  const tenths = Math.abs(percent).toFixed(1);
+  return tenths === "0.0" ? "less than 0.1%" : `${tenths}%`;
+}
+
 export function currencyExponent(currency: string): number {
   return ZERO_DECIMAL.has(currency.toUpperCase()) ? 0 : 2;
 }

@@ -14,3 +14,14 @@ export async function planRunsAgain(): Promise<void> {
     await client.end();
   }
 }
+
+/** One statement on the browser test's own database, for a state no screen makes. */
+export async function onDatabase(query: string, values: unknown[] = []): Promise<void> {
+  const client = new pg.Client({ connectionString: withDatabase(ADMIN_DSN, "analytics_web_e2e") });
+  await client.connect();
+  try {
+    await client.query(query, values);
+  } finally {
+    await client.end();
+  }
+}

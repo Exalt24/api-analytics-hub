@@ -14,7 +14,7 @@ import { focusOn, holdPlace, intoView } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store, type StoreSignIn } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
-import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
+import { plural, shortDay, UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const ROLES = { viewer: "Viewer: reads and signs", operator: "Operator: also runs syncs and reports", admin: "Admin: also manages access" };
@@ -27,6 +27,20 @@ async function checkKey(): Promise<Account> {
   } catch (err) {
     return err instanceof ApiError && (err.status === 401 || err.status === 403) ? { state: "refused" } : { state: "unchecked" };
   }
+}
+
+/** The store's open disputes, said where its disconnect is confirmed. */
+function OpenDisputes({ dates }: { dates: (string | null)[] }) {
+  if (dates.length === 0) return null;
+  const one = dates.length === 1;
+  const now = Date.now();
+  const ahead = dates.filter((at): at is string => !!at && Date.parse(at) >= now).sort()[0];
+  return (
+    <p className="bad">
+      {plural(dates.length, "payment dispute")} of this store still {one ? "waits" : "wait"} for evidence{ahead ? `, the first by ${shortDay(ahead)}` : ""}. {one ? "It leaves" : "They leave"} the dispute
+      queue, so answer {one ? "it" : "them"} in the Shopify admin.
+    </p>
+  );
 }
 
 /** Text that is shown to be passed on: selectable, with a button that copies it. */
@@ -183,6 +197,23 @@ export function AccessPanel() {
   const account = useAccount(apiKey, checkKey, data);
   // an answer for an earlier key is dropped
   const latest = useRef(0);
+
+  // what a disconnect would take out of the dispute queue is read with the list, so that it is said before the press
+  const [waiting, setWaiting] = useState([] as { connection_id: string; evidence_due_by: string | null }[]);
+  const hasStores = !!data?.stores?.length;
+  useEffect(() => {
+    let current = true;
+    setWaiting([]);
+    if (hasStores)
+      void Promise.resolve()
+        .then(() => api.disputes())
+        .then((desk) => current && setWaiting(desk.queue))
+        // the disconnect works without it, and Operations says its own failures
+        .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [hasStores, apiKey]);
 
   /** `again` is a press of Try again: the sentence and its button stay where they are until the answer, so the keyboard is not thrown to the top. */
   const load = useCallback(async (again?: boolean) => {
@@ -574,6 +605,7 @@ export function AccessPanel() {
                     <details className="ask">
                       <summary aria-label={`Disconnect ${s.shop}`}>Disconnect</summary>
                       <p>Syncing stops and the token is removed. Figures already saved are kept.</p>
+                      <OpenDisputes dates={waiting.filter((d) => d.connection_id === s.id).map((d) => d.evidence_due_by)} />
                       <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Yes, disconnect it: ${s.shop}`} onClick={() => disconnect(s)}>
                         Yes, disconnect it
                       </button>

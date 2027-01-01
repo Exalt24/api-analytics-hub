@@ -117,6 +117,8 @@ class FakePlatform:
     async def fetch(self, *, window_start, window_end, cursor=None):
         if self.values["api_key"] == "stops-working":
             raise AuthRevoked("the key was withdrawn")
+        if self.values["api_key"] == "vendor-down":
+            raise RateLimited(detail="transport failure")
         if self.values["api_key"] == "renews-mid-run":
             self.window = (window_start, window_end)
             await self.keeper()
@@ -280,6 +282,27 @@ def test_an_account_with_saved_figures_comes_back_on_its_own_row(client, world):
     assert again.status_code == 201 and again.json()["id"] == cid
     assert rows(world, "select status from platform_connection where id = %s", cid) == [("active",)]
     assert rows(world, "select enabled from sync_schedule where connection_id = %s", cid) == [(True,)]
+
+
+def hourly_turns(client, world, cid, turns):
+    """The clock reading one connection this many times, each an hour after the last."""
+    loop, _, app = client
+    for _ in range(turns):
+        rows(world, "update sync_schedule set next_run_at = now(), last_failed_at = now() - interval '1 hour' where connection_id = %s", cid)
+        loop.run_until_complete(app.state.run_due())
+
+
+def test_a_platform_that_is_down_for_a_working_day_is_still_read_when_it_is_back(client, world):
+    down, revoked = connect(client, world, "https://down.odoo.com", "vendor-down"), connect(client, world, "https://revoked.odoo.com", "stops-working")
+    hourly_turns(client, world, down, 12)
+    assert rows(world, STATE, down) == [(True, 12, None)]
+    hourly_turns(client, world, revoked, 8)
+    assert rows(world, STATE, revoked) == [(False, 8, "it failed 8 times in a row")], "a key that is refused still stops after eight"
+    # three days of it and the schedule stops, saying how many
+    rows(world, "update sync_schedule set consecutive_failures = 71 where connection_id = %s", down)
+    hourly_turns(client, world, down, 1)
+    assert rows(world, STATE, down) == [(False, 72, "it failed 72 times in a row")]
+    rows(world, "delete from platform_connection where id in (%s, %s)", down, revoked)
 
 
 PAUSE = "update sync_schedule set enabled = false, consecutive_failures = 8, paused_reason = 'it failed 8 times in a row' where connection_id = %s"

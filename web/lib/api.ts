@@ -36,7 +36,8 @@ export type Social = {
   can_connect: boolean;
   networks: Record<string, { key: string; label: string; secret: boolean; hint?: string }[]>;
   /** `connected` is false for an account the server holds no way to sign in with. */
-  accounts: { id: string; network: string; account: string; connected?: boolean }[];
+  /** `problem` says the network no longer takes the account's sign-in. An API not yet updated sends none. */
+  accounts: { id: string; network: string; account: string; connected?: boolean; problem?: string }[];
   /** Every post still to go out, soonest first, then the newest of the others; `older` says whether there are more of those. */
   posts: SocialPost[];
   older?: boolean;
@@ -264,8 +265,12 @@ export type DisputeItem = {
   facts: Record<string, unknown>;
 };
 export type OtherDispute = { connection_id: string; store: string; dispute_id: string; order_id: string; order_name: string | null; status: string; reason: string | null; amount: number; currency: string; finalized_on: string | null };
+/** An open dispute of a store that was disconnected, whose date for evidence is still ahead. */
+export type LeftDispute = { connection_id: string; store: string; dispute_id: string; order_id: string; order_name: string | null; amount: number; currency: string; evidence_due_by: string; bucket: string };
 export type DisputeDesk = {
   queue: DisputeItem[];
+  /** An API not yet updated sends none. */
+  left?: LeftDispute[];
   others: OtherDispute[];
   stats: { total: number; win_rate_pct: number | null; at_stake: Record<string, number> };
   evidence: Record<string, string>;
@@ -313,7 +318,7 @@ export function errorText(err: unknown, otherwise: string): string {
   if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
   // already a whole sentence: wrapping it would double the brackets and full stops, and tell an admin to find a higher role
-  if (/^[A-Z0-9].*[.?!]$/s.test(err.message)) return err.message;
+  if (/[.?!]$/.test(err.message)) return err.message;
   // a clash is told in the server's own words, made into a sentence where it sends none
   if (err.status === 409) return `${err.message.charAt(0).toUpperCase()}${err.message.slice(1).replace(/([^.?!])$/, "$1.")}`;
   // the server's words for a role are its own code names, which say nothing to the person

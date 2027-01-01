@@ -83,7 +83,7 @@ describe("totals", () => {
       pt("2026-01-04", "customers", 0),
     ]);
     // 9 / 4 = 2.25 -> 2, and not the sum of 9
-    expect(t.customers).toEqual({ value: 2, currency: null });
+    expect(t.customers).toEqual({ value: 2, currency: null, exact: 2.25 });
 
     const odd = totals([
       pt("2026-01-01", "customers", 1),

@@ -23,6 +23,12 @@ export function utcStamp(iso: string): string {
   return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
+/** A moment as its month and day on the reader's own clock, "Jan 3". What is no date is given back as it is. */
+export function shortDay(at: string): string {
+  const day = new Date(at);
+  return Number.isNaN(day.getTime()) ? at : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(day);
+}
+
 /** A date or time box filled in only in part reads as empty, so a form asks the box itself (validity.badInput) before it sends. */
 export const UNFINISHED_TIME = "Finish the date and time, or clear it.";
 export const UNFINISHED_DATE = "Finish the date, or clear it.";

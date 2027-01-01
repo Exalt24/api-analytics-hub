@@ -114,7 +114,10 @@ export function ToolsSection() {
             {tool.connected ? (
               <details className="ask">
                 <summary aria-label={`Disconnect ${tool.label}`}>Disconnect</summary>
-                <p>Its credentials are removed. What it already did is kept.</p>
+                <p>
+                  Its credentials are removed. What it already did is kept.
+                  {tool.tool === "meta_page" ? " Comments still waiting for an answer leave the queue, and come back if the same Page is connected again." : ""}
+                </p>
                 <button
                   type="button"
                   className="linkish"

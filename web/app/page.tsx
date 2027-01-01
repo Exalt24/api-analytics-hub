@@ -296,6 +296,8 @@ export default function Page() {
     }));
   });
   const behind = chartDays.some((day) => figures.has(earlierDay(day)));
+  // the days that would be drawn behind are before the first this key sees: whether they are stored is not for this page to say
+  const heldBack = !behind && !!keyFloor && comparedFrom === keyFloor && chartDays.length > 0 && earlierDay(chartDays[0]) < keyFloor;
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
   const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
   const failed = runs.filter((r) => r.status === "failed");
@@ -423,8 +425,8 @@ export default function Page() {
               change={
                 moved
                   ? changeText(
-                      moved.current[spec.key]?.value,
-                      moved.previous[spec.key]?.value,
+                      moved.current[spec.key]?.exact ?? moved.current[spec.key]?.value,
+                      moved.previous[spec.key]?.exact ?? moved.previous[spec.key]?.value,
                       against,
                       // the card holds today and the change does not, so the figure the change is of is said beside it
                       cell && moved.current[spec.key]?.value !== cell.value ? { days: compared, text: shown(spec.kind, moved.current[spec.key]?.value ?? 0, cell.currency) } : undefined,
@@ -497,7 +499,9 @@ export default function Page() {
               ? "No earlier days are drawn behind these, since the two periods do not hold the same stores."
               : behind
                 ? "The pale bars are the same days one period earlier."
-                : "No earlier figures are stored to show behind these."}
+                : heldBack
+                  ? `This key's figures start on ${dayWords(keyFloor!)}, so no earlier days are drawn behind these.`
+                  : "No earlier figures are stored to show behind these."}
             {chartDays.includes(today) ? " Today's bar is an outline, since the day is not over." : ""}
           </p>
         </section>

@@ -76,6 +76,22 @@ def _plain_number(printed: str) -> str:
     return text
 
 
+#: The refusals AWS documents for AnalyzeExpense that are about the file sent. Any other is about the account, the key or the service.
+DOCUMENT_ERRORS = ("BadDocumentException", "DocumentTooLargeException", "UnsupportedDocumentException", "InvalidParameterException", "ValidationException")
+#: A key or a signature AWS does not take, or no longer does.
+KEY_ERRORS = ("SignatureDoesNotMatch", "UnrecognizedClientException", "InvalidSignatureException", "IncompleteSignature", "InvalidClientTokenId", "ExpiredToken")
+#: An account that may not make the call, in the words a person is given.
+ACCOUNT_ERRORS = {
+    "AccessDeniedException": "access denied: the key needs the permission textract:AnalyzeExpense",
+    "SubscriptionRequiredException": "access denied: this AWS account is not signed up for Textract",
+    "OptInRequired": "access denied: this AWS account is not signed up for Textract",
+}
+
+
+class UnreadableDocument(ApiError):
+    """AWS refused this file: another one may well be read."""
+
+
 class TextractClient:
     def __init__(self, *, access_key: str, secret_key: str, region: str = "us-east-1", session_token: str | None = None, endpoint: str | None = None,
                  transport: httpx.BaseTransport | None = None, sleep: Callable[[float], None] = time.sleep, now: Callable[[], dt.datetime] | None = None,
@@ -109,8 +125,13 @@ class TextractClient:
                                              idempotent=True, content=body, headers=headers,
                                              rate_limited=lambda r: r.status_code == 400 and any(t in r.text[:300] for t in THROTTLES)))
             except ApiError as exc:
-                if "SignatureDoesNotMatch" in exc.body or "UnrecognizedClientException" in exc.body:
+                if any(name in exc.body for name in DOCUMENT_ERRORS):
+                    raise UnreadableDocument(exc.status, exc.messages, body=exc.body) from exc
+                if any(name in exc.body for name in KEY_ERRORS):
                     raise AuthError(403, ["AWS refused the signature or the access key"]) from exc
+                for name, words in ACCOUNT_ERRORS.items():
+                    if name in exc.body:
+                        raise AuthError(403, [words]) from exc
                 raise
 
     @staticmethod

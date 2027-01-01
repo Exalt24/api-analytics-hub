@@ -71,14 +71,14 @@ _POSTS = ("select p.id, p.account_id, p.text, p.title, p.image_url, p.link, p.pu
 async def overview(request: Request, past: int = Query(default=PAST, ge=1, le=5000), principal: Principal = Depends(requires("read:social"))):
     """Every post still to go out, soonest first, then the newest `past` of the others; `older` says whether there are more of those."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        accounts = await conn.fetch("select id, network, account, credentials_enc is not null as connected from social_account where removed_at is null "
+        accounts = await conn.fetch("select id, network, account, credentials_enc is not null as connected, problem from social_account where removed_at is null "
                                     "order by network, account")
         waiting = await conn.fetch(_POSTS + "where p.state in ('queued', 'sending') order by p.publish_at, p.created_at")
         over = await conn.fetch(_POSTS + "where p.state not in ('queued', 'sending') order by p.publish_at desc, p.created_at desc limit $1", past + 1)
     return {
         "can_connect": _cipher() is not None,
         "networks": {name: [{"key": k, "label": label, "secret": secret, "hint": hint} for k, label, secret, hint in fields] for name, fields in service.FIELDS.items()},
-        "accounts": [{"id": str(r["id"]), "network": r["network"], "account": r["account"], "connected": r["connected"]} for r in accounts],
+        "accounts": [{"id": str(r["id"]), "network": r["network"], "account": r["account"], "connected": r["connected"], "problem": r["problem"]} for r in accounts],
         "posts": [{**dict(r), "id": str(r["id"]), "account_id": str(r["account_id"]), "publish_at": r["publish_at"].isoformat(),
                    "url": _post_url(r["network"], r["result"])} for r in [*waiting, *over[:past]]],
         "older": len(over) > past,
@@ -114,7 +114,7 @@ async def connect(body: NewAccount, request: Request, principal: Principal = Dep
         account_id = str(await conn.fetchval(
             "insert into social_account (tenant_id, network, account) values ($1::uuid, $2, $3) "
             "on conflict (tenant_id, network, account) do update set removed_at = null returning id", tenant, body.network, name))
-        await conn.execute("update social_account set credentials_enc = $2 where id = $1::uuid", account_id,
+        await conn.execute("update social_account set credentials_enc = $2, problem = '' where id = $1::uuid", account_id,
                            service.seal(tenant, account_id, body.network, kept))
     return {"id": account_id, "network": body.network, "account": name}
 
