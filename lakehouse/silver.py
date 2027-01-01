@@ -188,7 +188,8 @@ def run_silver(lh: Lakehouse, spec: SilverSpec, silver_run_id: str, *, runs: lis
         compare = [c for c in typed.columns if c in cur.columns and c not in spec.key and c not in LINEAGE and c != spec.version and c != "ingested_at"]
         e = cur.select(*[F.col(k).alias("e_" + k) for k in spec.key], F.col("source_version").alias("e_version"),
                        *[F.col(c).alias("e_" + c) for c in compare])
-        joined = ranked.join(e, [F.col(k) == F.col("e_" + k) for k in spec.key], "left")
+        # a count has no currency, and an empty key column has to find its stored row
+        joined = ranked.join(e, [F.col(k).eqNullSafe(F.col("e_" + k)) for k in spec.key], "left")
         same = F.lit(True)
         for c in compare:
             same = same & F.col(c).eqNullSafe(F.col("e_" + c))
@@ -241,7 +242,7 @@ SPECS: dict[str, SilverSpec] = {s.table: s for s in (
         _cols(("key", "key", "string", True), ("label", "label", "string", True), ("unit", "unit", "string", True), ("kind", "kind", "string", True)),
     ),
     SilverSpec(
-        "silver_daily_figure", "bronze_pg_metric_snapshot", "metric_snapshot", ("connection_id", "metric_key", "observed_on"),
+        "silver_daily_figure", "bronze_pg_metric_snapshot", "metric_snapshot", ("connection_id", "metric_key", "observed_on", "currency"),
         _cols(("tenant_id", "tenant_id", "uuid", True), ("connection_id", "connection_id", "uuid", True), ("metric_key", "metric_key", "string", True),
               ("observed_on", "observed_on", "date", True), ("value_numeric", "value_numeric", "bigint", True), ("currency", "currency", "string"),
               ("synced_at", "synced_at", "timestamp", True)),

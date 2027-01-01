@@ -8,7 +8,7 @@ earlier run replayed. After every run:
     unchanged + stale + duplicate in batch + quarantined;
   * silver equals the model key for key (value, currency, tenant and the revision it holds);
   * silver has one row per business key, and the counts of each outcome match the model's;
-and after the last run gold's fact has one row per source, day and metric and its totals equal silver's.
+and after the last run gold's fact has one row per source, day, metric and currency and its totals equal silver's.
 
 The model restates the rules from the docstring of lakehouse/silver.py, not the code. A seed that fails prints itself: rerun it with SEEDS=<n>.
 """
@@ -123,7 +123,7 @@ def parse(rec: dict):
     except ValueError:
         return None
     currency = t["currency"] if present(rec.get("currency")) else None
-    key = (t["connection_id"].lower(), t["metric_key"], t["observed_on"])
+    key = (t["connection_id"].lower(), t["metric_key"], t["observed_on"], currency)
     return key, (t["tenant_id"].lower(), int(t["value_numeric"]), currency), version.astimezone(timezone.utc)
 
 
@@ -208,7 +208,7 @@ def test_random_messy_runs_lose_nothing_and_match_the_model(lh, seed):
         for k, v in exp_silver.items():
             assert got_silver[k] == v, (where, "silver", k, got_silver, exp_silver)
         rows = lh.read("silver_daily_figure").collect()
-        held = {(r["connection_id"], r["metric_key"], str(r["observed_on"])): ((r["tenant_id"], r["value_numeric"], r["currency"]), r["source_version"]) for r in rows}
+        held = {(r["connection_id"], r["metric_key"], str(r["observed_on"]), r["currency"]): ((r["tenant_id"], r["value_numeric"], r["currency"]), r["source_version"]) for r in rows}
         assert len(held) == len(rows), (where, "one row per business key")
         assert {k: v[0] for k, v in held.items()} == {k: v[0] for k, v in model.state.items()}, where
         assert {k: v[1].astimezone(timezone.utc) for k, v in held.items()} == {k: v[1] for k, v in model.state.items()}, where
@@ -219,9 +219,9 @@ def test_random_messy_runs_lose_nothing_and_match_the_model(lh, seed):
     for name in ("gold_fact_daily_figure",):
         gold.build_gold_table(lh, name)
     fact = lh.read("gold_fact_daily_figure")
-    assert fact.count() == fact.select("source_key", "date_key", "metric_key").distinct().count() == lh.count("silver_daily_figure")
+    assert fact.count() == fact.select("source_key", "date_key", "metric_key", "currency").distinct().count() == lh.count("silver_daily_figure")
     assert fact.agg(F.sum("figure_value")).collect()[0][0] == lh.read("silver_daily_figure").agg(F.sum("value_numeric")).collect()[0][0]
     flag = quality.check_reconciliation(lh)
     assert flag["status"] == "PASS", flag
-    assert quality.check_unique_key(lh, "silver_daily_figure", ["connection_id", "metric_key", "observed_on"])["status"] == "PASS"
+    assert quality.check_unique_key(lh, "silver_daily_figure", ["connection_id", "metric_key", "observed_on", "currency"])["status"] == "PASS"
     assert lh.count(config.SILVER_QUARANTINE) >= 0

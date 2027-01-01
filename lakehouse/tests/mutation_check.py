@@ -57,6 +57,10 @@ MERGE_NEW = '''            to_write.write.format("delta").mode("append").save(lh
 MUTATIONS: list[tuple] = [
     (SILVER, "dedupe removed", [('F.when(F.col("_rn") > 1, F.lit("duplicate_in_batch"))', 'F.when(F.lit(False), F.lit("duplicate_in_batch"))')],
      [T_SILVER, T_PROP], {"SEEDS": "101"}, ["two_revisions_of_a_key", "random_messy"], "one row per business key: the newest revision wins and the rest are counted"),
+    (SILVER, "currency left out of the figure key", [('"connection_id", "metric_key", "observed_on", "currency"),', '"connection_id", "metric_key", "observed_on"),')],
+     [T_SILVER], {}, ["two_currencies"], "the dollars and the euros of one day are two figures"),
+    (SILVER, "stored counts not found by their empty currency", [('F.col(k).eqNullSafe(F.col("e_" + k))', 'F.col(k) == F.col("e_" + k)')],
+     [T_SILVER], {}, ["two_currencies"], "a count has no currency and must still find its stored row"),
     (SILVER, "quarantine removed", [("        lh.append(config.SILVER_QUARANTINE, q.select(*[f.name for f in QUARANTINE_SCHEMA]))", "        pass")],
      [T_SILVER], {}, ["renamed_column", "retyped", "missing_and_null", "unsafe_added"], "a row that cannot be read goes to quarantine with its reason, never dropped"),
     (SILVER, "merge made an append", [(MERGE_OLD, MERGE_NEW)],

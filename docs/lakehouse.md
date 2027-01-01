@@ -38,7 +38,7 @@ Each bronze run is taken once (`ops_checkpoint`). Every bronze row ends in exact
 
 ## Gold
 
-Seven Spark SQL files in `lakehouse/sql/`, run in order: three dimensions, a date dimension without gaps, the fact (grain: source account, day, metric; money in minor units with its currency beside it), the daily store and ad spend report (one row per tenant and day; the ratio is only worked out when both sides are in the same currency), and the freshness view (per source: last day, lag in days, `FRESH`, `STALE` or `NO_DATA` against the stated limit, 2 days, which is inclusive). A table is replaced only when its content differs, so a rerun on unchanged input adds no Delta version.
+Seven Spark SQL files in `lakehouse/sql/`, run in order: three dimensions, a date dimension without gaps, the fact (grain: source account, day, metric, currency; money in minor units with its currency beside it), the daily store and ad spend report (one row per tenant and day; the ratio is only worked out when both sides are in the same currency), and the freshness view (per source: last day, lag in days, `FRESH`, `STALE` or `NO_DATA` against the stated limit, 2 days, which is inclusive). A table is replaced only when its content differs, so a rerun on unchanged input adds no Delta version.
 
 ## Reliability
 

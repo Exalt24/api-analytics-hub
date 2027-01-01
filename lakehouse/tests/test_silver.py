@@ -129,3 +129,11 @@ def test_leads_take_their_org_from_the_source_and_ignore_the_attributes_object(l
     row = lh.read("silver_lead").collect()[0]
     assert row["org_id"] == "00DST0000000001AAA" and row["is_converted"] is True and str(row["converted_date"]) == "2026-10-02"
     assert "attributes" not in lh.read("silver_lead").columns
+
+
+def test_two_currencies_of_one_day_are_two_rows_and_read_again_are_unchanged(lh):
+    day_of = lambda hour: [snap(0, value, metric=metric, currency=currency, sync=synced(0, hour=hour))
+                           for metric, currency, value in (("invoiced_amount", "USD", 900), ("invoiced_amount", "EUR", 400), ("invoices", None, 2))]
+    counts = run(lh, day_of(3), 1)
+    assert counts["inserted"] == 3 and counts["duplicate_in_batch"] == 0 and lh.count(S) == 3
+    assert run(lh, day_of(9), 2)["unchanged"] == 3 and lh.count(S) == 3
