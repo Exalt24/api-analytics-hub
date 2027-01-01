@@ -10,6 +10,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Awaitable, Callable
 
+from app.connectors.base import RateLimited
 from app.connectors.registry import registry
 from app.connectors.stored import keep_rotated
 from app.sync.runner import RunOutcome, SyncRunner
@@ -29,6 +30,8 @@ LONGEST_WINDOW_DAYS = 366
 #: After this many failures in a row the schedule stops and says why. A revoked token otherwise retries forever. A failure counts only when half a
 #: cadence has passed since the last counted one: every order webhook starts a read, so an outage of seconds in a busy store is still one failure.
 PAUSE_AFTER = 8
+#: The same for a platform that is down or asks us to slow down, which mends itself: three days of hourly reads, so that a night's outage ends in figures.
+PAUSE_AFTER_OUTAGE = 72
 #: An account under `.invalid`, a name reserved never to resolve, holds sample data: there is nothing to read from it, so it is never queued and
 #: a pause left on it is not announced. A LIKE pattern, matched without case.
 SAMPLE_ACCOUNT = "%.invalid"
@@ -91,12 +94,13 @@ async def _after(db, connection_id: str, outcome: RunOutcome | None) -> None:
         elif outcome is not None and outcome.status in ("succeeded", "partial"):
             await conn.execute("update sync_schedule set last_succeeded_at = now(), consecutive_failures = 0, last_failed_at = null where connection_id = $1::uuid", connection_id)
         else:
+            limit = PAUSE_AFTER_OUTAGE if outcome is not None and outcome.error_code == RateLimited.code else PAUSE_AFTER
             await conn.execute(
                 "update sync_schedule set consecutive_failures = consecutive_failures + 1, last_failed_at = now(), "
                 "enabled = consecutive_failures + 1 < $2, "
-                "paused_reason = case when consecutive_failures + 1 < $2 then paused_reason else 'it failed ' || $2::int || ' times in a row' end "
+                "paused_reason = case when consecutive_failures + 1 < $2 then paused_reason else 'it failed ' || (consecutive_failures + 1) || ' times in a row' end "
                 "where connection_id = $1::uuid and (last_failed_at is null or last_failed_at <= now() - make_interval(secs => cadence_seconds / 2.0))",
-                connection_id, PAUSE_AFTER,
+                connection_id, limit,
             )
 
 

@@ -38,6 +38,17 @@ FIELDS: dict[str, tuple[tuple[str, str, bool, str], ...]] = {
 #: The field that names the account.
 NAMED_BY = {"bluesky": "handle", "pinterest": "board_id"}
 
+#: The answers to a sign-in that say it will not work again: a revoked or expired token, a deleted app password, a changed secret. OAuth gives
+#: `invalid_grant` as a 400; Pinterest's description of its token endpoint lists 400, 401 and 403.
+SIGN_IN_REFUSED = frozenset({400, 401, 403})
+
+
+class SignInEnded(PublishError):
+    """The network no longer takes what this account signs in with. Said on the post and kept on the account until it is connected again."""
+
+    def __init__(self, name: str):
+        super().__init__("%s no longer accepts this sign-in: connect the account again" % name)
+
 
 def bluesky_client(values: Mapping[str, str]) -> BlueskyClient:
     return BlueskyClient(values["handle"], values["app_password"], service=os.environ.get("BLUESKY_SERVICE", "https://bsky.social"))
@@ -98,6 +109,16 @@ def check_image(network: str, url: str) -> None:
     _image(url, MAX_IMAGE_BYTES if network == "bluesky" else None)
 
 
+def _signed_in(name: str, sign_in, *args):
+    """What `sign_in` gives. A refusal of the sign-in itself is told from a refusal of anything else."""
+    try:
+        return sign_in(*args)
+    except PublishError as exc:
+        if exc.status in SIGN_IN_REFUSED:
+            raise SignInEnded(name) from exc
+        raise
+
+
 def _send_bluesky(values: dict[str, str], post: Mapping[str, Any]) -> str:
     """Publish one post. Returns the address the network gave it."""
     images = []
@@ -105,7 +126,9 @@ def _send_bluesky(values: dict[str, str], post: Mapping[str, Any]) -> str:
         data, mime = _image(post["image_url"])
         images = [(data, mime, post["title"])]
     text = post["text"] + ((" " + post["link"]) if post["link"] and post["link"] not in post["text"] else "")
-    return bluesky_client(values).publish(text, images)
+    client = bluesky_client(values)
+    _signed_in("Bluesky", client.login)
+    return client.publish(text, images)
 
 
 async def _send_pin(db, post: Mapping[str, Any]) -> str:
@@ -118,7 +141,7 @@ async def _send_pin(db, post: Mapping[str, Any]) -> str:
             raise PublishError("the account was disconnected")
         values = _open(tenant, account, "pinterest", bytes(sealed))
         client = pinterest_client(values)
-        token = await asyncio.to_thread(client.refresh, values["refresh_token"])
+        token = await asyncio.to_thread(_signed_in, "Pinterest", client.refresh, values["refresh_token"])
         newest = token.get("refresh_token") or values["refresh_token"]
         if newest != values["refresh_token"]:
             await conn.execute("update social_account set credentials_enc = $2 where id = $1", post["account_id"],
@@ -176,7 +199,7 @@ async def publish_due(db) -> int:
                 "order by publish_at limit 1 for update skip locked) returning p.*, a.network, a.credentials_enc, a.removed_at")
         if row is None:
             break
-        state, result, detail = "failed", "", ""
+        state, result, detail, ended = "failed", "", "", ""
         try:
             if row["removed_at"] is not None or row["credentials_enc"] is None:
                 raise PublishError("the account was disconnected")
@@ -186,6 +209,8 @@ async def publish_due(db) -> int:
                 values = _open(str(row["tenant_id"]), str(row["account_id"]), row["network"], bytes(row["credentials_enc"]))
                 result = await asyncio.to_thread(_send_bluesky, values, dict(row))
             state, published = "published", published + 1
+        except SignInEnded as exc:
+            detail, ended = str(exc), str(exc)
         except PublishError as exc:
             # a lost answer or a server error from the call that makes the post: it may be up, so it is not called failed
             state = "unknown" if exc.may_exist else "failed"
@@ -197,4 +222,7 @@ async def publish_due(db) -> int:
             log.warning("a post failed", extra={"event": "social_post_failed", "error": type(exc).__name__})
         async with db.unscoped() as conn:
             await conn.execute("update social_post set state = $2, result = $3, detail = $4 where id = $1", row["id"], state, result, detail[:300])
+            # a post that got through shows the sign-in works
+            if ended or state == "published":
+                await conn.execute("update social_account set problem = $2 where id = $1 and problem is distinct from $2", row["account_id"], ended)
     return published

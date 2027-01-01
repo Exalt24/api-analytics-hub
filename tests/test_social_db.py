@@ -54,7 +54,7 @@ def world(networks):
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql", "075_social_sign_in.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("posts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -491,3 +491,44 @@ def test_a_restart_in_the_middle_of_publishing_leaves_the_posts_not_yet_tried_st
     assert states == ["queued", "queued", "sending"]
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute("update social_post set state = 'cancelled' where text like 'batch %'")
+
+
+def test_a_sign_in_the_network_has_ended_is_said_on_the_account_until_it_is_connected_again(client, networks):
+    def listed(network):
+        return next(a for a in client("get", "/api/social").json()["accounts"] if a["network"] == network)
+
+    assert connect(client, "bluesky", handle="shop.bsky.social", app_password="app-pass").status_code == 201
+    assert connect(client, "pinterest", board_id="b1", client_id="id", client_secret="secret", refresh_token="r-9").status_code == 201
+    pin = {"account_id": account(client, "pinterest"), "title": "Winter", "image_url": "https://cdn.example.com/w.png"}
+    note = {"account_id": account(client, "bluesky")}
+
+    def sent(text, body):
+        assert client("post", "/api/social/posts", json={**body, "text": text}).status_code == 202
+        client.turn()
+        found = next(p for p in posts(client) if p["text"] == text)
+        return found["state"], found["detail"]
+
+    # a network that is only busy or down says nothing about the sign-in
+    networks.token_status = 503
+    assert sent("winter busy", pin)[0] == "failed"
+    networks.token_status = None
+    assert listed("pinterest")["problem"] == ""
+
+    for status in (400, 401, 403):
+        networks.token_status = status
+        assert sent("winter %d" % status, pin) == ("failed", "Pinterest no longer accepts this sign-in: connect the account again")
+        assert listed("pinterest")["problem"] == "Pinterest no longer accepts this sign-in: connect the account again"
+        networks.token_status = None
+        assert connect(client, "pinterest", board_id="b1", client_id="id", client_secret="secret", refresh_token="r-%d" % status).status_code == 201
+        assert listed("pinterest")["problem"] == ""
+
+    # Bluesky: the app password was taken back after the account was connected
+    networks.app_password = "another"
+    try:
+        assert sent("winter note", note) == ("failed", "Bluesky no longer accepts this sign-in: connect the account again")
+        assert listed("bluesky")["problem"] == "Bluesky no longer accepts this sign-in: connect the account again"
+    finally:
+        networks.app_password = "app-pass"
+    # a post that gets through shows the sign-in works again
+    assert sent("winter back", note)[0] == "published"
+    assert listed("bluesky")["problem"] == ""

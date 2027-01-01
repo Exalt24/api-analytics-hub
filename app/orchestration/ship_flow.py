@@ -19,14 +19,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+import httpx
+
 from . import track17
 from .clickup import ClickUpClient
+from .errors import ApiError, OutcomeUnknown, RateLimitedError
 from .klaviyo import KlaviyoClient
 
 FIXABLE = {track17.INVALID, track17.NEEDS_CARRIER, track17.NEEDS_EXTRA}
 URGENT = 1  # ClickUp priority 1 is "urgent" (the create page marks priority an integer; the meaning of the numbers is UNSTATED there, see docs/COMMERCE_TOOLS_SOURCES.md)
 HIGH = 2
 PROBLEM_STATUSES = {"Exception", "DeliveryFailure"}
+
+
+def _down(exc: Exception) -> bool:
+    """Whether the service itself failed (not reached, a fault of its own, asked us to wait), not the request."""
+    if isinstance(exc, (OutcomeUnknown, RateLimitedError, httpx.HTTPError)):
+        return True
+    return isinstance(exc, ApiError) and (exc.retryable or exc.status >= 500)
 
 
 @dataclass
@@ -92,9 +102,20 @@ class ShipFlow:
             st.pop("problem", None)
         st["tracking_number"], st["email"], st["carrier"] = shipment.tracking_number, shipment.email, shipment.carrier
         self._register(shipment, st, result)
-        self._notify_customer(shipment, st, result)
+        try:
+            self._notify_customer(shipment, st, result)
+        except Exception as exc:
+            # the shop's own task does not wait for a customer event service that is down: the run still fails, so the event is tried again
+            if _down(exc) and not st.get("task_id"):
+                self._ensure_task(shipment, st, result)
+                st["event_owed"] = True
+                self.state.save()
+            raise
         had_task = bool(st.get("task_id"))
         self._ensure_task(shipment, st, result)
+        if st.get("event_owed") and result.klaviyo_sent:
+            self.clickup.add_comment(st["task_id"], "Customer event sent.")
+            del st["event_owed"]
         if (corrected or recarried) and had_task:
             self.clickup.update_task(st["task_id"], name=self._task_name(shipment, result.problem))
             self.clickup.add_comment(st["task_id"], "Tracking number corrected to %s." % shipment.tracking_number if corrected else "Carrier code set to %s." % shipment.carrier)

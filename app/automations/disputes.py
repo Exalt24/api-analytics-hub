@@ -110,24 +110,36 @@ def _parcels(shipments, order_id: str, name: str | None) -> list:
     return [s for s in shipments if _bare(s["order_id"]) in wanted or (order_id and s["shop_order_id"] == order_id)]
 
 
+def _dispute(r) -> Dispute:
+    return Dispute(id=r["dispute_id"], order_id=r["order_id"], type=r["type"], status=r["status"], amount=r["amount"], currency=r["currency"],
+                   initiated_at=r["initiated_at"], evidence_due_by=r["evidence_due_by"], finalized_on=r["finalized_on"], reason=r["reason"], order_name=r["order_name"])
+
+
 async def desk(app_db, tenant_id: str) -> dict[str, Any]:
     """The queue, the figures and each open dispute's packet, from what was last read. `others` are the disputes counted in the figures and not waiting for
-    evidence: under review or decided."""
+    evidence: under review or decided. `left` are a disconnected store's disputes whose date for evidence is still ahead."""
     async with app_db.tenant(tenant_id) as conn:
         # an open one of a store that is disconnected cannot be read or answered here again; a decided one stays in the history
         rows = await conn.fetch("select d.*, c.external_account as store from shopify_dispute d join platform_connection c on c.id = d.connection_id "
                                 "where c.status = 'active' or d.finalized_on is not null")
+        # one of a disconnected store cannot be answered from here, and its date does not go away with the store: said until that date, and not after
+        abandoned = await conn.fetch("select d.*, c.external_account as store from shopify_dispute d join platform_connection c on c.id = d.connection_id "
+                                     "where c.status <> 'active' and d.finalized_on is null")
         stores = await conn.fetch(
             "select c.id, c.external_account as store, r.read_at, r.problem from platform_connection c "
             "left join shopify_dispute_read r on r.connection_id = c.id where c.platform = 'shopify' and c.status = 'active' order by c.external_account")
         shipments = await conn.fetch("select order_id, shop_order_id, tracking_number, delivered_at from shipment where removed_at is null order by order_id")
     disputes, by_id = [], {}
     for r in rows:
-        d = Dispute(id=r["dispute_id"], order_id=r["order_id"], type=r["type"], status=r["status"], amount=r["amount"], currency=r["currency"],
-                    initiated_at=r["initiated_at"], evidence_due_by=r["evidence_due_by"], finalized_on=r["finalized_on"], reason=r["reason"], order_name=r["order_name"])
+        d = _dispute(r)
         disputes.append(d)
         by_id[d.id] = r
     built = build_desk(disputes, now=datetime.now(timezone.utc))
+    gone = {r["dispute_id"]: r for r in abandoned}
+    still = build_desk([_dispute(r) for r in abandoned], now=datetime.now(timezone.utc))
+    left = [{"connection_id": str(gone[i.dispute.id]["connection_id"]), "store": gone[i.dispute.id]["store"], "dispute_id": i.dispute.id, "order_id": str(i.dispute.order_id or "").rsplit("/", 1)[-1],
+             "order_name": i.dispute.order_name, "amount": i.dispute.amount, "currency": i.dispute.currency, "evidence_due_by": i.dispute.evidence_due_by, "bucket": i.bucket}
+            for i in still.queue if i.hours_left is not None and i.hours_left >= 0]
     queue = []
     for item in built.queue:
         d, row = item.dispute, by_id[item.dispute.id]
@@ -145,7 +157,7 @@ async def desk(app_db, tenant_id: str) -> dict[str, Any]:
     others = [{"connection_id": str(by_id[d.id]["connection_id"]), "store": by_id[d.id]["store"], "dispute_id": d.id, "order_id": str(d.order_id or "").rsplit("/", 1)[-1],
                "order_name": d.order_name, "status": d.status, "reason": d.reason, "amount": d.amount, "currency": d.currency, "finalized_on": d.finalized_on}
               for d in sorted(rest, key=lambda d: d.status != "UNDER_REVIEW")]
-    return {"queue": queue, "others": others, "stats": dataclasses.asdict(built.stats), "unrecognised": [d.status for d in built.unrecognised], "evidence": EVIDENCE,
+    return {"queue": queue, "left": left, "others": others, "stats": dataclasses.asdict(built.stats), "unrecognised": [d.status for d in built.unrecognised], "evidence": EVIDENCE,
             "stores": [{"connection_id": str(s["id"]), "store": s["store"], "read_at": s["read_at"] and s["read_at"].isoformat(), "problem": s["problem"]} for s in stores]}
 
 

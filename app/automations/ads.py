@@ -89,6 +89,8 @@ async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int
             "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, $12) returning *",
             tenant_id, since, until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
             json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger, json.dumps(names), connected.account)
+    # a plan was just made, by the clock or by hand: a daily one that failed earlier is no longer what there is to say
+    await tools.set_problem(worker_db, connected, None)
     # a raise whose answer was lost and which the read just now shows in place is settled in the log, under the plan that found it
     for before in landed:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -208,7 +210,6 @@ async def daily_plan(app_db, worker_db, tenant_id: str) -> None:
         return
     try:
         await make_plan(app_db, worker_db, tenant_id, policy_from(found.settings["policy"]), int(found.settings.get("days", DEFAULT_DAYS)), "clock")
-        await tools.set_problem(worker_db, found, None)
     except Exception as exc:  # noqa: BLE001  said on the connection, tried again tomorrow
         log.warning("daily ad plan failed", extra={"event": "ad_plan_failed"})
         await tools.set_problem(worker_db, found, "The daily plan failed: %s It is tried again tomorrow." % why("Meta", exc))

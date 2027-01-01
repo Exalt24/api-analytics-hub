@@ -108,9 +108,10 @@ async def connect_tool(name: str, body: ToolFields, request: Request, principal:
         try:
             connected = await tools.connect(request.app.state.db, request.app.state.worker_db, principal.tenant_id, name, body.fields)
             if name in ("track17", "clickup", "klaviyo"):
-                # an order that gave up while this tool was broken is tried again, or it would sit there until someone saved it unchanged
+                # an order that gave up while this tool was broken is tried again, or it would sit there until someone saved it unchanged; one still being
+                # tried has its wait shortened to a minute
                 async with request.app.state.db.tenant(principal.tenant_id) as conn:
-                    await conn.execute("update shipment set status = 'pending', attempts = 0, updated_at = now() where status = 'failed' and removed_at is null")
+                    await conn.execute("update shipment set status = 'pending', attempts = 0, updated_at = now() where status in ('failed', 'pending') and removed_at is null")
             return connected
         except tools.Unanswered as exc:
             raise HTTPException(424, str(exc)) from None

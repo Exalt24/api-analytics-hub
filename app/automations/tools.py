@@ -27,7 +27,7 @@ from app.orchestration.errors import ApiError, AuthError, OrchestrationError
 from app.orchestration.klaviyo import KlaviyoClient
 from app.orchestration.meta_ads_write import MetaAdsWriter
 from app.orchestration.meta_page_comments import MetaPageClient
-from app.orchestration.textract import TextractClient
+from app.orchestration.textract import TextractClient, UnreadableDocument
 from app.orchestration.track17 import Track17Client
 
 log = logging.getLogger("hub")
@@ -142,9 +142,8 @@ def _textract_check(client, values) -> None:
     """Textract has no call that only reads an account, so bytes that are no document are sent: AWS judges the key first, and a refused file is not billed."""
     try:
         client.analyze_expense(b"not a document")
-    except ApiError as exc:
-        if not any(name in exc.body for name in ("UnsupportedDocumentException", "BadDocumentException", "InvalidParameterException")):
-            raise
+    except UnreadableDocument:
+        pass
 
 
 TOOLS: dict[str, Tool] = {t.name: t for t in (
@@ -453,6 +452,9 @@ _UNPLUGGED = "page disconnected: "
 async def disconnect(app_db, tenant_id: str, name: str) -> bool:
     async with app_db.tenant(tenant_id) as conn:
         account = await conn.fetchval("delete from tool_connection where tool = $1 returning account", name)
+        if account is not None and name == "textract":
+            # the watched folder is read only with both: what the last reading said, with its promise to try again, goes
+            await conn.execute("update tool_connection set problem = null where tool = 'dropbox'")
         if account is not None and name == "dropbox":
             # nothing files them while it is off, so they say so
             await conn.execute("update receipt set filing_problem = case when filed_path is null then $1 else $2 end where id in (select receipt_id from receipt_unfiled)",

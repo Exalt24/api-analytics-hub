@@ -21,7 +21,7 @@ from app.automations import tools
 from app.automations.words import AGAIN, Named, again, why
 from app.orchestration.dropbox import ConflictError, FolderWatcher, content_hash
 from app.orchestration.errors import ApiError, AuthError, RateLimitedError
-from app.orchestration.textract import TextractClient, header, reconcile
+from app.orchestration.textract import TextractClient, UnreadableDocument, header, reconcile
 
 log = logging.getLogger("hub")
 
@@ -175,9 +175,8 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
             fields = TextractClient.summary(document)
             details = header(document)
             problems = reconcile(fields)
-        except ApiError as exc:
-            if isinstance(exc, (AuthError, RateLimitedError)) or exc.retryable or exc.status >= 500:
-                raise
+        except UnreadableDocument:
+            # only a refusal of the file is kept on it: a fault of the account or the service is said to the person, and the file is offered again
             fields, problems = {}, ["the reader could not read this file"]
         finally:
             reader.close()

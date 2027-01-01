@@ -17,20 +17,23 @@ from typing import Any, Mapping
 
 from app import holds
 from app.automations import tools
-from app.automations.words import Named, again, why
+from app.automations.words import Named, again, passing, why
 from app.orchestration.ship_flow import PROBLEM_STATUSES, FlowState, Shipment, ShipFlow
 
 log = logging.getLogger("hub")
 
-#: Failed runs after which the clock stops trying an order. A person saving it again starts the count over.
+#: Failed runs after which the clock stops trying an order that waiting cannot mend. A person saving it again starts the count over.
 MAX_ATTEMPTS = 8
+#: The same for a vendor that is down or asks us to slow down. The wait between two tries doubles from a minute up to LONGEST_WAIT, so this is three days.
+MAX_OUTAGE_ATTEMPTS = 80
+LONGEST_WAIT = 60
 #: Hours without news after which 17TRACK is asked what a parcel is doing: it stops pushing a status after three tries, and never sends it again.
 QUIET_HOURS = 6
 #: Days after which a parcel with no news is left alone.
 ASK_DAYS = 90
 _UNHANDLED = "A tracking status could not be handled yet"
 #: Added to the failure an order is given up on: the clock has stopped, so only a person starts it again.
-_GIVEN_UP = " The hub stopped after %d tries: press Try again." % MAX_ATTEMPTS
+_GIVEN_UP = " The hub stopped after %d tries: press Try again."
 #: How many times in a row one run starts over because the order was changed while it ran; after that the clock takes it.
 PASSES = 3
 #: What a person reads after a save that met a run already going.
@@ -226,7 +229,7 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
     if row is None:
         return None, False
     state = json.loads(row["state"])
-    status, note, attempted, clients, given_up = "pending", None, 0, [], None
+    status, note, attempted, clients, given_up, limit = "pending", None, 0, [], None, MAX_ATTEMPTS
     done: dict[str, Any] = {}
     changed = False
     beat = _held(app_db, tenant_id, order_id)
@@ -249,7 +252,9 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
     except Exception as exc:  # noqa: BLE001  whatever the vendor or the network did, the finished steps are kept and the clock tries again
         log.warning("shipment run failed", extra={"event": "shipment_failed"})
         failed = why(getattr(exc, "vendor", "A connected tool"), exc)
-        attempted, note, given_up = 1, failed + again(exc), failed[:400 - len(_GIVEN_UP)] + _GIVEN_UP
+        stopped = _GIVEN_UP % (row["attempts"] + 1)
+        attempted, note, given_up = 1, failed + again(exc), failed[:400 - len(stopped)] + stopped
+        limit = MAX_OUTAGE_ATTEMPTS if passing(exc) else MAX_ATTEMPTS
     finally:
         await holds.drop(beat)
         for client in clients:
@@ -266,7 +271,7 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
                     "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
                     "note = case when $5 = 'pending' and attempts + $4::int >= $6 then coalesce($7, $3) else $3 end, "
                     "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status, note",
-                    order_id, json.dumps(state), None if note is None else note[:400], attempted, status, MAX_ATTEMPTS, given_up)
+                    order_id, json.dumps(state), None if note is None else note[:400], attempted, status, limit, given_up)
         status, note = kept["status"], kept["note"]
     return {"order_id": order_id, "status": status, "note": note, **done}, changed
 
@@ -400,10 +405,11 @@ async def ask_again(app_db, worker_db, limit: int = 200) -> int:
 
 
 async def retry_pending(app_db, worker_db, limit: int = 20) -> int:
-    """The clock's turn: orders that did not finish, a minute or more after the last try."""
+    """The clock's turn: orders that did not finish. A minute after the first failed try, then twice as long each time, up to an hour."""
     async with worker_db.unscoped() as conn:
-        rows = await conn.fetch("select tenant_id, order_id from shipment where status = 'pending' and removed_at is null and updated_at < now() - interval '1 minute' "
-                                "and (lease_until is null or lease_until < now()) order by updated_at limit $1", limit)
+        rows = await conn.fetch("select tenant_id, order_id from shipment where status = 'pending' and removed_at is null "
+                                "and updated_at < now() - make_interval(mins => least(2 ^ greatest(attempts - 1, 0), $2)::int) "
+                                "and (lease_until is null or lease_until < now()) order by updated_at limit $1", limit, LONGEST_WAIT)
     for row in rows:
         try:
             await run(app_db, worker_db, str(row["tenant_id"]), row["order_id"])
