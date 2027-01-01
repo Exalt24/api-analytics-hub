@@ -25,6 +25,28 @@ export function spanWords(month: string, from: number, through: number): string 
   return through <= from ? `${from} ${word}` : `${from} to ${through} ${word}`;
 }
 
+/** "A", "A and B", "A, B and C". */
+export function listWords(names: readonly string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** One sentence for each day and set of accounts that figures begin with, naming the figures and the accounts. */
+export function lateWords(rows: ReadonlyArray<{ label: string; first: string; accounts?: readonly string[] }>): string | undefined {
+  const byDay = new Map<string, { first: string; accounts: readonly string[]; labels: string[] }>();
+  for (const r of rows) {
+    const accounts = r.accounts ?? [];
+    const key = `${r.first}|${accounts.join("|")}`;
+    const held = byDay.get(key) ?? { first: r.first, accounts, labels: [] };
+    held.labels.push(r.label);
+    byDay.set(key, held);
+  }
+  const said = [...byDay.values()].map(({ first, accounts, labels }) => {
+    const whose = accounts.length ? listWords(accounts) : `an account reporting ${labels.length === 1 ? "it" : "them"}`;
+    return `${listWords(labels)} ${labels.length === 1 ? "is" : "are"} not whole before ${dayWords(first)}: ${whose} ${accounts.length > 1 ? "are" : "is"} read from that day.`;
+  });
+  return said.length ? said.join(" ") : undefined;
+}
+
 /** "2 September 2026" of "2026-09-02". */
 export function dayWords(date: string): string {
   return `${Number(date.slice(8))} ${monthName(date.slice(0, 7))}`;

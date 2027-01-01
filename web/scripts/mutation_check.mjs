@@ -96,7 +96,10 @@ const MUTANTS = [
   { name: "data.fold_overwrites", tests: [T.iso], edits: [e("lib/report/data.ts", "if (seen) seen.value += r.value;", "if (seen) seen.value = r.value;")] },
   { name: "data.empty_month_exported", tests: [T.iso, T.exp], edits: [e("lib/report/data.ts", "if (daily.length === 0) throw new NoDataError(month, began, !(await hasStore(trx)));", "")] },
     { name: "data.unread_days_compared", tests: [T.exp], edits: [e("lib/report/data.ts", "if (cut) through = readThrough;", "")] },
-    { name: "data.late_account_not_said", tests: [T.exp], edits: [e("lib/report/data.ts", "return lateWords(found.rows.filter(", "return lateWords([].filter(")] },
+    { name: "data.late_account_not_said", tests: [T.exp], edits: [e("lib/report/data.ts", "return lateWords(rows.filter(", "return lateWords(rows.slice(0, 0).filter(")] },
+    { name: "data.late_store_compared_whole", tests: [T.exp], edits: [e("lib/report/data.ts", "const comparedFrom = short ? store.first : began;", "const comparedFrom = began;")] },
+    { name: "data.late_store_not_named", tests: [T.exp], edits: [e("lib/report/data.ts", "through, short ? store.names : []);", "through, []);")] },
+    { name: "data.stopped_store_not_named", tests: [T.exp], edits: [e("lib/report/data.ts", "until, latest, stopped);", "until, latest);")] },
     { name: "data.no_store_told_to_sync", tests: [T.exp], edits: [e("lib/report/export.ts", "if (err.noStore) return", "if (false) return")] },
 
   // ---- the export and its input (lib/report/export.ts, input.ts)

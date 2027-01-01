@@ -89,6 +89,12 @@ export type KpiResponse = {
   history_from?: string | null;
   /** The first day the store's own figures begin. */
   store_from?: string | null;
+  /** The stores that begin on `store_from`, when there is more than one store. */
+  store_from_names?: string[];
+  /** The stores not read in full from `read_to` on, when there is more than one store. */
+  read_to_names?: string[];
+  /** For a calendar month, the figures an account began part way through it. */
+  late?: { metric_key: string; label: string; first: string; accounts: string[] }[];
   /** The first day at least one store has not been read in full. */
   read_to?: string | null;
   disconnected?: { label: string; last: string }[];

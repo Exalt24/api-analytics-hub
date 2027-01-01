@@ -17,7 +17,10 @@ const kpis = {
   earlier_points: [] as ReturnType<typeof point>[],
   history_from: null as string | null,
   store_from: null as string | null,
+  store_from_names: [] as string[],
   read_to: null as string | null,
+  read_to_names: [] as string[],
+  late: [] as { metric_key: string; label: string; first: string; accounts: string[] }[],
   disconnected: [] as { label: string; last: string }[],
   catalog: {},
 };

@@ -103,6 +103,15 @@ class DisconnectedStore(BaseModel):
     last: date
 
 
+class LateFigure(BaseModel):
+    """A figure of the month shown that an account reports only from part way through it, so its total there is not the whole month's."""
+
+    metric_key: str
+    label: str
+    first: date
+    accounts: list[str]
+
+
 class KpiResponse(BaseModel):
     window_days: int
     #: Explicitly stated so the client never has to infer whether a gap means zero
@@ -124,8 +133,14 @@ class KpiResponse(BaseModel):
     history_from: date | None = None
     #: The first day the store's own figures begin. On all connections the ads can reach further back, and sales are compared only over days the store has.
     store_from: date | None = None
+    #: The stores that begin on `store_from`, when there is more than one store to tell them apart from.
+    store_from_names: list[str] = []
     #: The first day at least one store has not been read in full. It and the days after it are not compared.
     read_to: date | None = None
+    #: The stores not read in full from `read_to` on, when there is more than one store.
+    read_to_names: list[str] = []
+    #: For a calendar month, the figures an account began part way through it. The same accounts the monthly report names.
+    late: list[LateFigure] = []
     #: Disconnected stores whose sales end inside the days shown, beside a store that is still connected.
     disconnected: list[DisconnectedStore] = []
 
@@ -334,6 +349,24 @@ async def me(principal: Principal = Depends(requires("read:kpis"))):
             "reports_from": principal.reports_from}
 
 
+async def _late_figures(conn, start: date, end: date, began: date | None, connection_id: str | None) -> list[LateFigure]:
+    """The figures of the month [start, end) that an account reports only from part way through it, as web/lib/report/data.ts works them out for the exports. An
+    account is read from the first day it has a figure for or a successful sync asked about. What begins with the stored figures themselves is said elsewhere."""
+    rows = await conn.fetch(
+        "with read_from as (select s.connection_id, least(min(s.observed_on), (select min(r.window_start) from sync_run r where r.connection_id = s.connection_id "
+        "and r.status in ('succeeded', 'partial'))) as first from metric_snapshot s where $3::uuid is null or s.connection_id = $3::uuid group by s.connection_id) "
+        "select distinct s.metric_key, m.label, f.first, coalesce(c.display_name, c.external_account) as account from metric_snapshot s "
+        "join read_from f on f.connection_id = s.connection_id join metric m on m.key = s.metric_key join platform_connection c on c.id = s.connection_id "
+        "where s.observed_on >= $1 and s.observed_on < $2 and m.kind = 'delta' and m.unit in ('count', 'minor_currency', 'milli_count') order by 1, 4",
+        start, end, connection_id)
+    latest: dict[str, date] = {}
+    for r in rows:
+        latest[r["metric_key"]] = max(r["first"], latest.get(r["metric_key"], r["first"]))
+    return [LateFigure(metric_key=key, label=next(r["label"] for r in rows if r["metric_key"] == key), first=first,
+                       accounts=[r["account"] for r in rows if r["metric_key"] == key and r["first"] == first])
+            for key, first in latest.items() if first > start and (began is None or first > began)]
+
+
 @app.get("/api/kpis", response_model=KpiResponse)
 async def kpis(
     days: int = Query(7),
@@ -362,19 +395,26 @@ async def kpis(
         history_from = await conn.fetchval("select min(observed_on) from metric_snapshot where $1::uuid is null or connection_id = $1::uuid", connection_id)
         # the latest of the stores' first days: before it at least one store is missing from the sum. A store that began after the month shown is in neither
         # month, and counting its day would hide one that began inside it.
-        store_from = await conn.fetchval(
-            "select max(first) from (select min(m.observed_on) as first from metric_snapshot m join platform_connection c on c.id = m.connection_id "
-            "where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores where $3::date is null or first < $3::date",
+        firsts = await conn.fetch(
+            "select label, first from (select coalesce(c.display_name, c.external_account) as label, min(m.observed_on) as first from metric_snapshot m "
+            "join platform_connection c on c.id = m.connection_id where c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) group by c.id) stores "
+            "where $3::date is null or first < $3::date order by 1",
             connection_id, list(SALES_PLATFORMS), end if month is not None else None)
+        store_from = max((r["first"] for r in firsts), default=None)
+        store_from_names = [r["label"] for r in firsts if r["first"] == store_from] if len(firsts) > 1 else []
         # a day is read in full by a successful sync made after it; a store disconnected before both periods has nothing in either and is left out
-        read_to = await conn.fetchval(
-            "select min(until) from (select max(least(r.finished_at::date, r.window_end + 1)) as until, c.status <> 'revoked' as connected from sync_run r "
+        reads = await conn.fetch(
+            "select label, until from (select coalesce(c.display_name, c.external_account) as label, max(least(r.finished_at::date, r.window_end + 1)) as until, "
+            "c.status <> 'revoked' as connected from sync_run r "
             "join platform_connection c on c.id = r.connection_id "
             "where r.status in ('succeeded', 'partial') and c.platform = any($2::text[]) and ($1::uuid is null or c.id = $1::uuid) "
             "group by c.id having c.status <> 'revoked' or max(r.finished_at)::date > $3::date) stores "
             # a disconnected store counts only when it is all there is to show; beside a connected one it is named below
-            "where connected or $1::uuid is not null or not exists (select 1 from platform_connection where platform = any($2::text[]) and status <> 'revoked')",
+            "where connected or $1::uuid is not null or not exists (select 1 from platform_connection where platform = any($2::text[]) and status <> 'revoked') order by 1",
             connection_id, list(SALES_PLATFORMS), today - timedelta(days=2 * days))
+        read_to = min((r["until"] for r in reads), default=None)
+        read_to_names = [r["label"] for r in reads if r["until"] == read_to] if len(reads) > 1 else []
+        late = [] if month is None else await _late_figures(conn, start, end, history_from, connection_id)
         # from the start of the period compared with: a store whose sales stop anywhere after that is not in both periods alike
         compared_from = before if month is not None else today - timedelta(days=2 * days)
         shown_to = min(end, today) if month is not None else today
@@ -392,7 +432,9 @@ async def kpis(
             earlier = [r for r in earlier if r["observed_on"] >= floor]
             gone = [r for r in gone if r["last"] >= floor]
             history_from = None if history_from is None else max(history_from, floor)
-            store_from = None if store_from is None else max(store_from, floor)
+            if store_from is not None and store_from <= floor:
+                store_from, store_from_names = floor, []
+            late = [f for f in late if f.first > floor]
         if connection_id:
             last = await conn.fetchval("select max(synced_at) from metric_snapshot where connection_id = $1::uuid", connection_id)
         else:
@@ -412,7 +454,10 @@ async def kpis(
         earlier_points=[KpiPoint(**r) for r in earlier],
         history_from=history_from,
         store_from=store_from,
+        store_from_names=store_from_names,
         read_to=read_to,
+        read_to_names=read_to_names,
+        late=late,
         disconnected=[DisconnectedStore(label=r["label"], last=r["last"]) for r in gone],
     )
 
