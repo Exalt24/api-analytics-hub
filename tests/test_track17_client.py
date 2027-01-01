@@ -137,13 +137,14 @@ def test_a_top_level_failure_code_is_an_error_not_an_empty_result():
             client.register(["RR123456789CN"])
 
 
-def test_get_track_info_returns_the_status_of_registered_numbers_and_leaves_out_the_rest():
+def test_get_track_info_returns_the_status_of_registered_numbers_and_says_which_it_does_not_hold():
     with Fake17Track() as server:
         client, _ = make(server)
         client.register(["RR123456789CN"])
         server.set_status("RR123456789CN", "InTransit", "InTransit_Departure")
         info = client.get_track_info(["RR123456789CN", "RR000000000CN"])
-        assert info == {"RR123456789CN": {"status": "InTransit", "sub_status": "InTransit_Departure", "carrier": 3011, "at": "2026-03-01T00:01:00Z"}}
+        assert info == {"RR123456789CN": {"status": "InTransit", "sub_status": "InTransit_Departure", "carrier": 3011, "at": "2026-03-01T00:01:00Z"},
+                        "RR000000000CN": {"status": None, "gone": True}}
 
 
 # -- the webhook
