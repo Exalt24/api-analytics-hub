@@ -9,21 +9,51 @@ import { usePress, type Place } from "@/lib/press";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
-/** The boxes one platform asks for, drawn from what the server says, so a platform added there needs nothing here. */
+/** What a person does at the vendor and the boxes one platform asks for, drawn from what the server says, so a platform added there needs nothing here. */
 function Fields({ platform }: { platform: Platform }) {
   const hints = useId();
+  const link = platform.link;
+  // what is typed in the box the vendor's page is addressed with
+  const [held, setHeld] = useState("");
   return (
     <>
+      {platform.steps?.length ? (
+        <ol className="small under">
+          {platform.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      ) : null}
       {platform.fields.map((f) => (
         <div className="field-box" key={f.key}>
           <label className="field">
             {f.label}
             {f.optional ? " (optional)" : ""}
-            <input type={f.secret ? "password" : "text"} name={`field-${f.key}`} autoComplete="off" maxLength={4000} aria-describedby={f.hint ? `${hints}-${f.key}` : undefined} />
+            <input
+              type={f.secret ? "password" : "text"}
+              name={`field-${f.key}`}
+              autoComplete="off"
+              maxLength={4000}
+              aria-describedby={f.hint ? `${hints}-${f.key}` : undefined}
+              onChange={link?.field === f.key ? (e) => setHeld(e.target.value.trim()) : undefined}
+            />
           </label>
           {f.hint ? (
             <p className="muted small" id={`${hints}-${f.key}`}>
               {f.hint}
+            </p>
+          ) : null}
+          {link?.field === f.key ? (
+            <p className="small">
+              {held ? (
+                <a href={link.url.replace("{value}", encodeURIComponent(held))} rel="noreferrer" target="_blank">
+                  {link.text}
+                </a>
+              ) : (
+                <span className="muted">
+                  {link.text}: the link appears once {f.label} is typed.
+                </span>
+              )}
             </p>
           ) : null}
         </div>
@@ -122,7 +152,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
         const empty = emptier(form);
         const answer = await api.connectPlatform(platform.platform, values, name);
         empty();
-        return `${platform.label} account ${answer.account} is connected. Its first read starts within a few minutes.`;
+        return `${platform.label} account ${answer.account} is connected. Its first read starts within a few minutes.${answer.notice ? ` ${answer.notice}` : ""}`;
       },
       "No answer came back, so the account may be connected. Check the list before trying again.",
       (err) => markRefused(form, platform, err, "new"),
@@ -141,9 +171,9 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
       "Checking with the platform",
       async () => {
         const empty = emptier(form);
-        await api.replaceCredentials(connection.id, values);
+        const answer = await api.replaceCredentials(connection.id, values);
         empty();
-        return `The credentials of ${connection.account} are replaced, and it is due to be read now.`;
+        return `The credentials of ${connection.account} are replaced, and it is due to be read now.${answer.notice ? ` ${answer.notice}` : ""}`;
       },
       "No answer came back, so the credentials may have been saved. Press Sync now on the dashboard to see.",
       (err) => markRefused(form, platform, err, at),
@@ -185,6 +215,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
               <li key={c.id}>
                 <strong>{c.name ?? c.account}</strong> ({named(c.platform)}
                 {c.name ? `, ${c.account}` : ""})
+                {c.notice ? <p className="notice small">{c.notice}</p> : null}
                 {platform && canKeep ? (
                   <details className="ask">
                     <summary aria-label={`Update credentials of ${c.account}`}>Update credentials</summary>

@@ -67,6 +67,9 @@ from .shopify import _ZERO_DECIMAL
 BASE_URL = "https://graph.facebook.com"
 #: Pinned in the URL. v26.0 is the version the Insights overview page's own example uses.
 API_VERSION = "v26.0"
+#: Said wherever a token is refused, since a user token copied from the Graph API Explorer ends the same day.
+PASTE_THIS = ("Paste a system user token (Business settings, System users, Generate token), which can be set never to expire; a user token lasts "
+              "hours, or about 60 days once extended.")
 #: The one attribution window the report reads. Named in every request so a change of Meta's default cannot
 #: change what a purchase means, and printed on the slide.
 ATTRIBUTION_WINDOW = "7d_click"
@@ -356,7 +359,7 @@ class MetaConnector(Connector):
         """Raise the typed error for a failure that retrying cannot fix. Returns when the failure may pass."""
         code = err.code
         if code in _EXPIRED_CODES or (code is None and err.http == 401):
-            raise AuthExpired("the access token was rejected (%s)" % err.text())
+            raise AuthExpired("the access token was rejected (%s). %s" % (err.text(), PASTE_THIS))
         if code in _PERMISSION_CODES or (code is None and err.http == 403):
             raise AuthRevoked("no access to ad account %s (%s)" % (self.account_id, err.text()))
         if code in _THROTTLE_CODES or code in _TEMPORARY_CODES:

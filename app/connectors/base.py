@@ -210,9 +210,16 @@ class Connector(abc.ABC):
         """
         raise NotImplementedError
 
+    #: Set on a connection that renews its own access token (app/connectors/renewal.py).
+    grant: Any = None
+
+    def sign_with(self, auth: Any) -> None:
+        """Put a renewing (or a pasted) token in charge of the requests of `_client`, the HTTP client every such connector keeps."""
+        self._client.auth = auth
+
     def rotated_credentials(self) -> dict[str, str]:
         """Credential fields the platform replaced while this connector ran, to be stored over the old ones."""
-        return {}
+        return self.grant.replaced() if self.grant is not None else {}
 
     async def verify(self) -> str:
         """Cheapest possible authenticated call, returning a human label.

@@ -395,7 +395,7 @@ def test_a_token_provider_is_asked_for_a_fresh_token_each_call(server):
 
 def test_the_registry_describes_the_platform_and_redacts_the_token():
     spec = registry.get("google_ads")
-    assert spec.supported_metrics == GoogleAdsConnector.supported_metrics and registry.secret_keys("google_ads") == frozenset({"access_token"})
+    assert spec.supported_metrics == GoogleAdsConnector.supported_metrics and registry.secret_keys("google_ads") == frozenset({"client_secret", "code", "refresh_token", "access_token"})
     assert registry.redact("google_ads", {"customer_id": "1", "access_token": "x"}) == {"customer_id": "1", "access_token": "***"}
     assert {"google_ads", "meta", "tiktok"} == set(registry.platforms_supporting("ad_spend"))
     assert registry.platforms_supporting("ad_leads") == ["google_ads"] and spec.max_history_days == 37 * 30

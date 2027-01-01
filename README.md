@@ -123,7 +123,7 @@ for account in await connector.reconcile(window_start=date(2026, 11, 1), window_
 
 The same connector writes invoices per day, the amount invoiced and the amount still due, for approved and paid sales invoices.
 
-Limits: it reads Xero's reconciled flag, not the bank statement, so it cannot find a line the bank has and Xero does not, or compare closing balances. Transfers between accounts are not read. The access token is pasted in when the account is connected on the Access page; getting and refreshing it through Xero's sign-in is not part of it.
+Limits: it reads Xero's reconciled flag, not the bank statement, so it cannot find a line the bank has and Xero does not, or compare closing balances. Transfers between accounts are not read. On the Access page the account is connected with your own Xero app (client id, secret and one approval), and the hub keeps the refresh token and renews the access token by itself.
 
 ```bash
 python -m pytest tests/test_xero_connector.py -q   # 76 tests, 40 of them seeded random organisations

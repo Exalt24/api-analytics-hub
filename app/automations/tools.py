@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 import asyncpg
 
+from app.automations.words import META_ADS_TOKEN, META_PAGE_TOKEN
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
 from app.orchestration.clickup import ClickUpClient
@@ -64,6 +65,8 @@ class Tool:
     steps: tuple[str, ...] = ()
     #: a page at the vendor to open: its words, its address, and the field whose value the address holds as {value}
     link: tuple[str, str, str] | None = None
+    #: added to the refusal of what was typed, for a vendor with several kinds of token that look alike
+    refusal: str = ""
 
 
 def _field(key: str, label: str, hint: str = "", *, secret: bool = True, optional: bool = False) -> CredentialField:
@@ -167,16 +170,22 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          lambda v: TextractClient(access_key=v["access_key"], secret_key=v["secret_key"], region=v["region"], **_addresses("textract")),
          lambda v: "%s in %s" % (v["access_key"], v["region"]), _textract_check),
     Tool("meta_ads", "Meta ads (write)", "ranks ads and, when you confirm, pauses or scales them",
-         (_field("access_token", "Access token", "ads_management"), _field("ad_account_id", "Ad account id", "with or without the act_ prefix", secret=False)),
+         (_field("access_token", "Access token",
+                 "a system user token with ads_management (Business settings, System users, Generate token), which can be set never to expire. A user token "
+                 "lasts hours, or about 60 days once extended"),
+          _field("ad_account_id", "Ad account id", "with or without the act_ prefix", secret=False)),
          lambda v: MetaAdsWriter(v["access_token"], **_addresses("meta_ads")),
          lambda v: "act_%s" % v["ad_account_id"],
-         lambda c, v: _first(c.iter_campaigns(v["ad_account_id"]))),
+         lambda c, v: _first(c.iter_campaigns(v["ad_account_id"])),
+         refusal=" " + META_ADS_TOKEN),
     Tool("meta_page", "Meta page comments", "sorts the comments on a Page and answers the ones you allow",
-         (_field("page_token", "Page access token"), _field("page_id", "Page id", secret=False), _field("app_secret", "App secret", "signs the webhooks"),
+         (_field("page_token", "Page access token",
+                 "the Page access token made from a long-lived user token, which does not expire. One made from a user token that lasts hours ends with it"),
+          _field("page_id", "Page id", secret=False), _field("app_secret", "App secret", "signs the webhooks"),
           _field("verify_token", "Verify token", "the one you type into the webhook settings")),
          lambda v: MetaPageClient(v["page_token"], v["page_id"], **_addresses("meta_page")),
          lambda v: "page %s" % v["page_id"],
-         lambda c, v: _first(c.iter_posts(1)), "meta-page"),
+         lambda c, v: _first(c.iter_posts(1)), "meta-page", refusal=" " + META_PAGE_TOKEN),
 )}
 
 

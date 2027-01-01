@@ -504,7 +504,7 @@ def test_ga4_is_registered_next_to_shopify_with_nothing_else_changed():
 
 
 def test_the_registry_builds_a_connector_and_redacts_only_the_token():
-    assert registry.secret_keys("ga4") == frozenset({"access_token"})
+    assert registry.secret_keys("ga4") == frozenset({"client_secret", "code", "refresh_token", "access_token"})
     out = registry.redact("ga4", {"property_id": PROPERTY, "access_token": TOKEN})
     assert out == {"property_id": PROPERTY, "access_token": "***"}
     conn = registry.build("ga4", property_id=PROPERTY, access_token=TOKEN)

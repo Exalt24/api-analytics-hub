@@ -145,10 +145,10 @@ export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?:
 /** What an admin sees of the account's access (app/api/access.py). */
 export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[] };
 /** A connected account on any platform but Shopify, whose stores are listed on their own. */
-export type PlatformAccount = { id: string; platform: string; account: string; name: string | null };
+export type PlatformAccount = { id: string; platform: string; account: string; name: string | null; notice?: string | null };
 /** What one platform asks for, as the server's registry says it (app/api/platforms.py). */
 export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean };
-export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[] };
+export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null };
 export type Store = { id: string; shop: string; name: string | null };
 
 /** The flows that act (app/api/automations.py). */
@@ -489,9 +489,9 @@ export const api = {
     request<{ status: string }>(`/api/sms/${what}/${encodeURIComponent(id)}/status`, { method: "POST", body: JSON.stringify({ status, agency_key }) }),
   platforms: () => request<{ platforms: Platform[] }>("/api/platforms"),
   connectPlatform: (platform: string, credentials: Record<string, string>, name: string) =>
-    request<{ account: string }>(`/api/platforms/${platform}/connections`, { method: "POST", body: JSON.stringify({ credentials, ...(name ? { name } : {}) }) }),
+    request<{ account: string; notice?: string | null }>(`/api/platforms/${platform}/connections`, { method: "POST", body: JSON.stringify({ credentials, ...(name ? { name } : {}) }) }),
   replaceCredentials: (id: string, credentials: Record<string, string>) =>
-    request<{ id: string }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials }) }),
+    request<{ id: string; notice?: string | null }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials }) }),
   connectStore: (shop: string, access_token: string, name: string) =>
     request<{ shop: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, access_token, ...(name ? { name } : {}) }) }),
   replaceStoreToken: (id: string, access_token: string) => request<{ id: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify({ access_token }) }),

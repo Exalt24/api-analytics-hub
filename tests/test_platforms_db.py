@@ -186,7 +186,7 @@ def rows(world, sql, *args):
 def test_the_form_is_listed_from_the_registry(client, world):
     listed = {p["platform"]: p for p in call(client, world, "get", "/api/platforms").json()["platforms"]}
     assert set(listed) == set(registry.platforms()) and {"xero", "amazon_sp_api", "lazada", "shopee", "tiktok_shop"} <= set(listed)
-    assert [f["key"] for f in listed["xero"]["fields"]] == ["tenant_id", "access_token"]
+    assert [f["key"] for f in listed["xero"]["fields"]] == ["tenant_id", "client_id", "client_secret", "code", "refresh_token", "access_token"]
     assert call(client, world, "get", "/api/platforms", role="operator").status_code == 403
 
 
@@ -250,7 +250,7 @@ def test_a_paused_connection_is_disconnected_reconnected_and_given_a_new_token(c
     body = {"credentials": {"base_url": "https://second.odoo.com", "api_key": "one"}}
     cid = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
     listed = call(client, world, "get", "/api/access").json()["connections"]
-    assert {"id": cid, "platform": "odoo", "account": "https://second.odoo.com/", "name": None} in listed
+    assert {"id": cid, "platform": "odoo", "account": "https://second.odoo.com/", "name": None, "notice": None} in listed
 
     pause = "update sync_schedule set enabled = false, consecutive_failures = 8, paused_reason = 'it failed 8 times in a row' where connection_id = %s"
     state = "select enabled, consecutive_failures, paused_reason from sync_schedule where connection_id = %s"

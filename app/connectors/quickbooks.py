@@ -27,7 +27,7 @@ RATE LIMITS. 500 requests a minute per realm, 10 a second, and "wait 60 seconds"
 is handed back as `RateLimited` for the runner to own.
 
 THE TOKEN. An already issued OAuth 2.0 access token, held in a `Secret`, sent only in the `Authorization` header. No URL, query or response body is put
-in an error message. Getting or refreshing a token is not built.
+in an error message. A connection made in the hub keeps a refresh token and renews by itself (app/connectors/renewal.py).
 """
 from __future__ import annotations
 

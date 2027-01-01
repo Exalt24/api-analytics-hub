@@ -447,10 +447,12 @@ def test_a_store_that_began_after_the_month_shown_does_not_hide_one_that_began_i
             _rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s,%s,'orders',%s, 1, null) returning id",
                   tenant, made[-1], first, tenant=tenant)
         get = lambda query: call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()
-        # in the month shown the second store has figures and the third has none yet
-        assert get("&month=%s" % inside.strftime("%Y-%m"))["store_from"] == inside.isoformat()
-        # up to today every store counts, the seeded one too
+        # the seeded store's one day is yesterday, which on the 1st of a month lies in the month shown too
         seeded_first = get("&connection_id=%s" % seeded["connections"]["tenant-a"])["store_from"]
+        # in the month shown the second store has figures and the third has none yet
+        latest_shown = max(inside.isoformat(), seeded_first) if seeded_first < this_month.isoformat() else inside.isoformat()
+        assert get("&month=%s" % inside.strftime("%Y-%m"))["store_from"] == latest_shown
+        # up to today every store counts, the seeded one too
         assert get("")["store_from"] == max(this_month.isoformat(), seeded_first)
     finally:
         for cid in made:
