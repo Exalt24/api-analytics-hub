@@ -14,7 +14,7 @@ A bare access token is still accepted for Google, QuickBooks and Xero, for a sho
 
 ## How a renewal is made safe
 
-`app/connectors/renewal.py` asks for an access token when a connector first needs one, again two minutes before it ends, and once more when a call answers 401. For a stored connection the renewal holds a row lock on `platform_connection` (`for no key update`, so the run's own figures can still be written), takes up whatever refresh token is stored at that moment, and writes a replaced one before it lets go. Two reads of one connection therefore never spend the same token twice, and a read that fails afterwards has already stored the new one. A token request whose answer is lost is sent again with the same refresh token, which each vendor still takes for a while.
+`app/connectors/renewal.py` asks for an access token when a connector first needs one, again two minutes before it ends, and once more when a call answers 401. For a stored connection the renewal holds a row lock on `platform_connection` (`for no key update`, so the run's own figures can still be written), takes up whatever refresh token is stored at that moment, and writes a replaced one before it lets go. Two reads of one connection therefore never spend the same token twice, and a read that fails afterwards has already stored the new one. A token request whose answer is lost is sent again with the same refresh token: Google does not replace it, Xero still takes it for 30 minutes, and Intuit changes its value only about once a day.
 
 When the vendor answers `invalid_grant`, the read stops, and the message says why a refresh token stops working and to update the connection's credentials.
 
@@ -27,7 +27,7 @@ Pages: https://developers.google.com/identity/protocols/oauth2, .../oauth2/nativ
 - A Desktop app client may use a loopback redirect, `http://127.0.0.1`. Nothing listens there, so the browser shows a page it cannot load and its address holds the code. The manual copy and paste (out of band) flow is no longer supported.
 - The code and the refresh token are traded at `https://oauth2.googleapis.com/token`.
 
-Renewal has been run against Google itself for GA4 and Search Console. Business Profile and Google Ads use the same code and have run against the stand-in only: Business Profile API access is granted on request, and no Google Ads account is held.
+Renewal has been run against Google itself for GA4 and Search Console, and the code from the approval page was traded for a refresh token there for Search Console. Business Profile and Google Ads use the same code and have run against the stand-in only: Business Profile API access is granted on request, and no Google Ads account is held.
 
 ## QuickBooks Online
 
@@ -38,7 +38,8 @@ Pages: https://developer.intuit.com/app/developer/qbo/docs/develop/authenticatio
 - A refresh token is valid for 100 days, rolling: each use extends it. Five years is the hard limit, after which the company has to be connected again.
 - Two refreshes with the same token at once can leave the second with `invalid_grant`, so a renewal holds the connection's row.
 - The client id and secret go in a Basic header to `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`.
-- Nothing here trades a code: the refresh token is made in Intuit's OAuth 2.0 Playground with your own app, and pasted.
+- Nothing here trades a code: the refresh token is made in Intuit's OAuth 2.0 Playground with your own app, and pasted. The Playground's redirect URI is `https://developer.intuit.com/v2/OAuth2Playground/RedirectUrl` (https://help.developer.intuit.com/s/article/Configuring-the-Oauth-2-0-Playground-for-QuickBooks-Online).
+- Intuit's own Playground pages walk through a sandbox company. That it also serves a real company, with the production keys and that redirect URI, is from a third party's tool notes (https://pypi.org/project/karellen-qbo-mcp/) and has not been tried here.
 
 Run against the stand-in only.
 

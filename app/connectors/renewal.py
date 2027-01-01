@@ -158,7 +158,8 @@ def runs_out(vendor: Vendor, when: str) -> str:
 
 
 async def _token_call(vendor: Vendor, client_id: str, client_secret: str, form: dict[str, str], retrier: Retrier, refused: Callable[[], Exception]) -> dict[str, Any]:
-    """One answer of the token endpoint. A lost or busy answer is asked again with the same token, which each vendor still takes for a while."""
+    """One answer of the token endpoint. A lost or busy answer is asked again with the same token: Google does not replace it, Xero still takes it for
+    30 minutes, and Intuit changes its value only about once a day."""
     auth = None
     if vendor.basic:
         auth = httpx.BasicAuth(client_id, client_secret)

@@ -643,9 +643,10 @@ def _register_builtin() -> None:
             renews=INTUIT,
             account_field="realm_id",
             steps=(
-                "At developer.intuit.com make an app with the Accounting scope, and copy the production client ID and client secret from Keys and credentials "
-                "into the boxes below.",
-                "In the OAuth 2.0 Playground choose that app and the com.intuit.quickbooks.accounting scope, connect your company, and exchange the code for tokens.",
+                "At developer.intuit.com make an app with the Accounting scope. Intuit gives its production client ID and client secret once the app details and "
+                "the assessment questionnaire are filled in: copy them from Keys and credentials into the boxes below.",
+                "Add https://developer.intuit.com/v2/OAuth2Playground/RedirectUrl to the app's production redirect URIs. Then open the OAuth 2.0 Playground, choose "
+                "that app and the com.intuit.quickbooks.accounting scope, connect your company, and exchange the code for tokens.",
                 "Copy the refresh token and the realm ID shown there into the boxes below.",
             ),
             link=("Open the OAuth 2.0 Playground", "https://developer.intuit.com/app/developer/playground", "client_id"),
