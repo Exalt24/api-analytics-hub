@@ -395,7 +395,7 @@ MUTATIONS = [
     ("api: an unknown role is given a default",
      "principal", '        if row["role"] not in matrix.ROLES:', "        if False:", ["a_role_the_table_has_no_row_for_is_refused_at_authentication"], "an unknown role fails closed"),
     ("api: an order may be made for another clinic",
-     "portal", "    if principal.clinic_id and body.clinic_id and body.clinic_id != principal.clinic_id:", "    if False:", ["an_order_is_made_for_the_users_own_clinic"], "a clinic user orders for its own clinic"),
+     "portal", "    if principal.clinic_id and wanted and wanted != principal.clinic_id:", "    if False:", ["an_order_is_made_for_the_users_own_clinic"], "a clinic user orders for its own clinic"),
     ("api: a not found is a 403",
      "portal", "        return HTTPException(status_code=404, detail=str(exc))", "        return HTTPException(status_code=403, detail=str(exc))", ["an_order_is_made_for_the_users_own_clinic", "a_clinic_pays_its_own_invoice_from_the_wallet"], "another clinic's row answers like a missing one"),
     ("api: a body may carry extra fields",
