@@ -238,6 +238,9 @@ class Connected:
     values: dict[str, str]
     settings: dict[str, Any]
     hook_token: str
+    #: what it was connected to, and the credential as it is stored: how a run that took a while knows whether it is still what is connected
+    account: str
+    sealed: bytes
 
     def client(self) -> Any:
         return TOOLS[self.tool].build(self.values)
@@ -254,10 +257,10 @@ def seal(cipher: CredentialCipher, tenant_id: str, row_id: str, tool: str, value
 def _open(row) -> Connected:
     tenant_id, row_id = str(row["tenant_id"]), str(row["id"])
     secret = CredentialCipher().decrypt(bytes(row["credentials_enc"]), _aad(tenant_id, row_id, row["tool"]))
-    return Connected(row_id, tenant_id, row["tool"], json.loads(secret.reveal()), json.loads(row["settings"]), row["hook_token"])
+    return Connected(row_id, tenant_id, row["tool"], json.loads(secret.reveal()), json.loads(row["settings"]), row["hook_token"], row["account"], bytes(row["credentials_enc"]))
 
 
-_COLUMNS = "select id, tenant_id, tool, credentials_enc, settings, hook_token from tool_connection "
+_COLUMNS = "select id, tenant_id, tool, account, credentials_enc, settings, hook_token from tool_connection "
 
 
 async def load(worker_db, tenant_id: str, tool: str) -> Connected | None:
@@ -292,14 +295,25 @@ async def by_hook(worker_db, tool: str, hook_token: str) -> Connected | None:
         return None
 
 
-async def set_problem(app_db, tenant_id: str, tool: str, problem: str | None) -> None:
-    async with app_db.tenant(tenant_id) as conn:
-        await conn.execute("update tool_connection set problem = $2 where tool = $1", tool, None if problem is None else problem[:300])
+async def set_problem(worker_db, of: Connected, problem: str | None) -> None:
+    """What a run met, written only onto the connection it ran with: one connected again since, even to the same account, is not what failed.
+    The worker role writes it, since the request role may not read the credential it is compared by."""
+    async with worker_db.unscoped() as conn:
+        await conn.execute("update tool_connection set problem = $4 where tenant_id = $1::uuid and id = $2::uuid and credentials_enc = $3",
+                           of.tenant_id, of.id, of.sealed, None if problem is None else problem[:300])
 
 
-async def set_setting(app_db, tenant_id: str, tool: str, key: str, value: Any) -> None:
+async def still_connected(conn, of: Connected) -> bool:
+    """Whether `of`'s account is still the one connected. The row is held until the transaction ends, so that connecting another waits for what is
+    written here and then finds it."""
+    return bool(await conn.fetchval("select 1 from tool_connection where tool = $1 and id = $2::uuid and account = $3 for share", of.tool, of.id, of.account))
+
+
+async def set_setting(app_db, tenant_id: str, tool: str, key: str, value: Any, of: Connected | None = None) -> None:
+    """Keep one setting. With `of`, it is something a run learned about that account, and is dropped when another account has been connected since."""
     async with app_db.tenant(tenant_id) as conn:
-        await conn.execute("update tool_connection set settings = jsonb_set(settings, array[$2::text], $3::jsonb) where tool = $1", tool, key, json.dumps(value))
+        await conn.execute("update tool_connection set settings = jsonb_set(settings, array[$2::text], $3::jsonb) where tool = $1 "
+                           "and ($4::uuid is null or (id = $4::uuid and account = $5))", tool, key, json.dumps(value), of and of.id, of and of.account)
 
 
 def public_url() -> str:

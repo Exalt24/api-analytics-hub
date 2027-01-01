@@ -40,9 +40,10 @@ def policy_from(raw: dict[str, Any]) -> Policy:
         raise Refused(str(exc)) from None
 
 
-async def _writer(worker_db, tenant_id: str) -> tuple[MetaAdsWriter, str, dict[str, Any]]:
+async def _writer(worker_db, tenant_id: str) -> tuple[MetaAdsWriter, str, tools.Connected]:
+    """The writer of the account connected now, that account's id, and the connection: what is kept about a call is kept under its account."""
     found = await tools.need(worker_db, tenant_id, "meta_ads")
-    return found.client(), found.values["ad_account_id"], found.settings
+    return found.client(), found.values["ad_account_id"], found
 
 
 #: A plan or a write of the ad account connected now. With none connected, everything held is shown.
@@ -59,7 +60,7 @@ def _plan_row(row) -> dict[str, Any]:
 
 async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int, trigger: str) -> dict[str, Any]:
     """Read the last `days` complete days and keep the plan they give. Nothing is written to the ad account."""
-    writer, account, _ = await _writer(worker_db, tenant_id)
+    writer, account, connected = await _writer(worker_db, tenant_id)
     until = datetime.now(timezone.utc).date() - timedelta(days=1)
     since = until - timedelta(days=max(days, policy.dead_days) - 1)
 
@@ -80,15 +81,17 @@ async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int
     stats = [{**dataclasses.asdict(s), "first_day": s.first_day.isoformat(), "roas_bp": s.roas_bp} for s in plan.stats]
     landed = await _drop_raised(app_db, tenant_id, plan, names)
     async with app_db.tenant(tenant_id) as conn:
+        if not await tools.still_connected(conn, connected):
+            raise Refused("The ad account was changed while it was being read. Make the plan again.")
         row = await conn.fetchrow(
             "insert into ad_plan (tenant_id, since, day, currency, policy, stats, actions, notes, campaigns, trigger, names, account) "
-            "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, (select account from tool_connection where tool = 'meta_ads')) returning *",
+            "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, $12) returning *",
             tenant_id, since, until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
-            json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger, json.dumps(names))
+            json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes), json.dumps(campaigns), trigger, json.dumps(names), connected.account)
     # a raise whose answer was lost and which the read just now shows in place is settled in the log, under the plan that found it
     for before in landed:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        await _record(app_db, tenant_id, str(row["id"]), AuditRow(before["key"], SCALE_ADSET, before["object_id"], before["before"], before["after"], "ALREADY", "read back from Meta", now), trigger)
+        await _record(app_db, tenant_id, str(row["id"]), AuditRow(before["key"], SCALE_ADSET, before["object_id"], before["before"], before["after"], "ALREADY", "read back from Meta", now), trigger, connected.account)
     return _plan_row(row)
 
 
@@ -166,7 +169,7 @@ async def _currency(app_db, worker_db, tenant_id: str) -> str | None:
         writer.close()
     currency = str(read.get("currency") or "")[:3] or None
     if currency:
-        await tools.set_setting(app_db, tenant_id, "meta_ads", "currency", currency)
+        await tools.set_setting(app_db, tenant_id, "meta_ads", "currency", currency, of=found)
     return currency
 
 
@@ -204,18 +207,19 @@ async def daily_plan(app_db, worker_db, tenant_id: str) -> None:
         return
     try:
         await make_plan(app_db, worker_db, tenant_id, policy_from(found.settings["policy"]), int(found.settings.get("days", DEFAULT_DAYS)), "clock")
-        await tools.set_problem(app_db, tenant_id, "meta_ads", None)
+        await tools.set_problem(worker_db, found, None)
     except Exception as exc:  # noqa: BLE001  said on the connection, tried again tomorrow
         log.warning("daily ad plan failed", extra={"event": "ad_plan_failed"})
-        await tools.set_problem(app_db, tenant_id, "meta_ads", "The daily plan failed: %s It is tried again tomorrow." % why("Meta", exc))
+        await tools.set_problem(worker_db, found, "The daily plan failed: %s It is tried again tomorrow." % why("Meta", exc))
 
 
-async def _record(app_db, tenant_id: str, plan_id: str | None, row: AuditRow, actor: str) -> None:
+async def _record(app_db, tenant_id: str, plan_id: str | None, row: AuditRow, actor: str, account: str | None) -> None:
+    """`account` is the one the call was made on, which is not the one connected now when another was connected while it ran."""
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute(
             "insert into ad_write (tenant_id, plan_id, key, kind, object_id, before, after, outcome, detail, actor, account) "
-            "values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, (select account from tool_connection where tool = 'meta_ads'))",
-            tenant_id, plan_id, row.key, row.kind, row.object_id, row.before, row.after, row.outcome, row.detail[:400], actor)
+            "values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            tenant_id, plan_id, row.key, row.kind, row.object_id, row.before, row.after, row.outcome, row.detail[:400], actor, account)
 
 
 class _StoredAudit(AuditLog):
@@ -279,14 +283,13 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
             # written down now, so that whatever this apply records next does not read as Meta's answer to it
             if r["plan_id"] == plan_id or r["old"]:
                 lost = AuditRow(key, r["kind"], r["object_id"], r["before"], r["after"], "UNKNOWN", "the server stopped before Meta's answer was recorded", r["at"].isoformat())
-                await _record(app_db, tenant_id, r["plan_id"], lost, actor)
+                await _record(app_db, tenant_id, r["plan_id"], lost, actor, row["account"])
                 earlier.append(lost)
-        writer, _, _ = await _writer(worker_db, tenant_id)
+        writer, _, connected = await _writer(worker_db, tenant_id)
         loop = asyncio.get_running_loop()
-        audit = _StoredAudit(earlier, lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor), loop).result(timeout=30))
+        record = lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor, connected.account), loop).result(timeout=30)  # noqa: E731
         try:
-            sending = lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor), loop).result(timeout=30)  # noqa: E731
-            result = await asyncio.to_thread(apply_plan, writer, Plan(row["day"], row["currency"], [], actions), audit, about_to_raise=sending)
+            result = await asyncio.to_thread(apply_plan, writer, Plan(row["day"], row["currency"], [], actions), _StoredAudit(earlier, record), about_to_raise=record)
         finally:
             writer.close()
         # a plan with a change that did not happen is not applied: it can be applied again once the reason is gone
@@ -309,7 +312,7 @@ def _in_place(landed, writer) -> bool:
 
 async def _one_write(app_db, worker_db, tenant_id: str, actor: str, kind: str, object_id: str, before: str, after: str, work, landed=None) -> Any:
     """One change outside a plan, recorded whether it went through or not. `landed` reads back a change whose answer was lost."""
-    writer, account, _ = await _writer(worker_db, tenant_id)
+    writer, account, connected = await _writer(worker_db, tenant_id)
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     key = "%s:%s:%s" % (at, kind, object_id)
     try:
@@ -321,20 +324,20 @@ async def _one_write(app_db, worker_db, tenant_id: str, actor: str, kind: str, o
             value = None
     except OrchestrationError as exc:
         outcome = "UNKNOWN" if isinstance(exc, OutcomeUnknown) else "FAILED"
-        await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, outcome, str(exc), at), actor)
+        await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, outcome, str(exc), at), actor, connected.account)
         raise
     finally:
         writer.close()
-    return value, key, at
+    return value, key, at, connected.account
 
 
 async def create_campaign(app_db, worker_db, tenant_id: str, actor: str, name: str, objective: str, spend_cap: int, confirm: bool) -> dict[str, Any]:
     """A campaign by this name, created paused with its spend cap, or the one already there."""
     if not confirm:
         return {"dry_run": True, "would_write": {"create_campaign": name, "objective": objective, "spend_cap": spend_cap, "status": "PAUSED"}}
-    (campaign_id, created), key, at = await _one_write(app_db, worker_db, tenant_id, actor, "CREATE_CAMPAIGN", name, "", "PAUSED cap %d" % spend_cap,
+    (campaign_id, created), key, at, account = await _one_write(app_db, worker_db, tenant_id, actor, "CREATE_CAMPAIGN", name, "", "PAUSED cap %d" % spend_cap,
                                                        lambda w, account: w.ensure_campaign(account, name, objective, spend_cap=spend_cap))
-    await _record(app_db, tenant_id, None, AuditRow(key, "CREATE_CAMPAIGN", campaign_id, "", "PAUSED cap %d" % spend_cap, "APPLIED" if created else "ALREADY", name, at), actor)
+    await _record(app_db, tenant_id, None, AuditRow(key, "CREATE_CAMPAIGN", campaign_id, "", "PAUSED cap %d" % spend_cap, "APPLIED" if created else "ALREADY", name, at), actor, account)
     return {"dry_run": False, "campaign_id": campaign_id, "created": created}
 
 
@@ -362,6 +365,6 @@ async def change(app_db, worker_db, tenant_id: str, actor: str, object_id: str, 
     def landed(w) -> bool:
         return str(w.read_object(object_id, read_field).get(read_field, "")) == (str(NO_SPEND_CAP) if field == "remove_spend_cap" else value)
 
-    _, key, at = await _one_write(app_db, worker_db, tenant_id, actor, kind, object_id, before, after, work, landed)
-    await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, "APPLIED", "", at), actor)
+    _, key, at, account = await _one_write(app_db, worker_db, tenant_id, actor, kind, object_id, before, after, work, landed)
+    await _record(app_db, tenant_id, None, AuditRow(key, kind, object_id, before, after, "APPLIED", "", at), actor, account)
     return {"dry_run": False, "object_id": object_id, "before": before, "after": after}

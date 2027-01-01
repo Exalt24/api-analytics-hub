@@ -83,20 +83,29 @@ class _Ledger(CommentLedger):
         self._write("execute", "delete from page_comment_action where key = $1", "%s:%s" % (action, comment_id))
 
 
+#: A comment is set to wait only while the Page it was read from is the one connected: connecting another closes what waits, and what a read
+#: still going then finds does not come after it. `$6` and `$7` name the connection; `for share` makes the two take turns.
+_WHILE_CONNECTED = "from tool_connection where tool = 'meta_page' and id = $6::uuid and account = $7 for share"
+
+
 class _Queue(ReviewQueue):
-    def __init__(self, items: dict[str, dict[str, Any]], write: _Writes):
+    def __init__(self, items: dict[str, dict[str, Any]], write: _Writes, page: tools.Connected):
         super().__init__()
-        self.items, self._write = items, write
+        self.items, self._write, self.page = items, write, page
         #: post id -> the post's first words, so that a waiting comment says what it is on
         self.posts: dict[str, str] = {}
 
     def add(self, comment: PageComment, reason: str) -> bool:
         if not super().add(comment, reason):
             return False
-        self._write("execute", "insert into page_comment (tenant_id, comment_id, post_id, message, reason) values ($1::uuid, $2, $3, $4, $5) on conflict (tenant_id, comment_id) do nothing",
-                    self._write.tenant_id, comment.id, comment.post_id, comment.message[:4000], reason[:300])
+        self._write("execute", "insert into page_comment (tenant_id, comment_id, post_id, message, reason) select $1::uuid, $2, $3, $4, $5 " + _WHILE_CONNECTED
+                    + " on conflict (tenant_id, comment_id) do nothing", self._write.tenant_id, comment.id, comment.post_id, comment.message[:4000], reason[:300], self.page.id, self.page.account)
         self.seen(comment)
         return True
+
+    def replaced(self) -> bool:
+        """Whether another Page, or none, has been connected since this one was loaded."""
+        return not self._write("fetchval", "select 1 from tool_connection where tool = 'meta_page' and id = $1::uuid and account = $2", self.page.id, self.page.account)
 
     def seen(self, comment: PageComment) -> None:
         """What a person needs to answer it. A delivery that says less keeps what an earlier read said."""
@@ -117,6 +126,7 @@ class _Queue(ReviewQueue):
 
 
 async def _bot(app_db, worker_db, tenant_id: str) -> tuple[CommentBot, bool]:
+    """The bot for the Page connected now, and whether it may write by itself. `bot.queue.page` is that connection."""
     page = await tools.need(worker_db, tenant_id, "meta_page")
     async with app_db.tenant(tenant_id) as conn:
         ledger = {r["key"]: json.loads(r["detail"]) for r in await conn.fetch("select key, detail from page_comment_action")}
@@ -125,7 +135,7 @@ async def _bot(app_db, worker_db, tenant_id: str) -> tuple[CommentBot, bool]:
     write = _Writes(app_db, tenant_id, asyncio.get_running_loop())
     auto = bool(page.settings.get("auto"))
     client = page.client()
-    bot = CommentBot(client, rules_from(page.settings.get("rules") or {}), _Ledger(ledger, write, client.page_id), _Queue(queue, write))
+    bot = CommentBot(client, rules_from(page.settings.get("rules") or {}), _Ledger(ledger, write, client.page_id), _Queue(queue, write, page))
     return bot, auto
 
 
@@ -172,10 +182,11 @@ def _meta(said: str) -> str:
 def _queue_refused(bot: CommentBot, comment: PageComment, d, said: str) -> None:
     """A write the rules made was refused: the comment waits for a person, with why and with what the rules would have done."""
     lead = _NOT_POSTED if d.action == REPLY else _NOT_HIDDEN
-    bot.queue._write("execute", "insert into page_comment (tenant_id, comment_id, post_id, message, reason, suggested, suggested_reply) values ($1::uuid, $2, $3, $4, $5, $6, $7) "
-                     "on conflict (tenant_id, comment_id) do update set reason = excluded.reason, suggested = excluded.suggested, suggested_reply = excluded.suggested_reply "
+    bot.queue._write("execute", "insert into page_comment (tenant_id, comment_id, post_id, message, reason, suggested, suggested_reply) select $1::uuid, $2, $3, $4, $5, $8, $9 " + _WHILE_CONNECTED
+                     + " on conflict (tenant_id, comment_id) do update set reason = excluded.reason, suggested = excluded.suggested, suggested_reply = excluded.suggested_reply "
                      "where page_comment.status = 'open'",
-                     bot.queue._write.tenant_id, comment.id, comment.post_id, comment.message[:4000], ("%s: %s" % (lead, said))[:300], d.action.lower(), d.reply)
+                     bot.queue._write.tenant_id, comment.id, comment.post_id, comment.message[:4000], ("%s: %s" % (lead, said))[:300], bot.queue.page.id, bot.queue.page.account,
+                     d.action.lower(), d.reply)
 
 
 #: Why a waiting comment was closed without an answer: Meta no longer has it, or the one it replied to was deleted here.
@@ -300,9 +311,7 @@ def _handle(bot: CommentBot, auto: bool, comment: PageComment) -> str:
     return "QUEUED"
 
 
-async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageComment] | None) -> dict[str, Any]:
-    bot, auto = await _bot(app_db, worker_db, tenant_id)
-
+async def _take(bot: CommentBot, auto: bool, comments: Iterable[PageComment] | None) -> dict[str, Any]:
     def work():
         counts: dict[str, int] = {}
         found = comments
@@ -339,6 +348,8 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
             if comment.from_id == bot.client.page_id and comment.parent_id and comment.parent_id != comment.post_id and at is not None:
                 page_last[comment.parent_id] = max(at, page_last.get(comment.parent_id, at))
         for comment in found:
+            if bot.queue.replaced():
+                return counts  # nothing more is answered, hidden or set to wait for a Page that is no longer the one connected
             seen.add(comment.id)
             status = _hold_since(bot, comment) if _page_wrote_after(bot, comment, page_last) else _handle(bot, auto, comment)
             statuses[comment.id] = status
@@ -380,20 +391,20 @@ async def _take(app_db, worker_db, tenant_id: str, comments: Iterable[PageCommen
 
 async def sweep(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
     """Every comment on the Page's feed. A rate limit ends the reading and a post that cannot be read is passed over; what was read is handled, and the refusal is said on the connection."""
+    bot, auto = await _bot(app_db, worker_db, tenant_id)
     try:
-        done = await _take(app_db, worker_db, tenant_id, None)
-    except tools.NotConnected:
-        raise
+        done = await _take(bot, auto, None)
     except Exception as exc:
-        await tools.set_problem(app_db, tenant_id, "meta_page", "The comments could not be read: %s%s" % (_sentence(why("Meta", exc)), again(exc)))
+        await tools.set_problem(worker_db, bot.queue.page, "The comments could not be read: %s%s" % (_sentence(why("Meta", exc)), again(exc)))
         raise
-    await tools.set_problem(app_db, tenant_id, "meta_page", None)
+    await tools.set_problem(worker_db, bot.queue.page, None)
     return done
 
 
 async def delivered(app_db, worker_db, tenant_id: str, comments: list[PageComment]) -> None:
     """The new comments of one webhook delivery."""
-    await _take(app_db, worker_db, tenant_id, comments)
+    bot, auto = await _bot(app_db, worker_db, tenant_id)
+    await _take(bot, auto, comments)
 
 
 #: How many waiting comments are listed at once, and how many when all are asked for.
