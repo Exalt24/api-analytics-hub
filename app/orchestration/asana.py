@@ -11,7 +11,7 @@ from typing import Any, Callable, Iterator
 import httpx
 
 from . import http
-from .errors import ApiError
+from .errors import ApiError, UnreadableAnswer
 
 DEFAULT_BASE = "https://app.asana.com/api/1.0"
 #: The documented ceiling of `limit`. A larger value is clamped, never sent, so the answer is never a 400.
@@ -41,9 +41,9 @@ class AsanaClient:
         try:
             body = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         if not isinstance(body, dict):
-            raise ApiError(response.status_code, ["the answer is not an object"])
+            raise UnreadableAnswer(response.status_code, ["the answer is not an object"])
         return body
 
     def _data(self, method: str, path: str, **kw: Any) -> Any:

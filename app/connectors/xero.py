@@ -259,7 +259,8 @@ class XeroConnector(Connector):
             raise ValueError("the window must hold at least one day")
         if cursor:
             raise ValueError("the Xero connector issues no cursor, so none can be resumed")
-        totals: dict[date, list[int]] = {}
+        counts: dict[date, int] = {}
+        money: dict[tuple[date, str], list[int]] = {}
         currencies: set[str] = {self.currency} if self.currency else set()
         calls = waits = 0
         params = {"where": 'Type=="ACCREC" AND ' + _date_filter(window_start, window_end), "Statuses": "AUTHORISED,PAID"}
@@ -276,20 +277,17 @@ class XeroConnector(Connector):
                 if not isinstance(currency, str) or not _CURRENCY_RE.match(currency):
                     raise UpstreamBroken("%s has no CurrencyCode" % ident)
                 currencies.add(currency)
-                if len(currencies) > 1:
-                    raise UpstreamBroken("invoices name two currencies: %s" % ", ".join(sorted(currencies)))
-                row = totals.setdefault(day, [0, 0, 0])
-                row[0] += 1
-                row[1] += minor_units(invoice.get("Total"), currency, "Total of " + ident)
-                row[2] += minor_units(invoice.get("AmountDue"), currency, "AmountDue of " + ident)
-        currency = next(iter(currencies), None)
+                counts[day] = counts.get(day, 0) + 1
+                row = money.setdefault((day, currency), [0, 0])
+                row[0] += minor_units(invoice.get("Total"), currency, "Total of " + ident)
+                row[1] += minor_units(invoice.get("AmountDue"), currency, "AmountDue of " + ident)
         raw = {"source": "Invoices", "tenant_id": self.tenant_id}
         points: list[CanonicalPoint] = []
         day = window_start
         while day < window_end:
-            n, amount, due = totals.get(day, [0, 0, 0])
-            points.append(CanonicalPoint("invoices", day, n, None, raw))
-            if currency is not None:
+            points.append(CanonicalPoint("invoices", day, counts.get(day, 0), None, raw))
+            for currency in sorted(currencies):
+                amount, due = money.get((day, currency), [0, 0])
                 points += [CanonicalPoint("invoiced_amount", day, amount, currency, raw),
                            CanonicalPoint("invoice_open_balance", day, due, currency, raw)]
             day += timedelta(days=1)

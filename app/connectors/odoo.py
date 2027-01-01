@@ -17,7 +17,7 @@ and a day is the UTC date. Pages are `limit` 1000 at an `offset`, in the stable 
 yielded once, because a day can span pages.
 
 MONEY. `amount_total` is a JSON number, so the answer is parsed with `parse_float=Decimal`. The currency is the order's `currency_id`, a many2one that
-arrives as `[id, "USD"]` (the display name of a currency is its ISO code); a window whose orders name two currencies is refused.
+arrives as `[id, "USD"]` (the display name of a currency is its ISO code); a company that sells in several has one money figure for each.
 
 THE KEY. An API key made in the user's preferences (or for a dedicated bot user), held in a `Secret` and sent only in the `Authorization` header. A key
 lasts at most three months, so a 401 is read as "reconnect with a new key", never as something a retry can fix. No URL, query or body is put in an error.
@@ -157,7 +157,7 @@ class OdooConnector(Connector):
             raise UpstreamBroken("search_count did not return a count")
         return "Odoo %s: %d confirmed sales orders" % (self.database or self._base, count)
 
-    def _add(self, rows: Any, start: datetime, end: datetime, ids: set[int], totals: dict[date, list[int]], currencies: set[str]) -> None:
+    def _add(self, rows: Any, start: datetime, end: datetime, ids: set[int], counts: dict[date, int], amounts: dict[tuple[date, str], int], currencies: set[str]) -> None:
         if not isinstance(rows, list):
             raise UpstreamBroken("search_read did not return a list")
         for row in rows:
@@ -185,15 +185,12 @@ class OdooConnector(Connector):
             if not isinstance(currency, str) or not _CURRENCY_RE.match(currency):
                 raise UpstreamBroken("sales order %d has no currency_id of the form [id, 'USD']" % ident)
             currencies.add(currency)
-            if len(currencies) > 1:
-                raise UpstreamBroken("sales orders name two currencies: %s" % ", ".join(sorted(currencies)))
             total = row.get("amount_total")
             if isinstance(total, str):
                 raise UpstreamBroken("amount_total of sales order %d is text, a Monetary field is a JSON number" % ident)
             amount = minor_units(total, currency, "amount_total of sales order %d" % ident)
-            entry = totals.setdefault(placed.date(), [0, 0])
-            entry[0] += 1
-            entry[1] += amount
+            counts[placed.date()] = counts.get(placed.date(), 0) + 1
+            amounts[placed.date(), currency] = amounts.get((placed.date(), currency), 0) + amount
 
     async def fetch(self, *, window_start: date, window_end: date, cursor: str | None = None) -> AsyncIterator[FetchResult]:
         """Two canonical rows per day for [window_start, window_end), written once the whole window is read.
@@ -209,7 +206,8 @@ class OdooConnector(Connector):
         domain = [["state", "in", CONFIRMED], ["date_order", ">=", start.strftime("%Y-%m-%d %H:%M:%S")],
                   ["date_order", "<", end.strftime("%Y-%m-%d %H:%M:%S")]]
         ids: set[int] = set()
-        totals: dict[date, list[int]] = {}
+        counts: dict[date, int] = {}
+        amounts: dict[tuple[date, str], int] = {}
         currencies: set[str] = set()
         offset = calls = waits = 0
         for _ in range(MAX_PAGES):
@@ -217,20 +215,17 @@ class OdooConnector(Connector):
                 "domain": domain, "fields": ["date_order", "state", "amount_total", "currency_id"],
                 "order": "date_order, id", "limit": PAGE_SIZE, "offset": offset})
             calls, waits = calls + c, waits + w
-            self._add(rows, start, end, ids, totals, currencies)
+            self._add(rows, start, end, ids, counts, amounts, currencies)
             if len(rows) < PAGE_SIZE:
                 break
             offset += PAGE_SIZE
         else:
             raise UpstreamBroken("more than %d pages in one window" % MAX_PAGES)
-        currency = next(iter(currencies), None)
         raw = {"source": "json/2 sale.order search_read", "database": self.database}
         points: list[CanonicalPoint] = []
         day = window_start
         while day < window_end:
-            n, amount = totals.get(day, [0, 0])
-            points.append(CanonicalPoint("odoo_orders", day, n, None, raw))
-            if currency is not None:
-                points.append(CanonicalPoint("odoo_order_amount", day, amount, currency, raw))
+            points.append(CanonicalPoint("odoo_orders", day, counts.get(day, 0), None, raw))
+            points += [CanonicalPoint("odoo_order_amount", day, amounts.get((day, c), 0), c, raw) for c in sorted(currencies)]
             day += timedelta(days=1)
         yield FetchResult(points=points, cursor=None, api_calls=calls, throttle_waits=waits)

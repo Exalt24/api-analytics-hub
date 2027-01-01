@@ -16,7 +16,7 @@ Five daily keys per connection (migration `017_salesforce_metrics.sql`): `sf_lea
 
 - **OAuth 2.0 refresh token flow.** The secrets go in the POST body, never the query string. The answer has no expiry, so a 401 refreshes once, behind a lock (simultaneous refreshes with one token fail), and the request is repeated once. A rotated refresh token is handed to the caller. `invalid_grant`, `inactive_user` and `invalid_client*` mean a person must reconnect.
 - **SOQL paging.** Each `nextRecordsUrl` is followed as given. One that is not a path under `/services/data/` is refused, so the token cannot be sent to another host. `totalSize` must match what arrived.
-- **Describe first.** Lead and Opportunity are described once: a field the user cannot see is named before any query runs, and a `CurrencyIsoCode` field marks a multi-currency org, where a row in another currency is refused and never added in.
+- **Describe first.** Lead and Opportunity are described once: a field the user cannot see is named before any query runs, and a `CurrencyIsoCode` field marks a multi-currency org, where each currency has its own won amount and no two are added.
 - **Limits.** `Sforce-Limit-Info` is read from every answer and the sync stops before a call when fewer than 50 of the org's daily calls are left. A 403 `REQUEST_LIMIT_EXCEEDED` is handed back at once; waiting a minute does not refill a daily limit.
 
 ## Matching a lead to a call and a source

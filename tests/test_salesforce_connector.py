@@ -260,14 +260,14 @@ def test_a_converted_query_row_that_is_not_converted_and_a_won_row_that_is_not_w
 
 # ---------------------------------------------------------------- money and currency
 
-def test_a_multi_currency_org_asks_for_the_currency_and_refuses_a_row_in_another_one():
+def test_a_multi_currency_org_asks_for_the_currency_and_keeps_each_ones_own():
     with FakeSalesforce(client_id=CLIENT_ID, client_secret=SECRET, refresh_token=REFRESH, multicurrency=True) as server:
         server.add_opportunity(1, utc(1), close=date(2026, 10, 2), won=True, amount=Decimal("10.00"), currency="USD")
         assert by_key(fetch(server))[("sf_won_amount", 2)] == 1000
         assert "Amount, CurrencyIsoCode FROM Opportunity" in queries(server)[-1]
         server.add_opportunity(2, utc(1), close=date(2026, 10, 2), won=True, amount=Decimal("99.00"), currency="EUR")
-        with pytest.raises(UpstreamBroken, match="refusing to add across currencies"):
-            fetch(server)
+        won = {p.currency: p.value_numeric for p in points_of(fetch(server)) if p.metric_key == "sf_won_amount" and p.observed_on.day == 2}
+        assert won == {"USD": 1000, "EUR": 9900}
 
 
 def test_a_single_currency_org_never_asks_for_a_currency_field(server):
@@ -741,15 +741,12 @@ def test_in_every_seeded_world_the_stored_numbers_equal_an_independent_recount(s
             server.add_lead(n, moment, converted_on=converted)
         for n, moment, close, won, amount, currency in opps:
             server.add_opportunity(n, moment, close=close, won=won, amount=amount, currency=currency)
-        wrong_currency = multi and any(won and close_in(start, end, close) and currency != "USD" for _, _, close, won, _, currency in opps)
-        conn = make(server, batch_size=batch)
-        if wrong_currency:
-            with pytest.raises(UpstreamBroken, match="across currencies"):
-                run(collect(conn, start, end))
-            return
-        pages = run(collect(conn, start, end))
-        got = {(p.metric_key, p.observed_on): p.value_numeric for p in points_of(pages)}
-    assert len(got) == 5 * days
+        # a single-currency org names no currency on a row, so every amount is in the connection's
+        held = {"USD"} | {currency for _, _, close, won, _, currency in opps if multi and won and close_in(start, end, close)}
+        pages = run(collect(make(server, batch_size=batch), start, end))
+        got = {(p.metric_key, p.observed_on): p.value_numeric for p in points_of(pages) if p.metric_key != "sf_won_amount"}
+        money = {(p.observed_on, p.currency): p.value_numeric for p in points_of(pages) if p.metric_key == "sf_won_amount"}
+    assert len(got) == 4 * days and len(money) == len(held) * days
     for d in range(days):
         day = start + timedelta(days=d)
         assert got[("sf_leads_created", day)] == sum(1 for _, m, _ in leads if m.date() == day), (seed, day)
@@ -757,7 +754,9 @@ def test_in_every_seeded_world_the_stored_numbers_equal_an_independent_recount(s
         assert got[("sf_opportunities_created", day)] == sum(1 for _, m, *_ in opps if m.date() == day), (seed, day)
         won = [o for o in opps if o[3] and o[2] == day]
         assert got[("sf_opportunities_won", day)] == len(won), (seed, day)
-        assert got[("sf_won_amount", day)] == sum(int((Decimal(o[4]) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)) for o in won if o[4] is not None), (seed, day)
+        for code in held:
+            mine = [o for o in won if o[4] is not None and (o[5] if multi else "USD") == code]
+            assert money[day, code] == sum(int((Decimal(o[4]) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)) for o in mine), (seed, day, code)
 
 
 def close_in(start, end, close):

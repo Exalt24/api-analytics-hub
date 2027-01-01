@@ -77,7 +77,7 @@ MUTATIONS = [
     (SF, "unwon row counted", [('if r.get("IsWon") is not True:', "if False:")],
      ["not_won"], "the won query must hold only won opportunities"),
     # -- money
-    (SF, "other currency added in", [('if multi and r.get("CurrencyIsoCode") != self.currency:', "if False:")],
+    (SF, "other currency added in", [("amounts[day, currency] = amounts.get((day, currency), 0) + minor_units(", "amounts[day, self.currency] = amounts.get((day, self.currency), 0) + minor_units(")],
      ["multi_currency_org", "seeded_world"], "euros added to dollars is the defect that charts without complaint"),
     (SF, "currency field never asked", [('(", CurrencyIsoCode" if multi else "")', '""')],
      ["multi_currency_org"], "without the field the currency of a row is unknown"),

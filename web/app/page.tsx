@@ -221,6 +221,8 @@ export default function Page() {
     else if (today?.startsWith(month)) note += " Today is left out.";
     missing = `Not enough history to compare ${monthName(month)} with ${before}.`;
     if (readTo && readTo <= `${month}-01`) missing = `There is no change to show for ${monthName(month)}.${unread}`;
+    // on its 1st a month holds today alone, which no change counts: the month before may be stored whole
+    else if (today === `${month}-01`) missing = `${monthName(month)} has no full day yet, so there is no change to show against ${before}. Today is left out.`;
     // one store begins too late for the month before: the reason the portal and the PDF give
     if (comparedFrom && comparedFrom !== began && (comparedFrom.startsWith(month) || firstDayStored(earlier, comparedFrom) > HALF_A_MONTH))
       missing = `No change is shown for ${monthName(month)}: an account reporting these figures was not read for all of ${before}.`;

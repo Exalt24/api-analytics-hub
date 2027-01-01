@@ -8,7 +8,7 @@ are served as records by the stand-in REST server in `stand_in.py`.
     python -m lakehouse.sample_data --seed 7 --days 60 --end 2026-11-01 --postgres postgresql://analytics:analytics@127.0.0.1:5433/postgres
                                                                                                 # creates database lakehouse_src and fills it
 
-The Postgres route applies the repo's own migrations to a new database, so the tables, the constraints (one row per connection, metric and day,
+The Postgres route applies the repo's own migrations to a new database, so the tables, the constraints (one row per connection, metric, day and currency,
 currency only on money) and the metric vocabulary are the hub's, and the figures go in through them.
 """
 from __future__ import annotations

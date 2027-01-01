@@ -108,11 +108,11 @@ def test_a_window_with_no_invoice_writes_counts_of_zero_and_money_only_with_a_kn
     assert len(points_of(configured)) == 9 and {p.currency for p in points_of(configured) if p.currency} == {"USD"}
 
 
-def test_a_configured_currency_refuses_an_invoice_in_another_one(server):
+def test_an_invoice_outside_the_configured_currency_keeps_its_own(server):
     server.add_invoice(REALM, "1", "2026-10-01", "5", currency="CAD")
-    assert run(collect(make(server), START, END))                                    # learned, not configured: accepted
-    with pytest.raises(UpstreamBroken, match="two currencies"):
-        run(collect(make(server, currency="USD"), START, END))
+    pages = run(collect(make(server, currency="USD"), START, END))
+    amounts = {p.currency: p.value_numeric for p in points_of(pages) if p.metric_key == "invoiced_amount" and p.observed_on == START}
+    assert amounts == {"CAD": 500, "USD": 0}
     with pytest.raises(ValueError):
         QuickBooksConnector(realm_id="1", access_token="t", currency="dollars")
 
@@ -290,12 +290,6 @@ def test_a_missing_balance_reads_as_no_open_balance_and_a_non_list_invoice_key_i
         run(collect(make(server), START, END))
     server.faults.append(Fault(200, json.dumps({"QueryResponse": {"Invoice": [5]}})))
     with pytest.raises(UpstreamBroken):
-        run(collect(make(server), START, END))
-
-
-def test_two_currencies_in_one_window_are_refused(server):
-    serve(server, invoice(), invoice(Id="2", CurrencyRef={"value": "CAD"}))
-    with pytest.raises(UpstreamBroken, match="two currencies"):
         run(collect(make(server), START, END))
 
 

@@ -108,8 +108,8 @@ class QuickBooksConnector(Connector):
         if currency is not None and not _CURRENCY_RE.match(str(currency)):
             raise ValueError("currency must be an ISO 4217 code such as USD, or None")
         self.realm_id = str(realm_id).strip()
-        #: The company's home currency when the caller knows it. It is what a window with no invoice at all is written in, and any
-        #: invoice in another currency is refused against it. Without it, a currency is learned from the first invoice.
+        #: The company's home currency when the caller knows it. It is what a window with no invoice at all is written in.
+        #: An invoice in another currency is kept beside it in its own figure, never added to it.
         self.currency = currency
         self._token = Secret(access_token) if access_token is not None else None
         self._token_provider = token_provider
@@ -207,7 +207,7 @@ class QuickBooksConnector(Connector):
         return ("SELECT * FROM Invoice WHERE TxnDate >= '%s' AND TxnDate < '%s' ORDERBY TxnDate, Id STARTPOSITION %d MAXRESULTS %d"
                 % (start.isoformat(), end.isoformat(), position, MAX_RESULTS))
 
-    def _add(self, invoices: Any, start: date, end: date, ids: set[str], totals: dict[date, list[int]], currencies: set[str]) -> None:
+    def _add(self, invoices: Any, start: date, end: date, ids: set[str], counts: dict[date, int], money: dict[tuple[date, str], list[int]], currencies: set[str]) -> None:
         if not isinstance(invoices, list):
             raise UpstreamBroken("Invoice is not a list")
         for invoice in invoices:
@@ -233,16 +233,14 @@ class QuickBooksConnector(Connector):
             if not isinstance(currency, str) or not _CURRENCY_RE.match(currency):
                 raise UpstreamBroken("invoice %s has no CurrencyRef" % ident)
             currencies.add(currency)
-            if len(currencies) > 1:
-                raise UpstreamBroken("invoices name two currencies: %s" % ", ".join(sorted(currencies)))
             total = minor_units(invoice.get("TotalAmt"), currency, "TotalAmt of invoice %s" % ident)
             balance = minor_units(invoice.get("Balance", 0), currency, "Balance of invoice %s" % ident)
             if "Voided" in str(invoice.get("PrivateNote") or "") and total == 0:
                 continue
-            row = totals.setdefault(day, [0, 0, 0])
-            row[0] += 1
-            row[1] += total
-            row[2] += balance
+            counts[day] = counts.get(day, 0) + 1
+            row = money.setdefault((day, currency), [0, 0])
+            row[0] += total
+            row[1] += balance
 
     async def fetch(self, *, window_start: date, window_end: date, cursor: str | None = None) -> AsyncIterator[FetchResult]:
         """Three canonical rows per day for [window_start, window_end), written once the whole window is read.
@@ -255,7 +253,8 @@ class QuickBooksConnector(Connector):
         if cursor:
             raise ValueError("the QuickBooks connector issues no cursor, so none can be resumed")
         ids: set[str] = set()
-        totals: dict[date, list[int]] = {}
+        counts: dict[date, int] = {}
+        money: dict[tuple[date, str], list[int]] = {}
         currencies: set[str] = {self.currency} if self.currency else set()
         position, calls, waits = 1, 0, 0
         for _ in range(MAX_PAGES):
@@ -265,7 +264,7 @@ class QuickBooksConnector(Connector):
             if not isinstance(inner, dict):
                 raise UpstreamBroken("QueryResponse is not an object")
             invoices = inner.get("Invoice", [])
-            self._add(invoices, window_start, window_end, ids, totals, currencies)
+            self._add(invoices, window_start, window_end, ids, counts, money, currencies)
             if len(invoices) < MAX_RESULTS:
                 break
             position += MAX_RESULTS
@@ -273,15 +272,14 @@ class QuickBooksConnector(Connector):
             calls = waits = 0
         else:
             raise UpstreamBroken("more than %d pages in one window" % MAX_PAGES)
-        currency = next(iter(currencies), None)
         raw = {"source": "query", "entity": "Invoice", "realm_id": self.realm_id}
         points: list[CanonicalPoint] = []
         day = window_start
         while day < window_end:
-            n, amount, balance = totals.get(day, [0, 0, 0])
-            points.append(CanonicalPoint("invoices", day, n, None, raw))
-            if currency is not None:
-                # With no invoice in the window and no configured currency there is none to put beside a zero, and money without one is refused.
+            points.append(CanonicalPoint("invoices", day, counts.get(day, 0), None, raw))
+            # With no invoice in the window and no configured currency there is none to put beside a zero, and money without one is refused.
+            for currency in sorted(currencies):
+                amount, balance = money.get((day, currency), [0, 0])
                 points += [CanonicalPoint("invoiced_amount", day, amount, currency, raw),
                            CanonicalPoint("invoice_open_balance", day, balance, currency, raw)]
             day += timedelta(days=1)

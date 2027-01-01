@@ -1,4 +1,4 @@
--- The fact table. Grain: one row per source account, day and metric. Money stays in minor units with its currency beside it.
+-- The fact table. Grain: one row per source account, day, metric and currency. Money stays in minor units with its currency beside it.
 -- Salesforce leads arrive as records, so the daily counts are made here from silver_lead and joined to their source account
 -- through the org id; a lead whose org has no connection drops out of the fact and the reconciliation check names it.
 SELECT tenant_key, source_key, date_key, metric_key, figure_value, currency

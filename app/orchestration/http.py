@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 import httpx
 
-from .errors import ApiError, AuthError, OutcomeUnknown, RateLimitedError
+from .errors import ApiError, AuthError, OutcomeUnknown, RateLimitedError, UnreadableAnswer
 
 IDEMPOTENT = {"GET", "PUT", "DELETE", "HEAD"}
 
@@ -26,6 +26,17 @@ def parse_retry_after(value: str | None, default: float) -> float:
     except ValueError:
         return default
     return seconds if seconds >= 0 else default
+
+
+def parsed(response: httpx.Response, kind: type = dict) -> Any:
+    """The JSON of an answer, as the shape that was asked for."""
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
+    if not isinstance(body, kind):
+        raise UnreadableAnswer(response.status_code, ["the answer is not a %s" % ("list" if kind is list else "record")])
+    return body
 
 
 def error_messages(response: httpx.Response) -> list[str]:

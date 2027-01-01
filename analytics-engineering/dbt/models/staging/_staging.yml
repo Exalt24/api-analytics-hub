@@ -3,7 +3,7 @@ version: 2
 models:
   - name: stg_hub__daily_figures
     description: >
-      The hub's daily figures with the source and metric names joined on. One row per source (connection), metric and day. Money stays in integer cents.
+      The hub's daily figures with the source and metric names joined on. One row per source (connection), metric, day and currency. Money stays in integer cents.
       This is the reference every mart is reconciled to.
     columns:
       - name: connection_id
@@ -26,7 +26,7 @@ models:
     data_tests:
       - analytics_hub.unique_combination:
           arguments:
-            columns: [connection_id, metric_key, observed_on]
+            columns: [connection_id, metric_key, observed_on, currency]
 
   - name: stg_shop__orders
     description: One row per order with its calendar day. financial_status says whether any of it was refunded.

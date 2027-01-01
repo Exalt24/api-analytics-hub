@@ -29,7 +29,7 @@ The same page lists 403, 404, 422 and 500 as the other statuses. UNVERIFIED: the
 
 **Projects.** Page: https://help.getharvest.com/api-v2/projects-api/projects/projects/.
 "You must be an Administrator or Manager with managed projects in order to interact with the /v2/projects endpoint. Insufficient permissions will result in a 403 Forbidden status code." A 403 on the project read makes the connector write the three hour counts and leave the amount out, and `degraded_metrics` says so.
-`currency`: "The currency for the project’s billable rates, fees, and budgets, as an ISO 4217 code." An entry on a project in another currency than the connection's is refused, never added in.
+`currency`: "The currency for the project’s billable rates, fees, and budgets, as an ISO 4217 code." Each currency has its own billable amount and no two are added.
 `budget`: "The budget in hours for the project when budgeting by time. When the budget is by task or person this is the sum of the per-task or per-person amounts, so the figure is read-only." `budget_is_monthly`: "Option to have the budget reset every month." The budget check compares the hours spent with `budget`, and does not compare a monthly budget with hours counted over another span.
 UNVERIFIED: the values `budget_by` can take (the page describes the field and does not list them), and what `budget` holds for a project budgeted by money (null is assumed: the connector treats a null or zero `budget` as no hours budget).
 

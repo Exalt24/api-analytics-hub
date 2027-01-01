@@ -331,6 +331,10 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
     unread: list[str] = []
     # the files already dealt with in a listing that is offered again, so what a person has removed since stays removed
     done: list[str] = list(dropbox.settings.get("done") or [])
+
+    async def keep(key: str, value: Any) -> None:
+        await tools.set_setting(app_db, tenant_id, "dropbox", key, value, of=dropbox)
+
     try:
         watcher_root = dropbox.values["inbox_folder"].rstrip("/").lower()
         watcher = FolderWatcher(client, dropbox.values["inbox_folder"].rstrip("/"), dropbox.settings.get("cursor"))
@@ -340,7 +344,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             if exc.tag != "path":
                 raise
             count["problem"] = "The folder to read is not there yet."
-            await tools.set_problem(app_db, tenant_id, "dropbox", count["problem"])
+            await tools.set_problem(worker_db, dropbox, count["problem"])
             return count
         for entry in listing.entries:
             path = str(entry.get("path_lower") or "")
@@ -351,6 +355,9 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             mark = "%s|%s" % (path, entry.get("rev") or entry.get("content_hash") or entry.get("server_modified") or entry.get("size"))
             if mark in done:
                 continue
+            async with app_db.tenant(tenant_id) as conn:
+                if not await tools.still_connected(conn, dropbox):
+                    break  # another folder was connected while this one was being read: nothing more of it is taken
             data = b""
             if not reason:
                 try:
@@ -381,19 +388,19 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             count["already_read" if result.get("already_read") else "read"] += 1
         if unread:
             count["problem"] = ("Amazon Textract could not read %s just now. It is tried again the next time the folder is read." % ", ".join(unread))[:300]
-            await tools.set_setting(app_db, tenant_id, "dropbox", "done", done)
-            await tools.set_problem(app_db, tenant_id, "dropbox", count["problem"])
+            await keep("done", done)
+            await tools.set_problem(worker_db, dropbox, count["problem"])
         else:
             watcher.commit(listing)
-            await tools.set_setting(app_db, tenant_id, "dropbox", "cursor", watcher.cursor)
-            await tools.set_setting(app_db, tenant_id, "dropbox", "done", [])
-            await tools.set_problem(app_db, tenant_id, "dropbox", None)
+            await keep("cursor", watcher.cursor)
+            await keep("done", [])
+            await tools.set_problem(worker_db, dropbox, None)
     except Exception as exc:
-        await tools.set_setting(app_db, tenant_id, "dropbox", "done", done)
+        await keep("done", done)
         vendor = getattr(exc, "vendor", "Dropbox")
         said = why(vendor, exc, **({"replace": tools.dropbox_replace(dropbox.values)} if vendor == "Dropbox" else {}))
         # the clock reads the folder again every few minutes, so one that only needs waiting says so
-        await tools.set_problem(app_db, tenant_id, "dropbox", ("The folder could not be read. %s%s" % (said, again(exc)))[:300])
+        await tools.set_problem(worker_db, dropbox, ("The folder could not be read. %s%s" % (said, again(exc)))[:300])
         raise
     finally:
         client.close()

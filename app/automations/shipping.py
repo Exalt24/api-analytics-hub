@@ -30,6 +30,12 @@ ASK_DAYS = 90
 _UNHANDLED = "A tracking status could not be handled yet"
 #: Added to the failure an order is given up on: the clock has stopped, so only a person starts it again.
 _GIVEN_UP = " The hub stopped after %d tries: press Try again." % MAX_ATTEMPTS
+#: How many times in a row one run starts over because the order was changed while it ran; after that the clock takes it.
+PASSES = 3
+#: What a person reads after a save that met a run already going.
+WAITS = "A run for this order is still going, so this is sent when it ends."
+#: What a run sends. A row that no longer holds what the run read was changed by someone while it ran.
+_SENT = ("tracking_number", "email", "carrier")
 
 
 class Busy(RuntimeError):
@@ -189,13 +195,28 @@ async def _flow(worker_db, tenant_id: str, order_id: str, state: dict[str, Any])
 
 
 async def run(app_db, worker_db, tenant_id: str, order_id: str) -> dict[str, Any] | None:
-    """One run of the flow for one order. Returns what it did, or None for an order that is not there. A failed step is written on the row, never raised."""
+    """The flow for one order. Returns what it did, or None for an order that is not there. A failed step is written on the row, never raised.
+    An order saved again while it was being run is run again at once, so the correction is sent by the run that held it."""
+    done, changed = await _pass(app_db, worker_db, tenant_id, order_id)
+    for _ in range(PASSES - 1):
+        if not changed:
+            break
+        try:
+            done, changed = await _pass(app_db, worker_db, tenant_id, order_id)
+        except Busy:
+            break
+    return done
+
+
+async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[str, Any] | None, bool]:
+    """One run of the flow over the order as it is now: what it did, and whether the order was changed while it ran."""
     row = await _claim(app_db, tenant_id, order_id)
     if row is None:
-        return None
+        return None, False
     state = json.loads(row["state"])
     status, note, attempted, clients, given_up = "pending", None, 0, [], None
     done: dict[str, Any] = {}
+    changed = False
     try:
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
         shipment = Shipment(order_id, row["tracking_number"], email=row["email"], carrier=row["carrier"], value=None if row["value"] is None else float(row["value"]),
@@ -220,13 +241,20 @@ async def run(app_db, worker_db, tenant_id: str, order_id: str) -> dict[str, Any
         for client in clients:
             client.close()
         async with app_db.tenant(tenant_id) as conn:
-            kept = await conn.fetchrow(
-                "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
-                "note = case when $5 = 'pending' and attempts + $4::int >= $6 then coalesce($7, $3) else $3 end, "
-                "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status, note",
-                order_id, json.dumps(state), None if note is None else note[:400], attempted, status, MAX_ATTEMPTS, given_up)
+            now = await conn.fetchrow("select tracking_number, email, carrier, status, note from shipment where order_id = $1 for update", order_id)
+            changed = any(now[key] != row[key] for key in _SENT)
+            if changed:
+                # saved again while this ran: what was done is kept, and what this run found is not said about what the row holds now
+                await conn.execute("update shipment set state = $2::jsonb, lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
+                kept = now
+            else:
+                kept = await conn.fetchrow(
+                    "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
+                    "note = case when $5 = 'pending' and attempts + $4::int >= $6 then coalesce($7, $3) else $3 end, "
+                    "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status, note",
+                    order_id, json.dumps(state), None if note is None else note[:400], attempted, status, MAX_ATTEMPTS, given_up)
         status, note = kept["status"], kept["note"]
-    return {"order_id": order_id, "status": status, "note": note, **done}
+    return {"order_id": order_id, "status": status, "note": note, **done}, changed
 
 
 async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any]) -> str:
@@ -240,7 +268,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
     if row is None:
         return "unknown_order"
     state = json.loads(row["state"])
-    if state.get("tracking_number") != event["number"]:
+    if state.get("tracking_number") != event["number"] or row["tracking_number"] != event["number"]:
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update shipment set lease_until = null where order_id = $1", order_id)
         return "ignored"  # a push for a number that was since corrected
@@ -259,13 +287,14 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
         for client in clients:
             client.close()
         async with app_db.tenant(tenant_id) as conn:
+            # the number may have been corrected while the news was being handled: it is then about a parcel the row no longer follows
             await conn.execute(
                 "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), "
-                "tracking_status = case when $3 in ('delivered', 'problem', 'stopped', 'ignored') then $4 else tracking_status end, "
-                "status = case when $3 in ('delivered', 'problem', 'stopped') then $3 when $3 = 'late' then 'problem' else status end, "
-                "delivered_at = case when $3 = 'delivered' then coalesce(delivered_at, now()) else delivered_at end, "
-                "note = case when $5::text is not null then $5 when starts_with(coalesce(note, ''), $6) then null else note end where order_id = $1",
-                order_id, json.dumps(state), outcome, event.get("status"), None if unhandled is None else unhandled[:400], _UNHANDLED)
+                "tracking_status = case when tracking_number = $7 and $3 in ('delivered', 'problem', 'stopped', 'ignored') then $4 else tracking_status end, "
+                "status = case when tracking_number <> $7 then status when $3 in ('delivered', 'problem', 'stopped') then $3 when $3 = 'late' then 'problem' else status end, "
+                "delivered_at = case when tracking_number = $7 and $3 = 'delivered' then coalesce(delivered_at, now()) else delivered_at end, "
+                "note = case when tracking_number <> $7 then note when $5::text is not null then $5 when starts_with(coalesce(note, ''), $6) then null else note end where order_id = $1",
+                order_id, json.dumps(state), outcome, event.get("status"), None if unhandled is None else unhandled[:400], _UNHANDLED, event["number"])
     return outcome
 
 

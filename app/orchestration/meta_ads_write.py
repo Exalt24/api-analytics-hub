@@ -27,7 +27,7 @@ import httpx
 from app.connectors.meta_creatives import read_usage_any
 
 from . import http
-from .errors import ApiError, AuthError, OrchestrationError, RateLimitedError
+from .errors import ApiError, AuthError, OrchestrationError, RateLimitedError, UnreadableAnswer
 
 DEFAULT_BASE = "https://graph.facebook.com"
 DEFAULT_VERSION = "v26.0"
@@ -119,9 +119,9 @@ class MetaAdsWriter:
         try:
             body = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         if not isinstance(body, dict):
-            raise ApiError(response.status_code, ["the answer is not an object"])
+            raise UnreadableAnswer(response.status_code, ["the answer is not an object"])
         return body
 
     def _update(self, object_id: str, **fields: Any) -> None:

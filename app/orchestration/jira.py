@@ -24,7 +24,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from . import http
-from .errors import ApiError, OrchestrationError
+from .errors import OrchestrationError, UnreadableAnswer
 
 API = "/rest/api/3"
 PAGE = 50
@@ -86,7 +86,7 @@ class JiraClient:
         try:
             return response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
 
     def myself(self) -> dict[str, Any]:
         return self._call("GET", "/myself")

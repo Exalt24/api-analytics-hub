@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Mapping
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError, OrchestrationError
+from .errors import ApiError, AuthError, OrchestrationError, UnreadableAnswer
 from .webhook import MAX_BODY, Reply
 
 DEFAULT_BASE = "https://api.17track.net/track/v2.4"
@@ -96,9 +96,9 @@ class Track17Client:
         try:
             body = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         if not isinstance(body, dict) or "code" not in body:
-            raise ApiError(response.status_code, ["the answer has no code"])
+            raise UnreadableAnswer(response.status_code, ["the answer has no code"])
         if body["code"] != 0:
             message = str((body.get("data") or {}).get("error", {}).get("message", "")) if isinstance(body.get("data"), dict) else ""
             if classify(body["code"]) == AUTH:

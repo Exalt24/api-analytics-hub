@@ -164,8 +164,9 @@ async def add_shipment(body: NewShipment, request: Request, principal: Principal
         return {"order_id": order_id, "status": "unchanged"}
     try:
         return await shipping.run(app_db, worker_db, principal.tenant_id, order_id)
-    except shipping.Busy as exc:
-        raise HTTPException(409, str(exc)) from None
+    except shipping.Busy:
+        # what was typed is already kept, so this is not a refusal: the run that holds the order sends it
+        return {"order_id": order_id, "status": "pending", "note": shipping.WAITS}
 
 
 class FollowedOrder(Body):

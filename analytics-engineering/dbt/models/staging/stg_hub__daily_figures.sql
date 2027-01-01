@@ -1,4 +1,4 @@
--- grain: one source (connection), metric and day, exactly as the hub stores it. Money stays in integer cents with its currency beside it.
+-- grain: one source (connection), metric, day and currency, exactly as the hub stores it. Money stays in integer cents with its currency beside it.
 -- Left joins on purpose: an orphan row must stay visible so the relationships and not_null tests on it can fail, not be dropped by the join.
 select
     s.connection_id,

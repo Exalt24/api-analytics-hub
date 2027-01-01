@@ -117,7 +117,7 @@ def main() -> int:
             else:
                 import psycopg
                 with psycopg.connect("postgresql://analytics:analytics@" + a.jdbc_url.split("//", 1)[1].replace("jdbc:", "")) as conn:
-                    conn.execute("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, synced_at) values (%s, %s, 'orders', %s, 31, %s) on conflict (connection_id, metric_key, observed_on) do update set value_numeric = 31, synced_at = excluded.synced_at",
+                    conn.execute("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, synced_at) values (%s, %s, 'orders', %s, 31, %s) on conflict (connection_id, metric_key, observed_on, currency) do update set value_numeric = 31, synced_at = excluded.synced_at",
                                  (shop["tenant_id"], shop["connection_id"], new_day, f"{new_day + timedelta(days=1)}T03:00:00+00:00"))
                     conn.commit()
                 pg_after = pg

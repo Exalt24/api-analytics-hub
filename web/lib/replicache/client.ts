@@ -52,6 +52,24 @@ export function createPresetStore(options: StoreOptions): PresetStore {
 }
 
 /**
+ * Says after every take whether the server answered it. The library's own `online` tells of a network that is down and nothing of a server
+ * that answers with a fault, so a panel that trusted it read as synced while every request was refused.
+ */
+export function watchPulls(rep: PresetStore, answered: (ok: boolean) => void): void {
+  const pull = rep.puller;
+  rep.puller = async (request, id) => {
+    try {
+      const answer = await pull(request, id);
+      answered(answer.httpRequestInfo.httpStatusCode === 200);
+      return answer;
+    } catch (err) {
+      answered(false);
+      throw err;
+    }
+  };
+}
+
+/**
  * Send what is queued, then take what the server has; `send: false` only takes. A store closed meanwhile (the key changed, or the page was
  * left) rejects with "Closed", which is no fault and must not reach the page as an uncaught error.
  */

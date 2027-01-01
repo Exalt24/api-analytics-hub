@@ -77,7 +77,7 @@ MUTATIONS = [
      ["next_token"], "the next page is asked for with the token"),
     (AZ, "amazon repeated order accepted", [("if ident in ids:\n                raise UpstreamBroken(\"order %s appears twice\"", "if False:\n                raise UpstreamBroken(\"order %s appears twice\"")],
      ["repeated_across_pages"], "an order read twice would be counted twice"),
-    (AZ, "amazon two currencies accepted", [("if len(currencies) > 1:\n                    raise UpstreamBroken(\"orders name", "if len(currencies) > 2:\n                    raise UpstreamBroken(\"orders name")],
+    (AZ, "amazon two currencies added together", [("revenues[placed.date(), currency] = revenues.get((placed.date(), currency), 0) + amount", "revenues[placed.date(), \"USD\"] = revenues.get((placed.date(), \"USD\"), 0) + amount")],
      ["two_currencies"], "money in two currencies cannot be added"),
     (AZ, "amazon eu endpoint wrong", [('"eu": "https://sellingpartnerapi-eu.amazon.com"', '"eu": "https://sellingpartnerapi-na.amazon.com"')],
      ["region_picks"], "the region picks the documented host"),
@@ -96,10 +96,10 @@ MUTATIONS = [
      ["tenths", "exact_minor"], "a sum of tenths is exact only as a decimal"),
     (OD, "odoo string amount accepted", [("if isinstance(total, str):", "if False:")],
      ["malformed_order"], "a Monetary field is a JSON number"),
-    (OD, "odoo two currencies accepted", [("if len(currencies) > 1:\n                raise UpstreamBroken(\"sales orders name", "if len(currencies) > 2:\n                raise UpstreamBroken(\"sales orders name")],
+    (OD, "odoo two currencies added together", [("amounts[placed.date(), currency] = amounts.get((placed.date(), currency), 0) + amount", "amounts[placed.date(), \"USD\"] = amounts.get((placed.date(), \"USD\"), 0) + amount")],
      ["two_currencies"], "money in two currencies cannot be added"),
     (OD, "odoo repeated order accepted", [("if ident in ids:\n                raise UpstreamBroken(\"sales order %d appears twice\"", "if False:\n                raise UpstreamBroken(\"sales order %d appears twice\"")],
-     ["two_currencies"], "an order read twice would be counted twice"),
+     ["repeated_order"], "an order read twice would be counted twice"),
     (OD, "odoo outside window accepted", [("if not start <= placed < end:", "if False:")],
      ["malformed_order", "random_worlds"], "an order outside the window is a broken answer"),
     # ------------------------------------------------------------------ Odoo: the request and the errors
@@ -115,7 +115,7 @@ MUTATIONS = [
      ["never_reaches", "registry"], "a key must not reach a log line"),
     (OD, "odoo cursor ignored", [('if cursor:\n            raise ValueError("the Odoo', 'if False:\n            raise ValueError("the Odoo')],
      ["empty_window_and_a_cursor"], "a cursor that cannot be resumed is refused, not ignored"),
-    (OD, "odoo zero day carries money", [("if currency is not None:\n                points.append(CanonicalPoint(\"odoo_order_amount\"", "if True:\n                points.append(CanonicalPoint(\"odoo_order_amount\"")],
+    (OD, "odoo zero day carries money", [("for c in sorted(currencies)]", "for c in sorted(currencies or {\"USD\"})]")],
      ["no_order"], "money with no currency is refused, so an empty window writes counts only"),
 ]
 

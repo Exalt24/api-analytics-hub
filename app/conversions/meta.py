@@ -117,6 +117,8 @@ async def send_event(event: dict, client: httpx.AsyncClient | None = None) -> st
         parsed = answer.json()
     except ValueError:
         parsed = {}
+    if not isinstance(parsed, dict):
+        parsed = {}
     if answer.status_code // 100 != 2 or not parsed.get("events_received"):
         error = parsed.get("error") or {}
         raise ConversionFailed(f"Meta answered {answer.status_code}, code {error.get('code')}")

@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterable, Mapping
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown
+from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, UnreadableAnswer
 
 DOCS_URL = "https://docs.googleapis.com/v1"
 DRIVE_URL = "https://www.googleapis.com/drive/v3"
@@ -183,9 +183,9 @@ class GoogleDocsClient:
         try:
             body = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         if not isinstance(body, dict):
-            raise ApiError(response.status_code, ["the answer is not an object"])
+            raise UnreadableAnswer(response.status_code, ["the answer is not an object"])
         return body
 
     # -- documents

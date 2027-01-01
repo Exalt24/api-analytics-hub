@@ -187,6 +187,23 @@ describe("the day table and the month view", () => {
     expect(host.textContent).not.toContain("The pale bars");
   });
 
+  it("says the month has no full day yet on its 1st, and does not blame the history", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T09:00:00Z"));
+    const december = Array.from({ length: 31 }, (_, i) => point(`2026-12-${String(i + 1).padStart(2, "0")}`, "orders", 3));
+    server.kpis.mockResolvedValue({ window_days: 30, metrics: ["orders"], today: "2027-01-01", last_synced_at: null, history_from: "2026-10-01", points: [point("2027-01-01", "orders", 1)], earlier_points: december });
+    await mount(<Dashboard />);
+    const select = [...host.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Month"))?.querySelector("select");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, "2027-01");
+      select?.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => undefined);
+    expect(host.textContent).toContain("January 2027 has no full day yet, so there is no change to show against December 2026. Today is left out.");
+    expect(host.textContent).not.toContain("Not enough history");
+    vi.useRealTimers();
+  });
+
   it("asks for a calendar month when one is chosen", async () => {
     server.kpis.mockResolvedValue({ window_days: 30, metrics: ["orders"], today: "2026-12-30", last_synced_at: null, points: [point("2026-11-02", "orders", 3)], earlier_points: [point("2026-10-02", "orders", 2)] });
     await mount(<Dashboard />);

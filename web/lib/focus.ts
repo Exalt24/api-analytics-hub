@@ -174,7 +174,8 @@ export function holdPlace(): () => void {
     const end = () => {
       settled = true;
       redrawn.disconnect();
-      for (const press of PRESSES) window.removeEventListener(press, end, true);
+      // the timer can outlast the page it was set on, which the test runner reports as a fault of whatever ran then
+      if (typeof window !== "undefined") for (const press of PRESSES) window.removeEventListener(press, end, true);
     };
     // once the answer is in nothing more is moved, so a later frame does not take back what uncovered the button
     const once = () => {

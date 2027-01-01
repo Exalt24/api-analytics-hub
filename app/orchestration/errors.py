@@ -25,6 +25,14 @@ class AuthError(ApiError):
     """401 or 403, or an HTML sign in page where JSON was due. Retrying cannot help."""
 
 
+class UnreadableAnswer(ApiError):
+    """A success status over something that is not the vendor's answer: a maintenance page, a sign-in wall, an empty body. It says nothing about
+    what was sent, so waiting can mend it; and what was written may have been taken."""
+
+    def __init__(self, status: int, messages: list[str] | None = None):
+        super().__init__(status, messages, retryable=True)
+
+
 class RateLimitedError(ApiError):
     """The vendor said wait, and the wait was longer than the client is allowed to sleep, or the retries ran out."""
 

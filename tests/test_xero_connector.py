@@ -97,11 +97,11 @@ def test_a_row_that_appears_twice_refuses_the_whole_read(server):
         by_key(server)
 
 
-def test_two_currencies_are_refused_rather_than_added(server):
+def test_two_currencies_are_kept_apart_rather_than_added(server):
     server.add_invoice("2026-10-01", "1.00")
-    server.add_invoice("2026-10-01", "1.00", currency="AUD")
-    with pytest.raises(UpstreamBroken, match="two currencies"):
-        by_key(server)
+    server.add_invoice("2026-10-01", "2.00", currency="AUD")
+    pages = run(collect(make(server), START, date(2026, 10, 2)))
+    assert {p.currency: p.value_numeric for p in points_of(pages) if p.metric_key == "invoiced_amount"} == {"NZD": 100, "AUD": 200}
 
 
 @pytest.mark.parametrize("patch, message", [

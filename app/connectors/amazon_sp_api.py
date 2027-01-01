@@ -27,7 +27,7 @@ rate limit ends the reading, the weeks read are written, the run is partial and 
 allows (about 2,000) cannot be read: the run fails as rate limited.
 
 MONEY. `OrderTotal.Amount` is a string, read as an exact decimal, with `OrderTotal.CurrencyCode`. A pending order has no `OrderTotal` yet: it
-is counted as an order and adds nothing to revenue until a later sync restates the day. A window whose orders name two currencies is refused.
+is counted as an order and adds nothing to revenue until a later sync restates the day. A seller in marketplaces with different currencies has one revenue figure for each.
 """
 from __future__ import annotations
 
@@ -256,7 +256,7 @@ class AmazonSpApiConnector(Connector):
         await self._get_orders(params)
         return "Amazon Selling Partner API, marketplaces %s" % ",".join(self.marketplace_ids)
 
-    def _add(self, orders: list, start: datetime, end: datetime, ids: set[str], totals: dict[date, list[int]], currencies: set[str]) -> None:
+    def _add(self, orders: list, start: datetime, end: datetime, ids: set[str], counts: dict[date, int], revenues: dict[tuple[date, str], int], currencies: set[str]) -> None:
         for order in orders:
             if not isinstance(order, dict):
                 raise UpstreamBroken("an order is %s, not an object" % type(order).__name__)
@@ -283,14 +283,12 @@ class AmazonSpApiConnector(Connector):
                 if not isinstance(currency, str) or not _CURRENCY_RE.match(currency):
                     raise UpstreamBroken("OrderTotal of order %s has no CurrencyCode" % ident)
                 currencies.add(currency)
-                if len(currencies) > 1:
-                    raise UpstreamBroken("orders name two currencies: %s" % ", ".join(sorted(currencies)))
                 amount = minor_units(total.get("Amount"), currency, "OrderTotal of order %s" % ident)
             if status == "Canceled":
                 continue                                         # an order that was never fulfilled is not revenue or a sale
-            row = totals.setdefault(placed.date(), [0, 0])
-            row[0] += 1
-            row[1] += amount
+            counts[placed.date()] = counts.get(placed.date(), 0) + 1
+            if total is not None:
+                revenues[placed.date(), currency] = revenues.get((placed.date(), currency), 0) + amount
 
     async def fetch(self, *, window_start: date, window_end: date, cursor: str | None = None) -> AsyncIterator[FetchResult]:
         """Two canonical rows per day for [window_start, window_end), written once the reading is over.
@@ -312,7 +310,8 @@ class AmazonSpApiConnector(Connector):
         #: The first day this reading holds; the run's window is recorded from here when the reading ends early.
         self.read_from: date | None = None
         ids: set[str] = set()
-        totals: dict[date, list[int]] = {}
+        counts: dict[date, int] = {}
+        revenues: dict[tuple[date, str], int] = {}
         currencies: set[str] = set()
         calls = waits = 0
         read_from, last = window_end, window_end
@@ -325,7 +324,7 @@ class AmazonSpApiConnector(Connector):
                 for _ in range(MAX_PAGES if start < end else 0):
                     payload, c, w = await self._get_orders(params)
                     calls, waits = calls + c, waits + w
-                    self._add(payload["Orders"], start, end, ids, totals, currencies)
+                    self._add(payload["Orders"], start, end, ids, counts, revenues, currencies)
                     token = payload.get("NextToken")
                     if not token:
                         break
@@ -345,15 +344,12 @@ class AmazonSpApiConnector(Connector):
                 self.read_from = read_from
                 break
             read_from = last = first
-        currency = next(iter(currencies), None)
         raw = {"source": "orders/v0", "marketplaces": ",".join(self.marketplace_ids)}
         points: list[CanonicalPoint] = []
         day = read_from
         while day < window_end:
-            n, revenue = totals.get(day, [0, 0])
-            points.append(CanonicalPoint("amazon_orders", day, n, None, raw))
-            if currency is not None:
-                # With no priced order in the window there is no currency to put beside a zero, and money without one is refused.
-                points.append(CanonicalPoint("amazon_order_revenue", day, revenue, currency, raw))
+            points.append(CanonicalPoint("amazon_orders", day, counts.get(day, 0), None, raw))
+            # With no priced order in the window there is no currency to put beside a zero, and money without one is refused.
+            points += [CanonicalPoint("amazon_order_revenue", day, revenues.get((day, c), 0), c, raw) for c in sorted(currencies)]
             day += timedelta(days=1)
         yield FetchResult(points=points, cursor=None, api_calls=calls, throttle_waits=waits)

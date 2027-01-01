@@ -363,7 +363,7 @@ describe("Sync now", () => {
       ["c1", 30],
       ["c2", 30],
     ]);
-    expect(said()).toBe("The sync of south.example failed. The store did not accept the access token. An admin can replace the token on the Access page. The rest is updated.");
+    expect(said()).toBe("The sync of south.example failed. The store did not accept the access token. An admin can replace the token on the Access page. Details: access token rejected. The rest is updated.");
   });
 
   it("names the connection it could not start, with the server's reason", async () => {

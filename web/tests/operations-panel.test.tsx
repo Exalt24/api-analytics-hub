@@ -129,3 +129,47 @@ describe("the operations page", () => {
     expect(calls.resolveComment).toHaveBeenCalledWith("c1", "reply", "See the link.");
   });
 });
+
+describe("a receipt refused", () => {
+  // a real press leaves the button holding the focus, which is where the keyboard stayed
+  const pressFocused = async (label: string) => {
+    [...box.querySelectorAll("button")].find((b) => b.textContent === label)!.focus();
+    await press(label);
+  };
+  const choose = (file: File | undefined) => {
+    const input = box.querySelector<HTMLInputElement>('input[type="file"][name="file"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: file ? [file] : [] });
+    return input;
+  };
+
+  it.each([
+    ["no file chosen", undefined],
+    ["an empty file", new File([], "a.pdf")],
+  ])("puts the keyboard on the file box: %s", async (_what, file) => {
+    await show("admin");
+    const input = choose(file);
+    await pressFocused("Read receipt");
+    expect(document.activeElement).toBe(input);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("does the same when the server says the file is not a receipt it can read", async () => {
+    const { ApiError } = await import("@/lib/api");
+    calls.addReceipt.mockRejectedValue(new ApiError(422, "That is not a picture or PDF."));
+    await show("admin");
+    const input = choose(new File(["x"], "a.pdf"));
+    await pressFocused("Read receipt");
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    expect(document.activeElement).toBe(input);
+  });
+});
+
+describe("keyword boxes", () => {
+  it("takes a new line as the end of a word, like a comma", async () => {
+    calls.saveCommentRules.mockResolvedValue({ auto: false });
+    await show("admin");
+    box.querySelector<HTMLTextAreaElement>('textarea[name="hide_keywords"]')!.value = "spam, scam\nfake";
+    await press("Save rules");
+    expect(calls.saveCommentRules.mock.calls[0]?.[0]).toMatchObject({ hide_keywords: ["spam", "scam", "fake"] });
+  });
+});

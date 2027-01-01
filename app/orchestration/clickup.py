@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterator, Mapping
 import httpx
 
 from . import http
-from .errors import ApiError
+from .errors import ApiError, UnreadableAnswer
 from .webhook import MAX_BODY, Reply
 
 DEFAULT_BASE = "https://api.clickup.com/api/v2"
@@ -76,9 +76,9 @@ class ClickUpClient:
         try:
             data = response.json()
         except ValueError as exc:
-            raise ApiError(response.status_code, ["the answer is not JSON"]) from exc
+            raise UnreadableAnswer(response.status_code, ["the answer is not JSON"]) from exc
         if not isinstance(data, dict):
-            raise ApiError(response.status_code, ["the answer is not an object"])
+            raise UnreadableAnswer(response.status_code, ["the answer is not an object"])
         return data
 
     # -- reads
