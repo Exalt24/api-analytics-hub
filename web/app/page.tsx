@@ -337,54 +337,59 @@ export default function Page() {
         </div>
         <div className="controls">
           <SiteNav here="/" />
-          <label className="field">
-            <span>Connection</span>
-            <select
-              value={selected ?? ""}
-              onChange={(e) => setSelected(e.target.value || null)}
-            >
-              <option value="">All connections</option>
-              {/* The chosen one stays chosen when its name cannot be read, so the box never says "All" over one store's figures. */}
-              {selected && !connections.some((c) => c.id === selected) ? <option value={selected}>One connection (name not loaded)</option> : null}
-              {connections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {nameOf(c)} ({PLATFORM_NAMES[c.platform] ?? c.platform}{c.status === "revoked" ? ", disconnected" : ""})
-                </option>
-              ))}
-            </select>
-          </label>
-          {/* stays while it is asked again, so the keyboard on Try again is not thrown to the top of the page */}
-          {connectionsUnread && signedIn ? (
-            <span className="bad small">
-              The connection list could not be loaded.{" "}
-              <button type="button" className="linkish" onClick={() => void load(true)}>
-                Try again
-              </button>
-            </span>
-          ) : null}
-          <WindowPicker
-            value={month ? 0 : days}
-            options={WINDOWS}
-            onChange={(next) => {
-              setMonth(null);
-              setDays(next);
-            }}
-            disabled={waiting}
-          />
-          <label className="field">
-            <span>Month</span>
-            <select value={month ?? ""} onChange={(e) => setMonth(e.target.value || null)}>
-              <option value="">Last days</option>
-              {ready
-                ? // a kept month that has aged out of the twelve stays listed, so the box never names another period
-                  [...lastMonths(new Date()), ...(month && !lastMonths(new Date()).includes(month) ? [month] : [])].filter((m) => mayReadMonth(reportsFrom, m)).map((m) => (
-                    <option key={m} value={m}>
-                      {monthName(m)}
+          {/* signed out these do nothing, and stood between the keyboard and the key box */}
+          {apiKey ? (
+            <>
+              <label className="field">
+                <span>Connection</span>
+                <select
+                  value={selected ?? ""}
+                  onChange={(e) => setSelected(e.target.value || null)}
+                >
+                  <option value="">All connections</option>
+                  {/* The chosen one stays chosen when its name cannot be read, so the box never says "All" over one store's figures. */}
+                  {selected && !connections.some((c) => c.id === selected) ? <option value={selected}>One connection (name not loaded)</option> : null}
+                  {connections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {nameOf(c)} ({PLATFORM_NAMES[c.platform] ?? c.platform}{c.status === "revoked" ? ", disconnected" : ""})
                     </option>
-                  ))
-                : null}
-            </select>
-          </label>
+                  ))}
+                </select>
+              </label>
+              {/* stays while it is asked again, so the keyboard on Try again is not thrown to the top of the page */}
+              {connectionsUnread && signedIn ? (
+                <span className="bad small">
+                  The connection list could not be loaded.{" "}
+                  <button type="button" className="linkish" onClick={() => void load(true)}>
+                    Try again
+                  </button>
+                </span>
+              ) : null}
+              <WindowPicker
+                value={month ? 0 : days}
+                options={WINDOWS}
+                onChange={(next) => {
+                  setMonth(null);
+                  setDays(next);
+                }}
+                disabled={waiting}
+              />
+              <label className="field">
+                <span>Month</span>
+                <select value={month ?? ""} onChange={(e) => setMonth(e.target.value || null)}>
+                  <option value="">Last days</option>
+                  {ready
+                    ? // a kept month that has aged out of the twelve stays listed, so the box never names another period
+                      [...lastMonths(new Date()), ...(month && !lastMonths(new Date()).includes(month) ? [month] : [])].filter((m) => mayReadMonth(reportsFrom, m)).map((m) => (
+                        <option key={m} value={m}>
+                          {monthName(m)}
+                        </option>
+                      ))
+                    : null}
+                </select>
+              </label>
+            </>
+          ) : null}
           {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} running={runs} onFinished={() => void load()} />}
         </div>
       </header>

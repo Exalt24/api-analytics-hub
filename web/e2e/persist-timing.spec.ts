@@ -8,13 +8,13 @@
  * engine takes longer than 10 seconds.
  */
 import { expect, test } from "@playwright/test";
-import { KEY_A } from "../tests/fixtures";
+import { KEY_A_OPERATOR } from "../tests/fixtures";
 import { persistedAfter } from "./idb";
 
 test("a saved preset reaches IndexedDB within 10 seconds in every engine", async ({ page, browserName }) => {
   await page.context().route("**/api/replicache/**", (route) => route.abort("internetdisconnected"));
   await page.goto("/reports");
-  await page.getByLabel("API key").fill(KEY_A);
+  await page.getByLabel("API key").fill(KEY_A_OPERATOR);
   await page.getByRole("button", { name: "Use key" }).click();
   await expect(page.getByLabel("Preset name")).toBeVisible();
   await page.getByLabel("Preset name").fill("TimingPack");

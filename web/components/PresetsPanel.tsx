@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Account } from "@/lib/account";
+import { isViewer, type Account } from "@/lib/account";
 import { createPresetStore, listPresets, syncStore, watchPulls, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
 import { focusOn, held, uncover } from "@/lib/focus";
@@ -157,6 +157,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
         : heard
           ? "Everything is synced."
           : "Looking for saved presets.";
+  const reads = account !== undefined && isViewer(account);
   const shown = find.trim() ? presets.filter((p) => p.name.toLowerCase().includes(find.trim().toLowerCase())) : presets;
 
   return (
@@ -175,6 +176,9 @@ export function PresetsPanel({ account }: { account?: Account }) {
           <p className="text-muted-foreground text-sm">Add your key above to see your presets.</p>
         ) : (
           <>
+            {reads ? (
+              <p className="text-muted-foreground text-sm">A viewer key can use presets. Saving and deleting need an operator or admin key.</p>
+            ) : (
             <form onSubmit={(e) => void held(() => onSave(e))} className="flex flex-col gap-2" noValidate>
               <Label htmlFor="preset-name">Preset name</Label>
               <div className="flex gap-2">
@@ -194,6 +198,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
               ) : undefined}
               <p className="text-muted-foreground text-sm">Saves {settingsText(state)}.</p>
             </form>
+            )}
             {presets.length > FIND_PAST ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="preset-find">Find a preset</Label>
@@ -202,7 +207,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
             ) : null}
             <ul className="flex flex-col gap-2" aria-label="Saved presets">
               {/* COPY-OK: two short sentences, what is missing and what to do */}
-              {presets.length === 0 && heard ? <li className="text-muted-foreground text-sm">No presets yet. Name this choice and save it.</li> : undefined}
+              {presets.length === 0 && heard ? <li className="text-muted-foreground text-sm">No presets yet.{reads ? "" : " Name this choice and save it."}</li> : undefined}
               {presets.length === 0 && !heard && (failing || !online) ? <li className="text-muted-foreground text-sm">No presets are kept on this device. Any saved on others appear once it can sync.</li> : undefined}
               {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground text-sm">No preset has that name.</li> : undefined}
               {shown.map((p) => (
@@ -234,9 +239,11 @@ export function PresetsPanel({ account }: { account?: Account }) {
                     >
                       Use
                     </Button>
-                    <Button type="button" variant="outline" size="sm" aria-label={`Delete ${p.name}`} onClick={() => void onDelete(p)}>
-                      Delete
-                    </Button>
+                    {reads ? null : (
+                      <Button type="button" variant="outline" size="sm" aria-label={`Delete ${p.name}`} onClick={() => void onDelete(p)}>
+                        Delete
+                      </Button>
+                    )}
                   </span>
                 </li>
               ))}

@@ -182,8 +182,9 @@ const MUTANTS = [
   { name: "sync.future_cookie_trusted", tests: [T.sync], edits: [e("lib/replicache/server.ts", "req.cookie === null || req.cookie > current ? 0 : req.cookie", "req.cookie === null ? 0 : req.cookie")] },
   { name: "sync.delete_not_sent", tests: [T.sync], edits: [e("lib/replicache/server.ts", '        if (!full) patch.push({ op: "del", key });\n', "")] },
   { name: "sync.first_pull_without_clear", tests: [T.sync], edits: [e("lib/replicache/server.ts", '= full ? [{ op: "clear" }] : [];', "= [];")] },
-  { name: "sync.pull_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "const body = await withTenant(db, tenant, async (trx) => {", "const body = await db.transaction().execute(async (trx) => {")] },
-  { name: "sync.push_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "await withTenant(db, tenant, (trx) => push(trx, tenant, parsed.data));", "await db.transaction().execute((trx) => push(trx, tenant, parsed.data));")] },
+  { name: "sync.pull_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "const body = await withTenant(db, who.tenantId, async (trx) => {", "const body = await db.transaction().execute(async (trx) => {")] },
+  { name: "sync.push_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "await withTenant(db, who.tenantId, (trx) => push(trx, who.tenantId, parsed.data, who.role !== \"viewer\"));", "await db.transaction().execute((trx) => push(trx, who.tenantId, parsed.data, who.role !== \"viewer\"));")] },
+  { name: "sync.viewer_may_write", tests: [T.sync], edits: [e("lib/replicache/server.ts", "if (writes) await applyMutation(", "await applyMutation(")] },
   { name: "sync.client_accepts_any_preset", tests: [T.sync], edits: [e("lib/replicache/client.ts", "    const p = presetSchema.parse(args);\n", "    const p = args;\n")] },
 
   // ---- the compiler and the linter

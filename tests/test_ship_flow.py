@@ -358,3 +358,15 @@ def test_an_arrival_whose_task_comment_failed_is_not_sent_to_the_customer_again(
     world.cu.faults.clear()
     assert world.flow.on_tracking_event(ev) == "delivered"
     assert len([r for r in world.kl.requests if b"Order Delivered" in r.body]) == 1  # the push sent again finishes the task and mails nothing
+
+
+def test_a_shop_without_clickup_is_still_tracked_and_its_customer_still_told(world):
+    flow = ShipFlow(world.flow.track, world.flow.klaviyo, None, state=world.flow.state)
+    done = flow.order_shipped(order())
+    assert done.registered and done.klaviyo_sent and done.task_id is None and not done.task_created
+    again = flow.order_shipped(order(number="RR999999999CN"))  # a corrected number has no task to rename
+    assert again.registered and again.task_id is None
+    push = {"event": "TRACKING_UPDATED", "tag": "A1001", "number": "RR999999999CN"}
+    assert flow.on_tracking_event({**push, "status": "Exception", "sub_status": "Exception_Other"}) == "problem"
+    assert flow.on_tracking_event({**push, "status": "Delivered", "sub_status": "Delivered_Other"}) == "delivered"
+    assert flow.on_tracking_event({**push, "event": "TRACKING_STOPPED", "status": None, "sub_status": None}) == "stale"

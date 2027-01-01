@@ -201,7 +201,7 @@ export function SigningPanel() {
       if (mine !== session.current) return;
       setMade(row);
       empty();
-      announce(`Request made for ${row.signer_name}. Send them the link.`);
+      announce(`Request made for ${row.signer_name}. ${row.client_link ? "Send them the link." : "No link yet: client portals are not set up on this server."}`);
       await load();
     } catch (err) {
       if (mine !== session.current) return;
@@ -340,7 +340,7 @@ export function SigningPanel() {
               {problem.text}
             </p>
           ) : null}
-          <p className="muted small">The hub sends no email. Copy the link and send it to the signer.</p>
+          <p className="muted small">The hub sends no email.{made && !made.client_link ? "" : " Copy the link and send it to the signer."}</p>
           {busy && !withdrawing ? <Waiting what="Making the request" /> : null}
         {missed ? <p className="bad small">{MISSED}</p> : null}
           {unsent ? (

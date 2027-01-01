@@ -320,7 +320,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     const wrong = lines.find((l) => !Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 1_000_000);
     if (lines.length === 0) return setLocalError({ box: order.lines[0].id, text: "Change a quantity first." });
     // COPY-OK: two short sentences, the second says what to press
-    if (wrong) return setLocalError({ box: wrong.lineId, text: "Enter a whole quantity from 1 to 1,000,000. To drop a line, press Remove." });
+    if (wrong) return setLocalError({ box: wrong.lineId, text: `Enter a whole quantity from 1 to 1,000,000.${order.lines.length > 1 ? " To drop a line, press Remove." : ""}` });
     await edit("Saving", lines, `${label}: quantities saved.`);
   }
 
@@ -456,7 +456,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     setLocalError(undefined);
     if (dateBox.current?.validity.badInput) return setLocalError({ box: "date", text: UNFINISHED_DATE });
     if (!DAY.test(expected)) {
-      setLocalError({ box: "date", text: "Use a date like 2026-12-01" });
+      setLocalError({ box: "date", text: "Choose the date." });
       return;
     }
     if (order.orderedOn && expected < order.orderedOn) return setLocalError({ box: "date", text: "The expected date cannot be before the order date." });

@@ -23,6 +23,8 @@ export function FocusKeeper() {
     // the regions around the last focused control, nearest first, kept because a removed control no longer knows them
     let regions: HTMLElement[] = [];
     let row: HTMLElement | null = null;
+    // whether the control sat in an error box: its Try again belongs to what comes back, not to the page title above it
+    let retried = false;
     // the rows of the same list, the ones after it first and then the ones before, nearest first
     let beside: HTMLElement[] = [];
     let waiting: ReturnType<typeof setTimeout> | undefined;
@@ -32,6 +34,7 @@ export function FocusKeeper() {
       last = event.target;
       regions = [];
       for (let el = last.closest<HTMLElement>(REGION); el; el = el.parentElement?.closest<HTMLElement>(REGION) ?? null) regions.push(el);
+      retried = last.closest(".error") !== null;
       row = last.closest<HTMLElement>("li, tbody > tr");
       const rows = row?.parentElement ? ([...row.parentElement.children] as HTMLElement[]) : [];
       const at = row ? rows.indexOf(row) : -1;
@@ -54,7 +57,13 @@ export function FocusKeeper() {
       const own = [...home.querySelectorAll<HTMLElement>("[data-focus-target]:not(:disabled)")].find((t) => t.closest(REGION) === home);
       const near = row?.isConnected ? row : beside.find((el) => el.isConnected);
       const kept = near && near !== home && home.contains(near) ? (near.querySelector<HTMLElement>("[data-focus-target]:not(:disabled)") ?? near) : null;
-      const target = own ?? kept ?? home.querySelector<HTMLElement>("h1, h2, h3") ?? home;
+      let target = own ?? kept ?? home.querySelector<HTMLElement>("h1, h2, h3") ?? home;
+      if (retried && !own && !kept && home.tagName === "MAIN") {
+        // the failure said again, else the first part of what loaded; with neither yet, the next change to the page is waited for
+        const back = home.querySelector<HTMLElement>(".error button:not(:disabled)") ?? home.querySelector<HTMLElement>("h2");
+        if (!back) return;
+        target = back;
+      }
       last = null;
       focusOn(target, target.hasAttribute("data-again-safe"));
     };

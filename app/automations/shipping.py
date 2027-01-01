@@ -1,4 +1,4 @@
-"""A shipped order followed through: registered with 17TRACK, told to Klaviyo, given a ClickUp task (app/orchestration/ship_flow.py), and kept current by both webhooks.
+"""A shipped order followed through: registered with 17TRACK, told to Klaviyo and given a ClickUp task when those are connected (app/orchestration/ship_flow.py), and kept current by both webhooks.
 
 An order arrives from a person (POST /api/shipments) or from Shopify's fulfillment webhook. What the flow has finished is kept in the row's `state`, so a run that
 stopped half way is run again by the clock without repeating a step. `lease_until` lets one run at a time touch an order.
@@ -209,12 +209,12 @@ def _held(app_db, tenant_id: str, order_id: str):
 
 async def _flow(worker_db, tenant_id: str, order_id: str, state: dict[str, Any]) -> tuple[ShipFlow, list[Any]]:
     track = await tools.need(worker_db, tenant_id, "track17")
-    clickup = await tools.need(worker_db, tenant_id, "clickup")
+    clickup = await tools.load(worker_db, tenant_id, "clickup")
     klaviyo = await tools.load(worker_db, tenant_id, "klaviyo")
-    clients = [Named("17TRACK", track.client()), Named("ClickUp", clickup.client()), Named("Klaviyo", klaviyo.client()) if klaviyo else None]
+    clients = [Named("17TRACK", track.client()), Named("ClickUp", clickup.client()) if clickup else None, Named("Klaviyo", klaviyo.client()) if klaviyo else None]
     held = FlowState()
     held.orders[order_id] = state
-    return ShipFlow(clients[0], clients[2], clients[1], clickup_list_id=clickup.values["list_id"], state=held), [c for c in clients if c is not None]
+    return ShipFlow(clients[0], clients[2], clients[1], clickup_list_id=clickup.values["list_id"] if clickup else "", state=held), [c for c in clients if c is not None]
 
 
 async def run(app_db, worker_db, tenant_id: str, order_id: str) -> dict[str, Any] | None:
@@ -256,7 +256,7 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
         done = {"registered": result.registered, "klaviyo_sent": result.klaviyo_sent, "task_id": result.task_id, "task_created": result.task_created,
                 "problem": result.problem, "skipped": result.skipped}
     except tools.NotConnected as exc:
-        note = "Waiting: connect 17TRACK and ClickUp. %s" % exc
+        note = "Waiting: connect 17TRACK. %s" % exc
     except Exception as exc:  # noqa: BLE001  whatever the vendor or the network did, the finished steps are kept and the clock tries again
         log.warning("shipment run failed", extra={"event": "shipment_failed"})
         failed = why(getattr(exc, "vendor", "A connected tool"), exc)

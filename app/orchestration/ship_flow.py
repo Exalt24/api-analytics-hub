@@ -78,8 +78,8 @@ class RunResult:
 
 
 class ShipFlow:
-    def __init__(self, track: track17.Track17Client, klaviyo: KlaviyoClient | None, clickup: ClickUpClient, *, clickup_list_id: str, state: FlowState | None = None):
-        """`klaviyo` is None for a shop that sends no customer events: the order is still tracked and still gets its task."""
+    def __init__(self, track: track17.Track17Client, klaviyo: KlaviyoClient | None, clickup: ClickUpClient | None, *, clickup_list_id: str = "", state: FlowState | None = None):
+        """`klaviyo` is None for a shop that sends no customer events, `clickup` for one that keeps no tasks: the order is still tracked either way."""
         self.track, self.klaviyo, self.clickup, self.list_id = track, klaviyo, clickup, clickup_list_id
         self.state = state or FlowState()
 
@@ -143,12 +143,12 @@ class ShipFlow:
             if task:
                 self.clickup.add_comment(st["task_id"], "Customer event sent.")
             del st["event_owed"]
-        if st.get("reopen_owed"):
+        if st.get("reopen_owed") and self.clickup:
             reopened = self.clickup.open_status(self._list_of(task))
             if reopened:
                 self.clickup.update_task(st["task_id"], status=reopened)
             del st["reopen_owed"]
-        if st.get("task_owed"):
+        if st.get("task_owed") and self.clickup:
             said = "Tracking number corrected to %s." % shipment.tracking_number if st["task_owed"] == "number" else "Carrier code set to %s." % shipment.carrier
             self.clickup.update_task(st["task_id"], name=self._task_name(shipment, result.problem))
             self.clickup.add_comment(st["task_id"], said)
@@ -181,7 +181,7 @@ class ShipFlow:
 
     def _task(self, st: dict[str, Any]) -> dict[str, Any] | None:
         """The order's task as ClickUp holds it now. One a person deleted there is forgotten, so that nothing waits on it again."""
-        if not st.get("task_id"):
+        if self.clickup is None or not st.get("task_id"):
             return None
         task = self.clickup.get_task(st["task_id"])
         if task is None:
@@ -195,6 +195,8 @@ class ShipFlow:
 
     def _task_for_news(self, order_id: str, number: str, st: dict[str, Any]) -> str | None:
         """The task a problem is written on: a new one when a person deleted the order's task, since someone still has to see it."""
+        if self.clickup is None:
+            return None
         self._task(st)
         if st.get("task_lost"):
             self._ensure_task(Shipment(order_id, number, email=st.get("email"), carrier=st.get("carrier")), st, RunResult(order_id))
@@ -243,8 +245,8 @@ class ShipFlow:
         result.klaviyo_sent = True
 
     def _ensure_task(self, s: Shipment, st: dict[str, Any], result: RunResult) -> None:
-        if st.get("task_id"):
-            result.task_id = st["task_id"]
+        if st.get("task_id") or self.clickup is None:
+            result.task_id = st.get("task_id")
             return
         if st.get("problem"):
             extra = {"priority": HIGH, "description": "17TRACK refused %s. %s" % (s.tracking_number, st["problem"])}

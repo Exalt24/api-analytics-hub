@@ -104,7 +104,7 @@ test.describe("Inventory page on the built dashboard", () => {
   test("a refused promotion field is named and focused, and an entered promotion can be removed later", async ({ page }) => {
     await openInventory(page, KEY_A_OPERATOR);
     await page.getByRole("button", { name: "Save promotion" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "From: Use a date like 2026-12-01" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "From: Choose the start date." })).toBeVisible();
     await expect(page.getByLabel("From", { exact: true })).toBeFocused();
     await expect(page.getByLabel("From", { exact: true })).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);

@@ -338,7 +338,7 @@ describe("a refused field", () => {
     await mount();
     await press("Save promotion");
     const from = host.querySelector<HTMLInputElement>('input[name="startsOn"]');
-    expect(alerts()).toContain("From: Use a date like 2026-12-01");
+    expect(alerts()).toContain("From: Choose the start date.");
     expect(from?.getAttribute("aria-invalid")).toBe("true");
     expect(host.querySelector(`#${from?.getAttribute("aria-describedby")}`)?.textContent).toContain("From:");
     expect(document.activeElement).toBe(from);

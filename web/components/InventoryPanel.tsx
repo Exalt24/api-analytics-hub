@@ -799,6 +799,13 @@ export function InventoryPanel() {
             <KpiCard label="Slow movers" value={String(plan.summary.slowMovers)} />
           </section>
 
+          <nav aria-label="Sections of this page" className="jumps">
+            <a href="#exceptions">Exceptions</a>
+            <a href="#orders">Purchase orders</a>
+            <a href="#planning">Planning table</a>
+            <a href="#promo">Promotion</a>
+          </nav>
+
           <section className="inv-section" aria-labelledby="exceptions">
             <h2 id="exceptions">Exceptions</h2>
             {shortages.length === 0 ? (

@@ -7,7 +7,7 @@
  * which is what the page experiences when the network is down for sync; the page itself stays loaded.
  */
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { KEY_A, KEY_B } from "../tests/fixtures";
+import { KEY_A_OPERATOR, KEY_B } from "../tests/fixtures";
 import { persistedAfter } from "./idb";
 
 async function openReports(page: Page, key: string): Promise<void> {
@@ -29,7 +29,7 @@ test.describe("Saved presets, local first", () => {
 
   test("a preset saved with sync unreachable survives a reload, then syncs to a second browser profile and not to another tenant", async ({ page, browser }) => {
     await blockSync(page.context());
-    await openReports(page, KEY_A);
+    await openReports(page, KEY_A_OPERATOR);
 
     await page.getByRole("combobox", { name: "Format" }).click();
     await page.getByRole("option", { name: "PDF" }).click();
@@ -57,7 +57,7 @@ test.describe("Saved presets, local first", () => {
     // A second browser profile with the same key receives it by pull.
     const second = await browser.newContext();
     const otherDevice = await second.newPage();
-    await openReports(otherDevice, KEY_A);
+    await openReports(otherDevice, KEY_A_OPERATOR);
     await expect(otherDevice.getByRole("list", { name: "Saved presets" })).toContainText("Board pack", { timeout: 30_000 });
     await expect(otherDevice.getByRole("list", { name: "Saved presets" })).toContainText("PDF, summary");
     await otherDevice.screenshot({ path: test.info().outputPath("second-device.png"), fullPage: true });
@@ -87,7 +87,7 @@ test.describe("Saved presets, local first", () => {
   });
 
   test("a delete reaches the other profile and an empty name is refused", async ({ page, browser }) => {
-    await openReports(page, KEY_A);
+    await openReports(page, KEY_A_OPERATOR);
     await page.getByRole("button", { name: "Save preset" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Give the preset a name." })).toBeVisible();
 
@@ -97,7 +97,7 @@ test.describe("Saved presets, local first", () => {
 
     const second = await browser.newContext();
     const other = await second.newPage();
-    await openReports(other, KEY_A);
+    await openReports(other, KEY_A_OPERATOR);
     await expect(other.getByRole("list", { name: "Saved presets" })).toContainText("Weekly sheet", { timeout: 30_000 });
 
     await other.getByRole("button", { name: "Delete Weekly sheet" }).click();
