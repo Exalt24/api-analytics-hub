@@ -35,8 +35,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Iterable
+from urllib.parse import quote
 
 from .base import Connector
+from .renewal import GOOGLE, INTUIT, XERO, Grant, Pasted, Vendor
 
 
 class AuthKind(str, Enum):
@@ -113,6 +115,14 @@ class ConnectorSpec:
     #: current value, which is precisely why the store keeps dated snapshots.
     supports_backfill: bool = True
     notes: str = ""
+    #: The vendor whose access tokens end within the hour, for a connection that keeps a refresh token and renews by itself.
+    renews: Vendor | None = None
+    #: The field holding the account's id, which an approval can fill by itself and a replaced credential takes over from the connection.
+    account_field: str = ""
+    #: What a person does at the vendor before there is anything to paste, a step a line.
+    steps: tuple[str, ...] = ()
+    #: A page at the vendor to open: its words, its address, and the field whose value the address holds as {value}.
+    link: tuple[str, str, str] | None = None
 
 
 class UnknownPlatform(KeyError):
@@ -154,7 +164,9 @@ class ConnectorRegistry:
 
     def build(self, platform: str, **credentials) -> Connector:
         spec = self.get(platform)
-        missing = [f.key for f in spec.credential_fields if f.key not in credentials]
+        missing = [f.key for f in spec.credential_fields if f.key not in credentials and not f.optional]
+        if spec.renews is not None and not (credentials.get("access_token") or credentials.get("refresh_token")):
+            missing.append("access_token")  # or the refresh token that makes one
         if missing:
             raise ValueError(f"{platform} is missing credentials: {missing}")
         return spec.factory(**credentials)
@@ -192,6 +204,63 @@ class ConnectorRegistry:
 
 
 registry = ConnectorRegistry()
+
+
+def _renewing(connector: Callable[..., Connector], vendor: Vendor) -> Callable[..., Connector]:
+    """The factory of a platform whose access token ends within the hour: with a refresh token the connection renews itself, without one it lasts as long as the token."""
+
+    def build(*, client_id: str = "", client_secret: str = "", refresh_token: str = "", access_token: str | None = None, **fields) -> Connector:
+        if not refresh_token:
+            made = connector(access_token=access_token, **fields)
+            made.sign_with(Pasted(vendor))
+            return made
+        grant = Grant(vendor, client_id=client_id, client_secret=client_secret, refresh_token=refresh_token)
+        made = connector(token_provider=grant.current, **fields)
+        made.grant = grant
+        made.sign_with(grant)
+        return made
+
+    return build
+
+
+def _trial(vendor: Vendor, label: str = "OAuth 2.0 access token") -> CredentialField:
+    return CredentialField("access_token", label, optional=True,
+                           hint="for a short trial only: it stops working %s after %s makes it, so leave this empty for a connection that lasts" % (vendor.lasts, vendor.name))
+
+
+#: Google's approval page for a Desktop app client. `access_type=offline` is what makes the code worth a refresh token, and `prompt=consent` gets one every time.
+_GOOGLE_APPROVAL = (GOOGLE.approve_url + "?client_id={value}&redirect_uri=" + GOOGLE.redirect_uri + "&response_type=code&access_type=offline&prompt=consent&scope=%s")
+
+
+def _google(account: CredentialField, scope: str, api: str) -> dict:
+    """What the four Google platforms share: the fields, the steps and the approval page, for one scope and one API."""
+    address = _GOOGLE_APPROVAL % scope
+    return {
+        "credential_fields": (
+            account,
+            CredentialField("client_id", "Client ID", secret=False, optional=True,
+                            hint="of your own OAuth client of type Desktop app, in Google Cloud under Google Auth Platform, Clients"),
+            CredentialField("client_secret", "Client secret", optional=True, hint="shown with the client ID"),
+            CredentialField("code", "Code from Google", optional=True,
+                            hint="open the approval page with your client ID, press Allow, and paste the whole address of the page that then does not load; "
+                                 "a code works once"),
+            CredentialField("refresh_token", "Refresh token", optional=True, hint="only if you already made one with this client; then leave the code empty"),
+            _trial(GOOGLE),
+        ),
+        "renews": GOOGLE,
+        "steps": (
+            "In Google Cloud (console.cloud.google.com) turn on the %s. Under Google Auth Platform, set the app's publishing status to In production: the refresh "
+            "token of an app in Testing ends after seven days." % api,
+            "Under Clients make a client of type Desktop app, and copy its client ID and client secret into the boxes below.",
+            "Open the approval page, sign in and press Allow. The browser then shows a page it cannot load at 127.0.0.1: copy that page's whole address into "
+            "Code from Google.",
+        ),
+        "link": ("Open the approval page", address, "client_id"),
+    }
+
+
+_XERO_SCOPES = "offline_access accounting.invoices.read accounting.settings.read"
+_XERO_APPROVAL = XERO.approve_url + "?response_type=code&client_id={value}&redirect_uri=" + XERO.redirect_uri + "&scope=" + quote(_XERO_SCOPES)
 
 
 def _register_builtin() -> None:
@@ -253,13 +322,13 @@ def _register_builtin() -> None:
             auth_kind=AuthKind.OAUTH_REFRESH,
             rate_limit_style=RateLimitStyle.DAILY_QUOTA,
             supported_metrics=GA4Connector.supported_metrics,
-            credential_fields=(
+            **_google(
                 CredentialField("property_id", "GA4 property id", secret=False,
                                 hint="the numeric PROPERTY ID under Admin, Property Settings"),
-                CredentialField("access_token", "OAuth 2.0 access token",
-                                hint="a token for the analytics.readonly scope; it lasts about an hour"),
+                "https://www.googleapis.com/auth/analytics.readonly",
+                "Google Analytics Data API",
             ),
-            factory=GA4Connector,
+            factory=_renewing(GA4Connector, GOOGLE),
             # No history limit is declared on the pages read, which is a gap in what was read and not a
             # promise that there is none (docs/GA4_SOURCES.md, UNVERIFIED).
             max_history_days=None,
@@ -267,7 +336,7 @@ def _register_builtin() -> None:
             notes=(
                 "Daily rows from runReport. Per property quotas (tokens per hour and per day, 10 concurrent "
                 "requests) answer 429, and 500 and 503 count against a server error quota, so retries are "
-                "bounded. This build takes an issued access token and does not exchange or refresh one."
+                "bounded. Keeps a refresh token and renews its access token by itself."
             ),
         )
     )
@@ -282,7 +351,8 @@ def _register_builtin() -> None:
                 CredentialField("ad_account_id", "Ad account id", secret=False,
                                 hint="the numeric id of the ad account, with or without the act_ prefix"),
                 CredentialField("access_token", "Marketing API access token",
-                                hint="a token with the ads_read permission"),
+                                hint="a system user token with the ads_read permission (Business settings, System users, Generate token), which can be "
+                                     "set never to expire. A user token lasts hours, or about 60 days once extended"),
             ),
             factory=MetaConnector,
             # Insights older than 37 months are refused with error 3018, which is on the page read.
@@ -303,13 +373,13 @@ def _register_builtin() -> None:
             auth_kind=AuthKind.OAUTH_REFRESH,
             rate_limit_style=RateLimitStyle.REQUEST_COUNT,
             supported_metrics=GSCConnector.supported_metrics,
-            credential_fields=(
+            **_google(
                 CredentialField("site_url", "Property", secret=False,
                                 hint="sc-domain:example.com for a Domain property, or the full URL of a URL-prefix property"),
-                CredentialField("access_token", "OAuth 2.0 access token",
-                                hint="a token for the webmasters.readonly scope; it lasts about an hour"),
+                "https://www.googleapis.com/auth/webmasters.readonly",
+                "Google Search Console API",
             ),
-            factory=GSCConnector,
+            factory=_renewing(GSCConnector, GOOGLE),
             # The pages read give no history limit; the 16 months of the Search Console UI are not on them.
             max_history_days=None,
             supports_backfill=True,
@@ -329,13 +399,13 @@ def _register_builtin() -> None:
             auth_kind=AuthKind.OAUTH_REFRESH,
             rate_limit_style=RateLimitStyle.REQUEST_COUNT,
             supported_metrics=GoogleAdsConnector.supported_metrics,
-            credential_fields=(
+            **_google(
                 CredentialField("customer_id", "Customer id", secret=False,
                                 hint="the ten digit Google Ads customer id, with or without hyphens"),
-                CredentialField("access_token", "OAuth 2.0 access token",
-                                hint="a token for the https://www.googleapis.com/auth/adwords scope; it lasts about an hour"),
+                "https://www.googleapis.com/auth/adwords",
+                "Google Ads API",
             ),
-            factory=GoogleAdsConnector,
+            factory=_renewing(GoogleAdsConnector, GOOGLE),
             max_history_days=GOOGLE_ADS_MONTHS * 30,
             supports_backfill=True,
             notes=(
@@ -373,12 +443,12 @@ def _register_builtin() -> None:
             auth_kind=AuthKind.OAUTH_REFRESH,
             rate_limit_style=RateLimitStyle.REQUEST_COUNT,
             supported_metrics=GBPConnector.supported_metrics,
-            credential_fields=(
+            **_google(
                 CredentialField("location_id", "Location id", secret=False, hint="the numeric Business Profile location id, one connection per location"),
-                CredentialField("access_token", "OAuth 2.0 access token",
-                                hint="a token for the https://www.googleapis.com/auth/business.manage scope; it lasts about an hour"),
+                "https://www.googleapis.com/auth/business.manage",
+                "Business Profile Performance API (Google grants access to it on request)",
             ),
-            factory=GBPConnector,
+            factory=_renewing(GBPConnector, GOOGLE),
             max_history_days=None,
             supports_backfill=True,
             notes=(
@@ -541,7 +611,9 @@ def _register_builtin() -> None:
             supported_metrics=SquareConnector.supported_metrics,
             credential_fields=(
                 CredentialField("location_id", "Location id", secret=False, hint="the Square location id, one connection per location"),
-                CredentialField("access_token", "Access token", hint="a token with PAYMENTS_READ and MERCHANT_PROFILE_READ"),
+                CredentialField("access_token", "Access token",
+                                hint="the personal access token under your application's Credentials in the Developer Console (Production access token). "
+                                     "An access token made through OAuth ends after 30 days; one with PAYMENTS_READ and MERCHANT_PROFILE_READ is enough"),
             ),
             factory=SquareConnector,
             max_history_days=None,
@@ -562,14 +634,28 @@ def _register_builtin() -> None:
             supported_metrics=QuickBooksConnector.supported_metrics,
             credential_fields=(
                 CredentialField("realm_id", "Company (realm) id", secret=False, hint="the numeric realm id of the QuickBooks company"),
-                CredentialField("access_token", "OAuth 2.0 access token", hint="a token for the com.intuit.quickbooks.accounting scope; it lasts about an hour"),
+                CredentialField("client_id", "Client ID", secret=False, optional=True, hint="of your own app at developer.intuit.com, under Keys and credentials"),
+                CredentialField("client_secret", "Client secret", optional=True, hint="shown with the client ID, for the same environment"),
+                CredentialField("refresh_token", "Refresh token", optional=True,
+                                hint="made with that app for the com.intuit.quickbooks.accounting scope, for instance in Intuit's OAuth 2.0 Playground"),
+                _trial(INTUIT),
             ),
-            factory=QuickBooksConnector,
+            renews=INTUIT,
+            account_field="realm_id",
+            steps=(
+                "At developer.intuit.com make an app with the Accounting scope. Intuit gives its production client ID and client secret once the app details and "
+                "the assessment questionnaire are filled in: copy them from Keys and credentials into the boxes below.",
+                "Add https://developer.intuit.com/v2/OAuth2Playground/RedirectUrl to the app's production redirect URIs. Then open the OAuth 2.0 Playground, choose "
+                "that app and the com.intuit.quickbooks.accounting scope, connect your company, and exchange the code for tokens.",
+                "Copy the refresh token and the realm ID shown there into the boxes below.",
+            ),
+            link=("Open the OAuth 2.0 Playground", "https://developer.intuit.com/app/developer/playground", "client_id"),
+            factory=_renewing(QuickBooksConnector, INTUIT),
             max_history_days=None,
             supports_backfill=True,
             notes=(
                 "Invoices by invoice date from the query endpoint: count, total and open balance (restated by each sync). 500 requests a minute "
-                "per realm, 10 a second; a 429 means wait 60 seconds, which is handed to the runner. Never run against a live company: none is held."
+                "per realm, 10 a second; a 429 means wait 60 seconds, which is handed to the runner. Keeps a refresh token and stores the one Intuit answers with. Never run against a live company: none is held."
             ),
         )
     )
@@ -678,14 +764,30 @@ def _register_builtin() -> None:
             rate_limit_style=RateLimitStyle.REQUEST_COUNT,
             supported_metrics=XeroConnector.supported_metrics,
             credential_fields=(
-                CredentialField("tenant_id", "Organisation id", secret=False, hint="the tenantId GUID from the connections endpoint"),
-                CredentialField("access_token", "OAuth 2.0 access token", hint="a token with the accounting read scopes; it lasts 30 minutes"),
+                CredentialField("tenant_id", "Organisation id", secret=False, optional=True,
+                                hint="leave it empty when pasting a code; otherwise the tenantId GUID from the connections endpoint"),
+                CredentialField("client_id", "Client id", secret=False, optional=True, hint="of your own Web app at developer.xero.com/app/manage"),
+                CredentialField("client_secret", "Client secret", optional=True, hint="generated on the same page"),
+                CredentialField("code", "Code from Xero", optional=True,
+                                hint="open the approval page with your client id, press Allow access, and paste the whole address of the page that then does not "
+                                     "load; a code works once"),
+                CredentialField("refresh_token", "Refresh token", optional=True, hint="only if you already made one with this app; then leave the code empty"),
+                _trial(XERO),
             ),
-            factory=XeroConnector,
+            renews=XERO,
+            account_field="tenant_id",
+            steps=(
+                "At developer.xero.com/app/manage make an app of type Web app, with %s as its redirect URI." % XERO.redirect_uri,
+                "Copy its client id, generate a client secret, and paste both into the boxes below.",
+                "Open the approval page, sign in, choose the organisation and press Allow access. The browser then shows a page it cannot load at localhost: copy "
+                "that page's whole address into Code from Xero.",
+            ),
+            link=("Open the approval page", _XERO_APPROVAL, "client_id"),
+            factory=_renewing(XeroConnector, XERO),
             max_history_days=None,
             supports_backfill=True,
             notes=(
-                "Sales invoices per day: count, total and open balance. This build takes an issued access token and does not refresh one. "
+                "Sales invoices per day: count, total and open balance. Keeps a refresh token, which Xero replaces at every renewal, and stores the new one. "
                 "Written from Xero's public pages and tested against a stand-in server."
             ),
         )

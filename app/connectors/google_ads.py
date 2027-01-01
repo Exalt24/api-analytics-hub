@@ -32,7 +32,8 @@ use exponential backoff on `RESOURCE_TEMPORARILY_EXHAUSTED`.
 
 THE TOKEN. An already issued OAuth 2.0 access token (the `https://www.googleapis.com/auth/adwords` scope), from the
 environment by `from_env` or a callable that returns the current one, held in a `Secret` and sent only in the
-`Authorization` header. No URL, query or response body is put in an error message.
+`Authorization` header. No URL, query or response body is put in an error message. A connection made in the hub keeps a
+refresh token and renews by itself (app/connectors/renewal.py).
 """
 from __future__ import annotations
 

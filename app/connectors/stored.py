@@ -5,6 +5,7 @@ One encrypted blob per connection holds every credential field of its platform. 
 """
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import logging
@@ -13,11 +14,16 @@ import socket
 from functools import partial
 from urllib.parse import urlparse
 
+from app.connectors import renewal
 from app.connectors.base import Connector
-from app.connectors.registry import registry
+from app.connectors.registry import ConnectorSpec, registry
 from app.crypto import CredentialCipher, CryptoError
 
 log = logging.getLogger("hub")
+
+#: The one permission each Google platform reads with, checked against what an approval says it granted.
+_GOOGLE_SCOPES = {"ga4": "https://www.googleapis.com/auth/analytics.readonly", "gsc": "https://www.googleapis.com/auth/webmasters.readonly",
+                  "gbp": "https://www.googleapis.com/auth/business.manage", "google_ads": "https://www.googleapis.com/auth/adwords"}
 
 #: Credential fields that name a server this one will call. A tenant types them, so they may not point inside the host's own network.
 ADDRESS_FIELDS = frozenset({"base_url", "api_url", "instance_url"})
@@ -57,9 +63,85 @@ def clean_fields(platform: str, typed: dict[str, str]) -> dict[str, str]:
     missing = [f.label for f in spec.credential_fields if not values[f.key] and not f.optional]
     if missing:
         raise BadCredentials("Give %s." % ", ".join(missing))
+    if spec.renews is not None:
+        values = _access_fields(spec, values)
     for key in ADDRESS_FIELDS & set(values):
         check_address(values[key])
     return {key: value for key, value in values.items() if value}
+
+
+def _access_fields(spec: ConnectorSpec, values: dict[str, str]) -> dict[str, str]:
+    """For a platform that renews its own access: what renews (a code or a refresh token, with the client it belongs to), or else a bare access token."""
+    labels = {f.key: f.label for f in spec.credential_fields}
+    renews = [key for key in ("code", "refresh_token") if values.get(key)]
+    if renews:
+        lacking = [labels[key] for key in ("client_id", "client_secret") if not values[key]]
+        if lacking:
+            raise BadCredentials("Give %s." % ", ".join(lacking))
+    elif not values["access_token"]:
+        raise BadCredentials("Give %s." % ", ".join([labels["client_id"], labels["client_secret"], labels.get("code", labels["refresh_token"])]))
+    dropped = {"access_token"} if renews else {"client_id", "client_secret"}
+    if "code" in renews:
+        dropped.add("refresh_token")
+    values = {key: value for key, value in values.items() if key not in dropped}
+    # an approval can name the account by itself; without one a person says which it is
+    if spec.account_field and not values.get(spec.account_field) and "code" not in renews:
+        raise BadCredentials("Give %s." % labels[spec.account_field])
+    return values
+
+
+async def trade(platform: str, values: dict[str, str]) -> tuple[dict[str, str], bool]:
+    """The values with a pasted code traded for the refresh token kept in its place, and whether that happened."""
+    if "code" not in values:
+        return values, False
+    spec = registry.get(platform)
+    values = dict(values)
+    try:
+        code, company = renewal.read_pasted(values.pop("code"))
+        body = await renewal.exchange(spec.renews, values["client_id"], values["client_secret"], code)
+        if platform in _GOOGLE_SCOPES and body.get("scope") and _GOOGLE_SCOPES[platform] not in str(body["scope"]).split():
+            raise BadCredentials("Google did not grant access to %s. Open the approval page again and leave its box ticked." % spec.label)
+    except renewal.BadCode as exc:
+        raise BadCredentials(str(exc)) from None
+    values["refresh_token"] = body["refresh_token"]
+    field = spec.account_field
+    if field and not values.get(field):
+        if company:
+            values[field] = company
+        elif spec.renews is renewal.XERO:
+            found = await renewal.organisations(body["access_token"])
+            if len(found) != 1:
+                raise BadCredentials("That approval reaches %d organisations%s. Put one id into Organisation id, then paste a new code." % (
+                    len(found), ": " + ", ".join("%s (%s)" % (name, ident) for ident, name in found[:20]) if found else ""))
+            values[field] = found[0][0]
+        else:
+            raise BadCredentials("Give %s, then paste a new code." % {f.key: f.label for f in spec.credential_fields}[field])
+    return values, True
+
+
+def notice(platform: str, values: dict[str, str]) -> str | None:
+    """What a person should know about a connection that was made to last and will not."""
+    vendor = registry.get(platform).renews
+    if vendor is None or values.get("refresh_token"):
+        return None
+    return renewal.runs_out(vendor, "kept")
+
+
+async def notices(worker_db, tenant_id: str) -> dict[str, str]:
+    """connection id -> notice, for the tenant's connections. `worker_db` is the worker role's pool, the only one that may read a credential."""
+    renewing = [p for p in registry.platforms() if registry.get(p).renews is not None]
+    async with worker_db.unscoped() as conn:
+        rows = await conn.fetch("select id, platform, credentials_enc from platform_connection where tenant_id = $1::uuid and platform = any($2::text[]) "
+                                "and status <> 'revoked' and octet_length(credentials_enc) > 0", tenant_id, renewing)
+    out = {}
+    for row in rows:
+        try:
+            said = notice(row["platform"], _open(CredentialCipher(), tenant_id, str(row["id"]), row))
+        except (CryptoError, ValueError):
+            continue  # an unreadable credential is said by the sync that meets it
+        if said:
+            out[str(row["id"])] = said
+    return out
 
 
 def build(platform: str, account: str, values: dict[str, str]) -> Connector:
@@ -103,7 +185,52 @@ async def stored_connector(db, tenant_id: str, connection_id: str) -> Connector:
         raise Unreadable("The stored credential of this connection could not be read, so nothing was started.") from None
     connector.built_with = started  # what it began from: only what it renews itself is written back
     connector.keeper = partial(keep_rotated, db, tenant_id, connection_id, connector)
+    if getattr(connector, "grant", None) is not None:
+        connector.grant.hold = partial(_held, db, tenant_id, connection_id, connector)
     return connector
+
+
+class _Held:
+    """The stored fields while one renewal holds them, and the only way to write them until it lets go."""
+
+    def __init__(self, conn, cipher: CredentialCipher, tenant_id: str, connection_id: str, platform: str, values: dict[str, str]):
+        self.values, self.written = values, {}
+        self._conn, self._cipher, self._ids, self._platform = conn, cipher, (tenant_id, connection_id), platform
+
+    async def write(self, changed: dict[str, str]) -> None:
+        if not self.values.get("refresh_token"):
+            return  # a person replaced it with a bare access token, which stays
+        blob = seal(self._cipher, *self._ids, self._platform, {**self.values, **changed})
+        try:
+            async with self._conn.transaction():
+                await self._conn.execute("update platform_connection set credentials_enc = $2 where id = $1::uuid", self._ids[1], blob)
+        except Exception:  # noqa: BLE001  the run has the new token, and it is written again when the run ends
+            log.exception("a renewed token could not be stored at once", extra={"event": "token_keep_failed"})
+            return
+        self.written = dict(changed)
+
+
+@contextlib.asynccontextmanager
+async def _held(db, tenant_id: str, connection_id: str, connector: Connector):
+    """One renewal at a time for one connection, across every run and process: the row is locked from before the token is spent until the new one is in it.
+    `for no key update`, so the figures of a run going on can still be written against the connection."""
+    cipher = CredentialCipher()
+    async with db.unscoped() as conn:
+        row = await conn.fetchrow("select platform, credentials_enc from platform_connection where id = $1::uuid and tenant_id = $2::uuid for no key update",
+                                  connection_id, tenant_id)
+        try:
+            values = _open(cipher, tenant_id, connection_id, row)
+        except (CryptoError, ValueError, KeyError, TypeError):
+            values = {}  # disconnected while this run was going: nothing to take up and nothing to write
+        held = _Held(conn, cipher, tenant_id, connection_id, connector.platform, values)
+        # A stored refresh token is what this run goes on from, so only what it renews after this is written back. Where a person has since saved a bare
+        # access token there is none, `built_with` stays as it was, and nothing of this run is written over what they saved.
+        if values.get("refresh_token"):
+            connector.built_with = {**connector.built_with, **{key: values.get(key) for key in ("client_id", "client_secret", "refresh_token")}}
+        yield held
+    if held.written:
+        connector.built_with = {**connector.built_with, **held.written}
+        log.info("a renewed token was stored", extra={"event": "token_rotated"})
 
 
 async def keep_rotated(db, tenant_id: str, connection_id: str, connector: object) -> bool:

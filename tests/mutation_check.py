@@ -2504,7 +2504,7 @@ MUTATIONS = [
     (
         'r23_platforms',
         'connect: a spent token is dropped when the platform is busy',
-        '            if not renewed():\n                raise HTTPException(424, "The platform is busy',
+        '            if not renewed() and not traded:\n                raise HTTPException(424, "The platform is busy',
         '            if True:\n                raise HTTPException(424, "The platform is busy',
         'keeps the new one',
     ),

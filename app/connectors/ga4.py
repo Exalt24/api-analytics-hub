@@ -24,7 +24,8 @@ the runner to own, and after the last attempt the failure is raised as `RateLimi
 
 THE TOKEN. Taken as an already issued OAuth 2.0 access token (from the environment by
 `from_env`, or from a callable that returns the current one), held in a `Secret` and sent
-only in the Authorization header. Exchanging a service account key for a token is not built.
+only in the Authorization header. A connection made in the hub keeps a refresh token and renews by itself
+(app/connectors/renewal.py). Exchanging a service account key for a token is not built.
 """
 from __future__ import annotations
 

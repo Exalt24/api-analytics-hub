@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import access_rules
 from app.api.auth import Principal, generate_key, hash_key, requires
 from app.api.esign import portal_link_base
+from app.connectors.stored import notices
 from app.crypto import CredentialCipher, CryptoError
 from app.inventory import order_store
 from app.inventory import store as inventory_store
@@ -122,9 +123,11 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
         others = await conn.fetch(
             "select id, platform, external_account, display_name from platform_connection where platform <> 'shopify' and status <> 'revoked' order by platform, external_account")
+    said = await notices(request.app.state.worker_db, principal.tenant_id)
     return {
         "stores": [{"id": str(r["id"]), "shop": r["external_account"], "name": r["display_name"]} for r in stores],
-        "connections": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"]} for r in others],
+        "connections": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"],
+                         "notice": said.get(str(r["id"]))} for r in others],
         "portal_url": _portal(slug),
         "can_connect_store": _cipher() is not None,
         "can_add_client": agency_key() is not None,

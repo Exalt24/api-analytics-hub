@@ -29,8 +29,8 @@ doubles. A value that is an integer, an integral float or a numeric string is re
 negative, NaN, or more clicks than impressions is a broken response, not a figure.
 
 THE TOKEN. An already issued OAuth 2.0 access token (the pages name the `webmasters.readonly` scope), held in
-a `Secret` and sent only in the Authorization header (UNVERIFIED on the pages read, as for GA4). Getting or
-refreshing one is not built.
+a `Secret` and sent only in the Authorization header (UNVERIFIED on the pages read, as for GA4). A connection made
+in the hub keeps a refresh token and renews by itself (app/connectors/renewal.py).
 """
 from __future__ import annotations
 

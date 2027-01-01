@@ -65,7 +65,7 @@ UNVERIFIED: that the `date` dimension is cut at the property's time zone. The pa
 
 **What it takes.** An access token, already issued, from `GA4_ACCESS_TOKEN` (or a function that returns the current one), held in a `Secret` and sent only in the Authorization header. The property id is `GA4_PROPERTY_ID`. Nothing is read from a file or committed.
 UNVERIFIED: the literal `Authorization: Bearer <token>` header. The pages read speak of an "OAuth 2.0 access token" (errors page) and never print the header; Bearer is the standard form for OAuth 2.0 access tokens and the stand-in checks for it.
-**Not built: getting or refreshing a token.** The service account page (https://developers.google.com/identity/protocols/oauth2/service-account, 2026-03-23) was retrieved, but the HTTP tab with the token request did not come through in the saved text, so the signed token exchange was not written from it. A person or a scheduler supplies a token that lasts about an hour; a 401 is raised as `AuthExpired` so the caller knows to fetch a new one.
+**Not built from the command line: getting or refreshing a token** (a connection made in the hub renews by itself, [TOKEN_SOURCES.md](TOKEN_SOURCES.md)). The service account page (https://developers.google.com/identity/protocols/oauth2/service-account, 2026-03-23) was retrieved, but the HTTP tab with the token request did not come through in the saved text, so the signed token exchange was not written from it. A person or a scheduler supplies a token that lasts about an hour; a 401 is raised as `AuthExpired` so the caller knows to fetch a new one.
 
 ## Errors
 

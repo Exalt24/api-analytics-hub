@@ -49,6 +49,9 @@ from .ga4 import settled_window_end  # noqa: F401 - the same window rule, re-exp
 BASE_URL = "https://connect.squareup.com"
 #: Pinned in every request. 2026-09-16 is the newest version the List payments page read (2026-11-06) shows.
 API_VERSION = "2026-09-16"
+#: Said wherever a token is refused, since Square ends an access token made through OAuth after 30 days.
+PASTE_THIS = ("Paste the personal access token from the Developer Console (your application, Credentials, Production access token); an access token "
+              "made through OAuth ends after 30 days.")
 SUPPORTED = frozenset({"payments", "payments_total", "payments_refunded"})
 PAGE_LIMIT = 100
 #: 1,000 pages of 100 is 100,000 payments in one window: a window that large is cut by the caller, not read here.
@@ -156,7 +159,7 @@ class SquareConnector(Connector):
         text = ("%s %s" % (category or "HTTP %d" % response.status_code, code)).strip()[:80]
         http = response.status_code
         if code in _EXPIRED_CODES or (not code and http == 401):
-            raise AuthExpired("the access token was rejected (%s)" % text)
+            raise AuthExpired("the access token was rejected (%s). %s" % (text, PASTE_THIS))
         if code in _REVOKED_CODES or (not code and http == 403) or (category == "AUTHENTICATION_ERROR" and http == 403):
             raise AuthRevoked("no access to location %s (%s)" % (self.location_id, text))
         if code == "RATE_LIMITED" or http == 429 or http >= 500 or category == "API_ERROR":

@@ -33,7 +33,7 @@ added into the total twice), the same metric twice, a month value (`day` 0), a d
 for one metric, a count that is not a whole number of at least 0, a body that is not an object, and an `error` object inside a 200.
 
 THE TOKEN. An already issued access token, held in a `Secret`, sent only in the `Authorization` header. No URL, query or response body is
-put in an error message.
+put in an error message. A connection made in the hub keeps a refresh token and renews by itself (app/connectors/renewal.py).
 """
 from __future__ import annotations
 
