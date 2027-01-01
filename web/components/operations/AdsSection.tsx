@@ -1,9 +1,10 @@
 "use client";
 
-import { type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { amountText, api, ApiError, formatMoney, minorUnits, type AdPlan, type AdsState, type AdWrite } from "@/lib/api";
+import { useChangedElsewhere } from "@/lib/changed";
 import { Said, useChange, useLoaded } from "./shared";
-import { emptier } from "@/lib/boxes";
+import { emptier, takeNewer } from "@/lib/boxes";
 
 type Stat = AdPlan["stats"][number];
 
@@ -78,11 +79,21 @@ function written(w: AdWrite, state: AdsState, currency: string): string {
 
 export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: boolean }) {
   const { data, error, reload } = useLoaded(api.ads);
+  useChangedElsewhere("connected", reload);
   const change = useChange(reload);
   const plan = data?.plan ?? null;
   const currency = data?.currency ?? plan?.currency ?? "";
   const campaigns = data?.campaigns ?? plan?.campaigns ?? [];
   const unit = currency || "USD";
+  // what the plan form's amounts start at, written in the account's money
+  const starts = Object.fromEntries(AMOUNTS.map(([key, , start]) => [key, amountText(plan?.policy?.[key] ?? start, currency || null)]));
+  const planForm = useRef<HTMLFormElement>(null);
+  const drawn = useRef(starts);
+  // the money or the plan read again changes them: a box left as it was takes the new amount, and a typed one keeps what was typed
+  useEffect(() => {
+    if (planForm.current) takeNewer(planForm.current, drawn.current, starts);
+    drawn.current = starts;
+  }, [JSON.stringify(starts)]);
 
   /** An amount box, in the account's money. */
   function amount(typed: FormDataEntryValue | null, box: string): number {
@@ -138,11 +149,11 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       <h2 id="ads-heading" tabIndex={-1}>Ad plan</h2>
       <p className="muted small">A plan only reads. Applying it changes the ads.</p>
       {canRun && data ? (
-        <form className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate key={currency}>
-          {AMOUNTS.map(([key, label, start]) => (
+        <form ref={planForm} className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate>
+          {AMOUNTS.map(([key, label]) => (
             <label className="field" key={key}>
               {label} ({unit})
-              <input name={key} inputMode="decimal" defaultValue={amountText(plan?.policy?.[key] ?? start, currency || null)} />
+              <input name={key} inputMode="decimal" defaultValue={starts[key]} />
             </label>
           ))}
           <label className="check">

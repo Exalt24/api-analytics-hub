@@ -2,6 +2,7 @@
 
 import { type FormEvent, useRef, useState } from "react";
 import { api, ApiError, type CommentOutcome, type CommentRules, type DoneComment, type QueuedComment } from "@/lib/api";
+import { useChangedElsewhere } from "@/lib/changed";
 import { shortWords } from "@/lib/messages";
 import { linesFor, takeNewer } from "@/lib/boxes";
 import { Said, useChange, useLoaded, type Change } from "./shared";
@@ -251,6 +252,7 @@ export function CommentsSection({ canRun, canSetUp }: { canRun: boolean; canSetU
   // all the waiting ones once they are asked for, and at every reading after that
   const all = useRef(false);
   const { data, error, reload } = useLoaded(() => (all.current ? api.comments(true) : api.comments()));
+  useChangedElsewhere("connected", reload);
   const change = useChange(reload);
 
   const rules = data?.rules ?? {};

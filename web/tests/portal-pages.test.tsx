@@ -342,6 +342,23 @@ describe("the figures on the portal", () => {
     expect(html).not.toContain("stored figures,");
   });
 
+  it("marks the total as not read in full only when a day before today was not", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00Z"));
+    try {
+      const day = (date: string) => ({ date, metricKey: "orders", label: "Orders", unit: "count" as const, currency: null, value: 3n });
+      const marks = async (unreadFrom: string) => {
+        seen.summary.mockResolvedValue({ months: ["2026-11"], latestDay: "2026-11-19" });
+        seen.month.mockResolvedValue({ ...REPORT, month: "2026-11", daily: [day("2026-11-19"), day("2026-11-20")], totals: [row("orders", "Orders", 6n)], comparison: undefined, unreadFrom });
+        const html = (await home()).replaceAll("<!-- -->", "");
+        return [...html.matchAll(/<th scope="row">([^<]+)(?:<span[^>]*>([^<]*)<\/span>)?/g)].map((m) => `${m[1]}${m[2] ?? ""}`);
+      };
+      expect(await marks("2026-11-20")).toEqual(["2026-11-19", "2026-11-20 today, so far", "Total"]);
+      expect(await marks("2026-11-19")).toEqual(["2026-11-19 not read in full", "2026-11-20 today, so far", "Total not read in full"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("shows the month asked for when there are figures for it, and the newest otherwise", async () => {
     await home(undefined, "2026-09");
     expect(seen.month.mock.lastCall?.[2]).toBe("2026-09");

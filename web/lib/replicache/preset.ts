@@ -11,7 +11,8 @@ export const ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 export const presetSchema = z.object({
   id: z.string().regex(ID),
-  name: z.string().trim().min(1).max(60),
+  // the database stores no NUL; taken out here and not refused, since the push queue has no one to tell
+  name: z.string().transform((name) => name.replaceAll("\u0000", "")).pipe(z.string().trim().min(1).max(60)),
   format: z.enum(FORMATS),
   includeSummary: z.boolean(),
 });

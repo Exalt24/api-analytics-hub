@@ -47,7 +47,7 @@ const mount = async (node: React.ReactNode) => {
 describe("connecting Dropbox", () => {
   it("lists the steps, says a lone access token runs out, and links the approval page once the app key is typed", async () => {
     server.tools.mockResolvedValue({ tools: [dropbox] });
-    await mount(<ToolsSection onChanged={() => undefined} />);
+    await mount(<ToolsSection />);
     expect([...host.querySelectorAll("ol li")].map((li) => li.textContent)).toEqual(dropbox.steps);
     expect(host.textContent).toContain("This connection holds only an access token.");
     expect(host.querySelector("a")).toBeNull();

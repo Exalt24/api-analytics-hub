@@ -14,7 +14,7 @@ import { DisputesDue } from "@/components/DisputesDue";
 import { StockShort } from "@/components/StockShort";
 import { MailProblem } from "@/components/MailProblem";
 import { PausedSyncs } from "@/components/PausedSyncs";
-import { PLATFORM_NAMES } from "@/lib/platforms";
+import { PLATFORM_NAMES, SALES_PLATFORMS } from "@/lib/platforms";
 import { isViewer, mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { WindowPicker } from "@/components/WindowPicker";
 import { SiteNav } from "@/components/SiteNav";
@@ -181,12 +181,26 @@ export default function Page() {
     void load();
   }
 
+  const account = useAccount(apiKey, checkKey, answer);
+  // a key held to a later month is offered none before it, and a remembered one is let go
+  const reportsFrom = account.state === "ok" ? (account.reportsFrom ?? null) : null;
+  useEffect(() => {
+    if (month && !mayReadMonth(reportsFrom, month)) setMonth(null);
+  }, [month, reportsFrom]);
+  const keyFloor = reportsFrom ? `${reportsFrom}-01` : null;
+
   const t = data ? totals(data.points) : {};
   const nameOf = (c: Connection) => c.display_name ?? c.external_account;
   // a disconnected store stays in the list for its saved figures, and is not synced
   const connected = connections.filter((c) => c.status !== "revoked");
   // true when what is shown comes only from a connection that is no longer read
   const off = selected ? connections.some((c) => c.id === selected && c.status === "revoked") : connections.length > 0 && connected.length === 0;
+  // every store disconnected beside another account that is still read: no new sales, whatever that account's last sync says
+  const stores = connections.filter((c) => SALES_PLATFORMS.includes(c.platform));
+  const storesOff = !selected && !off && stores.length > 0 && stores.every((c) => c.status === "revoked");
+  const storesGone = `${stores.length > 1 ? "Every store is" : "The store is"} disconnected`;
+  // disconnected accounts that hold no sales, whose saved figures are still among those shown
+  const othersOff = selected || off ? [] : connections.filter((c) => c.status === "revoked" && !SALES_PLATFORMS.includes(c.platform));
   const syncTargets = connected.filter((c) => !selected || c.id === selected).map((c) => ({ id: c.id, name: nameOf(c) }));
   const storeNames = new Map(connections.map((c) => [c.id, nameOf(c)]));
   const rows = data ? sortDays(byDay(data.points), sort) : [];
@@ -195,7 +209,8 @@ export default function Page() {
   const began = data?.history_from ?? null;
   // ads can reach further back than the store, so a change is worked out only over days the store has
   const comparedFrom = data?.store_from ?? began;
-  const beginsText = comparedFrom ? (comparedFrom === began ? `The stored figures begin on ${dayWords(comparedFrom)}.` : `The store's figures begin on ${dayWords(comparedFrom)}.`) : "";
+  // the first day the key sees is not the first day stored, and is not said to be
+  const beginsText = comparedFrom ? (comparedFrom === keyFloor ? `This key's figures start on ${dayWords(comparedFrom)}.` : comparedFrom === began ? `The stored figures begin on ${dayWords(comparedFrom)}.` : `The store's figures begin on ${dayWords(comparedFrom)}.`) : "";
   const readTo = data?.read_to && today && data.read_to < today ? data.read_to : null;
   // a disconnected store whose sales stop inside one of the two periods is in one and not the other, so no change is worked out across it
   const gone = data?.disconnected?.length ? data.disconnected : null;
@@ -227,6 +242,7 @@ export default function Page() {
     if (comparedFrom && comparedFrom !== began && (comparedFrom.startsWith(month) || firstDayStored(earlier, comparedFrom) > HALF_A_MONTH))
       missing = `No change is shown for ${monthName(month)}: an account reporting these figures was not read for all of ${before}.`;
     if (comparedFrom && (comparedFrom.startsWith(month) || firstDayStored(earlier, comparedFrom) > 1)) missing += ` ${beginsText}`;
+    if (month === reportsFrom && comparedFrom === keyFloor && keyFloor) missing = `There is no change to show against ${before}: this key's figures start on ${dayWords(keyFloor)}.`;
   } else if (comparedFrom && comparedFrom !== began) {
     missing += ` ${beginsText}`;
   }
@@ -242,6 +258,8 @@ export default function Page() {
   // the month the figures begin in holds only part of itself
   const partFrom = month ? firstDayStored(month, began) : 1;
   const part = month && today && partFrom > 1 ? spanWords(month, partFrom, today.startsWith(month) ? Number(today.slice(8)) : daysIn(month)) : null;
+  // a window that reaches back further than the figures do holds only part of its days
+  const shortFrom = !month && data && today && began && began > shiftDay(today, 1 - data.window_days) ? began : null;
   // a month that ends before anything is stored
   const tooEarly = Boolean(month && began && `${month}-31` < began);
   const reach = month ? syncReach(month, today) : null;
@@ -279,12 +297,6 @@ export default function Page() {
   });
   const behind = chartDays.some((day) => figures.has(earlierDay(day)));
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
-  const account = useAccount(apiKey, checkKey, answer);
-  // a key held to a later month is offered none before it, and a remembered one is let go
-  const reportsFrom = account.state === "ok" ? (account.reportsFrom ?? null) : null;
-  useEffect(() => {
-    if (month && !mayReadMonth(reportsFrom, month)) setMonth(null);
-  }, [month, reportsFrom]);
   const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
   const failed = runs.filter((r) => r.status === "failed");
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
@@ -304,7 +316,14 @@ export default function Page() {
           <p className="sub">
             Orders and sales as stored.
             {data && off ? " Disconnected, so nothing new is read." : ""}
-            {!data ? "" : !data.last_synced_at ? (off ? "" : " Not synced yet.") : ` ${!selected && connected.length > 1 ? "Oldest last sync" : "Last sync"} ${relativeAge(data.last_synced_at)}.`}
+            {data && storesOff ? ` ${storesGone}, so no new orders or sales are read.` : ""}
+            {!data
+              ? ""
+              : !data.last_synced_at
+                ? off || storesOff ? "" : " Not synced yet."
+                : storesOff
+                  ? ` Other accounts: ${connected.length > 1 ? "oldest " : ""}last sync ${relativeAge(data.last_synced_at)}.`
+                  : ` ${!selected && connected.length > 1 ? "Oldest last sync" : "Last sync"} ${relativeAge(data.last_synced_at)}.`}
           </p>
         </div>
         <div className="controls">
@@ -431,6 +450,11 @@ export default function Page() {
       {data && rows.length > 0 && data.disconnected?.length ? (
         <p className="muted small">{data.disconnected.map((s) => `${s.label} is disconnected, so its sales are here to ${dayWords(s.last)} only.`).join(" ")}</p>
       ) : null}
+      {data && shortFrom && rows.length > 0 ? (
+        <p className="muted small">
+          The {data.window_days} days shown hold figures from {dayWords(shortFrom)} on only, {shortFrom === keyFloor ? "the first day this key sees" : "when the stored figures begin"}.
+        </p>
+      ) : null}
       {part && month && began && rows.length > 0 ? (
         <p className="muted small">
           {monthName(month)} holds {part} only: the stored figures begin on {dayWords(began)}.
@@ -479,6 +503,11 @@ export default function Page() {
         </section>
       ) : null}
 
+      {others.length > 0 && othersOff.length > 0 && connected.length > 0 ? (
+        <p className="muted small">
+          {othersOff.map(nameOf).join(", ")} {othersOff.length === 1 ? "is" : "are"} disconnected, so nothing new is read from {othersOff.length === 1 ? "it" : "them"}.
+        </p>
+      ) : null}
       {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
 
       {apiKey ? <SearchPanel key={`search-${keyNumber}`} /> : null}
@@ -502,7 +531,9 @@ export default function Page() {
                 No stored data for {month ? monthName(month) : "this window"}.{" "}
                 {connections.find((c) => c.id === selected)?.status === "revoked"
                   ? "This connection is disconnected, so nothing new is read for it: widen the range or pick an earlier month to see its saved figures."
-                  : "Run a sync, or widen the range."}
+                  : storesOff
+                    ? `${storesGone}, so no new orders or sales are read: widen the range or pick an earlier month to see the saved figures.`
+                    : "Run a sync, or widen the range."}
               </p>
             )}
             {connections.length === 0 && !connectionsUnread ? (

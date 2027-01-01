@@ -25,8 +25,6 @@ async function checkKey(): Promise<Account> {
 export function OperationsPanel() {
   const [apiKey, setApiKey] = useState(null as string | null);
   const account = useAccount(apiKey, checkKey);
-  // a connected or removed tool changes what the other sections can do
-  const [toolsChanged, setToolsChanged] = useState(0);
   const keyChanged = useCallback((key: string | null) => setApiKey(key), []);
   // the section named in the address has been gone to; a change of key does not go there again
   const arrived = useRef(false);
@@ -52,14 +50,12 @@ export function OperationsPanel() {
             <a href="#ads-heading">Ad plan</a>
             <a href="#comments-heading">Page comments</a>
           </nav>
-          {admin ? <ToolsSection onChanged={() => setToolsChanged((n) => n + 1)} /> : null}
-          <div key={toolsChanged}>
-            <ShipmentsSection canRun={canRun} />
-            <DisputesSection canRun={canRun} />
-            <ReceiptsSection canRun={canRun} files={mayDownload(account)} />
-            <AdsSection canRun={canRun} canWrite={admin} />
-            <CommentsSection canRun={canRun} canSetUp={admin} />
-          </div>
+          {admin ? <ToolsSection /> : null}
+          <ShipmentsSection canRun={canRun} />
+          <DisputesSection canRun={canRun} />
+          <ReceiptsSection canRun={canRun} files={mayDownload(account)} />
+          <AdsSection canRun={canRun} canWrite={admin} />
+          <CommentsSection canRun={canRun} canSetUp={admin} />
         </FirstReads>
       ) : null}
     </>

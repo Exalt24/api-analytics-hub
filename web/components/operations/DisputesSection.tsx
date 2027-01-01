@@ -216,6 +216,7 @@ function Others({ heading, disputes }: { heading: string; disputes: OtherDispute
 export function DisputesSection({ canRun }: { canRun: boolean }) {
   const { data, error, reload } = useLoaded(api.disputes);
   useChangedElsewhere("shipments", reload);
+  useChangedElsewhere("connected", reload);
   const change = useChange(reload);
 
   return (

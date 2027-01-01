@@ -25,3 +25,6 @@ export const PLATFORM_NAMES: Record<string, string> = {
   servicem8: "ServiceM8",
   servicetitan: "ServiceTitan",
 };
+
+/** The platforms whose figures are sales (app/api/main.py SALES_PLATFORMS; tests/test_dashboard_stub_shape.py holds the two together). */
+export const SALES_PLATFORMS = ["shopify", "lazada", "shopee", "tiktok_shop", "amazon_sp_api"];

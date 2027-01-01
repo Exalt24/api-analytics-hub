@@ -313,7 +313,7 @@ describe("operations", () => {
   });
 
   it("marks the key a tool refused", async () => {
-    server.connectTool.mockRejectedValue(new ApiError(422, "17TRACK did not accept that. Check what you typed and try again."));
+    server.connectTool.mockRejectedValue(new ApiError(422, "17TRACK did not accept that. Check what you typed and try again.", ["key"]));
     await mount(<OperationsPanel />);
     box(form("17TRACK"), "key").value = "wrong";
     await press17();

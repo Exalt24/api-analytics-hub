@@ -84,7 +84,7 @@ describe("connecting a platform", () => {
   });
 
   it("says what the server said when the platform refuses", async () => {
-    server.connectPlatform.mockRejectedValue(new ApiError(422, "The platform did not accept that: the key was refused."));
+    server.connectPlatform.mockRejectedValue(new ApiError(422, "The platform did not accept that: the key was refused.", ["api_key"]));
     await shown();
     await put("select", "odoo");
     await fill("https://books.example.com", "wrong");
