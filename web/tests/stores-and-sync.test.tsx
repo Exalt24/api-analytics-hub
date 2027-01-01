@@ -105,6 +105,18 @@ describe("a store that was connected with the wrong token", () => {
     expect(server.disconnectStore).toHaveBeenCalledWith("c1");
     expect(host.querySelector('[aria-label="Connected stores"]')).toBeNull();
   });
+
+  it("says before the second press that draft orders may be cancelled, and after it how many were", async () => {
+    server.access.mockResolvedValueOnce(access).mockResolvedValue({ ...access, stores: [] });
+    server.disconnectStore.mockResolvedValue({ figures_kept: true, draft_lines_removed: 2, draft_orders_cancelled: 1 });
+    await mount(<AccessPanel />);
+    await press("Disconnect north.myshopify.com");
+    expect(named("Yes, disconnect it: north.myshopify.com")?.closest("details")?.textContent).toContain(
+      "Its products are taken off your draft purchase orders. A draft with nothing left on it is cancelled and cannot be reopened.");
+    await press("Yes, disconnect it: north.myshopify.com");
+    expect(host.textContent).toContain(
+      "north.myshopify.com is disconnected. Its saved figures are kept. Its products were taken off your draft orders (lines: 2). Draft orders left with nothing on them and cancelled: 1.");
+  });
 });
 
 describe("the dashboard with more than one store", () => {

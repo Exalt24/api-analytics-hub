@@ -160,19 +160,22 @@ async def keep_line_store(conn, connection_id: str) -> None:
                 where l.variant_id = v.id and v.connection_id = $1::uuid""", connection_id)
 
 
-async def drop_draft_lines(conn, connection_id: str, by: str) -> int:
-    """Take a disconnected store's products off the draft orders, so none is placed for a shop that has gone. A draft left with nothing is cancelled. Returns the lines taken off."""
+async def drop_draft_lines(conn, connection_id: str, by: str) -> tuple[int, int]:
+    """Take a disconnected store's products off the draft orders, so none is placed for a shop that has gone. A draft left with nothing is cancelled.
+    Returns the lines taken off and the drafts cancelled."""
     if not await conn.fetchval("select to_regprocedure('inventory_po_set_line(uuid,bigint,integer,integer,text)') is not null"):
-        return 0
+        return 0, 0
     lines = await conn.fetch(
         """select l.id, l.order_id, l.quantity_ordered from inventory_purchase_order_line l join inventory_purchase_order o on o.id = l.order_id
              join inventory_variant v on v.id = l.variant_id where o.status = 'draft' and v.connection_id = $1::uuid order by l.id for update of o""", connection_id)
+    cancelled = 0
     for line in lines:
         if await conn.fetchval("select count(*) from inventory_purchase_order_line where order_id = $1", line["order_id"]) == 1:
             await conn.fetchrow("select inventory_po_move($1, 'cancelled', $2, null, null, 'its store was disconnected')", line["order_id"], by)
+            cancelled += 1
         else:
             await conn.fetchrow("select inventory_po_set_line($1, $2, 0, $3, $4)", line["order_id"], line["id"], line["quantity_ordered"], by)
-    return len(lines)
+    return len(lines), cancelled
 
 
 async def raise_late_alerts(conn: asyncpg.Connection, tenant_id: str, as_of: date) -> Raised:

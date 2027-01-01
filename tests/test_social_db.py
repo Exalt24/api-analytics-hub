@@ -564,3 +564,44 @@ def test_a_pinterest_sign_in_that_does_not_answer_holds_no_database_connection(c
     finally:
         networks.token_gate = None
     assert next(p for p in posts(client) if p["title"] == "Held")["state"] == "published"
+
+
+@pytest.mark.parametrize("own_clock", [True, False], ids=["the server's own clock", "the timer route"])
+def test_a_post_goes_at_its_time_while_the_syncs_and_flows_still_wait_on_a_vendor(client, networks, monkeypatch, own_clock):
+    from fastapi import FastAPI
+
+    from app.api import main
+
+    handle, text, started = "held%d.bsky.social" % own_clock, "on its minute %d" % own_clock, []
+    assert connect(client, "bluesky", handle=handle, app_password="app-pass").status_code == 201
+    bsky = next(a["id"] for a in client("get", "/api/social").json()["accounts"] if a["account"] == handle)
+
+    async def stuck(*_):
+        started.append(1)
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(main, "run_all", stuck)
+    monkeypatch.setattr(main, "CLOCK_SECONDS", 0.05)
+    monkeypatch.setenv("SYNC_CLOCK", "1" if own_clock else "0")
+    soon = (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat()
+    assert client("post", "/api/social/posts", json={"account_id": bsky, "text": text, "publish_at": soon}).status_code == 202
+
+    def sent():
+        return text in [r["text"] for r in networks.bluesky_records]
+
+    async def drive():
+        app = FastAPI()
+        async with main.lifespan(app):
+            await asyncio.sleep(1.2)
+            turn = None if own_clock else asyncio.ensure_future(app.state.run_due())
+            try:
+                for _ in range(100):
+                    if sent():
+                        break
+                    await asyncio.sleep(0.05)
+                assert started and sent(), "the post waits behind the syncs and the flows"
+            finally:
+                if turn:
+                    turn.cancel()
+
+    client.loop.run_until_complete(drive())

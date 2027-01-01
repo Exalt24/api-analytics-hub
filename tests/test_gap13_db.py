@@ -163,9 +163,9 @@ def test_a_disconnected_stores_products_leave_the_draft_orders(world, client, mo
     made = client("post", "/api/inventory/orders", json={"supplier": "Acme"}).json()
     assert len(made["lines"]) == 2, made
     gone = client("post", "/api/access/connections/%s/disconnect" % two).json()
-    assert gone["draft_lines_removed"] == 1, gone
+    assert gone["draft_lines_removed"] == 1 and "draft_orders_cancelled" not in gone, gone
     assert [r[0] for r in admin_rows("select sku from inventory_purchase_order_line where order_id = %s", (made["id"],))] == ["MUG"]
     gone = client("post", "/api/access/connections/%s/disconnect" % one).json()
-    assert gone["draft_lines_removed"] == 1, gone
+    assert gone["draft_lines_removed"] == 1 and gone["draft_orders_cancelled"] == 1, gone
     assert admin_rows("select status from inventory_purchase_order where id = %s", (made["id"],))[0][0] == "cancelled"
     empty(tenant)

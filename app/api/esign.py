@@ -86,8 +86,9 @@ async def with_client_links(db, tenant_id: str, views: list[dict]) -> list[dict]
 
 
 def attachment_header(name: str) -> str:
-    """Content-Disposition for a download. A header is Latin-1 only, so the plain `filename` is ASCII and the real name travels as `filename*` (RFC 6266)."""
-    safe = "".join(c for c in name if c.isalnum() or c in "._- ")[:100] or "document"
+    """Content-Disposition for a download. A header is Latin-1 only, so the plain `filename` is ASCII and the real name travels as `filename*` (RFC 6266).
+    The name keeps its punctuation. Left out are what a file name cannot hold and the characters nobody sees, such as one that turns the text around."""
+    safe = "".join(" " if c.isspace() else c for c in name if (c.isprintable() or c.isspace()) and c not in '<>:"/\\|?*')[:100] or "document"
     plain = "".join(c if c.isascii() else "_" for c in safe)
     return "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(safe, safe=""))
 

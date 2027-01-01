@@ -30,6 +30,8 @@ The six hours are only the longest the clock waits. When a social post is due so
 - every tick's answer carries `next_due`, the time of the next waiting post, so a message the worker missed is picked up at the next tick;
 - a tick that fails while a post is waiting is asked again after five minutes.
 
+Inside the server, due posts are looked for beside the syncs and the other timed work, never after them, so a vendor that is slow to answer there does not hold a post back.
+
 Without `CLOCK_URL` a post queued between two ticks waits for the next one. A host that was asleep takes about a minute to wake, so such a post goes out that much after its time.
 
 The dashboard lists the last fifty messages under Store messages, with what became of each sale report (`GET /api/webhooks/deliveries`).

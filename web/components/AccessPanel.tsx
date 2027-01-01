@@ -435,7 +435,8 @@ export function AccessPanel() {
       setConnected("");
       setGone("");
       setReplaced("");
-      const off = answer.draft_lines_removed ? ` Its products were taken off your draft orders (lines: ${answer.draft_lines_removed}).` : "";
+      const off = (answer.draft_lines_removed ? ` Its products were taken off your draft orders (lines: ${answer.draft_lines_removed}).` : "")
+        + (answer.draft_orders_cancelled ? ` Draft orders left with nothing on them and cancelled: ${answer.draft_orders_cancelled}.` : "");
       const done = (answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`) + off;
       setGone(done);
       announce(done);
@@ -605,6 +606,7 @@ export function AccessPanel() {
                     <details className="ask">
                       <summary aria-label={`Disconnect ${s.shop}`}>Disconnect</summary>
                       <p>Syncing stops and the token is removed. Figures already saved are kept.</p>
+                      <p>Its products are taken off your draft purchase orders. A draft with nothing left on it is cancelled and cannot be reopened.</p>
                       <OpenDisputes dates={waiting.filter((d) => d.connection_id === s.id).map((d) => d.evidence_due_by)} />
                       <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Yes, disconnect it: ${s.shop}`} onClick={() => disconnect(s)}>
                         Yes, disconnect it

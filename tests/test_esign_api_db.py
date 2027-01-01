@@ -296,6 +296,19 @@ def test_a_file_name_outside_latin_1_still_downloads_under_its_own_name(client, 
     assert header == "attachment; filename=\"__d_ umowa.pdf\"; filename*=UTF-8''%C5%81%C3%B3d%C5%BA%20umowa.pdf"
 
 
+@pytest.mark.parametrize("document_name, saved_as", [
+    ("Quote March – José O'Brien.txt", "Quote March – José O'Brien.txt"),
+    ("Terms (2027), 50% deposit; v2 & notes.pdf", "Terms (2027), 50% deposit; v2 & notes.pdf"),
+    ('a "quoted" <draft>: either/or\\maybe? *|.txt', "a quoted draft eitherormaybe .txt"),
+    ("invoice‮fdp.exe", "invoicefdp.exe"),
+])
+def test_a_download_keeps_the_punctuation_of_its_name_and_drops_what_a_file_cannot_hold(client, seeded, document_name, saved_as):
+    view = create(client, seeded, document_name=document_name).json()
+    got = call(client, "get", "/api/esign/requests/%s/document" % view["id"], seeded["keys"]["a_viewer"])
+    assert got.status_code == 200, got.text
+    assert unquote(got.headers["content-disposition"].split("filename*=UTF-8''")[1]) == saved_as
+
+
 @pytest.mark.parametrize("document_name, signer, named", [
     ("Contract.pdf", "Maria Santos", "certificate-Contract-Maria-Santos"),
     ("Sample service agreement v1.2 final", "O'Neil, J.", "certificate-Sample-service-agreement-v1-2-final-O-Neil-J"),

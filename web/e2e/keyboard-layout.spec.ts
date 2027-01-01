@@ -344,10 +344,49 @@ test("a supplier and an account with unbroken names do not make Inventory scroll
     }
     // the product's own name is not squeezed by the supplier said after it: that goes on the next line
     const tick = (await page.locator(".product-list input").boundingBox())!;
-    const now = (await page.locator(".product-list span").boundingBox())!;
+    const now = (await page.locator(".product-list .now").boundingBox())!;
     expect(now.y).toBeGreaterThanOrEqual(tick.y + tick.height);
   } finally {
     await rename(UNBROKEN, "Acme Goods");
+  }
+});
+
+/** Each row of the supplier form's product list that reads wrongly: its box off the first line of its name, or who it is ordered from nearer the next box. */
+const misread = (page: Page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll(".product-list label")].map((row) => {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const lines: DOMRect[][] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        lines.push([...range.getClientRects()].filter((r) => r.width > 1));
+      }
+      return { box: row.querySelector("input")!.getBoundingClientRect(), name: lines[0]!, note: lines.slice(1).flat() };
+    });
+    return rows.flatMap(({ box, name, note }, i) => {
+      const [first, last, next] = [name[0]!, name.at(-1)!, rows[i + 1]?.box];
+      const beside = box.right <= first.left + 1 && Math.abs(box.top + box.height / 2 - (first.top + first.height / 2)) <= 5;
+      const under = note.length && note[0]!.top >= last.bottom - 2;
+      const apart = !under || !next || note[0]!.top - last.bottom < next.top - note.at(-1)!.bottom;
+      return [...(beside ? [] : [`row ${i}: box not beside its name`]), ...(apart ? [] : [`row ${i}: note nearer the next box`])];
+    });
+  });
+
+test("on a phone each product's tick box stays beside its own name, and its supplier stays with it", async ({ page }) => {
+  await planRunsAgain();
+  const products = ["Pullover Hoodie, Grey / M", "Crew Socks 3-pack", "TOTE-NAT_ORGANIC_COTTON_OVERSIZED_2027_EDITION", "Canvas Tote", "Water Bottle 750ml"]
+    .map((name, i) => ({ id: `p${i}`, product_title: name, variant_title: "", sku: `SKU-${i}`, supplier: "Harbor Textiles" }));
+  await stub(page, (path) => (path === "inventory/suppliers" ? { suppliers: [{ name: "Harbor Textiles", lead_time_days: 9 }], products } : undefined));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/inventory");
+  await signIn(page, KEY_A_OPERATOR);
+  await page.getByText("Suppliers and lead times", { exact: true }).click();
+  await expect(page.locator(".product-list label")).toHaveCount(products.length);
+  for (const width of [320, 360, 375, 390, 1280]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expect.poll(() => misread(page), { message: `at ${width}` }).toEqual([]);
   }
 });
 

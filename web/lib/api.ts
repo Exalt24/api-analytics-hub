@@ -158,6 +158,7 @@ export type PlatformField = { key: string; label: string; secret: boolean; hint:
 export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null };
 /** `sign_in`: how the connection signs in to the store, in a few words (app/connectors/shopify_access.py). */
 export type Store = { id: string; shop: string; name: string | null; sign_in?: string | null };
+export type DisconnectedStore = { figures_kept: boolean; draft_lines_removed?: number; draft_orders_cancelled?: number };
 /** One of the three ways into a Shopify store: an access token, a Dev Dashboard app's client ID and secret, or those with a refresh token. */
 export type StoreSignIn = { access_token?: string; client_id?: string; client_secret?: string; refresh_token?: string };
 
@@ -515,8 +516,8 @@ export const api = {
   connectStore: (shop: string, signIn: StoreSignIn, name: string) =>
     request<{ shop: string; kept?: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, ...signIn, ...(name ? { name } : {}) }) }),
   replaceStoreToken: (id: string, signIn: StoreSignIn) => request<{ id: string; kept?: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify(signIn) }),
-  disconnectStore: (id: string) => request<{ figures_kept: boolean; draft_lines_removed?: number }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
-  removeStore: (id: string) => request<{ figures_kept: boolean; draft_lines_removed?: number }>(`/api/access/connections/${id}/disconnect?remove_figures=true`, { method: "POST" }),
+  disconnectStore: (id: string) => request<DisconnectedStore>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
+  removeStore: (id: string) => request<DisconnectedStore>(`/api/access/connections/${id}/disconnect?remove_figures=true`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
     request<{ name: string; slug: string; key: string; portal_url: string | null }>("/api/access/clients", { method: "POST", body: JSON.stringify({ name, slug, agency_key }) }),
   newClientKey: (slug: string, agency_key: string) =>
