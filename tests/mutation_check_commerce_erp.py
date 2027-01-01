@@ -115,7 +115,7 @@ MUTATIONS = [
      ["never_reaches", "registry"], "a key must not reach a log line"),
     (OD, "odoo cursor ignored", [('if cursor:\n            raise ValueError("the Odoo', 'if False:\n            raise ValueError("the Odoo')],
      ["empty_window_and_a_cursor"], "a cursor that cannot be resumed is refused, not ignored"),
-    (OD, "odoo zero day carries money", [("if currency is not None:\n                points.append(CanonicalPoint(\"odoo_order_amount\"", "if True:\n                points.append(CanonicalPoint(\"odoo_order_amount\"")],
+    (OD, "odoo zero day carries money", [("for c in sorted(currencies)]", "for c in sorted(currencies or {\"USD\"})]")],
      ["no_order"], "money with no currency is refused, so an empty window writes counts only"),
 ]
 
