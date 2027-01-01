@@ -55,6 +55,8 @@ A total over fewer reported days is smaller for that reason alone, and can even 
 
 The KPI table keeps the raw totals and their change, and its Note column names the month and, for the four totals, the change per reported day ("October partial: 2 days missing; per reported day up 6.6%"). The charts show a day with no orders as a dot on the zero line on each plotted line, and a day with no data as a break in the line with an X on the zero line (grey for the previous month), and the footnote says which are present and how many of the days are plotted. A month that is not over only counts the days that are over, and says how many.
 
+A day that no sync has read to its end when the deck is made counts as a day with no data, even where part of it is stored, and the deck names it. A key that sees reports only from the report month on gets a deck with nothing from the month before.
+
 A previous month that was synced and found nothing is a **zero baseline**: the change in units is shown, the percentage is "n/a". A previous month with no rows and no run is **no previous month**, a different fact. A baseline note and the partial data note are both kept on a figure. A synced month with no orders prints its order count as 0, and its money totals as 0 when neither month has a money row, otherwise as a zero amount such as $0.00.
 
 ## The website source

@@ -121,10 +121,12 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
     void change.run("Applying the plan", async () => {
       const done = await api.applyAdPlan(id);
       const applied = done.applied ?? done.writes?.filter((w) => w.outcome === "APPLIED").length ?? 0;
+      const unknown = done.unknown ?? 0;
       const wait = done.stopped_by ? " Meta asked to wait, so apply again later." : "";
       if (done.problems?.length || (done.stopped_by && applied === 0)) {
         await reload();
-        const count = applied === 0 ? "Nothing was applied." : `Changes applied: ${applied}, not all.`;
+        // with a change unanswered, how many were made is not known: neither "nothing" nor "not all" is said
+        const count = unknown > 0 ? (applied > 0 ? `Changes answered as applied: ${applied}.` : "") : applied === 0 ? "Nothing was applied." : `Changes applied: ${applied}, not all.`;
         throw new ApiError(424, `${count} ${(done.problems ?? []).join(" ")}${wait}`.trim());
       }
       return `Changes applied: ${applied}.${wait}`;

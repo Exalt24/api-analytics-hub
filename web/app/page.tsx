@@ -33,7 +33,7 @@ import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
-import { byDay, changeText, compare, compareMonth, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { mayReadMonth } from "@/lib/key-limits";
 import { keep, recall } from "@/lib/remember";
@@ -534,7 +534,7 @@ export default function Page() {
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
               {mayDownload(account) ? (
-                <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
+                <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points, readTo), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
                   Download CSV
                 </button>
               ) : null}
@@ -559,6 +559,7 @@ export default function Page() {
                       <th scope="row">
                         {row.day}
                         {row.day === today ? <span className="muted so-far"> today, so far</span> : null}
+                        {dayNote(row.day, today ?? undefined, readTo) === "not read in full" ? <span className="muted so-far"> not read in full</span> : null}
                       </th>
                       {METRICS.map((m) => {
                         const p = row.values[m.key];

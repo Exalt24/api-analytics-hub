@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Waiting } from "@/components/Waiting";
 import { MISSED } from "@/components/Answer";
 import { announce } from "@/lib/announce";
-import { focusOn, held } from "@/lib/focus";
+import { focusOn, held, uncover } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
 import { lastMonths } from "@/lib/history";
 import { monthName } from "@/lib/report/format";
@@ -271,15 +271,16 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         )
         : null}
       {busy ? <Waiting what={busy} /> : null}
-      {missed ? <p className="bad small">{MISSED}</p> : null}
+      {/* these are the last lines of the section, which can be below the window the button was pressed in */}
+      {missed ? <p className="bad small" ref={uncover}>{MISSED}</p> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}
       {error ? (
-        <p key={`refused-${refusals}`} className="bad small" role="alert" id="email-refused">
+        <p key={`refused-${refusals}`} className="bad small" role="alert" id="email-refused" ref={uncover}>
           {error}
         </p>
       ) : null}
-      {saved ? <p className="ok-note">{saved}</p> : null}
+      {saved ? <p className="ok-note" ref={uncover}>{saved}</p> : null}
     </section>
   );
 }

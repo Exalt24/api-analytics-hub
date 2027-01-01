@@ -26,7 +26,7 @@ export type KpiPoint = {
 
 export type SearchRow = { query: string; clicks: number; impressions: number; position: number | null; similarity?: number };
 /** The search queries the synced properties were found by (app/api/search.py). */
-export type SearchQueries = { days: number; top: SearchRow[]; like: SearchRow[] | null };
+export type SearchQueries = { days: number; since?: string | null; top: SearchRow[]; like: SearchRow[] | null };
 
 /** One message a store sent the server, and what became of the sale report it led to (app/api/shopify_webhook.py). */
 export type StoreDelivery = { received_at: string; topic: string; order_id: string | null; conversion: "sent" | "skipped" | "failed" | null; conversion_note: string | null; store: string };
@@ -220,7 +220,7 @@ export type AdPlan = {
 export type AdWrite = { kind: string; object_id: string; before: string; after: string; outcome: string; detail: string; at: string };
 /** `campaigns` are as they are now. `currency` is the ad account's money; both are left out when there is nothing to say. */
 export type AdsState = { plan: AdPlan | null; daily: boolean; writes: AdWrite[]; campaigns?: AdPlan["campaigns"]; currency?: string };
-export type AdResult = { dry_run: boolean; writes?: { outcome: string }[]; skipped?: string[]; stopped_by?: string | null; applied?: number; problems?: string[] };
+export type AdResult = { dry_run: boolean; writes?: { outcome: string }[]; skipped?: string[]; stopped_by?: string | null; applied?: number; unknown?: number; problems?: string[] };
 export type CommentRules = { reply_rules?: { name: string; keywords: string[]; reply: string }[]; hide_keywords?: string[]; review_keywords?: string[]; hide_links?: boolean };
 export type QueuedComment = {
   comment_id: string;
@@ -448,6 +448,8 @@ export const api = {
   createSigning: (body: NewSigning) => request<SigningRow>("/api/esign/requests", { method: "POST", body: JSON.stringify(body) }),
   certificate: (id: string) =>
     request<{ text: string; name: string }>(`/api/esign/requests/${id}/certificate?format=text`, undefined, async (res) => ({ text: await res.text(), name: givenName(res, `certificate-${id}.txt`) })),
+  certificateData: (id: string) =>
+    request<{ text: string; name: string }>(`/api/esign/requests/${id}/certificate?format=json`, undefined, async (res) => ({ text: await res.text(), name: givenName(res, `certificate-${id}.json`) })),
   signingDocument: (id: string) => request<Blob>(`/api/esign/requests/${id}/document`, undefined, (res) => res.blob()),
   withdrawSigning: (id: string) => request<{ status: string }>(`/api/esign/requests/${id}/withdraw`, { method: "POST" }),
   mailSchedule: () => request<MailScheduleState>("/api/reports/schedule"),

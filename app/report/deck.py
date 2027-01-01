@@ -430,7 +430,8 @@ def _health_slide(prs, report: MonthlyReport) -> None:
     if prev is not None:
         notes.append("Days with no data in %s: %s." % (prev.short, days_text(prev.missing_days)))
     else:
-        notes.append("No earlier month is stored, so there is nothing to compare against.")
+        notes.append("No earlier month is shown to this key, so there is nothing to compare against." if report.withheld
+                     else "No earlier month is stored, so there is nothing to compare against.")
     if not cur.complete:
         notes.append("%s is not over: %d of %d days are counted." % (cur.short, cur.days_expected, cur.days_in_month))
     if cur.missing_days or not cur.complete or (prev is not None and prev.missing_days):

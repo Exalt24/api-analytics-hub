@@ -173,11 +173,11 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
         kept = {kind: {"amount": str(amount), "confidence": round(confidence, 1)} for kind, (amount, confidence) in fields.items()}
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute(
-                "update receipt set name = $2, source = $3, fields = $4::jsonb, problems = $5::jsonb, status = $6, details = $7::jsonb, removed_at = null, confirmed_at = null, "
+                "update receipt set name = $2, source = $3, fields = $4::jsonb, problems = $5::jsonb, status = $6, details = $7::jsonb, removed_at = null, confirmed_at = null, filing_problem = null, "
                 "created_at = now() where id = $1::uuid",
                 receipt_id, name[:200], source, json.dumps(kept), json.dumps(problems), "needs_review" if problems else "ok", json.dumps(details))
-        if held["filed_path"] is None:
-            await _file(app_db, worker_db, tenant_id, receipt_id, sha, name, data)
+        # also when the file is already there: a link it was still owed went with the removal
+        await _file(app_db, worker_db, tenant_id, receipt_id, sha, name, data)
         return await _get(app_db, tenant_id, receipt_id)
     finally:
         async with app_db.tenant(tenant_id) as conn:

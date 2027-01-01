@@ -50,6 +50,20 @@ export function intoView(element: Element | null | undefined): void {
   if (element && held instanceof HTMLElement && held.matches("input, select, textarea") && held.getBoundingClientRect().top < 0) held.scrollIntoView?.({ block: "nearest" });
 }
 
+/**
+ * Keeps what was pressed clear of an answer just drawn: out from under one pinned to the foot of the window, and one drawn below the window is
+ * brought in, as far as what was pressed stays on it. For a press outside a form, which `holdPlace` does not settle.
+ */
+export function uncover(answer: Element | null | undefined): void {
+  const held = typeof document === "undefined" ? null : document.activeElement;
+  if (wandered || !answer || !(held instanceof HTMLElement) || held === document.body || answer.contains(held)) return;
+  const at = held.getBoundingClientRect();
+  const over = answer.getBoundingClientRect();
+  if (at.bottom > over.top && at.top < over.bottom) return void window.scrollBy(0, at.bottom - over.top + 8);
+  const under = over.bottom + 8 - window.innerHeight;
+  if (under > 0 && answer.parentElement?.contains(held)) window.scrollBy(0, Math.min(under, Math.max(0, at.top - 8)));
+}
+
 /** Shut a two press box once it has done its work, leaving a keyboard that was inside it on its name. */
 export function shut(box: HTMLDetailsElement): void {
   const inside = box.contains(document.activeElement);

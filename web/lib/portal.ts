@@ -134,18 +134,22 @@ export async function readPortalSummary(db: Db, tenantId: string): Promise<Porta
 }
 
 /** One month as the report has it, so the portal and the downloaded files show the same figures. */
-export function readPortalMonth(db: Db, tenantId: string, month: string, today: string): Promise<ReportData> {
-  return withTenant(db, tenantId, (trx) => readMonthlySnapshot(trx, month, today));
+export function readPortalMonth(db: Db, tenantId: string, month: string, today: string, reportsFrom?: string | null): Promise<ReportData> {
+  return withTenant(db, tenantId, (trx) => readMonthlySnapshot(trx, month, today, reportsFrom));
 }
 
 export type PortalQuery = { query: string; clicks: number; impressions: number };
 
-/** What people searched to find the tenant in the last 28 days, and, when asked, the stored queries like `like`. */
-export async function readPortalSearch(db: Db, tenantId: string, like = ""): Promise<{ top: PortalQuery[]; like: string[] }> {
+/**
+ * What people searched to find the tenant in the last 28 days, and, when asked, the stored queries like `like`. A key held to a later month
+ * (`reportsFrom`, YYYY-MM) is given nothing from before it.
+ */
+export async function readPortalSearch(db: Db, tenantId: string, like = "", reportsFrom?: string | null): Promise<{ top: PortalQuery[]; like: string[] }> {
+  const floor = reportsFrom ? `${reportsFrom}-01` : null;
   return withTenant(db, tenantId, async (trx) => {
     const { rows } = await sql<{ query: string; clicks: string; impressions: string }>`
       select lower(key) as query, sum(clicks) as clicks, sum(impressions) as impressions from search_top_row
-      where dimension = 'query' and observed_on >= current_date - 28
+      where dimension = 'query' and observed_on >= greatest(current_date - 28, ${floor}::date)
       group by lower(key) order by sum(clicks) desc, sum(impressions) desc, lower(key) limit 10`.execute(trx);
     const top = rows.map((r) => ({ query: r.query, clicks: Number(r.clicks), impressions: Number(r.impressions) }));
     const asked = like.trim().slice(0, MAX_QUERY_LENGTH);

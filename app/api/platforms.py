@@ -50,6 +50,11 @@ async def platforms(principal: Principal = Depends(requires("write:connections")
     return {"platforms": out}
 
 
+def _not_taken(platform: str, exc: Exception, spent: str = "") -> str:
+    """A refusal, as who refused, their words and what to do next. `spent` says what the try used up, and then it is the next thing to do."""
+    return "%s did not accept that: %s.%s" % (registry.get(platform).label, str(exc).rstrip("."), spent or " Check what you typed and try again.")
+
+
 async def _checked(platform: str, typed: dict[str, str], known: str | None = None) -> tuple[str, dict[str, str], CredentialCipher]:
     """The account these fields belong to, the values to keep, and the cipher to keep them with, once the platform has accepted them. `known` is the
     account of a connection whose credentials are being replaced, so it need not be typed again."""
@@ -73,7 +78,7 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
     except ConnectorError as exc:
         if exc.retryable:
             raise HTTPException(424, "The platform could not be reached, so nothing was saved. Open the approval page again for a new code.") from None
-        raise HTTPException(422, "The platform did not accept that: %s" % exc) from None
+        raise HTTPException(422, _not_taken(platform, exc)) from None
     spent = " The code has been used up: open the approval page again and paste the new one." if traded else ""
     try:
         connector = stored.build(platform, "", values)
@@ -94,7 +99,7 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
             if not exc.retryable or isinstance(exc, AuthExpired):
                 if not traded and renewed():
                     spent = " The refresh token has been used up by this check: make a new one before trying again."
-                raise HTTPException(422, "The platform did not accept that: %s%s" % (exc, spent)) from None
+                raise HTTPException(422, _not_taken(platform, exc, spent)) from None
             # a renewal that went through has spent the token that was typed: the new one is kept, and the first sync checks the rest
             if not renewed() and not traded:
                 raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None

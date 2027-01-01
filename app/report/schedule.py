@@ -27,7 +27,7 @@ import asyncpg
 from app.db import Database
 from app.report.monthly import ReportError, month_bounds
 from app.report.runs import RunInProgress, build, claim, mark_keys_delivered
-from app.report.service import PAID_PLATFORMS, STORE_PLATFORMS, load_inputs, month_stores
+from app.report.service import PAID_PLATFORMS, STORE_PLATFORMS, load_inputs, month_stores, span_words
 
 log = logging.getLogger("hub")
 
@@ -363,13 +363,21 @@ async def _send_one(db: Database, tenant_id: str, email: str, month: str, send: 
         if not decks:
             raise first_failure
         # an ad account that stopped syncing is said in the mail and on the Reports page, since only a person can reconnect it
+        unread: list[tuple[str, list[date]]] = []
         for _, named, _ in wanted:
             try:
-                stopped = (await load_inputs(db, tenant_id, int(month[:4]), int(month[5:]), named.get("connection_id"))).stopped
+                inputs = await load_inputs(db, tenant_id, int(month[:4]), int(month[5:]), named.get("connection_id"))
             except ReportError:
                 continue
-            left_out.extend(line for line in stopped if line not in left_out)
+            left_out.extend(line for line in inputs.stopped if line not in left_out)
+            days = [d for d in inputs.unread if d >= first]
+            if days:
+                unread.append((inputs.label, days))
         left_out.extend(await behind(lock, month, today, left_out))
+        # a day the deck left out because it was read only in part, where nothing above says the store is behind
+        left_out.extend("%s: %s %s not read in full when this report was made, so %s left out."
+                        % (label, span_words(days), "was" if len(days) == 1 else "were", "it is" if len(days) == 1 else "they are")
+                        for label, days in unread if not any(label in line for line in left_out))
         message = report_mail(to=email, account=account, month=month, decks=decks, left_out=left_out)
         try:
             await _hand_to_mail(db, tenant_id, keys, send, message)

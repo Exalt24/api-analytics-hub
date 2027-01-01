@@ -242,3 +242,74 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 800 }]) 
     expect(apart).toBeGreaterThanOrEqual(8);
   });
 }
+
+const PROPERTY = "sc-domain:acmeoutdoorsupply.com";
+
+// a name nobody typed (a Search Console property is listed by its address), and the longest one the Name box takes, with nowhere to break
+for (const [what, name] of [["a property address", null], ["a 120 character name", "n".repeat(120)]] as const) {
+  test(`${what} in the connection list does not make a phone scroll sideways`, async ({ page }) => {
+    await stub(page, (path) => {
+      if (path === "me") return { role: "admin" };
+      if (path === "connections") return { connections: [{ id: "c1", platform: "gsc", external_account: PROPERTY, display_name: name, status: "active", token_expires_at: null }] };
+      if (path === "kpis") return { window_days: 30, metrics: [], points: [], last_synced_at: null, today: "2026-12-30" };
+      if (path === "runs") return { runs: [] };
+      return undefined;
+    });
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 667 });
+      await page.goto("/");
+      const box = page.getByLabel("API key");
+      if (await box.isVisible()) await signIn(page, "aah_browser_test_key");
+      await expect(page.locator("select option", { hasText: name ?? PROPERTY }).first()).toBeAttached();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `at ${width}` }).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+/** Puts a control at the foot of the window, where Tab leaves one that was below it. */
+const toFoot = (control: Locator) => control.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - window.innerHeight));
+
+/** True when the control itself is what is drawn at its middle, and not something lying over it. */
+const uncovered = (control: Locator) =>
+  control.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  });
+
+test("the Use button of a preset is not left under the sentence its press brings", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await stub(page, (path) => (path === "me" ? { role: "admin" } : undefined));
+  await page.goto("/reports");
+  await signIn(page, KEY_A_OPERATOR);
+  await page.getByLabel("Preset name").fill("Alpha");
+  await page.getByRole("button", { name: "Save preset" }).click();
+  await expect(page.getByRole("button", { name: "Use Alpha" })).toBeVisible();
+  // read again, so that no sentence is pinned yet
+  await page.reload();
+  const use = page.getByRole("button", { name: "Use Alpha" });
+  await expect(use).toBeVisible();
+  await use.focus();
+  await toFoot(use);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Using Alpha:")).toBeVisible();
+  await expect.poll(() => uncovered(use)).toBe(true);
+});
+
+test("what Send a test came to is on the screen, with the link that was pressed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  const schedule = { email: "owner@example.test", day_of_month: 1, enabled: true };
+  await stub(page, (path) => (path === "me" ? { role: "admin" } : path === "reports/schedule" ? { available: true, mail_set: true, schedule, last_sent: null } : undefined));
+  await page.route(`${API}/reports/schedule/test`, (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fallback()
+      : route.fulfill({ status: 424, headers: CORS, contentType: "application/json", body: JSON.stringify({ detail: "The mail server could not be reached or did not accept the message." }) }),
+  );
+  await page.goto("/reports");
+  await signIn(page, KEY_A_OPERATOR);
+  const send = page.getByRole("button", { name: `Send a test to ${schedule.email}` });
+  await send.focus();
+  await toFoot(send);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "mail server" })).toBeInViewport({ ratio: 1 });
+  await expect(send).toBeInViewport({ ratio: 1 });
+});

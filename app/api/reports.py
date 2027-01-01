@@ -37,7 +37,7 @@ from app import access_rules
 from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
-from app.report.monthly import ReportError, month_bounds
+from app.report.monthly import ReportError, month_bounds, previous_month
 from app.report.schedule import MailNotSet, MaybeSent, behind, month_before, month_name, plain_reason, smtp_sender
 from app.report.runs import KEY_RE, KeyReused, RunInProgress, StoredRun, build, claim, latest_deck, mark_delivered, parse_month
 from app.report.service import PAID_PLATFORMS, STORE_PLATFORMS, generate, load_inputs, month_stores
@@ -74,6 +74,20 @@ def _body(run: StoredRun, key: str, state: str) -> dict:
     }
 
 
+def _compares_past_the_key(principal: Principal, month: str) -> bool:
+    """Whether the deck of `month` compares it with a month before this key's first one."""
+    floor = access_rules.first_day(principal)
+    return floor is not None and floor > date(*previous_month(*parse_month(month)), 1)
+
+
+def _refuse_comparison(principal: Principal, month: str) -> None:
+    """A built deck is kept and answered to any key of the account, and it holds the month before: a key that may not see that month is refused it."""
+    if _compares_past_the_key(principal, month):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="This key sees reports from %s on, and this deck compares that month with %s. Download it on the Reports page, which leaves the earlier month out."
+                            % (month_name(month), month_name("%04d-%02d" % previous_month(*parse_month(month)))))
+
+
 @router.post("/api/reports/monthly")
 async def monthly_report(
     body: MonthlyRequest,
@@ -89,6 +103,7 @@ async def monthly_report(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
     access_rules.require(principal, access_rules.READ_REPORT, month=body.month)
+    _refuse_comparison(principal, body.month)
     db = request.app.state.db
     try:
         state, run = await claim(db, principal.tenant_id, idempotency_key, body.month)
@@ -120,6 +135,7 @@ async def monthly_deck(month: str, request: Request, principal: Principal = Depe
     run = await latest_deck(request.app.state.db, principal.tenant_id, month)
     if run is None or run.deck is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no report has been built for that month")
+    _refuse_comparison(principal, month)
     return Response(run.deck, media_type=PPTX, headers={
         "Content-Disposition": 'attachment; filename="monthly_report_%s.pptx"' % month, "X-Report-Sha256": run.sha256 or ""})
 
@@ -178,12 +194,15 @@ async def monthly_download(month: str, request: Request, connection_id: str | No
         deck = None if fresh and principal.may("write:report") else await conn.fetchval("select deck from report_run where month = $1 and status = 'done' and delivered_at is not null and "
                                    "(idempotency_key = any($2::text[]) or ($3 and idempotency_key not like 'schedule:%')) order by delivered_at desc limit 1",
                                    month, keys, len(ids) < 2)
-    if deck is None:
-        if not principal.may("write:report"):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no report has been built for that month")
+    # the copy that went out compares with the month before, so a key that may not see that month is given one built without it
+    held_back = _compares_past_the_key(principal, month)
+    if deck is None and not principal.may("write:report"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no report has been built for that month")
+    if deck is None or held_back:
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                path, _, _ = await generate(db, principal.tenant_id, year, mon, Path(tmp) / "deck.pptx", as_of=None, connection_id=connection_id)
+                path, _, _ = await generate(db, principal.tenant_id, year, mon, Path(tmp) / "deck.pptx", as_of=None, connection_id=connection_id,
+                                            floor=access_rules.first_day(principal) if held_back else None)
                 deck = Path(path).read_bytes()
         except ReportError as exc:
             raise HTTPException(status_code=422, detail="No deck for %s: %s." % (month_name(month), plain_reason(exc, month))) from None

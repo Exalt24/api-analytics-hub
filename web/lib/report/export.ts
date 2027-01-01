@@ -66,7 +66,7 @@ export async function runExport(deps: ExportDeps, raw: unknown, onlyFormat?: For
     if (req.attachment && !req.attachment.objectKey.startsWith(`tenants/${principal.tenantId}/`)) {
       return { ok: false, code: "forbidden", message: "That document belongs to another tenant." };
     }
-    const data = await withTenant(deps.db, principal.tenantId, (trx) => readMonthlySnapshot(trx, req.month, now.toISOString().slice(0, 10)));
+    const data = await withTenant(deps.db, principal.tenantId, (trx) => readMonthlySnapshot(trx, req.month, now.toISOString().slice(0, 10), principal.reportsFrom));
     if (req.attachment) data.attachment = req.attachment;
 
     const summary = req.includeSummary ? (await generateSummary(data, deps.model)).summary : undefined;

@@ -10,10 +10,15 @@ from app.conversions import meta
 
 log = logging.getLogger("hub")
 
+#: Said beside a report that failed, while its event is held to be sent again, and what takes its place once it is let go.
+HELD = "It is sent again each hour for seven days."
+LET_GO = "It was tried for seven days and is not sent again."
+
 
 async def run(worker_db, limit: int = 20) -> int:
     async with worker_db.unscoped() as conn:
-        await conn.execute("update shopify_delivery set conversion_event = null where conversion_event is not null and received_at < now() - interval '7 days'")
+        await conn.execute("update shopify_delivery set conversion_event = null, conversion_note = replace(conversion_note, $1, $2) "
+                           "where conversion_event is not null and received_at < now() - interval '7 days'", HELD, LET_GO)
         # the turn is taken in the same statement that finds it, so two clocks do not send one report twice at once
         rows = await conn.fetch(
             "update shopify_delivery set conversion_tried_at = now() where conversion_event is not null and webhook_id in "
@@ -45,6 +50,8 @@ async def hold(worker_db, webhook_id: str, order: dict, fbc: str | None) -> None
 
 async def keep(worker_db, webhook_id: str, result: str, note: str) -> None:
     """What became of a report, on every row of its delivery. The event is held only while there is something left to send."""
+    if result == "failed":
+        note = "%s. %s" % (note.rstrip("."), HELD)
     async with worker_db.unscoped() as conn:
         await conn.execute(
             "update shopify_delivery set conversion = $2, conversion_note = $3, conversion_event = case when $2 = 'failed' then conversion_event end "

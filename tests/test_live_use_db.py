@@ -573,6 +573,20 @@ def test_a_store_that_stopped_being_read_is_said_in_the_mail_and_on_the_reports_
     assert call(client, "get", "/api/reports/schedule", key).json()["problem"] == "The October 2026 report went out. " + line
 
 
+def test_a_day_the_mailed_deck_left_out_is_said_in_the_mail_though_it_was_only_yesterday(client, world):
+    admin_rows("delete from report_schedule")
+    tenant, key = account("halfday")
+    cid = add_store(tenant, "halfday.myshopify.com", "Half shop")
+    admin_rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s, %s, 'orders', '2026-10-31', 1, null)", (tenant, cid))
+    admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+               "values (%s, %s, 'manual', '2026-10-01', '2026-11-01', 'succeeded', '2026-10-31 09:00+00')", (tenant, cid))
+    admin_rows("insert into report_schedule (tenant_id, email, day_of_month) values (%s, 'halfday@example.com', 1)", (tenant,))
+    sent: list = []
+    assert mail_job(sent.append, date(2026, 11, 1))[tenant].state == "sent"
+    words = " ".join(sent[0].get_body().get_content().split())
+    assert "Half shop: 31 October was not read in full when this report was made, so it is left out." in words, words
+
+
 def test_a_send_that_fails_is_said_on_the_page_in_plain_words_until_one_succeeds(client, world):
     admin_rows("delete from report_schedule")
     tenant, key = account("broken")

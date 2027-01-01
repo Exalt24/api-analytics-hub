@@ -264,6 +264,13 @@ export function SigningPanel() {
       return () => (saveText(text, name, "text/plain;charset=utf-8"), name);
     });
 
+  // the file the certificate itself says to keep, beside the document, to check it against later
+  const certificateData = (row: SigningRow) =>
+    fetchOnce(`data ${row.id}`, row.id, async () => {
+      const { text, name } = await api.certificateData(row.id);
+      return () => (saveText(text, name, "application/json;charset=utf-8"), name);
+    });
+
   const marked = (field: Field) => (problem?.field === field ? { "aria-invalid": true, "aria-describedby": "signing-problem" } : {});
 
   return (
@@ -363,12 +370,18 @@ export function SigningPanel() {
                     </>
                   ) : null}
                   {row.status === "signed" && mayDownload(account) ? (
-                    <button type="button" className="linkish" aria-label={`Download certificate for ${what}, sent to ${row.signer_name}`} onClick={() => void certificate(row)}>
-                      Download certificate
-                    </button>
+                    <>
+                      <button type="button" className="linkish" aria-label={`Download certificate for ${what}, sent to ${row.signer_name}`} onClick={() => void certificate(row)}>
+                        Download certificate
+                      </button>{" "}
+                      <button type="button" className="linkish" aria-label={`Download certificate data (JSON) for ${what}, sent to ${row.signer_name}`} onClick={() => void certificateData(row)}>
+                        Download certificate data (JSON)
+                      </button>
+                    </>
                   ) : null}
                   {getting.includes(`document ${row.id}`) ? <Waiting what="Getting the document" /> : null}
                   {getting.includes(`certificate ${row.id}`) ? <Waiting what="Getting the certificate" /> : null}
+                  {getting.includes(`data ${row.id}`) ? <Waiting what="Getting the certificate data" /> : null}
                   {row.status === "pending" && mayWrite(account) && !isViewer(account) ? (
                     <details className="ask">
                       <summary aria-label={`Withdraw request for ${what}, sent to ${row.signer_name}`}>Withdraw request</summary>
