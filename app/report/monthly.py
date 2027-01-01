@@ -346,6 +346,8 @@ class MonthlyReport:
     #: the Meta ad figures (app/report/paid.py) and the Search Console figures (app/report/search.py), or None
     paid: "PaidReport | None" = None
     search: "SearchReport | None" = None
+    #: the month before was left out on purpose, for a key that may not see it, so no sentence says none is stored
+    withheld: bool = False
 
     @property
     def currency(self) -> str | None:

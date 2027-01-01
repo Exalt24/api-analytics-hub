@@ -77,7 +77,7 @@ async def _checked(platform: str, typed: dict[str, str]) -> tuple[str, dict[str,
             pass  # no cheap call on this platform: the first sync is the check
         except ConnectorError as exc:
             if not exc.retryable or isinstance(exc, AuthExpired):
-                raise HTTPException(422, "The platform did not accept that: %s" % exc) from None
+                raise HTTPException(422, "%s did not accept that: %s. Check what you typed and try again." % (registry.get(platform).label, str(exc).rstrip("."))) from None
             # a renewal that went through has spent the token that was typed: the new one is kept, and the first sync checks the rest
             if not renewed():
                 raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None

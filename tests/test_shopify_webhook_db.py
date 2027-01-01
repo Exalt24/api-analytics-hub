@@ -493,3 +493,29 @@ def test_a_paid_order_is_kept_before_the_long_sync_it_wakes(client, woken, monke
     monkeypatch.setitem(client[2].state._state, "run_due", sync)
     assert deliver(client, {**ORDER, "id": 77700}, topic="orders/paid").status_code == 200
     assert done == ["sale", "sync"]
+
+
+def test_a_report_meta_did_not_take_says_how_long_it_is_sent_again_and_then_that_it_is_not(client, world, woken, monkeypatch):
+    for name, value in (("META_CAPI_TOKEN", "token"), ("META_DATASET_ID", "123"), ("META_TEST_EVENT_CODE", "TEST1")):
+        monkeypatch.setenv(name, value)
+
+    async def down(event, client=None):
+        raise meta.ConversionFailed("Meta answered 500, code 2")
+
+    monkeypatch.setattr(meta, "send_event", down)
+    deliver(client, {**ORDER, "id": 7100030}, topic="orders/paid", delivery="d-said")
+    note = "select conversion_note from shopify_delivery where webhook_id = 'd-said'"
+    assert rows(note) == [("Meta answered 500, code 2. It is sent again each hour for seven days.",)]
+    rows("update shopify_delivery set received_at = now() - interval '8 days' where webhook_id = 'd-said' returning 1")
+    client[0].run_until_complete(resend.run(client[2].state.worker_db))
+    assert rows(note) == [("Meta answered 500, code 2. It was tried for seven days and is not sent again.",)]
+
+
+def test_meta_not_being_reached_is_said_without_the_name_of_an_error(client, world, monkeypatch):
+    monkeypatch.setenv("META_CAPI_TOKEN", "token")
+    monkeypatch.setenv("META_DATASET_ID", "123")
+    monkeypatch.setenv("META_TEST_EVENT_CODE", "TEST1")
+    monkeypatch.setenv("META_GRAPH_URL", "http://127.0.0.1:9")
+    with pytest.raises(meta.ConversionFailed) as raised:
+        client[0].run_until_complete(meta.send_event({"event_id": "purchase.1"}))
+    assert str(raised.value) == "Meta could not be reached"

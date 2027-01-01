@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 import asyncpg
 
+from app.automations.words import why
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
 from app.orchestration.clickup import ClickUpClient
@@ -342,7 +343,11 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str
                 values["webhook_secret"] = str((made.get("webhook") or made)["secret"])
                 values["webhook_url"] = public_url() + hook_path(tool, token)
             except OrchestrationError as exc:
-                problem = ("Connected, but ClickUp did not register the webhook, so task changes made there are not shown here: %s" % exc)[:300]
+                said = why("ClickUp", exc)
+                ask = " Connect ClickUp again to have it asked again."
+                if not said.endswith((".", "?", "!")):
+                    said += "."
+                problem = ("Connected, but ClickUp did not register the webhook, so task changes made there are not shown here. " + said)[:300 - len(ask)] + ask
     finally:
         await asyncio.to_thread(client.close)
     sealed = seal(cipher, tenant_id, row_id, name, values)

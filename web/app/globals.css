@@ -57,8 +57,10 @@ h1 { font-size: 24px; margin: 0; }
 h2 { font-size: 16px; margin: 32px 0 12px; }
 .sub { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
 
-.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; max-width: 100%; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); }
+/* a list is as wide as its longest entry, and a connection is named by a whole address: it is cut at the edge of what holds it */
+select { max-width: 100%; }
 .field select, .field textarea {
   padding: 7px 10px; border-radius: var(--radius);
   border: 1px solid var(--control); background: var(--bg); color: var(--fg); font-size: 14px;

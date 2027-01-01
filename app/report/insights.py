@@ -113,7 +113,7 @@ def report_facts(report: MonthlyReport) -> dict[str, Any]:
         "days with no orders": len(cur.quiet_days),
         "days with no data": len(cur.missing_days),
         "dates with no data": days_text(cur.missing_days),
-        "previous period": prev.short if prev else "none, no earlier month is stored",
+        "previous period": prev.short if prev else "none, this key sees no earlier month" if report.withheld else "none, no earlier month is stored",
     }
     if prev is not None:
         facts["previous period days with no data"] = len(prev.missing_days)
@@ -455,7 +455,8 @@ def template_lines(report: MonthlyReport) -> list[str]:
         day, value = report.top_days[0]
         lines.append("The best day was %s with net sales of %s." % (fmt_day(day), format_money(value, report.currency)))
     if prev is None:
-        lines.append("No earlier month is stored, so no month over month change is shown.")
+        lines.append("No earlier month is shown to this key, so there is no month over month change." if report.withheld
+                     else "No earlier month is stored, so no month over month change is shown.")
     if cur.missing_days:
         n = len(cur.missing_days)
         lines.append("%s no data (%s), so the totals are understated."

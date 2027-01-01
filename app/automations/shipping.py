@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from app.automations import tools
@@ -245,12 +245,14 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
             await conn.execute("update shipment set lease_until = null where order_id = $1", order_id)
         return "ignored"  # a push for a number that was since corrected
     outcome, clients, unhandled = "failed", [], None
+    # said only where `ask_again` will come: a delivery or a failure it has not yet seen, on a parcel it still asks about. Read before the flow changes the state.
+    newer = bool(state.get("status_at")) and (event.get("at") or "") > state["status_at"]
+    asked_again = (row["status"] in ("tracking", "problem") and row["created_at"] > datetime.now(timezone.utc) - timedelta(days=ASK_DAYS)
+                   and event.get("status") in ("Delivered", *PROBLEM_STATUSES) and (event.get("status") != row["tracking_status"] or newer))
     try:
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
         outcome = await asyncio.to_thread(flow.on_tracking_event, {**event, "tag": order_id})
     except Exception as exc:
-        # `ask_again` comes back for a delivery or a failure of a parcel still on its way; anything else is left to 17TRACK's own few pushes
-        asked_again = row["status"] in ("tracking", "problem") and event.get("status") in ("Delivered", *PROBLEM_STATUSES)
         unhandled = "%s%s %s" % (_UNHANDLED, ", and will be tried again." if asked_again else ".", why(getattr(exc, "vendor", "A connected tool"), exc))
         raise
     finally:

@@ -228,10 +228,10 @@ export function sortDays(rows: readonly DayRow[], sort: DaySort): DayRow[] {
  * The day table as CSV: money in plain decimal units with its currency in the last column, an unknown figure left empty. When `points` hold money
  * in more than one currency the day rows cannot, so each money figure then has a column for each currency, named as on Reports.
  */
-export function daysCsv(rows: readonly DayRow[], today?: string, points: readonly KpiPoint[] = []): string {
+export function daysCsv(rows: readonly DayRow[], today?: string, points: readonly KpiPoint[] = [], readTo: string | null = null): string {
   const held = heldCurrencies(points);
-  if (held.length > 1) return daysCsvByCurrency(rows, held, points, today);
-  // the last column says which day is not over, so that its figures are not read as a fall
+  if (held.length > 1) return daysCsvByCurrency(rows, held, points, today, readTo);
+  // the last column says which day is not over or not read in full, so that its figures are not read as a fall
   const lines = [["day", ...METRICS.map((m) => m.key), "currency", "note"].join(",")];
   for (const row of rows) {
     const currency = Object.values(row.values).find((p) => p.currency)?.currency ?? "";
@@ -240,13 +240,19 @@ export function daysCsv(rows: readonly DayRow[], today?: string, points: readonl
       if (!p) return "";
       return plainAmount(BigInt(Math.round(p.value_numeric)), m.kind === "money" ? "minor_currency" : "count", p.currency);
     });
-    lines.push([csvCell(row.day), ...cells, csvCell(currency), row.day === today ? "today not complete" : ""].join(","));
+    lines.push([csvCell(row.day), ...cells, csvCell(currency), dayNote(row.day, today, readTo)].join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }
 
+/** What is to be said of a day's figures: nothing for a day read in full. `readTo` is the first day that was not. */
+export function dayNote(day: string, today: string | undefined, readTo: string | null): string {
+  if (day === today) return "today not complete";
+  return readTo !== null && day >= readTo ? "not read in full" : "";
+}
+
 /** No average order value: it cannot be worked out from days that mix stores, and Reports leaves it out too. */
-function daysCsvByCurrency(rows: readonly DayRow[], currencies: readonly string[], points: readonly KpiPoint[], today?: string): string {
+function daysCsvByCurrency(rows: readonly DayRow[], currencies: readonly string[], points: readonly KpiPoint[], today?: string, readTo: string | null = null): string {
   const each = new Map(currencies.map((c) => [c, new Map(byDay(points.filter((p) => p.currency === c)).map((r) => [r.day, r.values]))]));
   const columns = METRICS.filter((m) => m.aggregation !== "derived_aov").flatMap((m): { key: string; currency: string | null; name: string }[] =>
     m.kind === "money" ? currencies.map((currency) => ({ key: m.key, currency, name: `${m.key}_${currency}` })) : [{ key: m.key, currency: null, name: m.key }],
@@ -257,7 +263,7 @@ function daysCsvByCurrency(rows: readonly DayRow[], currencies: readonly string[
       const p = c.currency === null ? row.values[c.key] : each.get(c.currency)?.get(row.day)?.[c.key];
       return p ? plainAmount(BigInt(Math.round(p.value_numeric)), c.currency === null ? "count" : "minor_currency", c.currency) : "";
     });
-    lines.push([csvCell(row.day), ...cells, row.day === today ? "today not complete" : ""].join(","));
+    lines.push([csvCell(row.day), ...cells, dayNote(row.day, today, readTo)].join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }

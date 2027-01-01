@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import type { Account } from "@/lib/account";
 import { createPresetStore, listPresets, syncStore, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
-import { focusOn, held } from "@/lib/focus";
+import { focusOn, held, uncover } from "@/lib/focus";
 
 const FORMAT_LABELS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
 /** Past this many, a box to find one by name appears. */
@@ -42,6 +42,9 @@ export function PresetsPanel({ account }: { account?: Account }) {
   // Delete and Undo remove the button that was pressed, so the focus is handed to the words that took its place.
   const toRemoved = useRef(false);
   const toRestored = useRef("");
+  const answers = useRef<HTMLDivElement>(null);
+  // the sentence pins to the foot of the window, which is where a button reached by Tab can be
+  useEffect(() => uncover(answers.current), [done, removed]);
 
   // One Replicache instance per key; it is closed when the key changes or the page goes away.
   useEffect(() => {
@@ -224,7 +227,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
                 </li>
               ))}
             </ul>
-            <div aria-live="polite" className={done ? "said text-sm" : "text-sm"}>
+            <div aria-live="polite" className={done ? "said text-sm" : "text-sm"} ref={answers}>
               {removed ? (
                 <p
                   ref={(el) => {

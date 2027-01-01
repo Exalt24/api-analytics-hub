@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.automations import tools
+from app.automations.words import why
 from app.orchestration.errors import OrchestrationError, OutcomeUnknown
 from app.orchestration.meta_ad_rank import SCALE_ADSET, Action, AuditLog, AuditRow, Plan, Policy, apply_plan, build_plan, collect_days, read_state
 from app.orchestration.meta_ads_write import NO_SPEND_CAP, MetaAdsWriter
@@ -116,6 +117,11 @@ async def _drop_raised(app_db, tenant_id: str, plan: Plan, names: dict[str, dict
 
 def _meta(detail: str) -> str:
     """Meta's words as recorded, without the status code this server puts in front of them."""
+    # a send that got no answer, or never left, is recorded with the request line or the fault's class name: neither is Meta's words
+    if re.search(r"got no answer|answered \d+; it may have been applied", detail):
+        return "Meta did not answer."
+    if "transport failure" in detail:
+        return "Meta could not be reached."
     words = re.sub(r"^HTTP \d+: ", "", detail)
     return words + " Replace the access token under Connected tools." if re.search(r"access token", words, re.I) else words
 
@@ -201,7 +207,7 @@ async def daily_plan(app_db, worker_db, tenant_id: str) -> None:
         await tools.set_problem(app_db, tenant_id, "meta_ads", None)
     except Exception as exc:  # noqa: BLE001  said on the connection, tried again tomorrow
         log.warning("daily ad plan failed", extra={"event": "ad_plan_failed"})
-        await tools.set_problem(app_db, tenant_id, "meta_ads", "The daily plan failed: %s" % exc)
+        await tools.set_problem(app_db, tenant_id, "meta_ads", "The daily plan failed: %s It is tried again tomorrow." % why("Meta", exc))
 
 
 async def _record(app_db, tenant_id: str, plan_id: str | None, row: AuditRow, actor: str) -> None:
@@ -234,7 +240,8 @@ def _problems(rows: list[AuditRow], names: dict[str, dict[str, str]], unsure: se
         if r.outcome in ("FAILED", "DEFERRED") and r.key in unsure:
             out.append("%s may already have happened on an earlier try, and Meta did not answer this time. Make a new plan to see." % what)
         elif r.outcome == "FAILED":
-            out.append("%s did not happen. Meta said: %s" % (what, _meta(r.detail)))
+            said = _meta(r.detail)
+            out.append("%s did not happen. %s" % (what, said if said.startswith("Meta ") else "Meta said: " + said))
         elif r.outcome == "UNKNOWN":
             out.append("%s may or may not have happened. Make a new plan to see." % what)
         elif r.outcome == "DRIFTED":
@@ -288,7 +295,9 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update ad_plan set lease_until = null, applied_at = case when $2 then now() else applied_at end where id = $1::uuid", plan_id, done)
     return {"dry_run": False, "writes": [dataclasses.asdict(r) for r in result.rows], "skipped": result.skipped, "stopped_by": result.stopped_by,
-            "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]), unsure)}
+            "applied": sum(r.outcome == "APPLIED" for r in result.rows), "problems": _problems(result.rows, json.loads(row["names"]), unsure),
+            # changes that may have happened, so that a count of the answered ones is not said as the whole of it
+            "unknown": sum(r.outcome == "UNKNOWN" or (r.outcome in ("FAILED", "DEFERRED") and r.key in unsure) for r in result.rows)}
 
 
 def _in_place(landed, writer) -> bool:

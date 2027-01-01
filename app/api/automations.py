@@ -21,11 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import access_rules
 from app.api.auth import Principal, requires
 from app.automations import ads, comments, disputes, receipts, shipping, tools
+from app.automations.words import passing, why
 from app.connectors.base import ConnectorError
 from app.crypto import CryptoError
 from app.orchestration.clickup import ClickUpWebhookReceiver
 from app.orchestration.dropbox import DropboxWebhookReceiver
-from app.orchestration.errors import AuthError, OrchestrationError
+from app.orchestration.errors import AuthError, OrchestrationError, OutcomeUnknown
 from app.orchestration.meta_ads_write import GuardRefused
 from app.orchestration.meta_page_comments import MetaWebhookReceiver
 from app.orchestration.track17 import Track17Webhook
@@ -40,9 +41,19 @@ class Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _failed(vendor: str, exc: BaseException) -> str:
+    """What a vendor's failure came to, as whole sentences: who, what, and whether to try again."""
+    words = why(vendor, exc)
+    if not words.endswith((".", "?", "!")):
+        words += "."
+    return words + " Try again in a few minutes." if passing(exc) else words
+
+
 @contextlib.contextmanager
-def answered():
-    """The failures of a flow, as the answers a person can act on. Nothing here is a 5xx: this server answered."""
+def answered(vendor: str = "A connected tool"):
+    """The failures of a flow, as the answers a person can act on. Nothing here is a 5xx: this server answered.
+
+    `vendor` names who was being asked, for a failure that does not carry its own name (app/automations/words.py `Named`)."""
     try:
         yield
     except tools.NotConnected as exc:
@@ -54,12 +65,16 @@ def answered():
     except CryptoError:
         raise HTTPException(409, "This server has no usable credential key, so it cannot keep or open a token.") from None
     except AuthError as exc:
-        raise HTTPException(422, "The vendor did not accept the credential: %s" % exc) from None
+        raise HTTPException(422, why(getattr(exc, "vendor", vendor), exc)[:400]) from None
+    except OutcomeUnknown as exc:
+        log.warning("a change got no answer", extra={"event": "vendor_no_answer"})
+        raise HTTPException(424, "%s did not answer, so the change may or may not have been made. Look there before you try again." % getattr(exc, "vendor", vendor)) from None
     except (OrchestrationError, ConnectorError) as exc:
-        raise HTTPException(424, "The vendor answered with a failure: %s" % str(exc)[:300]) from None
+        log.warning("a vendor answered with a failure", extra={"event": "vendor_failed"})
+        raise HTTPException(424, _failed(getattr(exc, "vendor", vendor), exc)[:400]) from None
     except httpx.HTTPError:
         log.exception("a vendor could not be reached", extra={"event": "vendor_unreachable"})
-        raise HTTPException(424, "The vendor could not be reached.") from None
+        raise HTTPException(424, "%s could not be reached. Try again in a few minutes." % vendor) from None
 
 
 def _uuid(value: str, what: str) -> str:
@@ -262,7 +277,7 @@ async def add_receipt(body: NewReceipt, request: Request, principal: Principal =
     if not data or len(data) > receipts.MAX_BYTES or not body.name.lower().endswith(receipts.READABLE):
         raise HTTPException(422, "Give a PNG, JPEG, TIFF or PDF of at most 5 MB.")
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Amazon Textract"):
         try:
             return await receipts.read(app_db, worker_db, principal.tenant_id, body.name, data, "upload")
         except receipts.Busy as exc:
@@ -273,7 +288,7 @@ async def add_receipt(body: NewReceipt, request: Request, principal: Principal =
 async def read_inbox(request: Request, principal: Principal = Depends(requires("write:work"))):
     """Read the watched Dropbox folder now, without waiting for its notice or the clock."""
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Dropbox"):
         for tool in ("dropbox", "textract"):
             await tools.need(worker_db, principal.tenant_id, tool)
         try:
@@ -368,7 +383,7 @@ async def ads_overview(request: Request, principal: Principal = Depends(requires
 @router.post("/api/ads/plans", status_code=201)
 async def new_plan(body: NewPlan, request: Request, principal: Principal = Depends(requires("write:work"))):
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Meta"):
         policy = ads.policy_from(dict(body.policy))
         plan = await ads.make_plan(app_db, worker_db, principal.tenant_id, policy, body.days, "person")
         await ads.set_daily(app_db, principal.tenant_id, policy, body.days, body.daily)
@@ -378,21 +393,27 @@ async def new_plan(body: NewPlan, request: Request, principal: Principal = Depen
 @router.post("/api/ads/plans/{plan_id}/apply")
 async def apply_plan(plan_id: str, body: Confirmed, request: Request, principal: Principal = Depends(requires("write:ads"))):
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Meta"):
         return await ads.apply(app_db, worker_db, principal.tenant_id, _uuid(plan_id, "plan"), "key %s" % principal.key_id, body.confirm)
 
 
 @router.post("/api/ads/campaigns")
 async def new_campaign(body: NewCampaign, request: Request, principal: Principal = Depends(requires("write:ads"))):
     app_db, worker_db = _dbs(request)
-    with answered():
-        return await ads.create_campaign(app_db, worker_db, principal.tenant_id, "key %s" % principal.key_id, body.name, body.objective, body.spend_cap, body.confirm)
+    with answered("Meta"):
+        try:
+            return await ads.create_campaign(app_db, worker_db, principal.tenant_id, "key %s" % principal.key_id, body.name, body.objective, body.spend_cap, body.confirm)
+        except OutcomeUnknown:
+            log.warning("a campaign got no answer", extra={"event": "vendor_no_answer"})
+            # pressing again is safe here: one with this name is looked for before anything is created
+            raise HTTPException(424, "Meta did not answer, so the campaign may or may not have been made. Press Create it paused again: one with this name is found "
+                                     "first, so it is not made twice.") from None
 
 
 @router.post("/api/ads/objects/{object_id}/status")
 async def object_status(object_id: str, body: NewStatus, request: Request, principal: Principal = Depends(requires("write:ads"))):
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Meta"):
         return await ads.change(app_db, worker_db, principal.tenant_id, "key %s" % principal.key_id, _object(object_id), "status", body.status, body.confirm)
 
 
@@ -402,7 +423,7 @@ async def spend_cap(campaign_id: str, body: NewCap, request: Request, principal:
         raise HTTPException(422, "Give an amount, or remove: true.")
     app_db, worker_db = _dbs(request)
     field, value = ("remove_spend_cap", "") if body.remove else ("spend_cap", str(body.amount))
-    with answered():
+    with answered("Meta"):
         return await ads.change(app_db, worker_db, principal.tenant_id, "key %s" % principal.key_id, _object(campaign_id), field, value, body.confirm)
 
 
@@ -430,7 +451,7 @@ async def comments_overview(request: Request, everything: bool = Query(default=F
 
 @router.post("/api/comments/rules")
 async def comment_rules(body: Rules, request: Request, principal: Principal = Depends(requires("write:connections"))):
-    with answered():
+    with answered("Meta"):
         await tools.need(request.app.state.worker_db, principal.tenant_id, "meta_page")
         if body.seen:
             held = await comments.overview(request.app.state.db, principal.tenant_id)
@@ -442,14 +463,14 @@ async def comment_rules(body: Rules, request: Request, principal: Principal = De
 @router.post("/api/comments/sweep")
 async def comment_sweep(request: Request, principal: Principal = Depends(requires("write:work"))):
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Meta"):
         return await comments.sweep(app_db, worker_db, principal.tenant_id)
 
 
 @router.post("/api/comments/{comment_id}/resolve")
 async def comment_resolve(comment_id: str, body: Answer, request: Request, principal: Principal = Depends(requires("write:work"))):
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Meta"):
         return await comments.resolve(app_db, worker_db, principal.tenant_id, comment_id, body.action, body.text, body.confirm)
 
 
@@ -462,7 +483,7 @@ async def comment_reopen(comment_id: str, request: Request, principal: Principal
 @router.post("/api/comments/{comment_id}/unhide")
 async def comment_unhide(comment_id: str, body: Confirmed, request: Request, principal: Principal = Depends(requires("write:work"))):
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("Meta"):
         return await comments.unhide(app_db, worker_db, principal.tenant_id, comment_id, body.confirm)
 
 
@@ -507,7 +528,7 @@ async def dispute_desk(request: Request, principal: Principal = Depends(requires
 @router.post("/api/disputes/refresh")
 async def read_store_disputes(body: Store, request: Request, principal: Principal = Depends(requires("write:work"))):
     app_db, worker_db = _dbs(request)
-    with answered():
+    with answered("The store"):
         return await disputes.refresh(app_db, worker_db, request.app.state.connector_for, principal.tenant_id, _uuid(body.connection_id, "store"))
 
 
