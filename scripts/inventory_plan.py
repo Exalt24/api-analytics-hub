@@ -262,9 +262,14 @@ async def run_orders(args, db: Database) -> int:
             return 0
         oid = await _resolve_order(conn, args.order)
         if args.command == "order-move":
+            counted = args.to == "cancelled" and await order_store.plan_counts(conn, oid)
             status = await order_store.move(conn, oid, args.to, args.by, on=args.on, expected_on=args.expected)
+            if counted:
+                await store.recalculate(conn, tenant, today)    # the stored plan must not go on counting goods that are not coming
             o = await order_store.get_order(conn, oid, as_of=today)
             print("order %s is now %s, expected %s" % (oid[:8], status, o["expected_on"] or "no date"))
+            if counted:
+                print("the plan was worked out again, since it counted this order as on the way")
         elif args.command == "order-expect":
             print("order %s is now expected %s" % (oid[:8], await order_store.set_expected(conn, oid, args.date, args.by)))
         else:

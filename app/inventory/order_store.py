@@ -50,6 +50,13 @@ async def move(conn: asyncpg.Connection, order_id: str, to_status: str, by: str,
     return row["status"]
 
 
+async def plan_counts(conn: asyncpg.Connection, order_id: str) -> bool:
+    """Whether the latest plan was worked out with this order placed, and so counts its goods as on the way."""
+    return await conn.fetchval(
+        """select exists (select 1 from inventory_po_event e, (select created_at from inventory_plan_run order by as_of desc limit 1) r
+                           where e.order_id = $1::uuid and e.kind = 'status' and e.to_status = 'ordered' and e.created_at < r.created_at)""", order_id)
+
+
 async def set_expected(conn: asyncpg.Connection, order_id: str, expected_on: date, by: str) -> date:
     """Change the expected arrival date of an open order. Refused on a draft, a received order and a cancelled one."""
     row = await _call(conn, "select (inventory_po_set_expected($1::uuid, $2, $3)).expected_on as expected_on", order_id, expected_on, by)

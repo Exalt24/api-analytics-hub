@@ -107,3 +107,39 @@ def test_the_workbook_command_writes_a_file_with_formulas(tenant, tmp_path):
     assert str(wb["Plan"]["T2"].value).startswith("=")
     bad = cli(tenant, "workbook", "--out", str(out), "--service-level", "1.5")
     assert bad.returncode == 2 and "service level" in bad.stderr
+
+
+def test_cancelling_an_order_the_plan_counted_works_the_plan_out_again(tenant):
+    other = str(add_tenant("cli-cancel"))
+
+    async def build():
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            await seed(db, other)
+            async with db.tenant(other) as conn:
+                await store.make_plan(conn, other, TODAY)
+        finally:
+            await db.close()
+
+    async def incoming():
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            async with db.tenant(other) as conn:
+                return {r["sku"]: r["incoming"] for r in await store.plan_lines(conn)}["TEE-1"]
+        finally:
+            await db.close()
+
+    run(build())
+    oid = cli(other, "order-create", "--supplier", "Acme Goods").stdout.split()[1]
+    assert cli(other, "order-move", "--order", oid, "--to", "ordered").returncode == 0
+    assert cli(other, "plan").returncode == 0
+    counted = run(incoming())
+    assert counted >= 60
+
+    done = cli(other, "order-move", "--order", oid, "--to", "cancelled")
+
+    assert done.returncode == 0, done.stderr
+    assert run(incoming()) == counted - 60
+    assert "the plan was worked out again" in done.stdout
