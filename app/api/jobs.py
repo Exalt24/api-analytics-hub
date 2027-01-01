@@ -24,6 +24,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
+from app import outside
 from app.api.auth import Principal, requires
 from app.jobs import documents, hitl, tailor
 from app.jobs.pipeline import JobPipeline
@@ -89,7 +90,7 @@ async def list_jobs(request: Request, q: str | None = Query(default=None, max_le
     rt = runtime(request)
     db = request.app.state.db
     if q and rt.index is not None:
-        ids = [h[0]["job_id"] for h in rt.index.search(principal.tenant_id, q, k=limit)]
+        ids = [h[0]["job_id"] for h in await outside.run("search-index", rt.index.search, principal.tenant_id, q, k=limit)]
         async with db.tenant(principal.tenant_id) as conn:
             rows = await conn.fetch("select id::text, title, company_name, location, ats, apply_url, vendors, seen_count from job_posting where id = any($1::uuid[])", ids)
         by_id = {r["id"]: dict(r) for r in rows}

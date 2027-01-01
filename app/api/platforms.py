@@ -13,6 +13,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import outside
 from app.api.auth import Principal, requires
 from app.api.refused import Refused, named, turned_down
 from app.connectors import stored
@@ -68,7 +69,8 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
         field = spec.account_field
         if known and field and not str(typed.get(field, "")).strip():
             typed = {**typed, field: known}
-        values = stored.clean_fields(platform, typed)
+        # a server address is checked by looking its name up, which can wait a long time
+        values = await outside.run("names", stored.clean_fields, platform, typed)
     except UnknownPlatform:
         raise HTTPException(404, "no such platform") from None
     except stored.BadCredentials as exc:

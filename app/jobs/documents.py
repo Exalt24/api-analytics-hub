@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from app import outside
 from app.db import Database
 
 from . import render, tailor
@@ -28,16 +29,16 @@ async def tailor_and_store(db: Database, archive: RawArchive, tenant_id: str, jo
     if row is None:
         raise LookupError("no such job")
     job = {"title": row["title"], "company_name": row["company_name"], "description": row["description"] or "", "technologies": list(row["technologies"] or [])}
-    res = await asyncio.to_thread(tailor.tailor, profile, job, llm, threshold=threshold, max_rounds=max_rounds)
+    res = await outside.run("llm", tailor.tailor, profile, job, llm, threshold=threshold, max_rounds=max_rounds)
     if not res.grounded:
         raise RuntimeError("the tailoring loop returned a document that is not grounded")
     base = "documents/%s/%s/" % (tenant_id, job_id)
     keys: dict[str, str] = {}
-    keys["resume_docx"] = await asyncio.to_thread(archive.put_file, base + "resume.docx", render.to_docx(res.resume_text), DOCX)
+    keys["resume_docx"] = await outside.run("archive", archive.put_file, base + "resume.docx", render.to_docx(res.resume_text), DOCX)
     if pdf:
-        keys["resume_pdf"] = await asyncio.to_thread(archive.put_file, base + "resume.pdf", await asyncio.to_thread(render.to_pdf, res.resume_text), "application/pdf")
+        keys["resume_pdf"] = await outside.run("archive", archive.put_file, base + "resume.pdf", await asyncio.to_thread(render.to_pdf, res.resume_text), "application/pdf")
     if res.cover_letter:
-        keys["cover_letter_docx"] = await asyncio.to_thread(archive.put_file, base + "cover_letter.docx", render.to_docx("Cover letter\n\n" + res.cover_letter), DOCX)
+        keys["cover_letter_docx"] = await outside.run("archive", archive.put_file, base + "cover_letter.docx", render.to_docx("Cover letter\n\n" + res.cover_letter), DOCX)
     async with db.tenant(tenant_id) as conn:
         for kind, key, score in (("resume", keys.get("resume_pdf") or keys["resume_docx"], res.score), ("cover_letter", keys.get("cover_letter_docx"), None)):
             if key is None:

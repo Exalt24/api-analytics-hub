@@ -13,7 +13,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app import holds
+from app import holds, outside
 from app.automations import tools
 from app.automations.words import why
 from app.orchestration.errors import OrchestrationError, OutcomeUnknown
@@ -76,7 +76,7 @@ async def make_plan(app_db, worker_db, tenant_id: str, policy: Policy, days: int
         return build_plan(rows, policy, until, adset_budgets=budgets, ad_status=status), campaigns, names
 
     try:
-        plan, campaigns, names = await asyncio.to_thread(work)
+        plan, campaigns, names = await outside.run("meta_ads", work)
     finally:
         writer.close()
     stats = [{**dataclasses.asdict(s), "first_day": s.first_day.isoformat(), "roas_bp": s.roas_bp} for s in plan.stats]
@@ -164,7 +164,7 @@ async def _currency(app_db, worker_db, tenant_id: str) -> str | None:
         return found.settings["currency"]
     writer = found.client()
     try:
-        read = await asyncio.to_thread(writer.read_object, "act_%s" % found.values["ad_account_id"], "currency")
+        read = await outside.run("meta_ads", writer.read_object, "act_%s" % found.values["ad_account_id"], "currency")
     except Exception:  # noqa: BLE001  the page is still shown; the next look asks again
         log.warning("ad account currency not read", extra={"event": "ad_currency_not_read"})
         return None
@@ -298,7 +298,7 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         loop = asyncio.get_running_loop()
         record = lambda r: asyncio.run_coroutine_threadsafe(_record(app_db, tenant_id, plan_id, r, actor, connected.account), loop).result(timeout=30)  # noqa: E731
         try:
-            result = await asyncio.to_thread(apply_plan, writer, Plan(row["day"], row["currency"], [], actions), _StoredAudit(earlier, record), about_to_raise=record)
+            result = await outside.run("meta_ads", apply_plan, writer, Plan(row["day"], row["currency"], [], actions), _StoredAudit(earlier, record), about_to_raise=record)
         finally:
             writer.close()
         # a plan with a change that did not happen is not applied: it can be applied again once the reason is gone
@@ -327,9 +327,9 @@ async def _one_write(app_db, worker_db, tenant_id: str, actor: str, kind: str, o
     key = "%s:%s:%s" % (at, kind, object_id)
     try:
         try:
-            value = await asyncio.to_thread(work, writer, account)
+            value = await outside.run("meta_ads", work, writer, account)
         except OutcomeUnknown:
-            if landed is None or not await asyncio.to_thread(_in_place, landed, writer):
+            if landed is None or not await outside.run("meta_ads", _in_place, landed, writer):
                 raise
             value = None
     except OrchestrationError as exc:
@@ -356,7 +356,7 @@ async def change(app_db, worker_db, tenant_id: str, actor: str, object_id: str, 
     writer, _, _ = await _writer(worker_db, tenant_id)
     read_field = "status" if field == "status" else "spend_cap"
     try:
-        before = str((await asyncio.to_thread(writer.read_object, object_id, read_field)).get(read_field, ""))
+        before = str((await outside.run("meta_ads", writer.read_object, object_id, read_field)).get(read_field, ""))
     finally:
         writer.close()
     kind = {"status": "SET_STATUS", "spend_cap": "SPEND_CAP", "remove_spend_cap": "REMOVE_SPEND_CAP"}[field]

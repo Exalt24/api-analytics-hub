@@ -18,6 +18,7 @@ from typing import Any, Callable
 import asyncpg
 import httpx
 
+from app import outside
 from app.automations.words import META_ADS_TOKEN, META_PAGE_TOKEN, passing, why
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
@@ -359,7 +360,7 @@ async def connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str,
         CredentialCipher()  # a server that cannot keep a credential says so before a code is spent
         traded = name == "dropbox" and "code" in values
         if traded:
-            values = await asyncio.to_thread(_trade_code, values)
+            values = await outside.run("dropbox", _trade_code, values)
         try:
             return await _connect(app_db, worker_db, tenant_id, name, dict(values), traded)
         except asyncpg.UniqueViolationError:  # another server process connected it in between: there is a row to write over now
@@ -385,7 +386,7 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, values: dict[st
     try:
         if tool.check is not None:
             try:
-                await asyncio.to_thread(tool.check, client, values)
+                await outside.run(name, tool.check, client, values)
             except (OrchestrationError, httpx.HTTPError) as exc:
                 if not traded:
                     raise
@@ -395,7 +396,7 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, values: dict[st
         if name == "clickup" and values.get("team_id") and public_url() and not values.get("webhook_secret"):
             # the webhook only brings task changes back, so ClickUp refusing it (it refuses some addresses) does not stop orders getting their tasks
             try:
-                made = await asyncio.to_thread(client.create_webhook, values["team_id"], public_url() + hook_path(tool, token), ["taskStatusUpdated", "taskDeleted"])
+                made = await outside.run("clickup", client.create_webhook, values["team_id"], public_url() + hook_path(tool, token), ["taskStatusUpdated", "taskDeleted"])
                 values["webhook_secret"] = str((made.get("webhook") or made)["secret"])
                 values["webhook_url"] = public_url() + hook_path(tool, token)
             except OrchestrationError as exc:
@@ -405,7 +406,7 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, values: dict[st
                     said += "."
                 problem = ("Connected, but ClickUp did not register the webhook, so task changes made there are not shown here. " + said)[:300 - len(ask)] + ask
     finally:
-        await asyncio.to_thread(client.close)
+        await outside.run(name, client.close)
     sealed = seal(cipher, tenant_id, row_id, name, values)
     # another folder, ad account or Page starts clean: what was kept for the old one (how far a folder was read, a currency, reply rules) is not its own
     moved = bool(earlier) and tool.account(values).rstrip("/").lower() != str(earlier["account"]).rstrip("/").lower()

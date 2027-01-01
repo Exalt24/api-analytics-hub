@@ -1,7 +1,6 @@
 """Publishing to Bluesky and Pinterest from the hub: connect an account, queue a post for a time, read what became of it."""
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -10,6 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import outside
 from app.api.access import _cipher
 from app.api.auth import Principal, requires
 from app.api.refused import Refused
@@ -98,7 +98,7 @@ async def connect(body: NewAccount, request: Request, principal: Principal = Dep
         if not values[service.NAMED_BY["bluesky"]]:
             raise Refused("Fill in every field for this network.", [service.NAMED_BY["bluesky"]])
     try:
-        kept = await asyncio.to_thread(service.check_account, body.network, values)
+        kept = await outside.run(body.network, service.check_account, body.network, values)
     except PublishError as exc:
         # only these say something about what was typed; a busy or broken network must not send the person to change a password that works
         if exc.status in REFUSALS:
@@ -188,7 +188,7 @@ async def _sendable(request: Request, tenant_id: str, body: NewPost) -> None:
         raise HTTPException(422, "A Pin needs an https image address.")
     if body.image_url:
         try:
-            await asyncio.to_thread(service.check_image, network, body.image_url)
+            await outside.run("images", service.check_image, network, body.image_url)
         except PublishError as exc:
             words = str(exc)
             raise HTTPException(422, words[:1].upper() + words[1:] + ".") from None

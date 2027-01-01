@@ -27,6 +27,9 @@ class SocialStandIn:
         self.token_status: int | None = None
         #: Paths that get no answer at all: the connection is closed. A create call has made the post by then, any other call has done nothing.
         self.lost: set[str] = set()
+        #: While set to an unset event, a token request waits for it: a network that takes the request and does not answer.
+        self.token_gate: threading.Event | None = None
+        self.token_asked = 0
         self._tokens = 1
         stand = self
 
@@ -85,6 +88,9 @@ class SocialStandIn:
                         return self._say(stand.answer_after_post, {"error": "UpstreamFailure"})
                     return self._say(200, {"uri": "at://did:plc:stand-in/app.bsky.feed.post/%d" % len(stand.bluesky_records)})
                 if self.path == "/v5/oauth/token":
+                    stand.token_asked += 1
+                    if stand.token_gate is not None:
+                        stand.token_gate.wait(30)
                     if auth != stand.basic:
                         return self._say(401, {"code": 2, "message": "Authentication failed"})
                     if stand.token_status:

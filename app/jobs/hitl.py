@@ -17,7 +17,6 @@ a Wait node continue.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import secrets
@@ -27,6 +26,7 @@ from typing import Any, Awaitable, Callable
 import aio_pika
 import httpx
 
+from app import outside
 from app.db import Database
 
 from . import formfill
@@ -150,14 +150,18 @@ async def run_application(db: Database, tenant_id: str, run_id: str, *, browser:
             progress["filling"] = True  # from here on the form may have gone in
         outcome = await formfill.fill_form(op.page, kb, submit=submit, suggest=suggest, discover=discover, typing_delay=typing_delay)
     token = secrets.token_urlsafe(24) if outcome.state == "waiting_review" else None
+    # the board is asked before the transaction is opened, so a board that does not answer keeps no database connection
+    pages: list[str | None] = []
+    for r in outcome.reviews:
+        page_id = None
+        if board is not None:
+            try:  # a board that is down never stops the queue: the task is stored without a page and the person finds it in the hub
+                page_id = await outside.run("notion", board.post_review, run_id, r.field_label, r.confidence, r.reason, r.proposed_value)
+            except Exception as exc:
+                log.warning("the Notion board refused a review page: %s", str(exc)[:200], extra={"event": "jobs_notion_failed"})
+        pages.append(page_id)
     async with db.tenant(tenant_id) as conn:
-        for r in outcome.reviews:
-            page_id = None
-            if board is not None:
-                try:  # a board that is down never stops the queue: the task is stored without a page and the person finds it in the hub
-                    page_id = await asyncio.to_thread(board.post_review, run_id, r.field_label, r.confidence, r.reason, r.proposed_value)
-                except Exception as exc:
-                    log.warning("the Notion board refused a review page: %s", str(exc)[:200], extra={"event": "jobs_notion_failed"})
+        for r, page_id in zip(outcome.reviews, pages):
             await conn.execute(
                 """insert into review_task (tenant_id, run_id, field_label, field_selector, proposed_key, proposed_value, confidence, reason, notion_page_id)
                    values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9)""",
@@ -199,7 +203,7 @@ async def resolve_task(db: Database, tenant_id: str, task_id: str, answer: str, 
         token = await conn.fetchval("select resume_token from application_run where id=$1::uuid", row["run_id"])
     if board is not None and row["notion_page_id"]:
         try:
-            await asyncio.to_thread(board.mark_answered, row["notion_page_id"], answer.strip())
+            await outside.run("notion", board.mark_answered, row["notion_page_id"], answer.strip())
         except Exception as exc:
             log.warning("the Notion board could not be updated: %s", str(exc)[:200], extra={"event": "jobs_notion_failed"})
     ready = left == 0 and token is not None

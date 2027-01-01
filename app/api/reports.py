@@ -19,7 +19,6 @@ nothing about the cause: the log has it.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import smtplib
@@ -33,7 +32,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
-from app import access_rules
+from app import access_rules, outside
 from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
@@ -361,7 +360,7 @@ async def test_schedule(request: Request, principal: Principal = Depends(require
     try:
         send = smtp_sender()
         _TESTED[principal.tenant_id] = time.monotonic()
-        await asyncio.to_thread(send, message)
+        await outside.run("mail", send, message)
     except MaybeSent:
         raise HTTPException(424, "The mail server stopped answering, so the test may or may not have arrived. Check the inbox before sending another.")
     except MailNotSet:

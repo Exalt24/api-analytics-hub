@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from app import holds
+from app import holds, outside
 from app.automations import tools
 from app.automations.words import AGAIN, Named, again, why
 from app.orchestration.dropbox import ConflictError, FolderWatcher, content_hash
@@ -99,13 +99,13 @@ async def _file(app_db, worker_db, tenant_id: str, receipt_id: str, sha: str, na
     try:
         if filed is None and tries:
             # an earlier try may have landed although no answer came back: it is looked for before anything is sent again
-            found = await asyncio.to_thread(client.find_file, path)
+            found = await outside.run("dropbox", client.find_file, path)
             if found is not None and found.get("content_hash") == content_hash(data):
                 filed = str(found.get("path_display") or path)
         if filed is None:
-            filed = (await asyncio.to_thread(client.upload, path, data, autorename=True)).path or path
+            filed = (await outside.run("dropbox", client.upload, path, data, autorename=True)).path or path
         if link is None and dropbox.values.get("share_links", "").lower() == "yes":
-            link = await asyncio.to_thread(client.create_shared_link, filed)
+            link = await outside.run("dropbox", client.create_shared_link, filed)
     except Exception as exc:  # noqa: BLE001  the figures are kept whatever Dropbox does
         log.warning("receipt not filed", extra={"event": "receipt_not_filed"})
         lost = filed is not None and isinstance(exc, ConflictError) and exc.tag == "path" and "not_found" in str(exc.error)
@@ -191,7 +191,7 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
         reader = Named("Amazon Textract", (await tools.need(worker_db, tenant_id, "textract")).client())
         details: dict[str, str] = {}
         try:
-            document = await asyncio.to_thread(reader.analyze_expense, data)
+            document = await outside.run("textract", reader.analyze_expense, data)
             fields = TextractClient.summary(document)
             details = header(document)
             problems = reconcile(fields)
@@ -376,7 +376,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
         watcher_root = dropbox.values["inbox_folder"].rstrip("/").lower()
         watcher = FolderWatcher(client, dropbox.values["inbox_folder"].rstrip("/"), dropbox.settings.get("cursor"))
         try:
-            listing = await asyncio.to_thread(watcher.poll)
+            listing = await outside.run("dropbox", watcher.poll)
         except ConflictError as exc:
             if exc.tag != "path":
                 raise
@@ -398,7 +398,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
             data = b""
             if not reason:
                 try:
-                    data = await asyncio.to_thread(client.download, path, max_bytes=MAX_BYTES)
+                    data = await outside.run("dropbox", client.download, path, max_bytes=MAX_BYTES)
                 except ConflictError as exc:
                     # Dropbox answers 409 about this one file, so the others are still read. One renamed or removed since the listing is not named:
                     # its new name arrives by itself.

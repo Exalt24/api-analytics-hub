@@ -23,6 +23,7 @@ from typing import Any
 
 import asyncpg
 
+from app import outside
 from app.db import Database
 
 from . import store
@@ -119,7 +120,7 @@ class JobPipeline:
         res.invalid = res.received - len(good)
 
         try:
-            res.archive_key = self._archive.put_batch(tenant_id, vendor, batch_id, raw)
+            res.archive_key = await outside.run("archive", self._archive.put_batch, tenant_id, vendor, batch_id, raw)
         except ArchiveError as exc:
             async with self._db.tenant(tenant_id) as conn:
                 await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, new_jobs=0, duplicates=0, embedded=0,
@@ -132,7 +133,7 @@ class JobPipeline:
         seen = [False] * len(good)
         if self._dedupe is not None and good:
             try:
-                seen = self._dedupe.seen_many(tenant_id, members)
+                seen = await outside.run("dedupe", self._dedupe.seen_many, tenant_id, members)
             except DedupeUnavailable as exc:
                 res.notes.append("dedupe_unavailable")
                 log.warning("dedupe window unavailable, the database dedupes alone: %s", str(exc)[:200], extra={"event": "jobs_dedupe_unavailable"})
@@ -147,7 +148,7 @@ class JobPipeline:
 
         if self._index is not None and todo:
             try:
-                written = self._index.add(tenant_id, todo)
+                written = await outside.run("search-index", self._index.add, tenant_id, todo)
                 for attempt in range(DEADLOCK_TRIES):
                     try:
                         async with self._db.tenant(tenant_id) as conn:

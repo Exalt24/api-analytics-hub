@@ -8,14 +8,13 @@ fulfillment's full name. A shipment a person removed is kept, hidden, with what 
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
-from app import holds
+from app import holds, outside
 from app.automations import tools
 from app.automations.words import Named, again, passing, why
 from app.orchestration.ship_flow import PROBLEM_STATUSES, FlowState, Shipment, ShipFlow
@@ -246,7 +245,7 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
         shipment = Shipment(order_id, row["tracking_number"], email=row["email"], carrier=row["carrier"], value=None if row["value"] is None else float(row["value"]),
                             currency=row["currency"], items=json.loads(row["items"]), shipped_at_iso=row["shipped_at"])
-        result = await asyncio.to_thread(flow.order_shipped, shipment)
+        result = await outside.run("parcels", flow.order_shipped, shipment)
         status = "needs_fix" if result.problem else "tracking"
         # a corrected email or carrier does not take back what 17TRACK has already reported for the same number
         if status == "tracking" and row["delivered_at"] is not None:
@@ -308,7 +307,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
     beat = _held(app_db, tenant_id, order_id)
     try:
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
-        outcome = await asyncio.to_thread(flow.on_tracking_event, {**event, "tag": order_id})
+        outcome = await outside.run("parcels", flow.on_tracking_event, {**event, "tag": order_id})
     except Exception as exc:
         unhandled = "%s%s %s" % (_UNHANDLED, _PROMISE if asked_again else ".", why(getattr(exc, "vendor", "A connected tool"), exc))
         raise
@@ -411,7 +410,7 @@ async def ask_again(app_db, worker_db, limit: int = 200) -> int:
         try:
             client = (await tools.need(worker_db, tenant_id, "track17")).client()
             try:
-                found = await asyncio.to_thread(client.get_track_info, [r["tracking_number"] for r in parcels])
+                found = await outside.run("parcels", client.get_track_info, [r["tracking_number"] for r in parcels])
             finally:
                 client.close()
         except Exception:  # noqa: BLE001  one account's refused key must not stop the others; it is asked again after the quiet hours

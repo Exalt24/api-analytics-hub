@@ -14,8 +14,9 @@ import socket
 from functools import partial
 from urllib.parse import urlparse
 
+from app import holds
 from app.connectors import renewal, shopify_access
-from app.connectors.base import Connector
+from app.connectors.base import Connector, ConnectorError
 from app.connectors.renewal import BadCredentials
 from app.connectors.registry import ConnectorSpec, registry
 from app.crypto import CredentialCipher, CryptoError
@@ -198,44 +199,63 @@ async def stored_connector(db, tenant_id: str, connection_id: str) -> Connector:
     return connector
 
 
-class _Held:
-    """The stored fields while one renewal holds them, and the only way to write them until it lets go."""
+class Renewing(ConnectorError):
+    """Another run has been renewing this connection's access for longer than a renewal takes."""
 
-    def __init__(self, conn, cipher: CredentialCipher, tenant_id: str, connection_id: str, platform: str, values: dict[str, str]):
+    retryable = True
+    code = "renewal_busy"
+
+
+class _Held:
+    """The stored fields as one renewal found them at the start of its turn, and the way to write the new token."""
+
+    def __init__(self, db, cipher: CredentialCipher, tenant_id: str, connection_id: str, values: dict[str, str]):
         self.values, self.written = values, {}
-        self._conn, self._cipher, self._ids, self._platform = conn, cipher, (tenant_id, connection_id), platform
+        self._db, self._cipher, self._ids = db, cipher, (tenant_id, connection_id)
 
     async def write(self, changed: dict[str, str]) -> None:
+        """A person may save or disconnect while the vendor is being asked, since nothing is locked: what they did is newer, and stays."""
         if not self.values.get("refresh_token"):
             return  # a person replaced it with a bare access token, which stays
-        blob = seal(self._cipher, *self._ids, self._platform, {**self.values, **changed})
+        tenant_id, connection_id = self._ids
         try:
-            async with self._conn.transaction():
-                await self._conn.execute("update platform_connection set credentials_enc = $2 where id = $1::uuid", self._ids[1], blob)
+            row = await _row(self._db, tenant_id, connection_id)
+            if row is None or not row["credentials_enc"]:
+                return
+            now = _open(self._cipher, tenant_id, connection_id, row)
+            if now.get("refresh_token") != self.values["refresh_token"]:
+                return
+            blob = seal(self._cipher, tenant_id, connection_id, row["platform"], {**now, **changed})
+            async with self._db.unscoped() as conn:
+                written = await conn.fetchval("update platform_connection set credentials_enc = $2 where id = $1::uuid and credentials_enc = $3 returning true",
+                                              connection_id, blob, row["credentials_enc"])
         except Exception:  # noqa: BLE001  the run has the new token, and it is written again when the run ends
             log.exception("a renewed token could not be stored at once", extra={"event": "token_keep_failed"})
             return
-        self.written = dict(changed)
+        if written:
+            self.written = dict(changed)
 
 
 @contextlib.asynccontextmanager
 async def _held(db, tenant_id: str, connection_id: str, connector: Connector):
-    """One renewal at a time for one connection, across every run and process: the row is locked from before the token is spent until the new one is in it.
-    `for no key update`, so the figures of a run going on can still be written against the connection."""
+    """One renewal at a time for one connection, across every run and process, from before the token is spent until the new one is stored. No database
+    connection is held meanwhile (app/holds.py)."""
     cipher = CredentialCipher()
-    async with db.unscoped() as conn:
-        row = await conn.fetchrow("select platform, credentials_enc from platform_connection where id = $1::uuid and tenant_id = $2::uuid for no key update",
-                                  connection_id, tenant_id)
-        try:
-            values = _open(cipher, tenant_id, connection_id, row)
-        except (CryptoError, ValueError, KeyError, TypeError):
-            values = {}  # disconnected while this run was going: nothing to take up and nothing to write
-        held = _Held(conn, cipher, tenant_id, connection_id, connector.platform, values)
-        # A stored refresh token is what this run goes on from, so only what it renews after this is written back. Where a person has since saved a bare
-        # access token there is none, `built_with` stays as it was, and nothing of this run is written over what they saved.
-        if values.get("refresh_token"):
-            connector.built_with = {**connector.built_with, **{key: values.get(key) for key in ("client_id", "client_secret", "refresh_token")}}
-        yield held
+    try:
+        async with holds.turn(db, "platform_connection", tenant_id, connection_id):
+            row = await _row(db, tenant_id, connection_id)
+            try:
+                values = _open(cipher, tenant_id, connection_id, row)
+            except (CryptoError, ValueError, KeyError, TypeError):
+                values = {}  # disconnected while this run was going: nothing to take up and nothing to write
+            held = _Held(db, cipher, tenant_id, connection_id, values)
+            # A stored refresh token is what this run goes on from, so only what it renews after this is written back. Where a person has since saved a
+            # bare access token there is none, `built_with` stays as it was, and nothing of this run is written over what they saved.
+            if values.get("refresh_token"):
+                connector.built_with = {**connector.built_with, **{key: values.get(key) for key in ("client_id", "client_secret", "refresh_token")}}
+            yield held
+    except holds.StillHeld as exc:
+        raise Renewing(str(exc)) from None
     if held.written:
         connector.built_with = {**connector.built_with, **held.written}
         log.info("a renewed token was stored", extra={"event": "token_rotated"})
