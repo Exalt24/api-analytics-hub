@@ -1,12 +1,14 @@
-"""A NUL character is refused before anything reads it.
+"""A NUL character, or half of a surrogate pair, is refused before anything reads it.
 
-PostgreSQL cannot store one in text or jsonb, so a request that carries one would fail with a 500 at whichever insert met it first, after anything done on the
-way there (a code traded, a campaign made at a vendor). It is checked once, ahead of every route: the address, and a JSON or form body's every string. Nothing
-is changed on the way through, so a signed webhook body still verifies.
+PostgreSQL cannot store a NUL in text or jsonb, and half a pair (what is left of an emoji cut in two) cannot be written as UTF-8 at all, so a request that
+carries either would fail with a 500 at whichever insert or answer met it first, after anything done on the way there (a code traded, a campaign made at a
+vendor). It is checked once, ahead of every route: the address, and a JSON or form body's every string. Nothing is changed on the way through, so a signed
+webhook body still verifies.
 """
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -15,14 +17,26 @@ from starlette.responses import JSONResponse
 REFUSAL = "What was sent holds a character that cannot be saved. Type that box again instead of pasting it, then send it."
 #: Above the largest body any route takes, which is a base64 document. A larger one is refused by its route, unread here.
 LARGEST = 10 * 1024 * 1024
+#: How a JSON body can spell one: either as its escape, or for half a pair also as its three raw bytes. A body with neither is not parsed a second time.
+SPELLED = re.compile(rb"\\u(?:0000|[dD][89a-fA-F])|\xed[\xa0-\xbf]")
 
 
-def _holds_nul(value: Any) -> bool:
+def _cannot_be_saved(text: str) -> bool:
+    if "\x00" in text:
+        return True
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
+
+
+def _holds_unsavable(value: Any) -> bool:
     waiting = [value]
     while waiting:
         item = waiting.pop()
         if isinstance(item, str):
-            if "\x00" in item:
+            if _cannot_be_saved(item):
                 return True
         elif isinstance(item, dict):
             waiting.extend(item.keys())
@@ -33,13 +47,12 @@ def _holds_nul(value: Any) -> bool:
 
 
 def _in_body(body: bytes, content_type: str) -> bool:
-    # a JSON string can only hold one as the escape, so a body without it is not parsed a second time
     if "x-www-form-urlencoded" in content_type:
         return b"%00" in body and any("\x00" in part for pair in parse_qsl(body.decode("latin-1"), keep_blank_values=True) for part in pair)
-    if b"\\u0000" not in body:
+    if not SPELLED.search(body):
         return False
     try:
-        return _holds_nul(json.loads(body))
+        return _holds_unsavable(json.loads(body))
     except (ValueError, RecursionError):
         return False  # not JSON: its route says so
 

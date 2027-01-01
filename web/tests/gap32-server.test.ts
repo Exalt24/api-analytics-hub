@@ -29,6 +29,14 @@ describe("a NUL character", () => {
     expect(seen.addPromo).toHaveBeenCalledWith({ note: "a\\u0000b" });
   });
 
+  it("is refused the same way as half of a character pair, and a whole pair is kept", async () => {
+    const answer = await post("addPromo", JSON.stringify({ apiKey: "aah_key_123", note: "a\ud800b" }));
+    expect(await answer.json()).toMatchObject({ ok: false, code: "invalid_input", message: expect.stringContaining("cannot be saved") });
+    expect(seen.addPromo).not.toHaveBeenCalled();
+    await post("addPromo", JSON.stringify({ note: "face \ud83d\ude00" }));
+    expect(seen.addPromo).toHaveBeenCalledWith({ note: "face \ud83d\ude00" });
+  });
+
   it("leaves the key check to answer about the key", async () => {
     const answer = await post("account", JSON.stringify({ apiKey: "aah_key\u0000123" }));
     expect(await answer.json()).toEqual({ state: "refused" });

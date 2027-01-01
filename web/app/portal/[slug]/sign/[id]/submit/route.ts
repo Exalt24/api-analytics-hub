@@ -19,6 +19,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   if (!isSameOrigin(request.headers.get("origin"), request.headers.get("host"))) return new Response(null, { status: 403 });
   // the form is a name, a tick and two hashes: anything far larger is not it, and is refused before it is read
   if (Number(request.headers.get("content-length") ?? 0) > SIGN_FORM_MAX_BYTES) return new Response(null, { status: 413 });
+  // the page posts a form; anything that cannot be read as one did not come from it
+  const form = await request.formData().catch(() => null);
+  if (!form) return new Response(null, { status: 400 });
 
   const key = (await cookies()).get(PORTAL_COOKIE)?.value ?? "";
   let allowed = false;
@@ -40,7 +43,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return response;
   };
   const caller = { userAgent: request.headers.get("user-agent"), forwardedFor: request.headers.get("x-forwarded-for") };
-  const form = await request.formData();
   // signed out, or the key no longer opens this portal: nothing was recorded, and that is said where the person signs in again, which leads back here
   if (!allowed && !unchecked) return seeOther(`/?error=${form.get("intent") === "decline" ? "4" : "3"}&next=${encodeURIComponent(`/sign/${id}`)}`);
 

@@ -61,7 +61,8 @@ class StoredRun:
 
 def parse_month(text: str) -> tuple[int, int]:
     m = MONTH_RE.match(text or "")
-    if not m:
+    # the ends of the calendar have no month before or after them to compare with
+    if not m or not 2000 <= int(m.group(1)) <= 9998:
         raise ValueError("month must be YYYY-MM, for example 2026-10")
     return int(m.group(1)), int(m.group(2))
 
