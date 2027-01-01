@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, errorText, type SyncRun } from "@/lib/api";
+import { api, ApiError, errorText, unanswered, type SyncRun } from "@/lib/api";
 import { runProblem } from "@/lib/sync-words";
 
 /**
@@ -110,6 +110,8 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
     const waiting: Watched[] = [];
     // the server's own reason: a viewer should read "role viewer may not write:sync", not "something went wrong"
     const refused: { name: string; reason: string }[] = [];
+    // asked, with no answer back: the server may be syncing it, so it is not said as not started
+    const lost: string[] = [];
     // the platforms that serve less far back than was asked for
     const short: string[] = [];
     results.forEach((result, i) => {
@@ -119,12 +121,19 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
       }
       // one already going is waited for like our own
       else if (result.reason instanceof ApiError && result.reason.status === 409 && result.reason.message.includes("already running")) waiting.push({ ...targets[i], since: null });
+      else if (unanswered(result.reason)) lost.push(targets[i].name);
       else refused.push({ name: targets[i].name, reason: errorText(result.reason, "Could not reach the server. Try again.") });
     });
     const why = refused.map((r) => `${r.name}: ${r.reason}`).join(" ");
-    const notStarted = refused.length === 0 ? "" : ` Not started. ${why}`;
+    const names = lost.length > 1 ? `${lost.slice(0, -1).join(", ")} and ${lost[lost.length - 1]}` : lost[0];
+    const unheardOf = lost.length === 0 ? "" : `No answer came back for ${names}, so the sync may be running. Look at the sync log before pressing again.`;
+    const notStarted = [refused.length === 0 ? "" : `Not started. ${why}`, unheardOf].map((words) => (words ? ` ${words}` : "")).join("");
     const ended: Ended[] = [];
-    if (waiting.length === 0) {
+    if (waiting.length === 0 && lost.length > 0) {
+      // the log and the figures are read again, since a run may be there
+      finished.current();
+      setMessage(notStarted.trim());
+    } else if (waiting.length === 0) {
       setMessage(targets.length === 1 ? refused[0].reason : `Nothing was started. ${why}`);
     } else {
       setMessage(`Syncing. The figures update here when it is done.${notStarted}`);

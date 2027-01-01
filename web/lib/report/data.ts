@@ -6,6 +6,7 @@
 import { sql } from "kysely";
 import type { TenantTx } from "@/lib/server/db";
 import { HALF_A_MONTH, dayWords, daysIn, firstDayStored, spanWords } from "@/lib/history";
+import { mayReadMonth } from "@/lib/key-limits";
 import { monthBounds, monthName, type Unit } from "@/lib/report/format";
 
 export type DailyRow = {
@@ -51,6 +52,8 @@ export type ReportData = {
   unfinished?: Unfinished;
   /** Set when the month holds only some of its days: the stored figures began in it, or the store has not been read in full since a day in it. */
   partial?: string;
+  /** The first day holding figures that was not read in full. */
+  unreadFrom?: string;
   /** A sentence naming the figures of an account read only from part way through the month. */
   late?: string;
   month: string;
@@ -168,7 +171,7 @@ export function compareMonths(month: string, daily: DailyRow[], earlier: DailyRo
  * query: `trx` came from `withTenant`, so row level security returns only that
  * tenant's rows, and `tenant` returns only that tenant's own row.
  */
-export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: string): Promise<ReportData> {
+export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: string, reportsFrom?: string | null): Promise<ReportData> {
   const tenant = await trx.selectFrom("tenant").select(["name", "slug"]).executeTakeFirst();
   if (!tenant) throw new Error("tenant not visible to this transaction");
   const daily = await readDaily(trx, month);
@@ -180,13 +183,16 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: 
   const through = readThroughDay(month, until);
   const gone = await readGoneNote(trx, month, today);
   // a store that stops inside one of the two months is in one and not the other, so no change is said across it
-  const comparison = gone ? undefined : compareMonths(month, daily, await readDaily(trx, last), today, began, late, through);
+  // a key held to a later month is given no change against an earlier one, since that month could be worked out from it
+  const comparison = gone || !mayReadMonth(reportsFrom, last) ? undefined : compareMonths(month, daily, await readDaily(trx, last), today, began, late, through);
   const unfinished = unfinishedMonth(month, daily, today, began);
-  const partial = partMonth(month, today, began, until);
+  const latest = daily.reduce((max, r) => (r.date > max ? r.date : max), daily[0].date);
+  const partial = partMonth(month, today, began, until, latest);
   const lateNote = [gone, await readLateNote(trx, month, began)].filter(Boolean).join(" ");
   return {
     tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily),
     ...(comparison ? { comparison } : {}), ...(unfinished ? { unfinished } : {}), ...(partial ? { partial } : {}), ...(lateNote ? { late: lateNote } : {}),
+    ...(until !== null && until <= latest ? { unreadFrom: until } : {}),
   };
 }
 
@@ -196,8 +202,11 @@ export function readThroughDay(month: string, until: string | null): number {
   return until.slice(0, 7) < month ? 0 : Number(until.slice(8)) - 1;
 }
 
-/** Which days the month holds, when not all of those that have passed. */
-export function partMonth(month: string, today: string | undefined, began: string | null | undefined, until: string | null): string | undefined {
+/**
+ * Which days the month holds, when not all of those that have passed. `latest` is the last date of the month holding a figure: a day past the last
+ * read in full is still in the rows and the totals, so it is named as held and not complete.
+ */
+export function partMonth(month: string, today: string | undefined, began: string | null | undefined, until: string | null, latest?: string | null): string | undefined {
   const running = today?.slice(0, 7) === month;
   const passed = running ? Number(today.slice(8)) - 1 : daysIn(month);
   const from = firstDayStored(month, began);
@@ -205,9 +214,17 @@ export function partMonth(month: string, today: string | undefined, began: strin
   const stopped = until !== null && full < passed;
   if (from <= 1 && !stopped) return undefined;
   const lastRead = stopped ? dayWords(new Date(Date.parse(`${until}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)) : "";
-  if (stopped && full < from) return `no sales figures: the store has not been read in full after ${lastRead}`;
+  // the running month's today has its own words (`unfinishedMonth`)
+  const held = stopped && latest ? Math.min(Number(latest.slice(8)), running ? Number(today.slice(8)) - 1 : daysIn(month)) : 0;
+  if (stopped && full < from && held < from) return `no sales figures: the store has not been read in full after ${lastRead}`;
   const why = [from > 1 && began ? `the stored figures begin on ${dayWords(began)}` : "", stopped ? `the store has not been read in full after ${lastRead}` : ""];
-  return `${spanWords(month, from, stopped ? full : running ? Number(today.slice(8)) : daysIn(month))} only: ${why.filter(Boolean).join(", and ")}`;
+  const reasons = why.filter(Boolean).join(", and ");
+  if (held > full) {
+    const all = spanWords(month, from, held);
+    const open = spanWords(month, Math.max(full + 1, from), held);
+    return `${all}${from > 1 ? " only" : ""}${all === open ? "," : `, with ${open}`} not complete: ${reasons}`;
+  }
+  return `${spanWords(month, from, stopped ? full : running ? Number(today.slice(8)) : daysIn(month))} only: ${reasons}`;
 }
 
 async function hasStore(trx: TenantTx): Promise<boolean> {

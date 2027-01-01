@@ -8,7 +8,7 @@ import { announce } from "@/lib/announce";
 import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks, markBox } from "@/lib/boxes";
 import { useFailure } from "@/lib/failure";
-import { focusOn, holdPlace, moved } from "@/lib/focus";
+import { focusOn, holdPlace, moved, uncover } from "@/lib/focus";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -197,6 +197,8 @@ export function useChange(after: () => Promise<unknown>): Change {
         await after();
         setError("No answer came back, so it may have been done. Look at the list before trying again.");
       } else {
+        // 424: a vendor failed part way, and part of the change may stand, so the list is read again
+        if (err instanceof ApiError && err.status === 424) await after();
         setError(errorText(err, UNREACHED));
         if (form && err instanceof ApiError) markRefused(form, err, errorId);
       }
@@ -238,16 +240,7 @@ function markRefused(form: HTMLFormElement, err: ApiError, errorId: string) {
 export function Said({ change, loadError }: { change: Change; loadError?: string | null }) {
   const error = change.error ?? loadError;
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const held = document.activeElement;
-    if (moved() || !box.current || !(held instanceof HTMLElement) || box.current.contains(held)) return;
-    const at = held.getBoundingClientRect();
-    const over = box.current.getBoundingClientRect();
-    if (at.bottom > over.top && at.top < over.bottom) return void window.scrollBy(0, at.bottom - over.top + 8);
-    // an answer that is not pinned can start below the window: brought in, as far as what was pressed stays on it
-    const under = over.bottom + 8 - window.innerHeight;
-    if (under > 0 && box.current.parentElement?.contains(held)) window.scrollBy(0, Math.min(under, Math.max(0, at.top - 8)));
-  }, [change.doing, change.done, error, change.missed]);
+  useEffect(() => uncover(box.current), [change.doing, change.done, error, change.missed]);
   if (!change.doing && !error && !change.done && !change.missed) return null;
   return (
     <div className="said" ref={box}>

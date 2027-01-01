@@ -283,7 +283,7 @@ run("an export of an account that stopped, began late or has no store", () => {
       [TENANT, SHOP],
     );
     const flat = await flatPdf("2026-10");
-    expect(flat).toContain("Part month: 1 to 2 October only: the store has not been read in full after 2 October 2026.");
+    expect(flat).toContain("Part month: 1 to 3 October, with 3 October not complete: the store has not been read in full after 2 October 2026.");
     expect(flat).toContain("Change is against 1 to 2 September.");
     // 23 orders on the two days read against 30: not the 38 of three days
     expect(flat).toContain("Orders 38 3 days, down 23% (23)");

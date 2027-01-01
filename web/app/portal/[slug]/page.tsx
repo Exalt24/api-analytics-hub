@@ -7,7 +7,8 @@ import { DOWNLOADS_OFF, LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
 import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSearch, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
 import { SIGN_STATUS_TEXT, listSigningRequests, namedDocument, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
-import { monthDays } from "@/lib/kpis";
+import { monthDays, shiftDay } from "@/lib/kpis";
+import { dayWords } from "@/lib/history";
 import { displayAmount, monthName } from "@/lib/report/format";
 import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wide";
 
@@ -116,10 +117,13 @@ export default async function Page({
   // a key may start at a later month than the figures do
   const summary = { ...stored, months: stored.months.filter((m) => mayReadMonth(access.principal.reportsFrom, m)) };
   const signing = await listSigningRequests(key);
-  const search = await readPortalSearch(db, access.tenant.id, typeof q === "string" ? q : "");
-  const month = summary.months.find((m) => m === asked) ?? summary.months[0];
+  const search = await readPortalSearch(db, access.tenant.id, typeof q === "string" ? q : "", access.principal.reportsFrom);
   const today = new Date().toISOString().slice(0, 10);
-  const report = month ? await readPortalMonth(db, access.tenant.id, month, today) : undefined;
+  // the searches start at the key's first month when that is later than 28 days back
+  const searchFloor = access.principal.reportsFrom ? `${access.principal.reportsFrom}-01` : "";
+  const searchedSince = searchFloor > shiftDay(today, -28) ? `since ${dayWords(searchFloor)}` : "in 28 days";
+  const month = summary.months.find((m) => m === asked) ?? summary.months[0];
+  const report = month ? await readPortalMonth(db, access.tenant.id, month, today, access.principal.reportsFrom) : undefined;
   const figures = report ? wide(report.daily, report.totals) : undefined;
   const days = report ? monthDays(report.month, today) : [];
   const byDate = new Map(figures?.rows.map((r) => [r.date, r.cells]));
@@ -153,7 +157,7 @@ export default async function Page({
           <ul>
             {search.top.map((row) => (
               <li key={row.query}>
-                {row.query} <span className="muted small">{row.clicks} clicks from {row.impressions} showings in 28 days</span>
+                {row.query} <span className="muted small">{row.clicks} clicks from {row.impressions} showings {searchedSince}</span>
               </li>
             ))}
           </ul>
@@ -269,6 +273,7 @@ export default async function Page({
                     <th scope="row">
                       {r.date}
                       {r.date === today ? <span className="muted so-far"> today, so far</span> : null}
+                      {report.unreadFrom && r.date >= report.unreadFrom && r.date !== today ? <span className="muted so-far"> not read in full</span> : null}
                     </th>
                     {figures.columns.map((column, i) => {
                       const value = r.cells[i];

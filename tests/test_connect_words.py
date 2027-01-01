@@ -74,3 +74,8 @@ def test_a_platform_that_is_busy_or_down_is_not_said_to_refuse_the_key(monkeypat
 @pytest.mark.parametrize("failure", [AuthRevoked("the key was refused"), UpstreamBroken("not what was expected")])
 def test_a_platform_that_refuses_is_still_said_to(monkeypatch, failure):
     assert check_platform(monkeypatch, failure).status_code == 422
+
+
+def test_a_refusal_names_the_platform_and_says_what_to_do(monkeypatch):
+    answer = check_platform(monkeypatch, AuthRevoked("the key was refused"))
+    assert (answer.status_code, answer.detail) == (422, "Odoo did not accept that: the key was refused. Check what you typed and try again.")

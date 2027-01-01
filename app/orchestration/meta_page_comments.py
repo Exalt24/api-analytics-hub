@@ -409,9 +409,15 @@ class CommentBot:
             self.ledger.release(comment.id, HIDE)  # a throttled request was not applied
             return Outcome(comment.id, HIDE, "DEFERRED", str(err))
         except OutcomeUnknown as err:
-            # Hiding is the same end state when repeated, so an unknown outcome is settled by hiding again on the next sweep.
-            self.ledger.release(comment.id, HIDE)
-            return Outcome(comment.id, HIDE, "DEFERRED", str(err))
+            # no answer is not a no: the comment is read, and one that shows hidden was hidden
+            try:
+                shown = self.client.get_comment(comment.id).is_hidden
+            except OrchestrationError:
+                shown = False
+            if not shown:
+                # Hiding is the same end state when repeated, so an unknown outcome is settled by hiding again on the next sweep.
+                self.ledger.release(comment.id, HIDE)
+                return Outcome(comment.id, HIDE, "DEFERRED", str(err), err)
         except ApiError as err:
             self.ledger.finish(comment.id, HIDE, "failed", error=str(err))
             return Outcome(comment.id, HIDE, "FAILED", str(err), err)
@@ -458,7 +464,7 @@ class CommentBot:
                 self.ledger.finish(comment.id, REPLY, reply_id=existing.id, adopted=True)
                 return Outcome(comment.id, REPLY, "ADOPTED", "the answer was lost but the reply exists: %s" % existing.id)
             self.ledger.finish(comment.id, REPLY, "unknown")
-            self.queue.add(comment, "the reply may or may not have been posted: %s" % err)
+            self.queue.add(comment, "the reply may or may not have been posted, since Meta did not answer")
             return Outcome(comment.id, REPLY, "UNKNOWN", str(err))
         except ApiError as err:
             self.ledger.finish(comment.id, REPLY, "failed", error=str(err))

@@ -14,14 +14,14 @@ of several websites or search properties the oldest is reported and the deck say
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
 from app.db import Database
 from app.report.deck import save_deck
 from app.report.insights import Insights, ReportInsightWriter, write_insights
-from app.report.monthly import MonthlyReport, ReportError, build_report, month_bounds, previous_month
+from app.report.monthly import MonthlyReport, ReportError, build_report, month_bounds, month_name, previous_month
 from app.report.paid import attach_paid
 from app.report.search import attach_search
 from app.report.web import attach_web
@@ -54,10 +54,20 @@ class ReportInputs:
     notes: tuple[str, ...] = ()
     #: the ad accounts left out of the totals, one sentence each
     stopped: tuple[str, ...] = ()
+    #: the days with stored figures that were dropped because they were not read in full
+    unread: list[date] = field(default_factory=list)
 
 
-async def _read(conn, connection_id, start: date, end: date, label: str) -> ReportInputs:
-    """One connection's stored rows and the sync windows that count as coverage."""
+async def _read(conn, connection_id, start: date, end: date, label: str, floor: date | None = None) -> ReportInputs:
+    """One connection's stored rows and the sync windows that count as coverage.
+
+    A day is read in full only by a sync that ended after it: one read during it holds part of it, so it is left out and drawn as missing. The same line the
+    dashboard and the exports draw (web/lib/report/data.ts `readUntil`)."""
+    until = await conn.fetchval("select max(least(finished_at::date, window_end + 1)) from sync_run where connection_id = $1 and status in ('succeeded', 'partial')",
+                                connection_id)
+    limit = end if until is None else min(end, until)
+    # a key held to a later month is given nothing from before its first day
+    start = max(start, floor or start)
     rows = await conn.fetch(
         "select observed_on, metric_key, value_numeric, currency from metric_snapshot "
         "where connection_id = $1 and observed_on >= $2 and observed_on < $3 "
@@ -72,8 +82,9 @@ async def _read(conn, connection_id, start: date, end: date, label: str) -> Repo
     )
     return ReportInputs(
         label=label,
-        rows=[dict(r) for r in rows],
-        covered=[(r["window_start"], r["window_end"]) for r in runs],
+        rows=[dict(r) for r in rows if r["observed_on"] < limit],
+        covered=[(max(r["window_start"], start), min(r["window_end"], limit)) for r in runs if r["window_start"] < limit],
+        unread=sorted({r["observed_on"] for r in rows if r["observed_on"] >= limit}),
     )
 
 
@@ -99,6 +110,27 @@ async def _first(conn, platforms: tuple[str, ...], connection_id: str | None, no
 
 #: An account this many days of the report month behind the fullest one is an ordinary late sync; one further behind would take the others' days with it.
 AD_LAG_DAYS = 3
+
+
+def span_words(days: list[date]) -> str:
+    """"31 October", or "26 to 31 October" for a run of days within one month."""
+    first, last = days[0], days[-1]
+    return "%d %s" % (last.day, last.strftime("%B")) if first == last else "%d to %d %s" % (first.day, last.day, last.strftime("%B"))
+
+
+def _unread_notes(inputs: "ReportInputs", first: date) -> list[str]:
+    """What the deck says about days of its month that hold figures and were left out."""
+    notes = []
+    for noun, part in ((None, inputs), ("website", inputs.web), ("ad", inputs.paid), ("search", inputs.search)):
+        days = [d for d in part.unread if d >= first] if part is not None else []
+        if not days:
+            continue
+        one = len(days) == 1
+        if noun is None:
+            notes.append("%s %s not read in full when this deck was made, so %s left out." % (span_words(days), "was" if one else "were", "it is" if one else "they are"))
+        else:
+            notes.append("The %s figures for %s were not read in full when this deck was made, so they are left out." % (noun, span_words(days)))
+    return notes
 
 
 def _days(count: int) -> str:
@@ -154,6 +186,7 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, l
         held = ["%s has figures for only %s of it" % (p.label, _days(len(s & before))) if s & before else "%s has no figures for it" % p.label for p, s in short]
         notes.append("Ad figures are not compared with %s: %s." % (max(before).strftime("%B"), ", ".join(held)))
 
+    unread = sorted({d for _, p, _ in kept for d in p.unread})
     common = set.intersection(*(s for _, _, s in kept))
     if short:
         common -= before
@@ -173,7 +206,7 @@ def combine_ads(parts: list[tuple[str, ReportInputs]], start: date, end: date, l
     if mixed:
         notes.insert(0, "Purchases are left out: the ad platforms count them differently.")
     combined = ReportInputs(label=", ".join(p.label for _, p, _ in kept), rows=[totals[k] for k in sorted(totals)],
-                            covered=covered, platforms=tuple(sorted({platform for platform, _, _ in kept})))
+                            covered=covered, platforms=tuple(sorted({platform for platform, _, _ in kept})), unread=unread)
     return combined, " ".join(notes) or None
 
 
@@ -191,12 +224,12 @@ async def month_stores(conn, first: date, end: date, connection_id: str | None =
 
 async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
                       connection_id: str | None = None, web_connection_id: str | None = None,
-                      paid_connection_id: str | None = None, search_connection_id: str | None = None) -> ReportInputs:
+                      paid_connection_id: str | None = None, search_connection_id: str | None = None, floor: date | None = None) -> ReportInputs:
     """The month and the month before it for the store and, when the tenant has them, the website, ads and search.
 
     `connection_id` names the store, `web_connection_id` the website, `paid_connection_id` the ad account and
     `search_connection_id` the search property. Two stores would be added into one doubled total, so with more
-    than one and no name the report is refused.
+    than one and no name the report is refused. `floor` is the first day the asker may see figures of.
     """
     start = date(*previous_month(year, month), 1)
     first, end = month_bounds(year, month)
@@ -239,27 +272,29 @@ async def load_inputs(db: Database, tenant_id: str, year: int, month: int,
             ads = []
         if paid_connection_id and not ads:
             raise ReportError("no active paid media connection found with that id")
-        inputs = await _read(conn, stores[0]["id"], start, end, stores[0]["label"])
+        inputs = await _read(conn, stores[0]["id"], start, end, stores[0]["label"], floor)
         if site:
-            inputs.web = await _read(conn, site["id"], start, end, site["label"])
+            inputs.web = await _read(conn, site["id"], start, end, site["label"], floor)
         ad_note = None
         stopped: list[str] = []
         if len(ads) == 1:
-            inputs.paid = await _read(conn, ads[0]["id"], start, end, _account_name(ads[0]["platform"], ads[0]["label"]))
+            inputs.paid = await _read(conn, ads[0]["id"], start, end, _account_name(ads[0]["platform"], ads[0]["label"]), floor)
             inputs.paid.platforms = (ads[0]["platform"],)
         elif ads:
-            parts = [(a["platform"], await _read(conn, a["id"], start, end, _account_name(a["platform"], a["label"]))) for a in ads]
+            parts = [(a["platform"], await _read(conn, a["id"], start, end, _account_name(a["platform"], a["label"]), floor)) for a in ads]
             inputs.paid, ad_note = combine_ads(parts, start, end, stopped)
         inputs.stopped = tuple(stopped)
         inputs.notes = tuple(n for n in (gone_note, stores_note, site_note, ad_note, search_note) if n)
         if search:
-            inputs.search = await _read(conn, search["id"], start, end, search["label"])
+            inputs.search = await _read(conn, search["id"], start, end, search["label"], floor)
             top = await conn.fetch(
                 "select observed_on, dimension, key, clicks, impressions, position_milli from search_top_row "
                 "where connection_id = $1 and observed_on >= $2 and observed_on < $3 order by observed_on, dimension, key",
                 search["id"], first, end,
             )
-            inputs.top_rows = [dict(r) for r in top]
+            left_out_days = set(inputs.search.unread)
+            inputs.top_rows = [dict(r) for r in top if r["observed_on"] not in left_out_days]
+    inputs.notes = (*_unread_notes(inputs, first), *inputs.notes)
     return inputs
 
 
@@ -277,11 +312,13 @@ async def generate(
     writer: ReportInsightWriter | None = None,
     data_note: str = "",
     as_of: date | None = None,
+    floor: date | None = None,
 ) -> tuple[Path, MonthlyReport, Insights]:
     """Load, compute, write the narrative, save the deck. Raises ReportError when it cannot."""
     # A source's name is passed only when one was given, so a caller that wraps load_inputs for the store alone is unaffected.
     named = {key: value for key, value in (("web_connection_id", web_connection_id), ("paid_connection_id", paid_connection_id),
-                                           ("search_connection_id", search_connection_id)) if value}
+                                           ("search_connection_id", search_connection_id), ("floor", floor)) if value}
+    withheld = floor is not None and floor > date(*previous_month(year, month), 1)
     inputs = await load_inputs(db, tenant_id, year, month, connection_id, **named)
     report = build_report(inputs.rows, year, month, label=inputs.label, covered=inputs.covered, as_of=as_of)
     if inputs.web is not None:
@@ -292,6 +329,9 @@ async def generate(
     if inputs.search is not None:
         attach_search(report, inputs.search.rows, inputs.top_rows or [], label=inputs.search.label,
                       covered=inputs.search.covered, as_of=as_of)
+    if withheld:
+        report.withheld = True
+        data_note = " ".join(n for n in (data_note, "This key sees reports from %s on, so this deck holds nothing of the month before." % month_name(year, month)) if n)
     insights = await write_insights(report, writer)
     try:
         saved = save_deck(report, insights, out, data_note=" ".join(n for n in (data_note, *inputs.notes) if n))

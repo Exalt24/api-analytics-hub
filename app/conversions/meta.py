@@ -108,8 +108,8 @@ async def send_event(event: dict, client: httpx.AsyncClient | None = None) -> st
             f"{os.environ.get('META_GRAPH_URL', GRAPH)}/{os.environ['META_DATASET_ID']}/events",
             json=body, headers={"Authorization": f"Bearer {os.environ['META_CAPI_TOKEN']}"},
         )
-    except httpx.HTTPError as exc:
-        raise ConversionFailed(f"Meta could not be reached ({type(exc).__name__})") from None
+    except httpx.HTTPError:
+        raise ConversionFailed("Meta could not be reached") from None
     finally:
         if own:
             await client.aclose()

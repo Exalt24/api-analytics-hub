@@ -5,6 +5,7 @@ import { announce } from "@/lib/announce";
 import { api, errorText, type SearchQueries, type SearchRow } from "@/lib/api";
 import { useFailure } from "@/lib/failure";
 import { holdPlace } from "@/lib/focus";
+import { dayWords } from "@/lib/history";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -83,7 +84,7 @@ export function SearchPanel() {
   return (
     <section aria-labelledby="search-heading">
       <h2 id="search-heading">Search queries</h2>
-      <p className="muted small">The most clicked of the last {data.days} days.</p>
+      <p className="muted small">{data.since ? `The most clicked since ${dayWords(data.since)}, the first day this key sees.` : `The most clicked of the last ${data.days} days.`}</p>
       <form className="signing-form" onSubmit={find}>
         <label className="field">
           Queries like
