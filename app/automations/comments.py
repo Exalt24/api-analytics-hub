@@ -18,9 +18,12 @@ from app import outside
 from app.automations import tools
 from app.automations.words import AGAIN, again, passing, why
 from app.orchestration.errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, RateLimitedError
-from app.orchestration.meta_page_comments import HIDE, LEAVE, NO_RULE, REPLY, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
+from app.orchestration.meta_page_comments import HIDE, LEAVE, NO_RULE, REPLY, SAME_WORDS, CommentBot, CommentLedger, PageComment, ReplyRule, ReviewQueue, RuleSet, decide
 
 log = logging.getLogger("hub")
+
+#: Minutes a claimed reply with no result counts as still being sent, longer than the reads and the write behind it take when Meta is slow.
+SENDING_MINUTES = 5
 
 
 class Refused(RuntimeError):
@@ -130,7 +133,8 @@ async def _bot(app_db, worker_db, tenant_id: str) -> tuple[CommentBot, bool]:
     """The bot for the Page connected now, and whether it may write by itself. `bot.queue.page` is that connection."""
     page = await tools.need(worker_db, tenant_id, "meta_page")
     async with app_db.tenant(tenant_id) as conn:
-        ledger = {r["key"]: json.loads(r["detail"]) for r in await conn.fetch("select key, detail from page_comment_action")}
+        ledger = {r["key"]: {**json.loads(r["detail"]), "fresh": r["fresh"]}
+                  for r in await conn.fetch("select key, detail, at > now() - make_interval(mins => $1) as fresh from page_comment_action", SENDING_MINUTES)}
         queue = {r["comment_id"]: {**dict(r), "created_at": None}
                  for r in await conn.fetch("select comment_id, post_id, message, reason, status, closed_by, created_at from page_comment")}
     write = _Writes(app_db, tenant_id, asyncio.get_running_loop())
@@ -489,8 +493,8 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
         elif out.status == "LEFT":
             bot.ledger.finish(comment_id, "LEAVE")
         elif action == "reply" and out.status == "ADOPTED":
-            # the Page's reply is there: sent just now with its answer lost, or written on Facebook before this one
-            bot.queue.close(comment_id, "reply" if out.detail.startswith(_LOST) else ANSWERED)
+            # the Page's reply is there: sent just now with its answer lost, these words sent before, or written on Facebook before this one
+            bot.queue.close(comment_id, "reply" if out.detail.startswith((_LOST, SAME_WORDS)) else ANSWERED)
         gone = out.status == "FAILED" and getattr(out.cause, "code", None) == 100 and _gone(bot, comment_id)
         if gone:
             bot.queue.close(comment_id, GONE)
@@ -519,7 +523,12 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
     if gone:
         return {"dry_run": False, "done": True, "status": "GONE", "detail": outcome.detail, "message": "Taken off the list, since that comment is no longer on the Page."}
     if action == "reply" and outcome.status == "ADOPTED":
-        said = "Reply posted." if outcome.detail.startswith(_LOST) else "Your reply was not sent, since a reply from this Page was already there. Taken off the list."
+        if outcome.detail.startswith(_LOST):
+            said = "Reply posted."
+        elif outcome.detail.startswith(SAME_WORDS):
+            said = "Your reply is on the Page already, so it was not sent a second time. Taken off the list."
+        else:
+            said = "Your reply was not sent, since a reply from this Page was already there. Taken off the list."
         return {"dry_run": False, "done": True, "status": "ADOPTED", "detail": outcome.detail, "message": said}
     if action == "reply" and outcome.status in ("FAILED", "DEFERRED"):
         words = (why("Meta", outcome.cause) if outcome.cause else _meta(outcome.detail)) if outcome.status == "FAILED" else "Meta asked us to wait."
@@ -545,6 +554,8 @@ def _said(action: str, outcome, done: bool) -> str:
         if action == "hide" and isinstance(outcome.cause, OutcomeUnknown):
             return "Meta did not answer, so the comment may or may not have been hidden. Look at it on the Page, or press Hide it again: hiding it twice does no harm."
         return _by_hand(action, "Meta asked us to wait.", True)
+    if outcome.status == "SENDING":
+        return "A reply to this comment was started a moment ago and has no result yet, so yours was not sent. Try again in a few minutes."
     if outcome.status == "UNKNOWN":
         return "The reply may or may not have been posted. Look at the comment on the Page before sending it again."
     if action == "reply":

@@ -269,8 +269,11 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
               <div className="product-list">
                 {data.products.map((p) => (
                   <label key={p.id} className="check" hidden={!matches(p, sought)}>
-                    <input type="checkbox" name="product" value={p.id} /> {productName(p)}
-                    {p.supplier ? <span className="muted small"> now {p.supplier}</span> : null}
+                    <input type="checkbox" name="product" value={p.id} />
+                    <span>
+                      {productName(p)}
+                      {p.supplier ? <> <span className="muted small now">now {p.supplier}</span></> : null}
+                    </span>
                   </label>
                 ))}
               </div>

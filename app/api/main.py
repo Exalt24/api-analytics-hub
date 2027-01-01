@@ -188,13 +188,16 @@ async def lifespan(app: FastAPI):
     app.state.connector_for = _connector
     sync_and_flows = partial(run_all, worker_db, db, _connector)
 
-    # an async def, not a lambda: a background task awaits only what it can see is a coroutine function
-    async def turn():
-        outcomes = await sync_and_flows()
+    async def publish():
         try:
             await social_service.publish_due(worker_db)
         except Exception:  # noqa: BLE001  a publishing fault must not stop the syncs
             log.exception("social pass failed", extra={"event": "social_pass_failed"})
+
+    # an async def, not a lambda: a background task awaits only what it can see is a coroutine function
+    async def turn():
+        # side by side, so that a post never waits for a vendor that is slow to answer a sync or a flow
+        outcomes, _ = await asyncio.gather(sync_and_flows(), publish())
         if app.state.sms is not None:
             try:
                 await app.state.sms.run()
@@ -206,6 +209,8 @@ async def lifespan(app: FastAPI):
     loops = []
     if os.environ.get("SYNC_CLOCK") == "1":
         loops.append(asyncio.create_task(_clock_loop(app.state.run_due, CLOCK_SECONDS)))
+        # the next turn starts only when this one ends, so posts are also looked for on their own
+        loops.append(asyncio.create_task(_clock_loop(publish, CLOCK_SECONDS)))
         if app.state.sms is not None:
             loops.append(asyncio.create_task(_clock_loop(app.state.sms.run, TEXT_SECONDS)))
     try:

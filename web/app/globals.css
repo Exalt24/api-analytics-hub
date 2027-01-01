@@ -230,7 +230,12 @@ h1, h3, li, p { overflow-wrap: anywhere; }
 label, legend, summary, .linkish, .inv-actions button, .keybar > span { overflow-wrap: anywhere; }
 .table-wrap :is(label, summary, .linkish) { overflow-wrap: normal; }
 .check input { flex: none; }
-.product-list .check { flex-wrap: wrap; }
+/* the box keeps to the first line of its product's name; who the product is ordered from goes under that name when it does not fit beside it, and each
+   row stands apart from the next so that the two are read together */
+.product-list .check { align-items: flex-start; padding: 4px 0; }
+.product-list .check input { margin-top: 3px; }
+.product-list .check > span { min-width: 0; }
+.product-list .now { display: inline-block; max-width: 100%; }
 
 .signing-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
 .signing-form input, .signing-form textarea {

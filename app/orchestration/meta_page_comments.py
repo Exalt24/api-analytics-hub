@@ -48,6 +48,8 @@ COMMENT_FIELDS = "id,message,created_time,from,parent,is_hidden,can_comment,perm
 
 REPLY, HIDE, REVIEW, LEAVE = "REPLY", "HIDE", "REVIEW", "LEAVE"
 NO_RULE = "no rule applies"
+#: How the detail of an ADOPTED reply starts when the words found on the Page are the ones that were about to be sent.
+SAME_WORDS = "these words are on the Page already"
 
 
 @dataclass(frozen=True)
@@ -361,7 +363,7 @@ class ReviewQueue:
 class Outcome:
     comment_id: str
     action: str
-    status: str  #: REPLIED, ADOPTED (a reply of ours was already there), HIDDEN, QUEUED, LEFT, ALREADY_DONE, UNKNOWN, FAILED, PLANNED, DEFERRED
+    status: str  #: REPLIED, ADOPTED (a reply of ours was already there), HIDDEN, QUEUED, LEFT, ALREADY_DONE, SENDING, UNKNOWN, FAILED, PLANNED, DEFERRED
     detail: str = ""
     cause: Exception | None = field(default=None, compare=False)  #: what refused a FAILED write
 
@@ -444,8 +446,13 @@ class CommentBot:
                 self.ledger.release(comment.id, REPLY)
             return Outcome(comment.id, REPLY, "FAILED", str(err), err)
         if existing is not None:
+            if normalise(existing.message) == normalise(d.reply):  # these very words, such as from a run cut off after Meta took them
+                self.ledger.finish(comment.id, REPLY, reply_id=existing.id)
+                return Outcome(comment.id, REPLY, "ADOPTED", "%s: %s" % (SAME_WORDS, existing.id))
             self.ledger.finish(comment.id, REPLY, reply_id=existing.id, adopted=True)
             return Outcome(comment.id, REPLY, "ADOPTED", "a reply from this Page was already there: %s" % existing.id)
+        if taken is not None and taken.get("fresh"):  # claimed moments ago: another run may still be sending it, so nothing is known yet
+            return Outcome(comment.id, REPLY, "SENDING", "a reply to this comment was started moments ago")
         if taken is not None:  # a pending or unknown row from an earlier run, and no reply of ours on the comment: a person decides
             self.ledger.finish(comment.id, REPLY, "unknown")
             self.queue.add(comment, "an earlier reply attempt has no visible result")
@@ -496,7 +503,7 @@ class CommentBot:
             out = Outcome(comment_id, LEAVE, "LEFT", "decided by a person")
         else:
             raise ValueError("action must be reply, hide, delete or leave")
-        unsent = action == "reply" and out.status in ("ADOPTED", "ALREADY_DONE", "UNKNOWN")
+        unsent = action == "reply" and out.status in ("ADOPTED", "ALREADY_DONE", "SENDING", "UNKNOWN")
         if out.status not in ("DEFERRED", "FAILED") and not unsent:
             self.queue.close(comment_id, action)
         return out

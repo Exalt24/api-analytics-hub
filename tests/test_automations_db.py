@@ -12,6 +12,7 @@ import os
 import time
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -790,3 +791,90 @@ def test_a_missed_delivery_whose_push_failed_is_told_when_it_comes_again_after_n
     assert world.track17.push(number) == 200
     assert (held()["status"], held()["tracking_status"]) == ("problem", "InTransit")
     assert [c["text"] for c in world.clickup.comments[held()["task_id"]]] == ["DeliveryFailure: DeliveryFailure_NoBody"]
+
+
+def price_rules(world, auto):
+    """The Page connected again (an earlier test disconnects it) with one reply rule, and the address its deliveries go to."""
+    hook = world.call("POST", "/api/tools/meta_page", json={"fields": TOOL_FIELDS["meta_page"]}).json()["hook_path"]
+    rules = {"reply_rules": [{"name": "price", "keywords": ["how much"], "reply": "It is 499 pesos."}]}
+    assert world.call("POST", "/api/comments/rules", json={"rules": rules, "auto": auto, "confirm": True}).status_code == 200
+    return hook
+
+
+def queued(world) -> dict:
+    return {c["comment_id"]: c for c in world.call("GET", "/api/comments?all=true").json()["queue"]}
+
+
+def claim(world, comment_id) -> None:
+    """What a run that is sending a reply, or was cut off while sending it, has written down: the claim and nothing else."""
+    world.rows("insert into page_comment_action (tenant_id, key, detail) values (%s, %s, %s)", world.tenant, "REPLY:%s" % comment_id, json.dumps({"state": "pending"}))
+
+
+def answer_with(world, comment_id, text) -> dict:
+    return world.call("POST", "/api/comments/%s/resolve" % comment_id, key="operator", json={"action": "reply", "text": text, "confirm": True}).json()
+
+
+def test_a_reply_cut_off_after_it_posted_is_not_called_unsent_when_it_is_pressed_again(world, connected):
+    price_rules(world, auto=False)
+    asked = world.page.add_comment(world.page.add_post("Shipping"), "do you ship to Cebu?", from_id="9050")
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    # the database stopped while the reply was on its way: Meta holds it, and only the claim was written down
+    claim(world, asked)
+    world.page.add_comment(asked, "Yes, we do.", from_id=meta_page_fake.PAGE_ID)
+    out = answer_with(world, asked, "Yes, we do.")
+    assert out["done"] is True and "not sent a second time" in out["message"] and "Your reply was not sent, " not in out["message"], out
+    assert len(world.page.replies_by_page(asked)) == 1 and asked not in queued(world)
+    (listed,) = [d for d in world.call("GET", "/api/comments").json()["done"] if d["comment_id"] == asked]
+    assert listed["reply"] == "Yes, we do.", listed
+
+
+def test_a_sweep_while_an_automatic_reply_is_on_its_way_does_not_offer_the_comment_to_a_person(world, connected, monkeypatch):
+    hook = price_rules(world, auto=True)
+    asked = world.page.add_comment(world.page.add_post("Prices"), "how much is the mug?", from_id="9051")
+    started, release = threading.Event(), threading.Event()
+    real = world.page._handle
+
+    def slow(seen):
+        if seen.method == "POST" and seen.path.endswith("/%s/comments" % asked):
+            started.set()
+            release.wait(20)
+        return real(seen)
+
+    monkeypatch.setattr(world.page, "_handle", slow)
+    body = world.page.webhook_body(asked)
+    signature = "sha256=" + hmac.new(meta_page_fake.APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    # the delivery is answered only once its reply is through, so it is sent from a thread of its own
+    delivery = threading.Thread(target=httpx.post, args=(world.base + hook,),
+                                kwargs={"content": body, "headers": {"X-Hub-Signature-256": signature, "Content-Type": "application/json"}, "timeout": 60})
+    delivery.start()
+    try:
+        assert started.wait(20), "the automatic reply never reached the Page"
+        assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+        assert not release.is_set() and asked not in queued(world), queued(world).get(asked)
+    finally:
+        release.set()
+        delivery.join(60)
+    world.until(lambda: any(d["comment_id"] == asked and d["state"] == "done" for d in world.call("GET", "/api/comments").json()["done"]))
+    assert len(world.page.replies_by_page(asked)) == 1 and asked not in queued(world)
+    world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})
+
+
+def test_a_claimed_reply_waits_its_time_before_it_counts_as_cut_off(world, connected):
+    price_rules(world, auto=False)
+    waiting = world.page.add_comment(world.page.add_post("Claimed"), "is it in stock?", from_id="9052")
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    claim(world, waiting)
+    out = answer_with(world, waiting, "Yes, it is.")
+    assert (out["done"], out["status"]) == (False, "SENDING") and "a few minutes" in out["message"], out
+    assert not world.page.replies_by_page(waiting) and waiting in queued(world)
+
+    price_rules(world, auto=True)
+    asked = world.page.add_comment(world.page.add_post("Cut off reply"), "how much is the cap?", from_id="9053")
+    claim(world, asked)
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    assert asked not in queued(world) and not world.page.replies_by_page(asked)
+    # a claim this old was cut off: a person is asked to look, and nothing is sent by itself
+    world.rows("update page_comment_action set at = now() - interval '6 minutes' where key = %s", "REPLY:%s" % asked)
+    assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
+    assert queued(world)[asked]["reason"] == "an earlier reply attempt has no visible result" and not world.page.replies_by_page(asked)
+    world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})

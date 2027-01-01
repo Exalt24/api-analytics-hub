@@ -294,7 +294,7 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
             await order_store.adopt_unowned(conn, str(found))
         kept = not remove_figures and (await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
                                        or planned and await conn.fetchval("select exists (select 1 from inventory_variant where connection_id = $1::uuid)", found))
-        dropped = await order_store.drop_draft_lines(conn, str(found), "api key %s" % principal.key_id[:8]) if planned else 0
+        dropped, cancelled = await order_store.drop_draft_lines(conn, str(found), "api key %s" % principal.key_id[:8]) if planned else (0, 0)
         if kept:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:
@@ -304,7 +304,7 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
     # the plan is worked out again, so nothing is still ordered for a store that has gone
     if planned:
         await _replan(request, principal.tenant_id)
-    return {"id": found, "figures_kept": kept, **({"draft_lines_removed": dropped} if dropped else {})}
+    return {"id": found, "figures_kept": kept, **({"draft_lines_removed": dropped} if dropped else {}), **({"draft_orders_cancelled": cancelled} if cancelled else {})}
 
 
 @router.post("/api/access/clients", status_code=status.HTTP_201_CREATED)
