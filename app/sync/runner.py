@@ -37,10 +37,10 @@ from datetime import date, datetime, timedelta, timezone
 from app import similar_queries
 from app.connectors.base import ConnectorError, ProtectedDataDenied
 
-#: How long a claim is good for before the reaper may take it. Long enough that a
-#: slow page does not lose the lease, short enough that a crash is noticed within
-#: one schedule interval.
-LEASE_SECONDS = 300
+#: How long a claim is good for before the reaper may take it. The heartbeat renews it
+#: however long a page takes, so it only has to outlast missed beats: after a restart
+#: a run is not called "already running" for longer than this.
+LEASE_SECONDS = 90
 
 #: Renew at a third of the lease, so two consecutive missed heartbeats still leave
 #: room before expiry. Renewing at the deadline is the same as not renewing.

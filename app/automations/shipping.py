@@ -15,6 +15,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
+from app import holds
 from app.automations import tools
 from app.automations.words import Named, again, why
 from app.orchestration.ship_flow import PROBLEM_STATUSES, FlowState, Shipment, ShipFlow
@@ -178,10 +179,21 @@ async def remove(app_db, tenant_id: str, order_id: str) -> None:
 async def _claim(app_db, tenant_id: str, order_id: str):
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow(
-            "update shipment set lease_until = now() + interval '3 minutes' where order_id = $1 and removed_at is null and (lease_until is null or lease_until < now()) returning *", order_id)
+            "update shipment set lease_until = now() + $2::text::interval where order_id = $1 and removed_at is null and (lease_until is null or lease_until < now()) returning *",
+            order_id, holds.INTERVAL)
         if row is None and await conn.fetchval("select 1 from shipment where order_id = $1 and removed_at is null", order_id):
             raise Busy("that order is being worked on")
     return row
+
+
+def _held(app_db, tenant_id: str, order_id: str):
+    """Keeps the claim on an order for as long as the run that made it goes on."""
+
+    async def renew() -> None:
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute("update shipment set lease_until = now() + $2::text::interval where order_id = $1", order_id, holds.INTERVAL)
+
+    return holds.keep(renew)
 
 
 async def _flow(worker_db, tenant_id: str, order_id: str, state: dict[str, Any]) -> tuple[ShipFlow, list[Any]]:
@@ -217,6 +229,7 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
     status, note, attempted, clients, given_up = "pending", None, 0, [], None
     done: dict[str, Any] = {}
     changed = False
+    beat = _held(app_db, tenant_id, order_id)
     try:
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
         shipment = Shipment(order_id, row["tracking_number"], email=row["email"], carrier=row["carrier"], value=None if row["value"] is None else float(row["value"]),
@@ -238,6 +251,7 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
         failed = why(getattr(exc, "vendor", "A connected tool"), exc)
         attempted, note, given_up = 1, failed + again(exc), failed[:400 - len(_GIVEN_UP)] + _GIVEN_UP
     finally:
+        await holds.drop(beat)
         for client in clients:
             client.close()
         async with app_db.tenant(tenant_id) as conn:
@@ -277,6 +291,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
     newer = bool(state.get("status_at")) and (event.get("at") or "") > state["status_at"]
     asked_again = (row["status"] in ("tracking", "problem") and row["created_at"] > datetime.now(timezone.utc) - timedelta(days=ASK_DAYS)
                    and event.get("status") in ("Delivered", *PROBLEM_STATUSES) and (event.get("status") != row["tracking_status"] or newer))
+    beat = _held(app_db, tenant_id, order_id)
     try:
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
         outcome = await asyncio.to_thread(flow.on_tracking_event, {**event, "tag": order_id})
@@ -284,6 +299,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
         unhandled = "%s%s %s" % (_UNHANDLED, ", and will be tried again." if asked_again else ".", why(getattr(exc, "vendor", "A connected tool"), exc))
         raise
     finally:
+        await holds.drop(beat)
         for client in clients:
             client.close()
         async with app_db.tenant(tenant_id) as conn:

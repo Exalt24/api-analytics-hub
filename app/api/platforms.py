@@ -14,8 +14,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.auth import Principal, requires
+from app.api.refused import Refused, named, turned_down
 from app.connectors import stored
-from app.connectors.base import AuthExpired, ConnectorError
+from app.connectors.base import AuthExpired, AuthRevoked, ConnectorError
 from app.connectors.registry import UnknownPlatform, registry
 from app.crypto import CredentialCipher, CryptoError
 from app.sync.clock import restart
@@ -63,14 +64,15 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
     """The account these fields belong to, the values to keep, and the cipher to keep them with, once the platform has accepted them. `known` is the
     account of a connection whose credentials are being replaced, so it need not be typed again."""
     try:
-        field = registry.get(platform).account_field
+        spec = registry.get(platform)
+        field = spec.account_field
         if known and field and not str(typed.get(field, "")).strip():
             typed = {**typed, field: known}
         values = stored.clean_fields(platform, typed)
     except UnknownPlatform:
         raise HTTPException(404, "no such platform") from None
     except stored.BadCredentials as exc:
-        raise HTTPException(422, str(exc)) from None
+        raise Refused(str(exc), getattr(exc, "fields", None) or named(str(exc), spec.credential_fields)) from None
     try:
         cipher = CredentialCipher()
     except (CryptoError, ValueError):
@@ -78,11 +80,12 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
     try:
         values, traded = await stored.trade(platform, values)
     except stored.BadCredentials as exc:
-        raise HTTPException(422, str(exc)) from None
+        # a trade is about the code, unless the sentence sends the person to another box first
+        raise Refused(str(exc), named(str(exc), spec.credential_fields) or ["code"]) from None
     except ConnectorError as exc:
         if exc.retryable:
             raise HTTPException(424, "The platform could not be reached, so nothing was saved. Open the approval page again for a new code.") from None
-        raise HTTPException(422, _not_taken(platform, exc)) from None
+        raise Refused(_not_taken(platform, exc), named(str(exc), spec.credential_fields) or ["code"]) from None
     spent = " The code has been used up: open the approval page again and paste the new one." if traded else ""
     account = await try_out(platform, "", values, traded=traded, spent=spent)
     return account, values, cipher
@@ -90,10 +93,11 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
 
 async def try_out(platform: str, account: str, values: dict[str, str], *, traded: bool = False, spent: str = "") -> str:
     """Ask the platform once with these values, and put into them whatever it renewed. Returns the account they reach; a refusal is an HTTPException."""
+    fields = registry.get(platform).credential_fields
     try:
         connector = stored.build(platform, account, values)
     except (ValueError, TypeError) as exc:
-        raise HTTPException(422, str(exc)) from None
+        raise Refused(str(exc), named(str(exc), fields)) from None
     try:
         account = connector.external_account
 
@@ -109,7 +113,9 @@ async def try_out(platform: str, account: str, values: dict[str, str], *, traded
             if not exc.retryable or isinstance(exc, AuthExpired):
                 if not traded and renewed():
                     spent = " The refresh token has been used up by this check: make a new one before trying again."
-                raise HTTPException(422, _not_taken(platform, exc, spent)) from None
+                # once a code was traded, what was typed is gone and the code is the box to fill again
+                at = ["code"] if traded else turned_down(str(exc), fields, values, credential=isinstance(exc, (AuthExpired, AuthRevoked)))
+                raise Refused(_not_taken(platform, exc, spent), at) from None
             # a renewal that went through has spent the token that was typed: the new one is kept, and the first sync checks the rest
             if not renewed() and not traded:
                 raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None
@@ -173,7 +179,12 @@ async def replace_credentials(connection_id: str, body: NewPlatformConnection, r
         raise HTTPException(404, NO_CONNECTION)
     account, values, cipher = await _checked(found["platform"], body.credentials, known=found["external_account"])
     if account != found["external_account"]:
-        raise HTTPException(422, "Those belong to %s. This connection reads %s." % (account, found["external_account"]))
+        spec = registry.get(found["platform"])
+        # the account typed where one was, or else the secrets: they are what belongs elsewhere
+        typed = [f.key for f in spec.credential_fields if f.secret and str(body.credentials.get(f.key, "")).strip()]
+        if spec.account_field and str(body.credentials.get(spec.account_field, "")).strip():
+            typed = [spec.account_field]
+        raise Refused("Those belong to %s. This connection reads %s." % (account, found["external_account"]), typed)
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid and status <> 'revoked'",
                            connection_id, stored.seal(cipher, principal.tenant_id, connection_id, found["platform"], values))

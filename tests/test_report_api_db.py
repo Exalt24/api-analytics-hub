@@ -507,12 +507,12 @@ def _insert_running(seeded, key, age):
                     "values (%s, %s, '2026-10', 'running', now() - %s * interval '1 second')", (seeded["tenants"]["a"], key, age))
 
 
-def test_a_running_run_is_taken_over_only_after_fifteen_minutes(client, seeded):
+def test_a_running_run_is_taken_over_only_after_a_minute_of_silence(client, seeded):
     from app.report.runs import STALE_SECONDS
-    assert STALE_SECONDS == 900
-    _insert_running(seeded, "almost-stale-key-0001", 899.0)
+    assert STALE_SECONDS == 60
+    _insert_running(seeded, "almost-stale-key-0001", 55.0)
     assert build(client, seeded, key="almost-stale-key-0001").status_code == 409
-    _insert_running(seeded, "just-stale-key-00001", 900.5)
+    _insert_running(seeded, "just-stale-key-00001", 60.5)
     assert build(client, seeded, key="just-stale-key-00001").status_code == 200
 
 

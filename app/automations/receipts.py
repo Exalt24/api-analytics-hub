@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
+from app import holds
 from app.automations import tools
 from app.automations.words import AGAIN, Named, again, why
 from app.orchestration.dropbox import ConflictError, FolderWatcher, content_hash
@@ -31,8 +32,7 @@ _GROUPED = re.compile(r"-?\d{1,3}(,\d{3})+(\.\d*)?")
 _AMOUNT = re.compile(r"-?\d{1,12}(\.\d{1,3})?")
 #: The figures a person can correct, by the name the form gives each.
 FIGURES = {"SUBTOTAL": "Subtotal", "DISCOUNT": "Discount", "TAX": "Tax", "TOTAL": "Total"}
-#: How long one request holds a file it is reading, and how often another with the same file looks again.
-READING = "3 minutes"
+#: How often a request looks again at a file another request is reading (app/holds.py).
 LOOK_AGAIN = 0.2
 #: Minutes before a filing that failed is tried again, by how often it has failed; the last holds from then on.
 FILE_AGAIN = [1, 5, 15, 60, 180, 360]
@@ -118,17 +118,27 @@ async def file_due(app_db, worker_db, limit: int = 10) -> int:
         async with app_db.tenant(tenant_id) as conn:
             held = await conn.fetchrow("update receipt r set reading_until = now() + $2::text::interval from receipt_unfiled u where r.id = $1::uuid and u.receipt_id = r.id "
                                        "and u.next_try_at <= now() and r.removed_at is null and (r.reading_until is null or r.reading_until < now()) returning r.sha256, r.name, u.content",
-                                       receipt_id, READING)
+                                       receipt_id, holds.INTERVAL)
         if held is None:
             continue
+        beat = holds.keep(_renewal(app_db, tenant_id, receipt_id))
         try:
             await _file(app_db, worker_db, tenant_id, receipt_id, held["sha256"], held["name"], bytes(held["content"]))
         except Exception:  # noqa: BLE001  one receipt never keeps the others from being filed
             log.exception("a filing could not be tried", extra={"event": "filing_failed"})
         finally:
+            await holds.drop(beat)
             async with app_db.tenant(tenant_id) as conn:
                 await conn.execute("update receipt set reading_until = null where id = $1::uuid", receipt_id)
     return len(rows)
+
+
+def _renewal(app_db, tenant_id: str, receipt_id: str):
+    async def renew() -> None:
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute("update receipt set reading_until = now() + $2::text::interval where id = $1::uuid", receipt_id, holds.INTERVAL)
+
+    return renew
 
 
 async def _claim(app_db, tenant_id: str, sha: str, name: str, source: str):
@@ -137,9 +147,9 @@ async def _claim(app_db, tenant_id: str, sha: str, name: str, source: str):
         async with app_db.tenant(tenant_id) as conn:
             row = await conn.fetchrow(
                 "insert into receipt (tenant_id, sha256, name, source, status, removed_at, reading_until) values ($1::uuid, $2, $3, $4, 'needs_review', now(), "
-                "now() + $5::text::interval) on conflict (tenant_id, sha256) do nothing returning *", tenant_id, sha, name[:200], source, READING)
+                "now() + $5::text::interval) on conflict (tenant_id, sha256) do nothing returning *", tenant_id, sha, name[:200], source, holds.INTERVAL)
             row = row or await conn.fetchrow(
-                "update receipt set reading_until = now() + $2::text::interval where sha256 = $1 and (reading_until is null or reading_until < now()) returning *", sha, READING)
+                "update receipt set reading_until = now() + $2::text::interval where sha256 = $1 and (reading_until is null or reading_until < now()) returning *", sha, holds.INTERVAL)
         if row is not None:
             return row
         await asyncio.sleep(LOOK_AGAIN)
@@ -151,6 +161,7 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
     sha = hashlib.sha256(data).hexdigest()
     held = await _claim(app_db, tenant_id, sha, name, source)
     receipt_id = str(held["id"])
+    beat = holds.keep(_renewal(app_db, tenant_id, receipt_id))
     try:
         if held["removed_at"] is None:
             if held["filed_path"] is None:
@@ -180,6 +191,7 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
         await _file(app_db, worker_db, tenant_id, receipt_id, sha, name, data)
         return await _get(app_db, tenant_id, receipt_id)
     finally:
+        await holds.drop(beat)
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update receipt set reading_until = null where id = $1::uuid", receipt_id)
 

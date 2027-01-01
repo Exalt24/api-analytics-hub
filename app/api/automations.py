@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import access_rules
 from app.api.auth import Principal, requires
+from app.api.refused import Refused, named
 from app.automations import ads, comments, disputes, receipts, shipping, tools
 from app.automations.words import passing, why
 from app.connectors.base import ConnectorError
@@ -111,10 +112,13 @@ async def connect_tool(name: str, body: ToolFields, request: Request, principal:
                 async with request.app.state.db.tenant(principal.tenant_id) as conn:
                     await conn.execute("update shipment set status = 'pending', attempts = 0, updated_at = now() where status = 'failed' and removed_at is null")
             return connected
+        except tools.Unanswered as exc:
+            raise HTTPException(424, str(exc)) from None
         except ValueError as exc:  # a client refused its own arguments
-            raise HTTPException(422, str(exc)) from None
+            raise Refused(str(exc), getattr(exc, "fields", None) or named(str(exc), tools.TOOLS[name].fields)) from None
         except AuthError:
-            raise HTTPException(422, "%s did not accept that. Check what you typed and try again.%s" % (label, tools.TOOLS[name].refusal)) from None
+            typed = [f.key for f in tools.TOOLS[name].fields if f.secret and str(body.fields.get(f.key, "")).strip()]
+            raise Refused("%s did not accept that. Check what you typed and try again.%s" % (label, tools.TOOLS[name].refusal), typed) from None
         except (OrchestrationError, ConnectorError) as exc:
             code = getattr(exc, "status", None)
             # busy or broken says nothing about what was typed, so it must not read as a wrong key

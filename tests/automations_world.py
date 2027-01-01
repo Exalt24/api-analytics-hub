@@ -98,7 +98,17 @@ class World:
             fake.__enter__()
         self.reset_database()
         self.log = log
-        with log.open("wb") as out:
+        self._launch("wb")
+
+    def restart(self) -> None:
+        """The app is killed, as a deploy or a crash stops it, and started again over the same database."""
+        self.process.kill()
+        self.process.wait(timeout=20)
+        self._launch("ab")
+
+    def _launch(self, mode: str) -> None:
+        log = self.log
+        with log.open(mode) as out:
             self.process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(self.port)], cwd=ROOT, env=self.environment(), stdout=out, stderr=out)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:

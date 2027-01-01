@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from billing_fixtures import CURRENCY, DSN, needs_db, new_tenants, psycopg, reset_billing_schema, set_price, with_rig  # noqa: E402
+from billing_fixtures import CURRENCY, DSN, SECRETS, needs_db, new_tenants, psycopg, reset_billing_schema, set_price, with_rig  # noqa: E402
 
 pytestmark = needs_db
 
-from app.billing import ledger, reports, subscriptions, wallet  # noqa: E402
+from app.billing import ledger, reports, subscriptions, wallet, webhooks  # noqa: E402
 from app.billing.errors import IdempotencyConflict, NoSubscription, UnknownPlan  # noqa: E402
 
 DAY = date(2026, 10, 20)
@@ -267,3 +267,27 @@ def test_the_reconciliation_markdown_says_the_books_agree_or_names_every_disagre
     md = reports.reconciliation_markdown(bad)
     assert not bad.ok and "BOOKS DO NOT AGREE (1 problem(s))" in md and "| account balance | platform_revenue AUD | -753 | -750 |" in md
     assert reports.reconciliation_csv(bad).splitlines()[1] == "account balance,platform_revenue AUD,-753,-750"
+
+
+def test_a_failed_subscription_payment_is_counted_as_a_failed_payment(world):
+    """The invoice the provider could not collect is a failed payment like a declined top-up, though the hub made no payment row for it."""
+    stamp = int(at(1, 8).timestamp())
+
+    async def go(rig):
+        await subscribe(rig.db, world.a)
+        customer = "cus_" + world.a[:6]
+        first = rig.events.invoice("invoice.payment_failed", customer, 0, CURRENCY, "in_fail_1", created=stamp)
+        again = rig.events.invoice("invoice.payment_failed", customer, 0, CURRENCY, "in_fail_1", created=stamp + 60)  # a second try at the same invoice that day
+        abroad = rig.events.invoice("invoice.payment_failed", customer, 0, "usd" if CURRENCY.lower() != "usd" else "eur", "in_fail_2", created=stamp)
+        for event in (first, first, again, abroad):  # the first is delivered twice
+            body, header = rig.events.signed(event)
+            await webhooks.receive(rig.db, rig.router, body, header, SECRETS)
+        async with rig.db.tenant(world.a) as conn:
+            mine = await reports.daily_report(conn, world.a, CURRENCY, DAY, DAY + timedelta(days=2))
+        async with rig.db.tenant(world.b) as conn:
+            other = await reports.daily_report(conn, world.b, CURRENCY, DAY, DAY + timedelta(days=2))
+        return mine, other
+
+    mine, other = with_rig(go)
+    assert [d.failed_payments for d in mine.days] == [0, 1, 0]
+    assert other.total("failed_payments") == 0

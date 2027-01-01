@@ -180,6 +180,13 @@ async def daily_report(conn: asyncpg.Connection, tenant_id: str, currency: str, 
     failed = await conn.fetch(
         """select (updated_at at time zone 'UTC')::date as day, count(*) as n from billing_payment
             where tenant_id = $1::uuid and currency = $2 and status = 'failed' and updated_at >= $3 and updated_at < $4 group by 1""", tenant_id, currency, lo, hi)
+    # A subscription invoice the provider could not collect has no payment row of ours, only its event. Counted once a day for each invoice, however often it was
+    # tried or delivered, and whether or not it still changed the plan.
+    unpaid = await conn.fetch(
+        """select (to_timestamp((payload->>'created')::bigint) at time zone 'UTC')::date as day, count(distinct payload->'data'->'object'->>'id') as n
+             from billing_webhook_event
+            where tenant_id = $1::uuid and event_type = 'invoice.payment_failed' and upper(payload->'data'->'object'->>'currency') = upper($2)
+              and to_timestamp((payload->>'created')::bigint) >= $3 and to_timestamp((payload->>'created')::bigint) < $4 group by 1""", tenant_id, currency, lo, hi)
     usage = await conn.fetch(
         """select event_type, sum(quantity)::bigint as quantity, sum(amount_minor)::bigint as amount from billing_usage_event
             where tenant_id = $1::uuid and currency = $2 and occurred_at >= $3 and occurred_at < $4 group by event_type order by event_type""", tenant_id, currency, lo, hi)
@@ -188,6 +195,8 @@ async def daily_report(conn: asyncpg.Connection, tenant_id: str, currency: str, 
         by_day.setdefault(r["day"], {})[r["kind"]] = int(r["effect"])
     rev = {r["day"]: int(r["revenue"]) for r in revenue}
     bad = {r["day"]: int(r["n"]) for r in failed}
+    for r in unpaid:
+        bad[r["day"]] = bad.get(r["day"], 0) + int(r["n"])
     days = []
     for i in range((end - start).days + 1):
         d = start + timedelta(days=i)
