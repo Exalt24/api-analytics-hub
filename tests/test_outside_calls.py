@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import contextvars
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -157,3 +158,29 @@ def test_no_call_to_another_service_is_made_with_a_database_transaction_open():
                           if isinstance(node, ast.Call) and _name(node.func) in ("outside.run", "asyncio.to_thread"))
     # the monthly mail job is a process of its own: it holds its month while it sends, and nothing else waits on its connections
     assert [found for found in inside if found[0] != "report/schedule.py"] == []
+
+
+def test_two_threads_that_reach_the_index_first_make_its_collection_once(monkeypatch):
+    # the index is asked from threads of its own, so the first uses of it after a start can run side by side
+    pytest.importorskip("qdrant_client")
+    from app.jobs import embed
+
+    monkeypatch.setattr(embed, "QdrantVectorStore", lambda **kwargs: SimpleNamespace(add_texts=lambda texts, metadatas, ids: None))
+    made = []
+    both = threading.Barrier(2)
+
+    def measure(text):
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(0.5)  # lines the two up where nothing else holds one of them back
+        return [0.0]
+
+    def create(name, vectors_config):
+        if name in made:
+            raise RuntimeError("Collection %s already exists" % name)
+        made.append(name)
+
+    client = SimpleNamespace(collection_exists=lambda name: name in made, create_collection=create, create_payload_index=lambda *a, **k: None)
+    index = embed.JobIndex(client, SimpleNamespace(embed_query=measure))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        written = list(pool.map(lambda n: index.add("tenant", [{"id": n, "title": "Engineer"}]), ("a", "b")))
+    assert written == [1, 1] and made == ["job_postings"]

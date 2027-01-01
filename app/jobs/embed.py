@@ -12,6 +12,7 @@ The point id is a UUID derived from the job id, so embedding the same job twice 
 """
 from __future__ import annotations
 
+import threading
 import uuid
 from typing import Any, Iterable
 
@@ -49,10 +50,16 @@ class JobIndex:
         self._emb = embeddings
         self._collection = collection
         self._store: QdrantVectorStore | None = None
+        self._making = threading.Lock()
 
     def _ensure(self) -> QdrantVectorStore:
         if self._store is not None:
             return self._store
+        # asked from several threads at once (app/outside.py), of which one makes the collection
+        with self._making:
+            return self._store if self._store is not None else self._make()
+
+    def _make(self) -> QdrantVectorStore:
         if not self._client.collection_exists(self._collection):
             dim = len(self._emb.embed_query("dimension probe"))
             self._client.create_collection(self._collection, vectors_config=models.VectorParams(size=dim, distance=models.Distance.COSINE))
