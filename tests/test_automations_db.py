@@ -97,6 +97,16 @@ def test_only_an_admin_connects_a_tool_and_a_stored_credential_is_never_given_ba
     said("tools", sorted(t["tool"] for t in listed if t["connected"]))
 
 
+def test_connecting_again_with_the_optional_boxes_empty_keeps_what_was_saved(world, connected):
+    """The form opens empty: a new token typed alone used to drop the workspace and the webhook secret, and every ClickUp delivery was then refused."""
+    made = set(world.clickup.webhooks)
+    fields = {key: value for key, value in TOOL_FIELDS["clickup"].items() if key != "team_id"}
+    answer = world.call("POST", "/api/tools/clickup", json={"fields": fields})
+    assert answer.status_code == 201 and answer.json()["problem"] is None, answer.text
+    assert set(world.clickup.webhooks) == made, "no second webhook"
+    assert world.clickup.deliver(next(iter(made)), "taskStatusUpdated", [], task_id="none") == 200, "the stored secret still checks ClickUp's deliveries"
+
+
 def test_a_webhook_clickup_refuses_leaves_the_connection_and_says_so(world, connected, monkeypatch):
     """Connected a second time, the webhook ClickUp already has is kept. In another workspace ClickUp refuses one: the connection stays and says why."""
     def connect(fields):

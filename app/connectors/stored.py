@@ -142,6 +142,20 @@ async def _readable(worker_db, tenant_id: str, platforms: list[str]):
         yield str(row["id"]), row["platform"], values
 
 
+#: Settings a replace of credentials keeps when their box is left empty: the form opens empty, and each would go without a word.
+KEPT_WHEN_EMPTY = ("account_name", "database", "time_zone")
+
+
+async def settings_held(worker_db, tenant_id: str, connection_id: str) -> dict[str, str]:
+    """The stored settings of a connection that a replace keeps. Empty when the stored credential cannot be read."""
+    row = await _row(worker_db, tenant_id, connection_id)
+    try:
+        values = _open(CredentialCipher(), tenant_id, connection_id, row)
+    except (CryptoError, ValueError):
+        return {}
+    return {key: values[key] for key in KEPT_WHEN_EMPTY if values.get(key)}
+
+
 async def notices(worker_db, tenant_id: str) -> dict[str, str]:
     """connection id -> notice, for the tenant's connections."""
     renewing = [p for p in registry.platforms() if registry.get(p).renews is not None]

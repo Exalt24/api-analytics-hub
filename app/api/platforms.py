@@ -179,7 +179,9 @@ async def replace_credentials(connection_id: str, body: NewPlatformConnection, r
             "select platform, external_account from platform_connection where id = $1::uuid and platform <> 'shopify' and status <> 'revoked'", connection_id)
     if found is None:
         raise HTTPException(404, NO_CONNECTION)
-    account, values, cipher = await _checked(found["platform"], body.credentials, known=found["external_account"])
+    held = await stored.settings_held(request.app.state.worker_db, principal.tenant_id, connection_id)
+    typed = {**body.credentials, **{key: value for key, value in held.items() if not str(body.credentials.get(key, "")).strip()}}
+    account, values, cipher = await _checked(found["platform"], typed, known=found["external_account"])
     if account != found["external_account"]:
         spec = registry.get(found["platform"])
         # the account typed where one was, or else the secrets: they are what belongs elsewhere

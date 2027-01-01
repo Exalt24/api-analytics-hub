@@ -349,6 +349,9 @@ def hook_path(tool: Tool, token: str) -> str | None:
     return "/api/webhooks/%s/%s" % (tool.hook, token) if tool.hook else None
 
 
+#: Boxes a connect again keeps when they are left empty: the form opens empty, and the workspace or the setting would go without a word.
+_KEPT_WHEN_EMPTY = {"clickup": ("team_id",), "dropbox": ("share_links",)}
+
 #: One connect of one tool of one account at a time, so two people pressing Connect get one row and one webhook.
 _connecting: dict[tuple[str, str], asyncio.Lock] = {}
 
@@ -375,12 +378,17 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, values: dict[st
         earlier = await conn.fetchrow("select id, hook_token, account from tool_connection where tool = $1", name)
     row_id = str(earlier["id"]) if earlier else str(uuid.uuid4())
     token = earlier["hook_token"] if earlier else secrets.token_urlsafe(24)
-    if name == "clickup" and earlier and public_url() and not values.get("webhook_secret"):
-        # connecting again (a new API token, another list) keeps the webhook ClickUp already has for this address, so it never ends up with two
-        held = await load(worker_db, tenant_id, name)
-        address = public_url() + hook_path(tool, token)
-        if held and held.values.get("webhook_url") == address and held.values.get("team_id") == values.get("team_id"):
-            values["webhook_secret"], values["webhook_url"] = held.values["webhook_secret"], address
+    held = await load(worker_db, tenant_id, name) if earlier else None
+    if held:
+        for key in _KEPT_WHEN_EMPTY.get(name, ()):
+            if not values.get(key) and held.values.get(key):
+                values[key] = held.values[key]
+    if name == "clickup" and held and not values.get("webhook_secret") and held.values.get("webhook_secret") and held.values.get("team_id") == values.get("team_id"):
+        # connecting again (a new API token, another list) keeps the webhook ClickUp already has for this address, so it never ends up with two;
+        # one a person made themselves has no address of ours beside it, and is kept as it is
+        made_at = held.values.get("webhook_url")
+        if not made_at or not public_url() or made_at == public_url() + hook_path(tool, token):
+            values.update({key: held.values[key] for key in ("webhook_secret", "webhook_url") if held.values.get(key)})
     client = tool.build(values)
     problem = None
     try:
