@@ -347,13 +347,13 @@ def test_an_order_given_up_on_says_so_and_what_to_press(world):
     world.track17.faults.extend([Fault(503, {"code": 503})] * 200)
     first = world.call("POST", "/api/shipments", json={"order_id": "8001", "tracking_number": "RR800100100CN", "email": "a@example.test"}).json()
     assert first["note"] == "17TRACK could not be reached. It will be tried again.", first
-    for tried in range(2, 9):
-        put(world, "update shipment set updated_at = now() - interval '2 minutes' where order_id = '8001'")
-        world.tick()
-        world.until(lambda: put(world, "select 1 from shipment where order_id = '8001' and attempts = %s and lease_until is null", tried))
+    # a service that is down is tried 80 times over three days (test_gap33_db.py): this is the last of them
+    put(world, "update shipment set attempts = 79, updated_at = now() - interval '2 hours' where order_id = '8001'")
+    world.tick()
+    world.until(lambda: put(world, "select 1 from shipment where order_id = '8001' and attempts = 80 and lease_until is null"))
     held = shipment(world, "8001")
     assert held["status"] == "failed"
-    assert held["note"] == "17TRACK could not be reached. The hub stopped after 8 tries: press Try again.", held
+    assert held["note"] == "17TRACK could not be reached. The hub stopped after 80 tries: press Try again.", held
     world.track17.faults.clear()
     again = world.call("POST", "/api/shipments", json={"order_id": "8001", "tracking_number": "RR800100100CN", "email": "a@example.test"}).json()
     assert again["status"] == "tracking", again
