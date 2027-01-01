@@ -6,6 +6,7 @@ platform before keeping it, so a wrong token fails in front of the person who pa
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
 import asyncpg
@@ -52,7 +53,10 @@ async def platforms(principal: Principal = Depends(requires("write:connections")
 
 def _not_taken(platform: str, exc: Exception, spent: str = "") -> str:
     """A refusal, as who refused, their words and what to do next. `spent` says what the try used up, and then it is the next thing to do."""
-    return "%s did not accept that: %s.%s" % (registry.get(platform).label, str(exc).rstrip("."), spent or " Check what you typed and try again.")
+    said = str(exc).rstrip(".")
+    if not re.match(r"[^.:]{1,40} did not (accept|take)\b", said):  # some refusals already say who refused, and once is enough
+        said = "%s did not accept that: %s" % (registry.get(platform).label, said)
+    return "%s.%s" % (said, spent or " Check what you typed and try again.")
 
 
 async def _checked(platform: str, typed: dict[str, str], known: str | None = None) -> tuple[str, dict[str, str], CredentialCipher]:

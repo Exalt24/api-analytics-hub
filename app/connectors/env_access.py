@@ -84,6 +84,11 @@ def _read(path: Path) -> dict[str, Any]:
     return values
 
 
+def held(path: Path):
+    """The token file, locked for a script that spends a refresh token of its own and writes the replacement back."""
+    return _held(path)
+
+
 def _from_file(vendor: Vendor, path: Path) -> Grant:
     values = _read(path)
     needed = ["client_id", "client_secret"] + ([] if vendor.client_credentials else ["refresh_token"])
