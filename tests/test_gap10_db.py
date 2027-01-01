@@ -128,6 +128,20 @@ def test_a_test_email_goes_to_the_saved_address_and_not_twice_in_a_minute(call, 
     assert len(sent) == 1
 
 
+def test_a_test_email_promises_a_report_only_to_an_account_with_a_selling_platform(call, monkeypatch):
+    sent = []
+    monkeypatch.setattr(reports, "smtp_sender", lambda: sent.append)
+    assert call("post", "/api/reports/schedule", json={"email": "owner@example.com", "day_of_month": 3, "enabled": True}).status_code == 200
+    for stores, said in (([{"connection_id": "c", "name": "Shop"}], "is sent once a month"), ([], "none is connected to this account")):
+        async def held(_conn, _month, stores=stores):
+            return stores
+
+        monkeypatch.setattr(reports, "_stores", held)
+        reports._TESTED.clear()
+        assert call("post", "/api/reports/schedule/test").status_code == 200
+        assert said in sent[-1].get_content()
+
+
 def test_a_test_that_did_not_leave_is_not_called_sent_on_the_next_press(call, monkeypatch):
     reports._TESTED.clear()
 

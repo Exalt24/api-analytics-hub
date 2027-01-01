@@ -209,7 +209,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         Last month&apos;s report as a slide deck, sent once a month.{stores > 1 ? ` The message holds one deck for each of the ${stores} stores.` : ""}
       </p>
       {!mailSet ? <p className="muted small">This server cannot send mail yet.</p> : null}
-      {state.stores === 0 ? <p className="bad small">The deck is made from a store&apos;s sales and none is connected, so a month with no saved sales is not sent until one is.</p> : null}
+      {state.stores === 0 ? <p className="bad small">The deck is made from a store&apos;s sales and none is connected, so a month with no saved sales is not sent until one is. A selling platform is Shopify, Lazada, Shopee or TikTok Shop: payment figures alone make no deck.</p> : null}
       {writer ? (
         <form key={reread} className="signing-form" onSubmit={(e) => void held(() => save(e))} noValidate>
           <label className="field">
@@ -243,7 +243,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
           </button>
         </p>
       ) : null}
-      {schedule?.enabled && mailSet ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
+      {schedule?.enabled && mailSet && (state.stores !== 0 || state.decks?.length) ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
       {writer ? (
         <label className="field">
           Month of the deck

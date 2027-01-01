@@ -3,6 +3,7 @@
 import { KpiCard } from "@/components/KpiCard";
 import { formatCount, formatMoney, type KpiPoint, type MetricInfo } from "@/lib/api";
 import { METRICS } from "@/lib/kpis";
+import { plainAmount } from "@/lib/report/format";
 import { saveText } from "@/lib/report/download";
 
 const CORE = new Set<string>(METRICS.map((m) => m.key).concat("customers"));
@@ -61,13 +62,22 @@ const cell = (column: Column, day: string): number | null => {
 
 const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;
 
+/** A figure as a spreadsheet adds it up: no currency sign, no thousands separator, no unit word. */
+function plainValue(value: number, unit: MetricInfo["unit"], currency: string | null): string {
+  if (unit === "minor_currency") return plainAmount(BigInt(Math.round(value)), unit, currency);
+  if (unit === "seconds") return (value / 3600).toFixed(2);
+  if (unit === "ratio" || unit === "milli_count") return String(value / 1000);
+  return String(value);
+}
+
 export function otherCsv(columns: readonly Column[], days: readonly string[]): string {
-  const head = ["day", ...columns.map((c) => quoted(c.currency && !c.label.endsWith(`(${c.currency})`) ? `${c.label} ${c.currency}` : c.label))].join(",");
+  const name = (c: Column) => `${c.label}${c.currency && !c.label.endsWith(`(${c.currency})`) ? ` ${c.currency}` : ""}${c.info.unit === "seconds" ? " (hours)" : ""}`;
+  const head = ["day", ...columns.map((c) => quoted(name(c)))].join(",");
   const rows = days.map((day) => [day, ...columns.map((c) => {
     const value = cell(c, day);
-    return value === null ? "" : quoted(shownValue(value, c.info.unit, c.currency));
+    return value === null ? "" : plainValue(value, c.info.unit, c.currency);
   })].join(","));
-  return [head, ...rows].join("\n") + "\n";
+  return "\uFEFF" + [head, ...rows].join("\n") + "\n";
 }
 
 export function OtherFigures({ points, catalog, fileName, download = true }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string; download?: boolean }) {

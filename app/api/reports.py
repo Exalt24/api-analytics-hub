@@ -349,6 +349,7 @@ async def test_schedule(request: Request, principal: Principal = Depends(require
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         email = await conn.fetchval("select email from report_schedule")
         account = await conn.fetchval("select name from tenant")
+        stores = await _stores(conn, month_before(await conn.fetchval("select current_date")))
     if not email:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Save an address first.")
     if time.monotonic() - _TESTED.get(principal.tenant_id, -TEST_EVERY_SECONDS) < TEST_EVERY_SECONDS:
@@ -356,7 +357,10 @@ async def test_schedule(request: Request, principal: Principal = Depends(require
     message = EmailMessage()
     message["To"] = email
     message["Subject"] = "%s: test of the monthly report email" % account
-    message.set_content("This is a test of the monthly report email of %s. The report itself is sent once a month to this address.\n" % account)
+    # a test that arrives must not promise a report this account cannot be sent
+    then = ("The report itself is sent once a month to this address." if stores else
+            "No report is sent yet: it is made from the sales of Shopify, Lazada, Shopee or TikTok Shop, and none is connected to this account.")
+    message.set_content("This is a test of the monthly report email of %s. %s\n" % (account, then))
     try:
         send = smtp_sender()
         _TESTED[principal.tenant_id] = time.monotonic()
