@@ -18,6 +18,12 @@ export function markBox(form: HTMLFormElement, name: string, messageId: string):
 }
 
 /**
+ * How many lines a box for stored words starts with. Browsers that can size a box to what is in it (`field-sizing`, in globals.css) need no
+ * number; the others draw this many, which holds the words at the narrowest width.
+ */
+export const linesFor = (words: string): number => Math.min(10, Math.max(2, Math.ceil(words.length / 30)));
+
+/**
  * Taken before a form is sent; the returned function empties it once the answer says it worked. Lists stay on what was chosen, since the next
  * entry usually goes to the same place, and a box typed in while the answer was on its way keeps the newer words.
  */

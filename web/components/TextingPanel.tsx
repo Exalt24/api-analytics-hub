@@ -10,7 +10,7 @@ import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { held, showOlder } from "@/lib/focus";
 import { ApiError, api, errorText, type Texting } from "@/lib/api";
-import { emptier, markBox, takeNewer } from "@/lib/boxes";
+import { emptier, linesFor, markBox, takeNewer } from "@/lib/boxes";
 import { plural, utcStamp } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { smsReason, smsState } from "@/lib/sms-words";
@@ -150,11 +150,11 @@ function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Sa
       </label>
       <label className="field">
         Answer to STOP
-        <input type="text" name="stop" autoComplete="off" maxLength={320} defaultValue={drawn.stop} />
+        <textarea className="grows" name="stop" rows={linesFor(drawn.stop)} maxLength={320} defaultValue={drawn.stop} />
       </label>
       <label className="field">
         Answer to HELP
-        <input type="text" name="help" autoComplete="off" maxLength={320} defaultValue={drawn.help} />
+        <textarea className="grows" name="help" rows={linesFor(drawn.help)} maxLength={320} defaultValue={drawn.help} />
       </label>
       <button type="submit" className="primary">
         Save campaign
@@ -707,11 +707,11 @@ export function TextingPanel() {
                     </label>
                     <label className="field">
                       Answer to STOP
-                      <input type="text" name="stop" autoComplete="off" maxLength={320} />
+                      <textarea className="grows" name="stop" rows={2} maxLength={320} />
                     </label>
                     <label className="field">
                       Answer to HELP
-                      <input type="text" name="help" autoComplete="off" maxLength={320} />
+                      <textarea className="grows" name="help" rows={2} maxLength={320} />
                     </label>
                     <button type="submit" className="primary">
                       Add campaign

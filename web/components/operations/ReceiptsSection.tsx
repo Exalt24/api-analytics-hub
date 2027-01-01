@@ -197,10 +197,14 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
     const file = (form.elements.namedItem("file") as HTMLInputElement).files?.[0];
     void change.run("Reading the receipt", async () => {
       const empty = emptier(form);
-      if (!file) throw new ApiError(422, "Choose a picture or PDF of a receipt.");
-      if (file.size === 0) throw new ApiError(422, "That file is empty.");
-      if (file.size > MAX_BYTES) throw new ApiError(422, "That file is over 5 MB. Choose a smaller one.");
-      const answer = await api.addReceipt(file.name, await base64Of(file));
+      // every refusal here is about the file, so the keyboard goes back to the box it is chosen in
+      const refused = (why: string) => new ApiError(422, why, ["file"]);
+      if (!file) throw refused("Choose a picture or PDF of a receipt.");
+      if (file.size === 0) throw refused("That file is empty.");
+      if (file.size > MAX_BYTES) throw refused("That file is over 5 MB. Choose a smaller one.");
+      const answer = await api.addReceipt(file.name, await base64Of(file)).catch((err: unknown) => {
+        throw err instanceof ApiError && err.status === 422 ? refused(err.message) : err;
+      });
       empty();
       if (answer.already_read) return `${file.name} was already read.`;
       if (answer.readable === false) {

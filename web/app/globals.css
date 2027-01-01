@@ -231,7 +231,6 @@ h1, h3, li, p { overflow-wrap: anywhere; }
   padding: 7px 10px; font-size: 14px; max-width: 100%; box-sizing: border-box;
   border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg);
 }
-.signing-form textarea { font-family: inherit; }
 /* a line that belongs to the form but must not push its button along when it appears */
 .signing-form > .under { flex-basis: 100%; margin: 0; }
 /* a tall group of boxes takes its own row: beside the other boxes it pushed them far down, out of the order Tab goes in */
@@ -252,7 +251,10 @@ summary { line-height: 24px; }
 .signing-list .linkish { margin-right: 14px; }
 .sub + .cards { margin-top: 10px; }
 .signing-list li { margin-bottom: 14px; }
-.signing-form textarea { width: min(520px, 100%); box-sizing: border-box; font-family: inherit; resize: vertical; }
+/* the label takes the reading width and the box fills it: sized by its own words the label was 166 pixels, and a width on the box alone was a share of that */
+.signing-form .field:has(> textarea) { width: min(520px, 100%); }
+.signing-form textarea { width: 100%; box-sizing: border-box; font-family: inherit; resize: vertical; }
+.signing-form textarea.grows { field-sizing: content; }
 
 /* A contrast theme takes the page's own colours away, so what was told by colour alone is drawn with a system colour or a line. */
 @media (forced-colors: active) {

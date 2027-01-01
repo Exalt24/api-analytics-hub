@@ -3,12 +3,12 @@
 import { type FormEvent, useRef, useState } from "react";
 import { api, ApiError, type CommentOutcome, type CommentRules, type DoneComment, type QueuedComment } from "@/lib/api";
 import { shortWords } from "@/lib/messages";
-import { takeNewer } from "@/lib/boxes";
+import { linesFor, takeNewer } from "@/lib/boxes";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const list = (text: string) =>
   text
-    .split(",")
+    .split(/[,\n]/)
     .map((w) => w.trim())
     .filter(Boolean);
 
@@ -228,11 +228,11 @@ function RulesForm({ rules, auto, change }: { rules: CommentRules; auto: boolean
       </label>
       <label className="field">
         Hide when a comment says
-        <input name="hide_keywords" defaultValue={boxes.hide_keywords} />
+        <textarea className="grows" name="hide_keywords" rows={linesFor(boxes.hide_keywords)} defaultValue={boxes.hide_keywords} />
       </label>
       <label className="field">
         Always leave to a person when it says
-        <input name="review_keywords" defaultValue={boxes.review_keywords} />
+        <textarea className="grows" name="review_keywords" rows={linesFor(boxes.review_keywords)} defaultValue={boxes.review_keywords} />
       </label>
       <label className="check">
         <input type="checkbox" name="hide_links" defaultChecked={boxes.hide_links} /> Hide comments with links
