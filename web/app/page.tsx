@@ -12,6 +12,7 @@ import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
 import { DisputesDue } from "@/components/DisputesDue";
 import { StockShort } from "@/components/StockShort";
+import { PostsFailed } from "@/components/PostsFailed";
 import { MailProblem } from "@/components/MailProblem";
 import { PausedSyncs } from "@/components/PausedSyncs";
 import { PLATFORM_NAMES, SALES_PLATFORMS } from "@/lib/platforms";
@@ -401,6 +402,7 @@ export default function Page() {
 
       {apiKey && account.state === "ok" ? <DisputesDue apiKey={apiKey} /> : null}
       {apiKey && account.state === "ok" ? <StockShort apiKey={apiKey} /> : null}
+      {apiKey && account.state === "ok" ? <PostsFailed apiKey={apiKey} /> : null}
       {apiKey && account.state === "ok" ? <MailProblem apiKey={apiKey} /> : null}
 
       {error ? (

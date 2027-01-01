@@ -5,6 +5,7 @@ import { Answer, answerId, withGap } from "@/components/Answer";
 import { cleanKey } from "@/lib/clean-key";
 import { api, ApiError, errorText, unanswered, type PlatformAccount, type Platform } from "@/lib/api";
 import { clearMarks, emptier, markBox } from "@/lib/boxes";
+import { useFailure } from "@/lib/failure";
 import { usePress, type Place } from "@/lib/press";
 import { intoView } from "@/lib/focus";
 
@@ -88,21 +89,26 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
   const [platforms, setPlatforms] = useState(null as Platform[] | null);
   const [chosen, setChosen] = useState("");
   const [gap, setGap] = useState("");
-  const [unread, setUnread] = useState(null as string | null);
+  const [unread, setUnread] = useFailure();
   // each answer is said beside the form or button that was pressed
   const { answer, setAnswer, press } = usePress(async () => undefined);
   const busy = answer?.doing ? true : undefined;
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     api.platforms().then(
-      (answer) => live && setPlatforms(answer.platforms.filter((p) => p.platform !== "shopify")),
-      (err) => live && setUnread(errorText(err, UNREACHED)),
+      (answer) => {
+        if (!live) return;
+        setPlatforms(answer.platforms.filter((p) => p.platform !== "shopify"));
+        setUnread(null);
+      },
+      (err) => live && setUnread(errorText(err, UNREACHED), attempt > 0),
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt, setUnread]);
 
   const named = (id: string) => platforms?.find((p) => p.platform === id)?.label ?? id;
   const picked = platforms?.find((p) => p.platform === chosen) ?? null;
@@ -288,7 +294,10 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
       {canKeep ? null : <p className="muted">This server cannot keep tokens yet.</p>}
       {unread ? (
         <div className="error" role="alert">
-          {unread}
+          {unread}{" "}
+          <button type="button" className="linkish" aria-label="Try again to load the platforms" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
         </div>
       ) : null}
     </section>

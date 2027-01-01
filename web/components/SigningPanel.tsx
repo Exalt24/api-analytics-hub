@@ -248,20 +248,28 @@ export function SigningPanel() {
     setBusy(true);
     setWithdrawing(row.id);
     const mine = session.current;
+    const said = `The request for ${row.signer_name} is withdrawn.`;
     try {
       await api.withdrawSigning(row.id);
       if (mine !== session.current) return;
-      const said = `The request for ${row.signer_name} is withdrawn.`;
       announce(said);
       setNote({ id: row.id, text: said, bad: false });
       setMade(null);
       await load();
     } catch (err) {
       if (mine !== session.current) return;
-      setNote({ id: row.id, text: errorText(err, UNREACHED), bad: true });
-      // the signer may have answered in the meantime: the list is read again, and the reason stays on screen
+      // the signer may have answered in the meantime, or only the reply was lost: the list is read before anything is said
       const answer = await api.signing().catch(() => null);
-      if (answer && mine === session.current) setRows(answer.requests);
+      if (mine !== session.current) return;
+      if (answer) setRows(answer.requests);
+      if (answer?.requests.some((r) => r.id === row.id && r.status === "withdrawn")) {
+        announce(said);
+        setNote({ id: row.id, text: said, bad: false });
+        setMade(null);
+        return;
+      }
+      const lost = answer ? "No answer came back, and the request is still waiting. Try again." : "No answer came back, so the request may have been withdrawn. Reload the page to see.";
+      setNote({ id: row.id, text: unanswered(err) ? lost : errorText(err, UNREACHED), bad: true });
     } finally {
       if (mine === session.current) {
         setBusy(false);

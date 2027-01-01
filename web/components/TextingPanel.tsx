@@ -215,7 +215,7 @@ export function TextingPanel() {
   }, [setUnread]);
 
   // what became of the last press, shown beside what was pressed
-  const { answer, setAnswer, press } = usePress(load);
+  const { answer, setAnswer, press } = usePress(load, apiKey);
 
   const keyChanged = useCallback(
     (key: string | null) => {

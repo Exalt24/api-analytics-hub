@@ -101,6 +101,11 @@ def client(world, networks):
     os.environ.update(saved)
 
 
+def _run(statement):
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        assert conn.execute(statement).rowcount > 0, statement
+
+
 def connect(call, network, **fields):
     return call("post", "/api/social/accounts", json={"network": network, "fields": fields})
 
@@ -178,7 +183,9 @@ def test_a_server_error_on_the_create_call_is_unknown_since_the_post_may_be_up(c
     client("post", "/api/social/posts", json={**pin, "text": "never asked"})
     client.turn()
     networks.token_status = None
-    assert next(p for p in posts(client) if p["text"] == "never asked")["state"] == "failed"
+    never = next(p for p in posts(client) if p["text"] == "never asked")
+    assert never["state"] == "queued" and "tried again" in never["detail"]
+    _run("update social_post set state = 'cancelled' where text = 'never asked'")
 
 
 def test_no_answer_before_the_post_is_made_is_a_failure_and_a_lost_answer_after_it_is_unknown(client, networks):
@@ -196,8 +203,23 @@ def test_no_answer_before_the_post_is_made_is_a_failure_and_a_lost_answer_after_
 
     made = len(networks.bluesky_records), len(networks.pins)
     blue, pinned = sent("unreached", {"/xrpc/com.atproto.server.createSession", "/v5/oauth/token"})
-    assert blue == ("failed", "Bluesky did not answer") and pinned == ("failed", "Pinterest did not answer")
+    assert blue == ("queued", "Bluesky did not answer; it is tried again in a few minutes")
+    assert pinned == ("queued", "Pinterest did not answer; it is tried again in a few minutes")
     assert (len(networks.bluesky_records), len(networks.pins)) == made
+    # not again until the pause is over, and no longer once the post is long past its time
+    client.turn()
+    assert (len(networks.bluesky_records), len(networks.pins)) == made
+    _run("update social_post set claimed_at = now() - interval '6 minutes' where state = 'queued'")
+    client.turn()
+    assert (len(networks.bluesky_records), len(networks.pins)) == (made[0] + 1, made[1] + 1)
+    networks.lost = {"/xrpc/com.atproto.server.createSession"}
+    assert client("post", "/api/social/posts", json={**note, "text": "too late"}).status_code == 202
+    _run("update social_post set publish_at = now() - interval '2 hours', claimed_at = now() - interval '6 minutes' where text = 'too late'")
+    client.turn()
+    networks.lost = set()
+    late = next(p for p in posts(client) if p["text"] == "too late")
+    assert (late["state"], late["detail"]) == ("failed", "Bluesky did not answer")
+    made = len(networks.bluesky_records), len(networks.pins)
 
     blue, pinned = sent("lost", {"/xrpc/com.atproto.repo.createRecord", "/v5/pins"})
     assert blue[0] == pinned[0] == "unknown"
@@ -511,7 +533,8 @@ def test_a_sign_in_the_network_has_ended_is_said_on_the_account_until_it_is_conn
 
     # a network that is only busy or down says nothing about the sign-in
     networks.token_status = 503
-    assert sent("winter busy", pin)[0] == "failed"
+    assert sent("winter busy", pin) == ("queued", "Pinterest had a problem (error 503); it is tried again in a few minutes")
+    _run("update social_post set state = 'cancelled' where text = 'winter busy'")
     networks.token_status = None
     assert listed("pinterest")["problem"] == ""
 

@@ -25,6 +25,9 @@ log = logging.getLogger("hub")
 
 BATCH = 20
 STALE_CLAIM = timedelta(minutes=10)
+#: A post of which nothing reached the network, because it did not answer or was busy, is tried again this often for this long past its time.
+RETRY_EVERY = timedelta(minutes=5)
+RETRY_FOR = timedelta(hours=1)
 
 #: What each network asks for when it is connected: (field, label, secret, where the value comes from).
 FIELDS: dict[str, tuple[tuple[str, str, bool, str], ...]] = {
@@ -167,11 +170,18 @@ def _in_words(network: str, exc: PublishError) -> str:
     return "%s did not accept the post (error %d)" % (name, exc.status)
 
 
+def _passing(exc: PublishError) -> bool:
+    """A failure that says nothing against the post or the sign-in: the network was not reached, was busy or had a fault of its own."""
+    return exc.status == 429 or (exc.status or 0) >= 500 or (exc.status is None and "no answer" in str(exc))
+
+
 async def next_due(db) -> datetime | None:
     """When the clock next has a post to send: the earliest one still ahead, or in a minute when more are due than one pass takes."""
     async with db.unscoped() as conn:
-        row = await conn.fetchrow("select count(*) filter (where publish_at <= now()) > $1 as more, min(publish_at) filter (where publish_at > now()) as later "
-                                  "from social_post where state = 'queued'", BATCH)
+        # a post waiting to be tried again is due when its pause ends, not at the time it was set for
+        row = await conn.fetchrow("select count(*) filter (where due <= now()) > $1 as more, min(due) filter (where due > now()) as later "
+                                  "from (select greatest(publish_at, claimed_at + $2::interval) as due from social_post where state = 'queued') waiting",
+                                  BATCH, RETRY_EVERY)
     return datetime.now(timezone.utc) + timedelta(minutes=1) if row["more"] else row["later"]
 
 
@@ -200,7 +210,8 @@ async def publish_due(db) -> int:
             row = await conn.fetchrow(
                 "update social_post p set state = 'sending', claimed_at = now() from social_account a "
                 "where a.id = p.account_id and p.id = (select id from social_post where state = 'queued' and publish_at <= now() "
-                "order by publish_at limit 1 for update skip locked) returning p.*, a.network, a.credentials_enc, a.removed_at")
+                "and (claimed_at is null or claimed_at < now() - $1::interval) "
+                "order by publish_at limit 1 for update skip locked) returning p.*, a.network, a.credentials_enc, a.removed_at", RETRY_EVERY)
         if row is None:
             break
         state, result, detail, ended = "failed", "", "", ""
@@ -219,6 +230,8 @@ async def publish_due(db) -> int:
             # a lost answer or a server error from the call that makes the post: it may be up, so it is not called failed
             state = "unknown" if exc.may_exist else "failed"
             detail = _in_words(row["network"], exc) + (", so the post may be up: check the network before posting it again" if exc.may_exist else "")
+            if not exc.may_exist and _passing(exc) and datetime.now(timezone.utc) - row["publish_at"] < RETRY_FOR:
+                state, detail = "queued", detail + "; it is tried again in a few minutes"
         except ValueError as exc:
             detail = str(exc)
         except Exception as exc:  # noqa: BLE001  one post's fault must not leave the others claimed

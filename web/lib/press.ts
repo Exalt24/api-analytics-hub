@@ -14,13 +14,17 @@ export const written = (form: HTMLFormElement | null) => (form ? JSON.stringify(
 /** Where the row a press was made on stands in its list, for an answer that stays there when the row goes (`withGap`). */
 export type Place = { list: string; place: number };
 
-export function usePress(after: () => Promise<unknown>) {
+/** `whose` names the account the presses are made on. A press whose account has since been switched away from is dropped: nothing it says belongs here. */
+export function usePress(after: () => Promise<unknown>, whose?: string | null) {
   const [answer, setAnswer] = useState(null as Answered);
-  const running = useRef(null as { at: string; what: string; form: HTMLFormElement | null; sent: string } | null);
+  const now = useRef(whose);
+  now.current = whose;
+  const running = useRef(null as { at: string; what: string; form: HTMLFormElement | null; sent: string; whose: string | null | undefined } | null);
 
   /** `refused` marks the box a refusal is about; what it returns is said in place of the usual words. */
   async function press(at: string, form: HTMLFormElement | null, what: string, work: () => Promise<string>, refused?: (err: unknown) => string | void, place?: Place) {
-    const before = running.current;
+    const mine = now.current;
+    const before = running.current?.whose === mine ? running.current : null;
     if (before) {
       // the same press twice is one press; anything else is answered, so that nobody takes it for done
       if (before.at !== at || before.what !== what || before.form !== form || before.sent !== written(form)) {
@@ -29,23 +33,29 @@ export function usePress(after: () => Promise<unknown>) {
       }
       return;
     }
-    running.current = { at, what, form, sent: written(form) };
+    const entry = { at, what, form, sent: written(form), whose: mine };
+    running.current = entry;
     const settle = holdPlace();
     if (form) clearMarks(form);
     if (answer) clearMarks(document.body, answerId(answer.at));
     setAnswer({ at, doing: what, ...place });
     try {
       const said = await work();
+      if (now.current !== mine) return;
       setAnswer((shown) => ({ at, done: said, missed: shown?.missed, ...place }));
       announce(said);
     } catch (err) {
+      if (now.current !== mine) return;
       const own = refused?.(err);
       const error = own || (unanswered(err) ? "No answer came back. Look at the lists on this page before trying again." : errorText(err, UNREACHED));
       setAnswer((shown) => ({ at, error, missed: shown?.missed, ...place }));
     } finally {
-      await after();
-      settle();
-      running.current = null;
+      if (now.current === mine) {
+        await after();
+        settle();
+      }
+      // a newer press may hold the lock by now
+      if (running.current === entry) running.current = null;
     }
   }
 

@@ -51,6 +51,11 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     setError("");
     setBadAddress(false);
     setSaved("");
+    // a deck or a test still on its way is the account that asked for it, not this one
+    setBusy("");
+    setMissed(false);
+    fetching.current = "";
+    picked.current = "";
     // kept while the same key is asked again, so the line and its Try again stay until the answer
     setUnread((was) => (was === apiKey ? was : ""));
     setOther(null);
@@ -130,38 +135,43 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       return;
     }
     fetching.current = wanted;
+    const mine = apiKey;
     setMissed(false);
     setBusy(`Getting the ${store ? `${store.name} ` : ""}deck`);
     setError("");
     setSaved("");
     try {
       const file = month === stale ? await api.downloadDeck(month, store?.connection_id, true) : await api.downloadDeck(month, store?.connection_id);
+      // the file has no account's name on it, so one asked for before a switch is not saved after it
+      if (keyNow.current !== mine) return;
       const part = store ? `_${store.name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "store"}` : "";
       saveBlob(file, `monthly_report_${month}${part}.pptx`);
       const words = `The ${store ? `${store.name} ` : ""}deck for ${monthName(month)} is downloaded.`;
       setSaved(words);
       announce(words);
     } catch (err) {
-      setError(errorText(err, UNREACHED));
+      if (keyNow.current === mine) setError(errorText(err, UNREACHED));
     } finally {
-      setBusy("");
+      if (keyNow.current === mine) setBusy("");
     }
   }
 
   async function test() {
     if (busy) return;
+    const mine = apiKey;
     setBusy("Sending the test");
     setError("");
     setSaved("");
     try {
       const { sent_to } = await api.testMail();
+      if (keyNow.current !== mine) return;
       const said = `A test message is on its way to ${sent_to}.`;
       setSaved(said);
       announce(said);
     } catch (err) {
-      setError(errorText(err, UNREACHED));
+      if (keyNow.current === mine) setError(errorText(err, UNREACHED));
     } finally {
-      setBusy("");
+      if (keyNow.current === mine) setBusy("");
     }
   }
 
@@ -198,7 +208,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         }
       }
     } finally {
-      setBusy("");
+      if (keyNow.current === apiKey) setBusy("");
     }
   }
 

@@ -16,6 +16,7 @@ import { DeliveriesPanel } from "@/components/DeliveriesPanel";
 import { InventoryPanel } from "@/components/InventoryPanel";
 import { MonthlyEmail } from "@/components/MonthlyEmail";
 import { FirstReads, useFound, useLoaded } from "@/components/operations/shared";
+import { PlatformSection } from "@/components/PlatformSection";
 import { PublishPanel } from "@/components/PublishPanel";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { SearchPanel } from "@/components/SearchPanel";
@@ -144,6 +145,7 @@ const COVERED = [
   "components/AccessPanel.tsx",
   "components/InventoryPanel.tsx",
   "components/MonthlyEmail.tsx",
+  "components/PlatformSection.tsx",
   "components/PublishPanel.tsx",
   "components/PurchaseOrders.tsx",
   "components/SigningPanel.tsx",
@@ -206,6 +208,12 @@ describe("a Try again that fails again", () => {
     const read = failing(server.access);
     await mount(<AccessPanel />);
     await pressAndFailAgain("Try again", read, UNREAD);
+  });
+
+  it("the platform list on Access", async () => {
+    const read = failing(server.platforms);
+    await mount(<PlatformSection connections={[]} canKeep onChanged={async () => undefined} />);
+    await pressAndFailAgain("Try again to load the platforms", read, "The server could not answer (error 503). Try again in a moment.");
   });
 
   it("monthly email", async () => {
