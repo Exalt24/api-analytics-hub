@@ -350,3 +350,70 @@ test("a supplier and an account with unbroken names do not make Inventory scroll
     await rename(UNBROKEN, "Acme Goods");
   }
 });
+
+/** Text that reaches past the cell, card or line it belongs to, and so prints over what is beside it. A box that clips or scrolls its own text is left out. */
+const printedOver = (page: Page) =>
+  page.evaluate(() => {
+    const found = new Set<string>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim();
+      const el = node.parentElement;
+      if (!text || !el || !el.checkVisibility() || el.closest("option, svg, script, style")) continue;
+      let box: HTMLElement = el;
+      while (box.parentElement && getComputedStyle(box).display.startsWith("inline")) box = box.parentElement;
+      const cell = el.closest<HTMLElement>("td, th") ?? box;
+      if (cell.getBoundingClientRect().width <= 1 || getComputedStyle(cell).overflowX !== "visible") continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const past = Math.max(0, ...[...range.getClientRects()].map((r) => r.right - cell.getBoundingClientRect().right));
+      if (past > 1) found.add(`${cell.tagName.toLowerCase()}.${cell.className} ${Math.round(past)}px: ${text.slice(0, 50)}`);
+    }
+    return [...found];
+  });
+
+/** A SKU and a title as a store may hold them: no space and no hyphen to break at. */
+const LONG_SKU = "TEE_BLACK_ORGANIC_COTTON_OVERSIZED_UNISEX_2027_RESTOCK_BATCH_A";
+
+test("a long SKU or product name with nowhere to break is not printed over the next column, on a phone or a laptop", async ({ page }) => {
+  await planRunsAgain();
+  const rename = async (sku: [string, string], title: [string, string]) => {
+    await onDatabase("update inventory_purchase_order_line set sku = $2 where sku = $1", sku);
+    for (const table of ["inventory_variant", "inventory_plan_line"]) {
+      await onDatabase(`update ${table} set sku = $2 where sku = $1`, sku);
+      await onDatabase(`update ${table} set product_title = $2 where product_title = $1`, title);
+    }
+  };
+  await rename(["TEE-1", LONG_SKU], ["Studio Tee", UNBROKEN]);
+  await onDatabase("insert into inventory_promo (tenant_id, variant_id, starts_on, ends_on, factor, note, entered_by) select tenant_id, id, '2030-01-01', '2030-01-07', 2, $2, 'browser test' from inventory_variant where sku = $1", [LONG_SKU, LONG_SKU]);
+  await stub(page, () => undefined);
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/inventory");
+    await signIn(page, KEY_A_OPERATOR);
+    await expect(page.getByRole("cell", { name: new RegExp(LONG_SKU) }).or(page.getByRole("rowheader", { name: new RegExp(LONG_SKU) })).first()).toBeVisible();
+    const create = page.getByRole("button", { name: "Create order for Acme Goods" });
+    if (!(await page.locator(".inv-order").count())) await create.click();
+    await expect(page.locator(".inv-order").first()).toBeVisible();
+    for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
+      await page.setViewportSize(size);
+      await expect.poll(() => printedOver(page), { message: `at ${size.width}` }).toEqual([]);
+    }
+  } finally {
+    await onDatabase("delete from inventory_promo where note = $1", [LONG_SKU]);
+    await rename([LONG_SKU, "TEE-1"], [UNBROKEN, "Studio Tee"]);
+  }
+});
+
+test("a sync answer naming a store with nowhere to break stays inside its place beside the button", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await stub(page, (path) => (path === "me" ? { role: "admin" } : path === "connections" ? { connections: [] } : path === "kpis" ? { window_days: 30, metrics: [], today: "2026-12-31", last_synced_at: null, points: [] } : undefined));
+  await page.goto("/");
+  await signIn(page, "aah_browser_test_key");
+  const said = page.locator(".sync-msg");
+  await expect(said).toBeAttached();
+  await said.evaluate((el, words) => {
+    el.textContent = words;
+  }, `${LONG_SKU} could not be read`);
+  await expect.poll(() => printedOver(page)).toEqual([]);
+});
