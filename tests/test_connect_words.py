@@ -79,3 +79,8 @@ def test_a_platform_that_refuses_is_still_said_to(monkeypatch, failure):
 def test_a_refusal_names_the_platform_and_says_what_to_do(monkeypatch):
     answer = check_platform(monkeypatch, AuthRevoked("the key was refused"))
     assert (answer.status_code, answer.detail) == (422, "Odoo did not accept that: the key was refused. Check what you typed and try again.")
+
+
+def test_a_refusal_that_already_says_who_refused_is_not_named_twice(monkeypatch):
+    answer = check_platform(monkeypatch, AuthRevoked("Shopify did not take the client ID or client secret."))
+    assert (answer.status_code, answer.detail) == (422, "Shopify did not take the client ID or client secret. Check what you typed and try again.")
