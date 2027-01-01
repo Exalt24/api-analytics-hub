@@ -8,6 +8,7 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -143,3 +144,106 @@ def test_cancelling_an_order_the_plan_counted_works_the_plan_out_again(tenant):
     assert done.returncode == 0, done.stderr
     assert run(incoming()) == counted - 60
     assert "the plan was worked out again" in done.stdout
+
+
+def a_tenant_with_stock(slug: str, *, planned: bool = True) -> str:
+    tenant = str(add_tenant(slug))
+
+    async def build():
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            await seed(db, tenant)
+            if planned:
+                async with db.tenant(tenant) as conn:
+                    await store.make_plan(conn, tenant, TODAY)
+        finally:
+            await db.close()
+
+    run(build())
+    return tenant
+
+
+def planned_line(tenant: str, sku: str = "TEE-1") -> dict:
+    async def read():
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            async with db.tenant(tenant) as conn:
+                return {r["sku"]: dict(r) for r in await store.plan_lines(conn)}.get(sku)
+        finally:
+            await db.close()
+
+    return run(read())
+
+
+@pytest.mark.parametrize("command, changed, now", [
+    (("supplier", "--name", "Acme Goods", "--lead-days", "33"), "lead_time_days", 33),
+    (("assign", "--variant", "TEE-1", "--supplier", "Slow Boats"), "supplier_name", "Slow Boats"),
+    (("promo", "--from", "{today}", "--to", "{later}", "--factor", "3", "--by", "cli test"), "promo_factor", None),
+])
+def test_a_command_that_changes_what_the_plan_is_worked_out_from_works_it_out_again(tenant, command, changed, now):
+    other = a_tenant_with_stock("cli-%s" % command[0])
+    assert cli(other, "supplier", "--name", "Slow Boats", "--lead-days", "40").returncode == 0
+    before = planned_line(other)[changed]
+    today = datetime.now(timezone.utc).date()
+
+    done = cli(other, *(part.format(today=today, later=today + timedelta(days=60)) for part in command))
+
+    assert done.returncode == 0, done.stderr
+    assert "the plan was worked out again" in done.stdout
+    after = planned_line(other)[changed]
+    assert after != before and (now is None or after == now)
+
+
+def test_before_the_first_plan_the_same_commands_only_keep_what_was_typed(tenant):
+    other = a_tenant_with_stock("cli-unplanned", planned=False)
+    today = datetime.now(timezone.utc).date()
+
+    for command in (("supplier", "--name", "Acme Goods", "--lead-days", "33"), ("assign", "--variant", "TEE-1", "--supplier", "Acme Goods"),
+                    ("promo", "--from", today.isoformat(), "--to", today.isoformat(), "--factor", "2", "--by", "cli test")):
+        done = cli(other, *command)
+        assert done.returncode == 0, done.stderr
+        assert "plan" not in done.stdout
+    assert planned_line(other) is None
+
+
+def test_stock_read_from_the_command_line_works_the_plan_out_again(tenant, monkeypatch, capsys):
+    other = a_tenant_with_stock("cli-sync")
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import inventory_plan
+
+    async def read_less(db, tenant_id, reader, **kwargs):
+        async with db.tenant(tenant_id) as conn:
+            await conn.execute("update inventory_snapshot s set available = 7 from inventory_variant v where v.id = s.variant_id and v.sku = 'TEE-1'")
+        return SimpleNamespace(variants=1, snapshots=1, snapshot_day=TODAY, order_lines=0, orders_read=0, api_calls=0)
+
+    # the store is not under test: what is, is that the stored plan follows what was read
+    monkeypatch.setattr(inventory_plan, "sync_tenant", read_less)
+    monkeypatch.setattr(inventory_plan, "shopify_reader", lambda: None)
+
+    async def go():
+        db = Database(DSN, max_size=2)
+        await db.connect()
+        try:
+            return await inventory_plan.run(inventory_plan.parser().parse_args(["--tenant", other, "sync"]), db)
+        finally:
+            await db.close()
+
+    assert run(go()) == 0
+    assert "the plan was worked out again" in capsys.readouterr().out
+    assert planned_line(other)["available"] == 7
+
+
+def test_an_entry_the_plan_is_not_worked_out_for_by_itself_says_what_to_run(tenant):
+    other = a_tenant_with_stock("cli-hint")
+    oid = cli(other, "order-create", "--supplier", "Acme Goods").stdout.split()[1]
+    assert cli(other, "order-move", "--order", oid, "--to", "ordered").returncode == 0
+    now = datetime.now(timezone.utc).date()
+
+    moved = cli(other, "order-expect", "--order", oid, "--date", (now + timedelta(days=20)).isoformat())
+    part = cli(other, "order-receive", "--order", oid, "--line", "TEE-1", "--qty", "5")
+
+    for done in (moved, part):
+        assert done.returncode == 0, done.stderr
+        assert "run `plan` to update the run-out dates and suggested quantities" in done.stdout
