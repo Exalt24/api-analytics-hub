@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { MISSED } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
@@ -75,6 +76,7 @@ export function SigningPanel() {
   const [error, setError] = useFailure();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [missed, setMissed] = useState(false);
   const [problem, setProblem] = useState(null as Problem | null);
   const [made, setMade] = useState(null as SigningRow | null);
   // why the form's last press did not work, said under the form
@@ -152,9 +154,19 @@ export function SigningPanel() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const target = form.current;
-    if (busy || !target) return;
+    if (!target) return;
     const data = new FormData(target);
     const file = (target.elements.namedItem("file") as HTMLInputElement).files?.[0];
+    if (busy) {
+      // the same press twice is one press; another document is answered, so that nobody takes it for sent
+      const again = JSON.stringify([file?.name, file?.size, file?.lastModified, String(data.get("name") ?? "").trim(), String(data.get("email") ?? "").trim(), Number(data.get("days"))]);
+      if (pending.current.text && again !== pending.current.text) {
+        setMissed(true);
+        announce(MISSED);
+      }
+      return;
+    }
+    setMissed(false);
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
     const days = Number(data.get("days"));
@@ -322,6 +334,7 @@ export function SigningPanel() {
           ) : null}
           <p className="muted small">The hub sends no email. Copy the link and send it to the signer.</p>
           {busy && !withdrawing ? <Waiting what="Making the request" /> : null}
+        {missed ? <p className="bad small">{MISSED}</p> : null}
           {unsent ? (
             <div className="error" role="alert">
               {unsent}

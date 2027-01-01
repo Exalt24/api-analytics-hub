@@ -21,7 +21,7 @@ function whole(filled: FormData, name: string, label: string, least: number, mos
 
 type Figure = "moq" | "pack_size" | "unit_cost";
 /** What "Change" put into the form. */
-type Drawn = { name: string; products: string[]; figures: Figure[]; boxes: Record<Figure | "currency", string> };
+type Drawn = { name: string; lead: number; products: string[]; figures: Figure[]; boxes: Record<Figure | "currency", string> };
 
 const FIGURE_WORDS: Record<Figure, string> = { moq: "minimum order", pack_size: "pack size", unit_cost: "unit cost" };
 
@@ -62,6 +62,7 @@ function supplierOf(filled: FormData, was: Drawn | null = null): SupplierBody {
   const taken = takenAway(filled, was);
   const body = {
     ...taken,
+    ...(was && name.toLowerCase() === was.name.toLowerCase() ? { seen_lead_time_days: was.lead } : {}),
     name,
     lead_time_days: lead,
     products: filled.getAll("product").map(String),
@@ -157,6 +158,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     box("currency").value = costed ? currency : "";
     drawn.current = {
       name,
+      lead,
       products: own.map((p) => p.id),
       boxes: { moq: box("moq").value, pack_size: box("pack_size").value, unit_cost: box("unit_cost").value, currency: box("currency").value },
       figures: [...(moq && moq > 1 ? (["moq"] as const) : []), ...(pack && pack > 1 ? (["pack_size"] as const) : []), ...(costed ? (["unit_cost"] as const) : [])],

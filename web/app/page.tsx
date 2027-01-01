@@ -384,7 +384,7 @@ export default function Page() {
                 : null}
             </select>
           </label>
-          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} onFinished={() => void load()} />}
+          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} running={runs} onFinished={() => void load()} />}
         </div>
       </header>
 

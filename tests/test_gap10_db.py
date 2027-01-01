@@ -115,6 +115,9 @@ def test_a_test_email_goes_to_the_saved_address_and_not_twice_in_a_minute(call, 
     reports._TESTED.clear()
     assert call("post", "/api/reports/schedule/test").status_code == 409  # no address yet
     saved = call("post", "/api/reports/schedule", json={"email": "owner@example.com", "day_of_month": 3, "enabled": True})
+    # the answer to a save is lost and it is pressed again: what is stored is what was sent, so nothing is refused
+    assert call("post", "/api/reports/schedule", json={"email": "owner@example.com", "day_of_month": 3, "enabled": True, "seen": None}).status_code == 200
+    assert call("post", "/api/reports/schedule", json={"email": "other@example.com", "day_of_month": 3, "enabled": True, "seen": None}).status_code == 409
     assert saved.status_code == 200, saved.text
     monkeypatch.delenv("SMTP_HOST", raising=False)
     unset = call("post", "/api/reports/schedule/test")

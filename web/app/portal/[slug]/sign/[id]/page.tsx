@@ -142,8 +142,8 @@ export default async function Page({
   // after a post the person is put where the answer is: the box to correct, or the sentence that says what happened
   const faulty = problem && req.status === "pending" ? signErrorField(error) : null;
   const marked = (field: "name" | "consent") => (faulty === field ? { autoFocus: true, "aria-invalid": true, "aria-describedby": "sign-problem" } : {});
-  // the sentence that refuses a box is under that box: at the top of the page it was above a phone's window
-  const under = (field: "name" | "consent") =>
+  // the sentence that refuses a box is right above it: the page scrolls to the box, and what is under it can be left below the window
+  const refusal = (field: "name" | "consent") =>
     faulty === field ? (
       <p id="sign-problem" className="bad small" role="alert">
         {problem}
@@ -202,16 +202,16 @@ export default async function Page({
               <p>This key cannot open the document, so it cannot sign it. Ask your agency for a key that can.</p>
             ) : (
               <>
+                {refusal("name")}
                 <label className="field">
                   Type your full name
                   <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
                 </label>
-                {under("name")}
                 <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
+                {refusal("consent")}
                 <label className="check">
                   <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
                 </label>
-                {under("consent")}
                 <button type="submit" name="intent" value="sign" className="primary">
                   Sign
                 </button>

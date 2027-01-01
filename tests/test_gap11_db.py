@@ -242,6 +242,12 @@ def test_a_supplier_is_added_and_named_for_products_from_the_app(world, client):
     assert client("post", "/api/inventory/suppliers", json={**named, "clear": ["moq"]}).status_code == 200
     held = client("get", "/api/inventory/suppliers").json()["products"][0]
     assert (held["supplier"], held["moq"], held["pack_size"]) == ("Acme Goods", 1, 6)
+    # a form filled before someone raised the lead time does not put the older one back
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 45}).status_code == 200
+    stale = client("post", "/api/inventory/suppliers", json={**named, "seen_lead_time_days": 9})
+    assert stale.status_code == 409 and "to 45 days" in stale.json()["detail"], stale.text
+    assert client("get", "/api/inventory/suppliers").json()["suppliers"] == [{"name": "Acme Goods", "lead_time_days": 45}]
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 12, "seen_lead_time_days": 45}).status_code == 200
     assert client("post", "/api/inventory/suppliers", json={**named, "products": [], "remove_products": [pid]}).status_code == 200
     assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] is None
     refused = client("post", "/api/inventory/stock")

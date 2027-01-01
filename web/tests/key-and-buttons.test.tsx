@@ -15,7 +15,7 @@ import { POLL_LIMIT, POLL_MS, SyncButton } from "@/components/SyncButton";
 import { Waiting } from "@/components/Waiting";
 import { WindowPicker } from "@/components/WindowPicker";
 import { mayWrite, useAccount, type Account } from "@/lib/account";
-import { ApiError } from "@/lib/api";
+import { ApiError, type SyncRun } from "@/lib/api";
 import { call } from "@/lib/call";
 import { KEY_REFUSED } from "@/lib/key-refused";
 
@@ -325,6 +325,18 @@ describe("Sync now", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     runs.mockReset();
+  });
+
+  it("waits for a run the log already shows as going, as after a reload, and then says how it went", async () => {
+    sync.mockReset();
+    runs.mockResolvedValue({ runs: [run("failed", { connection_id: "c1" })] });
+    const finished = vi.fn();
+    const going = [run("running", { connection_id: "c1" }) as unknown as SyncRun];
+    await mount(<SyncButton targets={two.slice(0, 1)} days={30} onFinished={finished} running={going} />);
+    expect([said(), button("Syncing...")?.getAttribute("aria-disabled")]).toEqual(["Syncing. The figures update here when it is done.", "true"]);
+    await look();
+    expect(said()).toContain("The sync of north.example failed.");
+    expect([finished.mock.calls.length, sync.mock.calls.length, button("Sync now")?.getAttribute("aria-disabled") ?? null]).toEqual([1, 0, null]);
   });
 
   it("stays busy while the run goes, then loads the figures and says it is done", async () => {

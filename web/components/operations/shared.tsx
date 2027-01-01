@@ -168,7 +168,7 @@ export function useChange(after: () => Promise<unknown>): Change {
   async function run(what: string, work: () => Promise<string>): Promise<boolean> {
     // the form this was pressed in, if it was a form, so that a refusal can mark its box
     const form = document.activeElement?.closest("form") ?? null;
-    const press = JSON.stringify([what, document.activeElement?.getAttribute("aria-label"), form ? [...new FormData(form)] : null]);
+    const press = JSON.stringify([what, document.activeElement?.getAttribute("aria-label"), form ? [...new FormData(form)].map(([k, v]) => (typeof v === "string" ? [k, v] : [k, v.name, v.size, v.lastModified])) : null]);
     if (running.current !== null) {
       // the same press twice is one press; anything else is answered, so that nobody takes it for done
       if (press !== running.current) {
@@ -198,7 +198,8 @@ export function useChange(after: () => Promise<unknown>): Change {
         setError("No answer came back, so it may have been done. Look at the list before trying again.");
       } else {
         // 424: a vendor failed part way, and part of the change may stand, so the list is read again
-        if (err instanceof ApiError && err.status === 424) await after();
+        // 409: someone changed it on another screen, so the list is read again before the next press
+        if (err instanceof ApiError && (err.status === 424 || err.status === 409)) await after();
         setError(errorText(err, UNREACHED));
         if (form && err instanceof ApiError) markRefused(form, err, errorId);
       }

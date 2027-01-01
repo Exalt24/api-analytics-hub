@@ -326,7 +326,9 @@ async def put_schedule(body: ScheduleChange, request: Request, principal: Princi
             if "seen" in body.model_fields_set:
                 # held until the save, so that two pages saving at once are taken one after the other
                 row = await conn.fetchrow("select email, day_of_month, enabled from report_schedule for update")
-                if (None if row is None else dict(row)) != (None if body.seen is None else body.seen.model_dump()):
+                # a save equal to what is stored is let through: the answer to the first one may have been lost
+                held = None if row is None else dict(row)
+                if held != (None if body.seen is None else body.seen.model_dump()) and held != body.model_dump(exclude={"seen"}):
                     raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                         detail="The monthly email was changed since this page was read, so nothing was saved. It is shown as it is now.")
             await conn.execute("""insert into report_schedule (tenant_id, email, day_of_month, enabled) values ($1::uuid, $2, $3, $4)

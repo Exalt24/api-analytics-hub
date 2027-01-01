@@ -445,7 +445,7 @@ function givenName(res: Response, otherwise: string): string {
 
 export type StockProduct = { id: string; product_title: string; variant_title: string; sku: string | null; supplier: string | null; moq?: number | null; pack_size?: number | null; unit_cost_minor?: number | null; currency?: string | null };
 export type StockSetupView = { suppliers: { name: string; lead_time_days: number }[]; products: StockProduct[] };
-export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string; remove_products?: string[]; clear?: ("moq" | "pack_size" | "unit_cost")[] };
+export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string; remove_products?: string[]; clear?: ("moq" | "pack_size" | "unit_cost")[]; seen_lead_time_days?: number };
 
 export const api = {
   stockSetup: () => request<StockSetupView>("/api/inventory/suppliers"),

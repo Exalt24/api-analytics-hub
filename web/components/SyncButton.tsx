@@ -21,6 +21,8 @@ type Props = {
   /** The connection chosen on the page: what was said about another one is taken down. */
   scope?: string;
   onFinished: () => void;
+  /** The sync log as the page last read it. */
+  running?: readonly SyncRun[];
 };
 
 export const POLL_MS = 2000;
@@ -53,7 +55,7 @@ function outcome(ended: readonly Ended[]): string {
   return said.join(" ");
 }
 
-export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
+export function SyncButton({ targets, days, scope = "", onFinished, running }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [late, setLate] = useState(false);
@@ -62,6 +64,8 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
   finished.current = onFinished;
   const shown = useRef(true);
   const working = useRef(false);
+  /** Runs this button has waited for, so that one still going after the wait is not picked up again. */
+  const followed = useRef(new Set<string>());
 
   useEffect(() => {
     shown.current = true;
@@ -90,6 +94,7 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
         const read = await api.runs(one.id).catch(() => null);
         if (read) heard = true;
         const run = read ? runOf(one, read.runs) : undefined;
+        if (run) followed.current.add(run.id);
         if (run && run.status !== "running") ended.push({ name: one.name, run });
         else still.push({ ...one, runId: run?.id ?? one.runId });
       }
@@ -98,6 +103,42 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
       if (unheard >= UNHEARD_LIMIT) return "unheard";
     }
     return left.length === 0 ? "ended" : "late";
+  }
+
+  // a run already going when the log was read, after a reload for one, is waited for like a press
+  const open = (running ?? []).filter((r) => r.status === "running");
+  const openIds = open.map((r) => r.id).join(",");
+  useEffect(() => {
+    if (working.current) return;
+    const going = targets.flatMap((target): Watched[] => {
+      const run = open.find((r) => r.connection_id === target.id && !followed.current.has(r.id));
+      return run ? [{ ...target, since: null, runId: run.id }] : [];
+    });
+    if (going.length === 0) return;
+    working.current = true;
+    setBusy(true);
+    setLate(false);
+    setMessage("Syncing. The figures update here when it is done.");
+    void settled(going, [], "");
+  }, [openIds]);
+
+  /** Wait for the runs, then say how they went and let the button be pressed again. */
+  async function settled(waiting: Watched[], short: string[], notStarted: string) {
+    const ended: Ended[] = [];
+    const came = await watch(waiting, ended);
+    if (!shown.current) return;
+    // figures that are on the screen are kept when the server cannot be asked for new ones
+    if (came !== "unheard") finished.current();
+    setLate(came !== "ended");
+    setMessage(
+      came === "ended"
+        ? `${[outcome(ended), ...short].join(" ")}${notStarted}`
+        : came === "late"
+          ? `Still syncing. Press Reload figures in a few minutes.${notStarted}`
+          : `The server stopped answering, so how the sync went is not known. Press Reload figures when it is back.${notStarted}`,
+    );
+    working.current = false;
+    setBusy(false);
   }
 
   async function click() {
@@ -128,7 +169,6 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
     const names = lost.length > 1 ? `${lost.slice(0, -1).join(", ")} and ${lost[lost.length - 1]}` : lost[0];
     const unheardOf = lost.length === 0 ? "" : `No answer came back for ${names}, so the sync may be running. Look at the sync log before pressing again.`;
     const notStarted = [refused.length === 0 ? "" : `Not started. ${why}`, unheardOf].map((words) => (words ? ` ${words}` : "")).join("");
-    const ended: Ended[] = [];
     if (waiting.length === 0 && lost.length > 0) {
       // the log and the figures are read again, since a run may be there
       finished.current();
@@ -137,18 +177,8 @@ export function SyncButton({ targets, days, scope = "", onFinished }: Props) {
       setMessage(targets.length === 1 ? refused[0].reason : `Nothing was started. ${why}`);
     } else {
       setMessage(`Syncing. The figures update here when it is done.${notStarted}`);
-      const came = await watch(waiting, ended);
-      if (!shown.current) return;
-      // figures that are on the screen are kept when the server cannot be asked for new ones
-      if (came !== "unheard") finished.current();
-      setLate(came !== "ended");
-      setMessage(
-        came === "ended"
-          ? `${[outcome(ended), ...short].join(" ")}${notStarted}`
-          : came === "late"
-            ? `Still syncing. Press Reload figures in a few minutes.${notStarted}`
-            : `The server stopped answering, so how the sync went is not known. Press Reload figures when it is back.${notStarted}`,
-      );
+      await settled(waiting, short, notStarted);
+      return;
     }
     working.current = false;
     setBusy(false);

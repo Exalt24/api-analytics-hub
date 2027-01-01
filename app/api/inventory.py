@@ -275,6 +275,8 @@ class SupplierBody(Strict):
     pack_size: int | None = Field(default=None, ge=1, le=1_000_000)
     unit_cost_minor: int | None = Field(default=None, ge=0, le=10**12)
     currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
+    #: the lead time the form was filled with by "Change": one raised on another screen since then is not put back
+    seen_lead_time_days: int | None = Field(default=None, ge=0, le=365)
     #: what a person took away from the supplier's record as the form showed it: products unticked, and figures whose box was emptied
     remove_products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
     clear: list[Literal["moq", "pack_size", "unit_cost"]] = Field(default_factory=list, max_length=3)
@@ -292,6 +294,11 @@ async def save_supplier(body: SupplierBody, request: Request, principal: Princip
         raise HTTPException(status_code=422, detail="Choose the products the minimum order, pack size and cost are for.")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         name = await store.supplier_named(conn, name) or name
+        if body.seen_lead_time_days is not None:
+            held = await conn.fetchval("select lead_time_days from inventory_supplier where name = $1 for update", name)
+            if held is not None and held not in (body.seen_lead_time_days, body.lead_time_days):
+                raise HTTPException(status_code=409, detail=f"The lead time for {name} was changed since this form was filled, to {held} days, "
+                                    "so nothing was saved. Press Change to see it.")
         supplier_id = await store.upsert_supplier(conn, principal.tenant_id, name=name, lead_time_days=body.lead_time_days)
         named = await store.assign_many(conn, supplier_id, [str(p) for p in body.products], moq=body.moq, pack_size=body.pack_size,
                                         unit_cost_minor=body.unit_cost_minor, currency=body.currency) if body.products else 0

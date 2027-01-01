@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
 import { cleanKey } from "@/lib/clean-key";
 import { api, ApiError, errorText, unanswered, type PlatformAccount, type Platform } from "@/lib/api";
 import { clearMarks, emptier, markBox } from "@/lib/boxes";
 import { usePress, type Place } from "@/lib/press";
+import { intoView } from "@/lib/focus";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
 /** What a person does at the vendor and the boxes one platform asks for, drawn from what the server says, so a platform added there needs nothing here. */
-function Fields({ platform }: { platform: Platform }) {
+function Fields({ platform , above }: { platform: Platform ; above?: { key: string; node: ReactNode } }) {
   const hints = useId();
   const link = platform.link;
   // what is typed in the box the vendor's page is addressed with
@@ -26,6 +27,7 @@ function Fields({ platform }: { platform: Platform }) {
       ) : null}
       {platform.fields.map((f) => (
         <div className="field-box" key={f.key}>
+          {above?.key === f.key ? above.node : null}
           <label className="field">
             {f.label}
             {f.optional ? " (optional)" : ""}
@@ -85,6 +87,7 @@ function markRefused(form: HTMLFormElement, err: unknown, at: string) {
 export function PlatformSection({ connections, canKeep, onChanged }: { connections: PlatformAccount[]; canKeep: boolean; onChanged: () => Promise<unknown> }) {
   const [platforms, setPlatforms] = useState(null as Platform[] | null);
   const [chosen, setChosen] = useState("");
+  const [gap, setGap] = useState("");
   const [unread, setUnread] = useState(null as string | null);
   // each answer is said beside the form or button that was pressed
   const { answer, setAnswer, press } = usePress(async () => undefined);
@@ -133,8 +136,13 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
     const { values, missing } = typed(form, platform);
     if (!missing.length) return values;
     clearMarks(form);
-    setAnswer({ at, error: `Give ${missing.map((f) => f.label).join(", ")}.` });
-    markBox(form, `field-${missing[0].key}`, answerId(at));
+    // on the connect form the sentence goes right above the first empty box: under the form it was below a phone's window
+    const where = at === "new" ? "new-box" : at;
+    setAnswer({ at: where, error: `Give ${missing.map((f) => f.label).join(", ")}.` });
+    markBox(form, `field-${missing[0].key}`, answerId(where));
+    if (at !== "new") return;
+    setGap(missing[0].key);
+    requestAnimationFrame(() => intoView(document.getElementById(answerId(where))));
   }
 
   function connect(event: FormEvent<HTMLFormElement>, platform: Platform) {
@@ -264,7 +272,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
           </label>
           {picked ? (
             <form key={picked.platform} className="signing-form" onSubmit={(e) => connect(e, picked)} noValidate>
-              <Fields platform={picked} />
+              <Fields platform={picked} above={{ key: gap, node: <Answer answer={answer} at="new-box" /> }} />
               <label className="field">
                 Name (optional)
                 <input type="text" name="name" autoComplete="off" maxLength={120} />
