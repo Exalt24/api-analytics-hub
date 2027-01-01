@@ -94,7 +94,8 @@ def from_fulfillment(body: Mapping[str, Any]) -> dict[str, Any] | None:
     # the fulfillment is named after the order as the shop writes it, "#1001.1"; the order's own id is a number nobody sees
     name = str(body.get("name") or "").strip()
     order_id = re.sub(r"\.\d+$", "", name) or shop_order_id
-    lines = [line for line in body.get("line_items") or [] if isinstance(line, dict)]
+    listed = body.get("line_items")
+    lines = [line for line in listed if isinstance(line, dict)] if isinstance(listed, list) else []
     return {"order_id": order_id[:64], "full_name": name[:64] or None, "shop_order_id": shop_order_id[:64], "shop_fulfillment_id": str(body.get("id") or "")[:64] or None,
             "tracking_number": number[:64], "email": str(body.get("email") or "").strip()[:254] or None, "carrier": None,
             "value": None, "currency": None, "items": [str(line.get("title") or "")[:120] for line in lines][:50], "shipped_at": str(body.get("created_at") or "") or None,

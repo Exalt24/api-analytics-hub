@@ -484,3 +484,13 @@ def test_an_uninstalled_shop_is_cleaned_up_before_the_delivery_is_answered(world
     monkeypatch.setattr(shopify_webhook, "_gone", record)
     assert cut_off("app/uninstalled", {"id": 1}, "r34-cut-gone").status_code == 200
     assert [store for _tenant, store in cleaned] == [world.store]
+
+
+@pytest.mark.parametrize("value", [True, -1, 1e308, 10 ** 19])
+def test_a_number_where_an_order_carries_a_list_is_read_as_no_list(value):
+    from app.automations import shipping
+    from app.conversions import sale
+
+    assert sale.attributes({"line_items": value, "note_attributes": value}) == {}
+    assert sale.attributes({"line_items": [{"properties": value}]}) == {}
+    assert shipping.from_fulfillment({"order_id": 1, "tracking_number": "RR1CN", "line_items": value})["items"] == []
