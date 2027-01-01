@@ -145,6 +145,9 @@ async function openInventory(page: Page): Promise<void> {
   await page.goto("/inventory");
   await signIn(page, KEY_A_OPERATOR);
   await expect(page.getByTestId("plan-date")).toBeVisible();
+  // everything that is still arriving is in before anything is pressed: WebKit does not hold the page where it is when words arrive above
+  await expect(page.getByRole("button", { name: "Read stock from the store" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
 }
 
 for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }]) {
@@ -179,6 +182,8 @@ test("Recalculate plan stays where it was when its answer is written above it, a
   await page.setViewportSize({ width: 640, height: 400 });
   await openInventory(page);
   const press = page.getByRole("button", { name: "Recalculate plan" });
+  // what stands beside it does not stretch the button to its own height
+  expect((await press.boundingBox())!.height).toBeLessThan(50);
   // near the bottom of a page not scrolled yet, where the browser has nothing to hold on to and the notice pushes the button off
   const below = await press.evaluate((button) => Math.ceil(button.getBoundingClientRect().bottom + window.scrollY));
   await page.setViewportSize({ width: 640, height: below + 8 });

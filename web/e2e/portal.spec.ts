@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { KEY_A } from "../tests/fixtures";
 import { readCsv } from "../tests/readback";
+import { keepPortalCookies } from "./webkit-cookies";
 
 const PORTAL = "http://alpha.localhost:3101";
 const PENDING = "11111111-1111-4111-8111-111111111111";
@@ -28,6 +29,7 @@ async function signIn(page: Page, key = KEY_A): Promise<void> {
 }
 
 test.describe("the client portal on the built app", () => {
+  test.beforeEach(async ({ context, browserName }) => keepPortalCookies(context, browserName, PORTAL));
   test.afterEach(async ({ page }, testInfo) => {
     await page.screenshot({ path: testInfo.outputPath("final.png"), fullPage: true });
   });
