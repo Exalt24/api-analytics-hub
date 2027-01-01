@@ -124,6 +124,9 @@ const refusedBox = (selector: string) => {
 
 describe("figures of another period", () => {
   it("leave the page, and the CSV with them, until the chosen month's own answer is in, which is then said aloud", async () => {
+    // the months on offer count back from the clock, so it is held on the day the stand-in answers for
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-30T09:00:00Z"));
     server.kpis.mockResolvedValue(answer("2026-12-29", 133));
     await mount(<Dashboard />);
     expect(host.textContent).toContain("133");
