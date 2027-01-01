@@ -225,6 +225,12 @@ html:has(.said):not(:has(.said :focus)) { scroll-padding-bottom: 150px; }
 /* long hashes and names wrap instead of pushing the page sideways on a phone */
 code { overflow-wrap: anywhere; }
 h1, h3, li, p { overflow-wrap: anywhere; }
+/* a name with nowhere to break (a supplier, an account) is also in box labels, on buttons and beside the key buttons, where it widened the page past a
+   phone. In a table nothing changes: a table scrolls, and its short words are not to be broken to fit. */
+label, legend, summary, .linkish, .inv-actions button, .keybar > span { overflow-wrap: anywhere; }
+.table-wrap :is(label, summary, .linkish) { overflow-wrap: normal; }
+.check input { flex: none; }
+.product-list .check { flex-wrap: wrap; }
 
 .signing-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
 .signing-form input, .signing-form textarea {

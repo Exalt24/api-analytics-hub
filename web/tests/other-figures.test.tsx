@@ -50,7 +50,7 @@ describe("platform figures", () => {
     const points = [point("2026-12-01", "odoo_order_amount", 100, "USD"), point("2026-12-01", "odoo_order_amount", 200, "NZD")];
     const columns = columnsOf(points, catalog);
     expect(columns.map((c) => c.label)).toEqual(["Odoo sales amount (NZD)", "Odoo sales amount (USD)"]);
-    expect(otherCsv(columns, ["2026-12-01", "2026-11-30"]).split("\n")).toEqual(['day,"Odoo sales amount (NZD) NZD","Odoo sales amount (USD) USD"', '2026-12-01,"NZ$2.00","$1.00"', "2026-11-30,,", ""]);
+    expect(otherCsv(columns, ["2026-12-01", "2026-11-30"]).split("\n")).toEqual(['day,"Odoo sales amount (NZD)","Odoo sales amount (USD)"', '2026-12-01,"NZ$2.00","$1.00"', "2026-11-30,,", ""]);
   });
 
   it("draws a card and a day row for what is stored", async () => {

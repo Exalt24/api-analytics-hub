@@ -5,7 +5,8 @@
  */
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { KEY_A_OPERATOR } from "../tests/fixtures";
-import { planRunsAgain } from "./plan";
+import { onDatabase, planRunsAgain } from "./plan";
+import { persistedAfter } from "./idb";
 
 const API = "http://127.0.0.1:8000/api";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,OPTIONS" };
@@ -284,6 +285,8 @@ test("the Use button of a preset is not left under the sentence its press brings
   await page.getByLabel("Preset name").fill("Alpha");
   await page.getByRole("button", { name: "Save preset" }).click();
   await expect(page.getByRole("button", { name: "Use Alpha" })).toBeVisible();
+  // a reload before the write reaches IndexedDB loses it (persist-timing.spec.ts), which a busy machine does
+  expect(await persistedAfter(page, "Alpha", 10_000), "the preset never reached IndexedDB").toBeGreaterThanOrEqual(0);
   // read again, so that no sentence is pinned yet
   await page.reload();
   const use = page.getByRole("button", { name: "Use Alpha" });
@@ -312,4 +315,38 @@ test("what Send a test came to is on the screen, with the link that was pressed"
   await page.keyboard.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "mail server" })).toBeInViewport({ ratio: 1 });
   await expect(send).toBeInViewport({ ratio: 1 });
+});
+
+/** A name with nowhere to break, as a supplier or an account may be given. */
+const UNBROKEN = "HarborTextilesManufacturingCorporationOfCebu";
+
+test("a supplier and an account with unbroken names do not make Inventory scroll sideways on a phone", async ({ page }) => {
+  await planRunsAgain();
+  const rename = async (from: string, to: string) => {
+    await onDatabase("update inventory_supplier set name = replace(name, $1, $2)", [from, to]);
+    await onDatabase("update inventory_plan_line set supplier_name = replace(supplier_name, $1, $2)", [from, to]);
+    await onDatabase("update tenant set name = replace(name, $1, $2)", from === "Acme Goods" ? ["Alpha", `Alpha${UNBROKEN}`] : [`Alpha${UNBROKEN}`, "Alpha"]);
+  };
+  await rename("Acme Goods", UNBROKEN);
+  // the supplier form reads from the API, which this suite stands in for
+  const setup = { suppliers: [{ name: UNBROKEN, lead_time_days: 9 }], products: [{ id: "p1", product_title: "Studio Tee", variant_title: "", sku: "TEE-1", supplier: UNBROKEN }] };
+  await stub(page, (path) => (path === "inventory/suppliers" ? setup : undefined));
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/inventory");
+    await signIn(page, KEY_A_OPERATOR);
+    await expect(page.getByRole("heading", { name: UNBROKEN })).toBeVisible();
+    await page.getByText("Suppliers and lead times", { exact: true }).click();
+    await expect(page.getByText("Products ordered from this supplier")).toBeVisible();
+    for (const width of [320, 360]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `at ${width}` }).toBeLessThanOrEqual(0);
+    }
+    // the product's own name is not squeezed by the supplier said after it: that goes on the next line
+    const tick = (await page.locator(".product-list input").boundingBox())!;
+    const now = (await page.locator(".product-list span").boundingBox())!;
+    expect(now.y).toBeGreaterThanOrEqual(tick.y + tick.height);
+  } finally {
+    await rename(UNBROKEN, "Acme Goods");
+  }
 });

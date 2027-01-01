@@ -1,10 +1,11 @@
 "use client";
 
 import { type FormEvent, Fragment, useState } from "react";
-import { amountText, api, ApiError, formatMoney, minorUnits, type DisputeItem, type OtherDispute } from "@/lib/api";
+import { amountText, api, ApiError, formatMoney, minorUnits, type DisputeItem, type LeftDispute, type OtherDispute } from "@/lib/api";
 import { announce } from "@/lib/announce";
 import { useChangedElsewhere } from "@/lib/changed";
 import { focusOn } from "@/lib/focus";
+import { shortDay } from "@/lib/messages";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const BUCKET: Record<string, string> = { OVERDUE: "Overdue", DUE_SOON: "Due soon", ON_TRACK: "On track", NO_DEADLINE: "No deadline", BAD_DEADLINE: "Deadline unreadable" };
@@ -213,6 +214,30 @@ function Others({ heading, disputes }: { heading: string; disputes: OtherDispute
   );
 }
 
+/** Open disputes of a store that was disconnected: nothing can be followed or typed here any more, and the date still runs. */
+function Left({ disputes }: { disputes: LeftDispute[] }) {
+  if (disputes.length === 0) return null;
+  const heading = "Still due from a disconnected store";
+  return (
+    <>
+      <h3 className="sub-heading">{heading}</h3>
+      <p className="small">These are no longer followed here. Answer each in the Shopify admin before its date, or connect the store again.</p>
+      <ul className="signing-list" aria-label={heading}>
+        {disputes.map((d) => (
+          <li key={`${d.connection_id} ${d.dispute_id}`}>
+            <strong>
+              {formatMoney(d.amount, d.currency)}, order {orderName(d)}
+            </strong>
+            <div className="bad small">
+              {d.store}. Evidence due {shortDay(d.evidence_due_by)}.
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function DisputesSection({ canRun }: { canRun: boolean }) {
   const { data, error, reload } = useLoaded(api.disputes);
   useChangedElsewhere("shipments", reload);
@@ -265,6 +290,7 @@ export function DisputesSection({ canRun }: { canRun: boolean }) {
           <Dispute key={`${item.connection_id} ${item.dispute_id}`} item={item} name={disputeName(item, data.queue)} evidence={data.evidence} change={change} canRun={canRun} />
         ))}
       </ul>
+      <Left disputes={data?.left ?? []} />
       <Others heading="Under review by the bank" disputes={(data?.others ?? []).filter((d) => d.status === "UNDER_REVIEW")} />
       <Others heading="Decided" disputes={(data?.others ?? []).filter((d) => d.status !== "UNDER_REVIEW")} />
       <Said change={change} loadError={error} />

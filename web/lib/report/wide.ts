@@ -4,7 +4,7 @@
  */
 import { averageMinor } from "@/lib/average";
 import type { Comparison, DailyRow, TotalRow } from "@/lib/report/data";
-import type { Unit } from "@/lib/report/format";
+import { percentMoved, type Unit } from "@/lib/report/format";
 
 export type Column = { id: string; metricKey: string; label: string; unit: Unit; currency: string | null };
 export type Cells = (bigint | undefined)[];
@@ -64,9 +64,8 @@ export function wide(daily: readonly DailyRow[], totals: readonly TotalRow[]): W
 /** "up 12%", "down 3%" or "no change"; undefined when there is nothing to compare with. */
 export function percentChange(current: bigint | undefined, previous: bigint | undefined): string | undefined {
   if (current === undefined || previous === undefined || previous === 0n) return undefined;
-  const percent = Math.round((Number(current - previous) / Math.abs(Number(previous))) * 100);
-  if (percent === 0) return "no change";
-  return `${percent > 0 ? "up" : "down"} ${Math.abs(percent)}%`;
+  if (current === previous) return "no change";
+  return `${current > previous ? "up" : "down"} ${percentMoved(Number(current - previous), Number(previous))}`;
 }
 
 function figureOf(column: Pick<Column, "metricKey" | "currency">, rows: readonly TotalRow[]): bigint | undefined {

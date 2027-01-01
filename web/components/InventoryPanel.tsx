@@ -636,6 +636,8 @@ export function InventoryPanel() {
   const unsupplied = plan ? plan.lines.filter((l) => l.status === "no_supplier").length : 0;
   // a cancelled order makes the plan's quantity wrong, and its own warning says to recalculate
   const slightly = plan ? plan.lines.filter((l) => l.slightlyShort && !outdated(l)) : [];
+  // the plan's counts and drafts were worked out with the cancelled goods on the way
+  const wrong = !!plan && plan.lines.some(outdated);
 
   return (
     <>
@@ -724,7 +726,7 @@ export function InventoryPanel() {
               {writer ? " Read stock from the store to bring them up to date." : ""}
             </p>
           ) : null}
-          {plan.lines.some(outdated) ? (
+          {wrong ? (
             <p className="inv-note bad">
               An order this plan counted on was cancelled, so some suggested quantities are too low or missing.{" "}
               {writer ? "Press Recalculate plan to get them." : "They are right again once the plan is recalculated."}
@@ -765,7 +767,7 @@ export function InventoryPanel() {
           <section className="cards" aria-label="Summary">
             <KpiCard label="Variants" value={String(plan.summary.variants)} />
             <KpiCard label="Shortages" value={String(plan.summary.shortages)} hint="short on cover or out of stock" />
-            <KpiCard label="To reorder" value={String(plan.summary.toReorder)} />
+            <KpiCard label="To reorder" value={String(plan.summary.toReorder)} hint={wrong ? "counted before the cancelled order: recalculate" : undefined} />
             <KpiCard label="Best sellers" value={String(plan.summary.bestSellers)} />
             <KpiCard label="Rising" value={String(plan.summary.rising)} />
             <KpiCard label="Slow movers" value={String(plan.summary.slowMovers)} />
@@ -836,7 +838,9 @@ export function InventoryPanel() {
               );
             })}
             {plan.orders.length === 0 ? (
-              slightly.length > 0 ? null : <p className="empty">{plan.noStore ? "No stock to order for." : "Nothing needs ordering from a supplier."}</p>
+              slightly.length > 0 && !wrong ? null : (
+                <p className="empty">{plan.noStore ? "No stock to order for." : wrong ? "Recalculate the plan to see what needs ordering." : "Nothing needs ordering from a supplier."}</p>
+              )
             ) : (
               <>
                 <div className="inv-orders">

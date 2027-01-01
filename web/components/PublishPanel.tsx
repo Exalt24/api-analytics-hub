@@ -342,6 +342,7 @@ export function PublishPanel() {
     // the account is part of the name: the same words are often queued for two accounts at the same minute
     const what = `${shortWords(p.text || p.title, "the post with no text")}, ${NAMES[p.network] ?? p.network}: ${p.account}, ${hereStamp(p.publish_at)}`;
     const unusable = p.state === "queued" && !usable.some((one) => { return one.id === p.account_id; });
+    const ended = p.state === "queued" && !unusable && !!usable.find((one) => one.id === p.account_id)?.problem;
     const again = AGAIN[p.state];
     return (
       <li key={p.id}>
@@ -359,6 +360,7 @@ export function PublishPanel() {
           {p.account}, {hereStamp(p.publish_at)}
         </div>
         {unusable ? <div className="bad small">This account is not connected, so this post will fail. Connect it again below.</div> : null}
+        {ended ? <div className="bad small">This account&apos;s sign-in has ended, so this post will fail. Connect it again below.</div> : null}
         {p.url ? (
           <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${what}`}>
             View post
@@ -483,6 +485,7 @@ export function PublishPanel() {
                 <li key={a.id}>
                   <strong>{NAMES[a.network] ?? a.network}</strong> {a.account}
                   {a.connected === false ? <div className="bad small">Not connected. Connect it again below to post to it.</div> : null}
+                  {a.connected !== false && a.problem ? <div className="bad small">{a.problem}</div> : null}
                   {admin ? (
                     <details className="ask">
                       <summary aria-label={`Disconnect ${a.account}`}>Disconnect</summary>

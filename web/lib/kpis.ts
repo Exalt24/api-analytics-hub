@@ -13,7 +13,7 @@
 import { averageMinor } from "@/lib/average";
 import { HALF_A_MONTH, daysIn, firstDayStored } from "@/lib/history";
 import { csvCell } from "@/lib/report/csv";
-import { plainAmount } from "@/lib/report/format";
+import { percentMoved, plainAmount } from "@/lib/report/format";
 import type { KpiPoint } from "./api";
 
 export type Aggregation = "sum" | "latest" | "derived_aov" | "daily_average";
@@ -71,7 +71,8 @@ export const METRICS: MetricSpec[] = [
 export type Totals = Record<
   string,
   /** `mixed`: the money is held in more than one currency, so there is no one figure for it. */
-  { value: number | null; currency: string | null; mixed?: true }
+  /** `exact`: the figure before it was rounded to be shown, which a change is worked out from. */
+  { value: number | null; currency: string | null; mixed?: true; exact?: number }
 >;
 
 const sumOf = (points: readonly KpiPoint[]): number => points.reduce((a, p) => a + p.value_numeric, 0);
@@ -163,7 +164,7 @@ export function totals(points: KpiPoint[]): Totals {
       // with no data is unknown, not zero, and dividing by the window would drag
       // the average down every time a sync was skipped.
       const total = rows.reduce((a, r) => a + r.value_numeric, 0);
-      out[spec.key] = { value: Math.round(total / rows.length), currency: null };
+      out[spec.key] = { value: Math.round(total / rows.length), currency: null, exact: total / rows.length };
     } else if (spec.aggregation === "latest") {
       const newest = [...rows].sort((a, b) =>
         a.observed_on < b.observed_on ? 1 : -1,
@@ -345,7 +346,6 @@ export function changeText(current: number | null | undefined, previous: number 
   const period = typeof earlier === "number" ? `the ${earlier} days before` : earlier;
   const of = figure ? ` for ${figure.days} (${figure.text})` : "";
   if (previous === 0) return current === 0 ? `No change on ${period}${of}` : `None in ${period}`;
-  const percent = Math.round(((current - previous) / Math.abs(previous)) * 100);
-  if (percent === 0) return `No change on ${period}${of}`;
-  return `${percent > 0 ? "Up" : "Down"} ${Math.abs(percent)}% on ${period}${of}`;
+  if (current === previous) return `No change on ${period}${of}`;
+  return `${current > previous ? "Up" : "Down"} ${percentMoved(current - previous, previous)} on ${period}${of}`;
 }

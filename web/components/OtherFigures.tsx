@@ -62,7 +62,7 @@ const cell = (column: Column, day: string): number | null => {
 const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;
 
 export function otherCsv(columns: readonly Column[], days: readonly string[]): string {
-  const head = ["day", ...columns.map((c) => quoted(c.currency ? `${c.label} ${c.currency}` : c.label))].join(",");
+  const head = ["day", ...columns.map((c) => quoted(c.currency && !c.label.endsWith(`(${c.currency})`) ? `${c.label} ${c.currency}` : c.label))].join(",");
   const rows = days.map((day) => [day, ...columns.map((c) => {
     const value = cell(c, day);
     return value === null ? "" : quoted(shownValue(value, c.info.unit, c.currency));

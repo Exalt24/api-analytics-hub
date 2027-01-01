@@ -42,15 +42,20 @@ function decimalsOf(currency: string): number {
   }
 }
 
-/** The receipts as a file for the books: a row each, then the totals of each currency. */
+/**
+ * The receipts as a file for the books: a row each, then the totals of each currency. A receipt that still needs a look is not in a total: what it adds up
+ * to is not settled, so it has a line of its own.
+ */
 export function receiptsCsv(receipts: readonly ReceiptRow[]): string {
   // sums are whole numbers of ten thousandths, so that nothing is lost whatever the currency's decimals
-  const sums = new Map<string, { at: number[]; decimals: number }>();
+  type Sum = { at: number[]; decimals: number };
+  const sums = new Map<string, Sum>(), unsettled = new Map<string, Sum>();
   const dated = receipts.map((r) => ({ r, day: isoDay(r.receipt_date, r.currency) }));
   dated.sort((a, b) => (a.day || "9999").localeCompare(b.day || "9999"));
   const lines = dated.map(({ r, day }) => {
     const currency = r.currency ?? "";
-    const sum = sums.get(currency) ?? { at: [0, 0, 0, 0], decimals: decimalsOf(currency) };
+    const into = r.status === "needs_review" ? unsettled : sums;
+    const sum = into.get(currency) ?? { at: [0, 0, 0, 0], decimals: decimalsOf(currency) };
     const amounts = FIGURES.map(([kind], i) => {
       const amount = r.fields[kind]?.amount ?? "";
       if (amount && Number.isFinite(Number(amount))) {
@@ -59,10 +64,13 @@ export function receiptsCsv(receipts: readonly ReceiptRow[]): string {
       }
       return csvCell(amount, true);
     });
-    sums.set(currency, sum);
+    // one with no figure at all adds nothing, and makes no line
+    if (into === sums || FIGURES.some(([kind]) => r.fields[kind]?.amount)) into.set(currency, sum);
     return [day, csvCell(r.receipt_date ?? ""), csvCell(r.vendor ?? ""), csvCell(currency), ...amounts, csvCell(r.readable ? STATUS[r.status] : "Could not be read"), csvCell(r.name), csvCell(r.filed_path ?? "")].join(",");
   });
-  const totals = [...sums].map(([currency, sum]) => ["total", "", "", csvCell(currency), ...sum.at.map((units) => (units / 10_000).toFixed(sum.decimals)), "", "", ""].join(","));
+  const added = (label: string, said: string) => ([currency, sum]: [string, Sum]) =>
+    [label, "", "", csvCell(currency), ...sum.at.map((units) => (units / 10_000).toFixed(sum.decimals)), said, "", ""].join(",");
+  const totals = [...[...sums].map(added("total", "")), ...[...unsettled].map(added("not in total", STATUS.needs_review))];
   // the mark at the start tells a spreadsheet the file is UTF-8, so that accented names are not garbled
   return "\uFEFF" + [COLUMNS.join(","), ...lines, ...totals].join("\r\n") + "\r\n";
 }
