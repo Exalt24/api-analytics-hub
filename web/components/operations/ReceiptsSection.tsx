@@ -26,8 +26,11 @@ async function base64Of(file: File): Promise<string> {
   return btoa(text);
 }
 
+// in the order a receipt adds up, whatever order they were kept in
+const inOrder = (kind: string) => FIGURES.findIndex(([known]) => known === kind);
 const figures = (r: ReceiptRow) =>
   Object.entries(r.fields)
+    .sort(([a], [b]) => inOrder(a) - inOrder(b))
     .map(([kind, f]) => `${kind.toLowerCase()} ${f.amount}`)
     .join(", ");
 

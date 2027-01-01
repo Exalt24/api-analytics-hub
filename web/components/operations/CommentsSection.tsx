@@ -3,7 +3,7 @@
 import { type FormEvent, useRef, useState } from "react";
 import { api, ApiError, type CommentOutcome, type CommentRules, type DoneComment, type QueuedComment } from "@/lib/api";
 import { useChangedElsewhere } from "@/lib/changed";
-import { shortWords } from "@/lib/messages";
+import { moment, shortWords } from "@/lib/messages";
 import { linesFor, takeNewer } from "@/lib/boxes";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
@@ -151,7 +151,7 @@ function Done({ entry, words, change, canRun, reload }: { entry: DoneComment; wo
       <strong>{did(entry)}</strong> {entry.message ?? "(no text)"}
       {entry.reply && entry.state === "done" ? <div className="small">Reply: {entry.reply}</div> : null}
       {entry.error ? <div className="bad small">{entry.error}</div> : null}
-      <div className="muted small">{[about(entry), `${entry.at.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(". ")}</div>
+      <div className="muted small">{[about(entry), moment(entry.at)].filter(Boolean).join(". ")}</div>
       {problem ? (
         <div className="error" role="alert">
           {problem}

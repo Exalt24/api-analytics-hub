@@ -207,9 +207,9 @@ export function PresetsPanel({ account }: { account?: Account }) {
             ) : null}
             <ul className="flex flex-col gap-2" aria-label="Saved presets">
               {/* COPY-OK: two short sentences, what is missing and what to do */}
-              {presets.length === 0 && heard ? <li className="text-muted-foreground text-sm">No presets yet.{reads ? "" : " Name this choice and save it."}</li> : undefined}
-              {presets.length === 0 && !heard && (failing || !online) ? <li className="text-muted-foreground text-sm">No presets are kept on this device. Any saved on others appear once it can sync.</li> : undefined}
-              {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground text-sm">No preset has that name.</li> : undefined}
+              {presets.length === 0 && heard ? <li className="text-muted-foreground list-none text-sm">No presets yet.{reads ? "" : " Name this choice and save it."}</li> : undefined}
+              {presets.length === 0 && !heard && (failing || !online) ? <li className="text-muted-foreground list-none text-sm">No presets are kept on this device. Any saved on others appear once it can sync.</li> : undefined}
+              {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground list-none text-sm">No preset has that name.</li> : undefined}
               {shown.map((p) => (
                 <li
                   key={p.id}

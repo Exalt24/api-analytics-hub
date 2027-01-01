@@ -4,6 +4,7 @@ import { useEffect, useRef, type FormEvent } from "react";
 import { amountText, api, ApiError, formatMoney, minorUnits, type AdPlan, type AdsState, type AdWrite } from "@/lib/api";
 import { useChangedElsewhere } from "@/lib/changed";
 import { Said, useChange, useLoaded } from "./shared";
+import { moment } from "@/lib/messages";
 import { emptier, takeNewer } from "@/lib/boxes";
 
 type Stat = AdPlan["stats"][number];
@@ -297,7 +298,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
           <ul aria-label="Changes made to the account">
             {data.writes.map((w, i) => (
               <li key={i} className="small">
-                {w.at.slice(0, 16).replace("T", " ")} UTC. {written(w, data, currency)}
+                {moment(w.at)}. {written(w, data, currency)}
               </li>
             ))}
           </ul>

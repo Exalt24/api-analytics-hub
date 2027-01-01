@@ -14,7 +14,7 @@ import { focusOn, holdPlace, intoView } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store, type StoreSignIn } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
-import { plural, shortDay, UNFINISHED_TIME, utcStamp } from "@/lib/messages";
+import { plural, shortDay, stopAfter, UNFINISHED_TIME, utcStamp } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const ROLES = { viewer: "Viewer: reads and signs", operator: "Operator: also runs syncs and reports", admin: "Admin: also manages access" };
@@ -679,7 +679,7 @@ export function AccessPanel() {
                 {said("client")}
                 {client ? (
                   <div ref={clientBox} className="ok-note">
-                    <span>{client.again ? `A new admin key for ${client.who}.` : `${client.who} is added.`} Copy its admin key now, it is shown once.</span>
+                    <span>{client.again ? `A new admin key for ${client.who}${stopAfter(client.who)}` : `${client.who} is added.`} Copy its admin key now, it is shown once.</span>
                     <Copyable text={client.key} label="Copy the client's admin key" />
                     {client.portal ? <Copyable text={client.portal} label="Copy the client's portal address" /> : null}
                   </div>

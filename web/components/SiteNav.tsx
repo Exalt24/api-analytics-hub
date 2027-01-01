@@ -15,7 +15,7 @@ const PAGES = [
 /** The same links in the same order on every page, the one being read marked, so a person learns one set of places. */
 export function SiteNav({ here }: { here: string }) {
   return (
-    <>
+    <nav className="pages" aria-label="Pages">
       {PAGES.map(([href, name]) => (
         <Link key={href} href={href} className="linkish" {...(href === here ? { "aria-current": "page" as const } : {})}>
           {name}
@@ -27,6 +27,6 @@ export function SiteNav({ here }: { here: string }) {
           Back to the dashboard
         </Link>
       )}
-    </>
+    </nav>
   );
 }

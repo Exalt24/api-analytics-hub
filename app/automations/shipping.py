@@ -255,8 +255,8 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
         note = (_problem_words(result.problem) if result.problem else "; ".join(result.skipped)) or None
         done = {"registered": result.registered, "klaviyo_sent": result.klaviyo_sent, "task_id": result.task_id, "task_created": result.task_created,
                 "problem": result.problem, "skipped": result.skipped}
-    except tools.NotConnected as exc:
-        note = "Waiting: connect 17TRACK. %s" % exc
+    except tools.NotConnected:
+        note = "Waiting: an admin connects 17TRACK under Connected tools."
     except Exception as exc:  # noqa: BLE001  whatever the vendor or the network did, the finished steps are kept and the clock tries again
         log.warning("shipment run failed", extra={"event": "shipment_failed"})
         failed = why(getattr(exc, "vendor", "A connected tool"), exc)

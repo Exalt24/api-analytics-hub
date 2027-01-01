@@ -23,6 +23,7 @@ import {
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { utcStamp } from "@/lib/messages";
 import { getDb } from "@/lib/server/db";
+import { PdfPages } from "@/components/PdfPages";
 
 export const metadata: Metadata = { title: "Sign a document" };
 export const dynamic = "force-dynamic";
@@ -56,9 +57,7 @@ function Document({ id, name, preview }: { id: string; name: string; preview: Pr
             Open the document in a new tab
           </a>
         </p>
-        <object className="document" data={`/sign/${id}/document?view=1`} type="application/pdf" aria-label={`The pages of ${name}`}>
-          <p className="muted">This screen cannot show the pages here. Open the document with the link above.</p>
-        </object>
+        <PdfPages src={`/sign/${id}/document?view=1`} name={name} />
       </>
     );
   return <p>{preview.kind === "other" ? "This kind of file cannot be shown on the page. Download it and read it before you sign." : "The document could not be shown just now. Download it and read it before you sign."}</p>;

@@ -38,6 +38,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   const picked = useRef("");
   const fetching = useRef("");
   // what is being done, in the words said while it is waited for
+  const [atForm, setAtForm] = useState(false);
   const [busy, setBusy] = useState("");
   const keyNow = useRef(apiKey);
   keyNow.current = apiKey;
@@ -115,6 +116,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     picked.current = month;
     setSaved("");
     setError("");
+    setAtForm(false);
     if (month === reported) return setOther(null);
     setOther({ month, stores: [null] });
     // the month's own stores; if they cannot be read, the server still answers for a month with one
@@ -136,6 +138,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     }
     fetching.current = wanted;
     const mine = apiKey;
+    setAtForm(false);
     setMissed(false);
     setBusy(`Getting the ${store ? `${store.name} ` : ""}deck`);
     setError("");
@@ -159,6 +162,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   async function test() {
     if (busy) return;
     const mine = apiKey;
+    setAtForm(true);
     setBusy("Sending the test");
     setError("");
     setSaved("");
@@ -178,6 +182,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !apiKey) return;
+    setAtForm(true);
     const data = new FormData(event.currentTarget);
     const email = String(data.get("email") ?? "").trim();
     if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)) {
@@ -211,6 +216,18 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       if (keyNow.current === apiKey) setBusy("");
     }
   }
+
+  // what came of a press is said under what was pressed: the form and its test above, the deck below
+  const answers = (
+    <>
+      {error ? (
+        <p key={`refused-${refusals}`} className="bad small" role="alert" id="email-refused" ref={uncover}>
+          {error}
+        </p>
+      ) : null}
+      {saved ? <p className="ok-note" ref={uncover}>{saved}</p> : null}
+    </>
+  );
 
   return (
     <section aria-labelledby="email-heading">
@@ -253,6 +270,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
           </button>
         </p>
       ) : null}
+      {atForm ? answers : null}
       {schedule?.enabled && mailSet && (state.stores !== 0 || state.decks?.length) ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
       {writer ? (
         <label className="field">
@@ -285,12 +303,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       {missed ? <p className="bad small" ref={uncover}>{MISSED}</p> : null}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}
-      {error ? (
-        <p key={`refused-${refusals}`} className="bad small" role="alert" id="email-refused" ref={uncover}>
-          {error}
-        </p>
-      ) : null}
-      {saved ? <p className="ok-note" ref={uncover}>{saved}</p> : null}
+      {atForm ? null : answers}
     </section>
   );
 }

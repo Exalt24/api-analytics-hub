@@ -220,7 +220,7 @@ class Unanswered(RuntimeError):
 
 class NotConnected(RuntimeError):
     def __init__(self, tool: str):
-        super().__init__("%s is not connected." % TOOLS[tool].label)
+        super().__init__("%s is not connected. An admin connects it under Connected tools on the Operations page." % TOOLS[tool].label)
         self.tool = tool
 
 

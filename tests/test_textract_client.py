@@ -117,14 +117,14 @@ def test_the_printed_receipt_80_less_5_plus_6_is_81_and_the_reader_total_of_86_i
 
 def test_a_savings_line_that_repeats_the_discount_is_named_not_counted_twice():
     problems = reconcile(f(SUBTOTAL="80.00", DISCOUNT="5.00", SAVINGS="5.00", TAX="6.00", TOTAL="81.00"))
-    assert problems == ["SAVINGS repeats the discount of 5.00: count it once"]
+    assert problems == ["savings repeats the discount of 5.00: count it once"]
     assert reconcile(f(SUBTOTAL="80.00", DISCOUNT="5.00", SAVINGS="3.00", TAX="6.00", TOTAL="81.00")) == []
 
 
 def test_low_confidence_and_missing_totals_are_problems():
     low = {"SUBTOTAL": (Decimal("80.00"), 99.0), "TOTAL": (Decimal("86.00"), 62.0)}
-    assert any("TOTAL was read at 62 percent" in p for p in reconcile(low))
-    assert reconcile({"TOTAL": (Decimal("1.00"), 99.0)}) == ["the reader found no SUBTOTAL"]
+    assert any("total was read at 62 percent" in p for p in reconcile(low))
+    assert reconcile({"TOTAL": (Decimal("1.00"), 99.0)}) == ["there is no subtotal"]
 
 
 def test_a_decimal_comma_on_a_receipt_is_read_as_decimals_not_thousands():

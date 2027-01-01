@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { announce } from "@/lib/announce";
+import { useEffect, useRef, useState } from "react";
+import { ANNOUNCER_ID, announce } from "@/lib/announce";
 
 /**
  * Shown while something takes time. It names the work at once; after two seconds it says it is still working and
@@ -18,6 +18,18 @@ export function Waiting({ what, onStop, quiet = false }: { what: string; onStop?
   // the words change once, after two seconds; the count beside them is for the eye and is not read out every second
   const words = `${what}.${seconds >= 2 ? " Still working" : ""}`;
   useEffect(() => (quiet ? undefined : announce(words, true)), [words, quiet]);
+  const last = useRef(words);
+  useEffect(() => {
+    last.current = words;
+  }, [words]);
+  // once it was said to be still working, its end is said too; a result or a refusal that has words of its own keeps them
+  useEffect(
+    () => () => {
+      const heard = document.getElementById(ANNOUNCER_ID)?.textContent;
+      if (heard === last.current && last.current.endsWith("Still working")) announce("Done.", true);
+    },
+    [],
+  );
   return (
     <p className="waiting">
       <span>

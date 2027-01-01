@@ -177,17 +177,17 @@ def reconcile(fields: dict[str, tuple[Decimal, float]], *, min_confidence: float
     problems: list[str] = []
     need = [k for k in ("SUBTOTAL", "TOTAL") if k not in fields]
     if need:
-        return ["the reader found no %s" % " or ".join(need)]
+        return ["there is no %s" % " or ".join(k.lower() for k in need)]
     subtotal, total = fields["SUBTOTAL"][0], fields["TOTAL"][0]
     discount = fields.get("DISCOUNT", (Decimal(0), 100.0))[0]
     tax = fields.get("TAX", (Decimal(0), 100.0))[0]
     savings = [(k, v[0]) for k, v in fields.items() if k in ("SAVINGS", "YOU_SAVED", "OTHER_DISCOUNT")]
     for kind, amount in savings:
         if amount == discount and discount != 0:
-            problems.append("%s repeats the discount of %s: count it once" % (kind, discount))
+            problems.append("%s repeats the discount of %s: count it once" % (kind.replace("_", " ").lower(), discount))
     if subtotal - discount + tax != total:
         problems.append("subtotal %s less discount %s plus tax %s is %s, not the total %s" % (subtotal, discount, tax, subtotal - discount + tax, total))
     for kind, (_, confidence) in fields.items():
         if kind in ("SUBTOTAL", "DISCOUNT", "TAX", "TOTAL") and confidence < min_confidence:
-            problems.append("%s was read at %.0f percent confidence" % (kind, confidence))
+            problems.append("%s was read at %.0f percent confidence" % (kind.lower(), confidence))
     return problems

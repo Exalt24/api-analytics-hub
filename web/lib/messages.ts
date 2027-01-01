@@ -18,12 +18,22 @@ export function plural(count: number, one: string, many: string = `${one}s`): st
 }
 
 /** A time from a server (ISO 8601) as a person reads it: `2026-12-30 14:05 UTC`. Anything else is shown as it came. */
+/** The full stop after a name in a sentence: none when the name ends in one already, as "Co." does. */
+export const stopAfter = (name: string) => (name.endsWith(".") ? "" : ".");
+
 export function utcStamp(iso: string): string {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 /** A moment as its month and day on the reader's own clock, "Jan 3". What is no date is given back as it is. */
+/** A moment on the reader's own clock, with the zone, so that it means the same when copied to a colleague. */
+export function moment(value: string): string {
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return value;
+  return new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(at);
+}
+
 export function shortDay(at: string): string {
   const day = new Date(at);
   return Number.isNaN(day.getTime()) ? at : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(day);

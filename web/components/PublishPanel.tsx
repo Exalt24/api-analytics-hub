@@ -368,8 +368,8 @@ export function PublishPanel() {
         <div className="muted small">
           {p.account}, {hereStamp(p.publish_at)}
         </div>
-        {unusable ? <div className="bad small">This account is not connected, so this post will fail. Connect it again below.</div> : null}
-        {ended ? <div className="bad small">This account&apos;s sign-in has ended, so this post will fail. Connect it again below.</div> : null}
+        {unusable ? <div className="bad small">This account is not connected, so this post will fail. {admin ? "Connect it again below." : "An admin key connects it again."}</div> : null}
+        {ended ? <div className="bad small">This account&apos;s sign-in has ended, so this post will fail. {admin ? "Connect it again below." : "An admin key connects it again."}</div> : null}
         {p.url ? (
           <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${what}`}>
             View post
@@ -451,7 +451,7 @@ export function PublishPanel() {
           {maySend ? (
             <section aria-labelledby="write-heading">
               <h2 id="write-heading">Write a post</h2>
-              {usable.length === 0 ? <p className="muted">Connect an account below to write a post.</p> : null}
+              {usable.length === 0 ? <p className="muted">{admin ? "Connect an account below to write a post." : "No account is connected, so nothing can be posted. An admin key connects one."}</p> : null}
               {usable.length > 0 ? <PostForm label="Write a post" button="Post" accounts={usable} send={(e) => change(e, "write", "Queueing the post", queue)} /> : null}
               <Answer answer={answer} at="write" />
             </section>
@@ -495,7 +495,7 @@ export function PublishPanel() {
               {data.accounts.map((a) => (
                 <li key={a.id}>
                   <strong>{NAMES[a.network] ?? a.network}</strong> {a.account}
-                  {a.connected === false ? <div className="bad small">Not connected. Connect it again below to post to it.</div> : null}
+                  {a.connected === false ? <div className="bad small">Not connected. {admin ? "Connect it again below to post to it." : "An admin key connects it again."}</div> : null}
                   {a.connected !== false && a.problem ? <div className="bad small">{a.problem}</div> : null}
                   {admin ? (
                     <details className="ask">

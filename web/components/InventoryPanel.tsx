@@ -801,7 +801,8 @@ export function InventoryPanel() {
 
           <nav aria-label="Sections of this page" className="jumps">
             <a href="#exceptions">Exceptions</a>
-            <a href="#orders">Purchase orders</a>
+            <a href="#orders">Order drafts</a>
+            <a href="#po-tracking">Purchase orders</a>
             <a href="#planning">Planning table</a>
             <a href="#promo">Promotion</a>
           </nav>

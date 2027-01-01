@@ -7,6 +7,7 @@ import { cleanKey } from "@/lib/clean-key";
 import { api, ApiError, typable } from "@/lib/api";
 import { forgetClients, keptClients, rememberClient, type KeptClient } from "@/lib/clients";
 import { focusOn } from "@/lib/focus";
+import { stopAfter } from "@/lib/messages";
 import { Waiting } from "@/components/Waiting";
 
 /**
@@ -220,7 +221,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
           <span ref={signedInLine} tabIndex={-1} className={account.state === "refused" ? "bad" : "muted"}>
             {KEY_LINE[account.state]}
           </span>
-          {account.state === "ok" && account.name ? <span className="muted">Account: {account.name}.</span> : null}
+          {account.state === "ok" && account.name ? <span className="muted">Account: {account.name}{stopAfter(account.name)}</span> : null}
           {account.state === "ok" ? <span className="muted">Your role: {account.role}.</span> : null}
           {clients.length > 1 || (clients.length === 1 && clients[0].key !== current && (account.state === "refused" || account.state === "unchecked")) ? (
             <label className="keybar-client">

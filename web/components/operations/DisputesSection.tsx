@@ -5,7 +5,7 @@ import { amountText, api, ApiError, formatMoney, minorUnits, type DisputeItem, t
 import { announce } from "@/lib/announce";
 import { useChangedElsewhere } from "@/lib/changed";
 import { focusOn } from "@/lib/focus";
-import { shortDay } from "@/lib/messages";
+import { moment, shortDay } from "@/lib/messages";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const BUCKET: Record<string, string> = { OVERDUE: "Overdue", DUE_SOON: "Due soon", ON_TRACK: "On track", NO_DEADLINE: "No deadline", BAD_DEADLINE: "Deadline unreadable" };
@@ -30,13 +30,6 @@ const NOTED: Record<string, readonly [string, string]> = {
 };
 
 const orderName = (d: { order_name: string | null; order_id: string }) => d.order_name ?? (d.order_id || "unknown");
-
-/** A moment on the reader's own clock, with the zone, so that it means the same when copied to a colleague. */
-function moment(value: string): string {
-  const at = new Date(value);
-  if (Number.isNaN(at.getTime())) return value;
-  return new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(at);
-}
 
 /** A held value as it is read and copied. */
 function shown(key: string, value: unknown, currency: string): string {

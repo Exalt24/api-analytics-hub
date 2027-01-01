@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { buildCsv, csvCell } from "@/lib/report/csv";
 import { compareMonths, computeTotals, lateWords, partMonth, readThroughDay, foldDaily, type DailyRow, type ReportData } from "@/lib/report/data";
@@ -125,7 +126,7 @@ describe("the three formats hold the same data", () => {
     expect(flat).toMatch(/Gross sales\s+\$3,722\.21\s+3 days/);
     expect(flat).toMatch(/Orders\s+38\s+3 days/);
     expect(flat).toMatch(/Refunds\s+\$35\.50\s+2 days/);
-    expect(flat).toContain("Avg order value $97.95");
+    expect(flat).toMatch(/Avg order value\s+\$97\.95/);
     expect(flat).toContain("Gross sales by day");
     expect(flat).toContain("2026-10-01 15 $1,234.56 $10.00 $82.30");
     expect(flat).toContain("2026-10-02 8 $987.65 - $123.46");
@@ -147,8 +148,14 @@ describe("the three formats hold the same data", () => {
     expect(compareMonths("2026-10", data.daily, [], "2026-11-05")).toBeUndefined();
     const flat = (await readPdf(await buildPdf({ ...data, comparison: whole }))).lines.join("\n");
     expect(flat).toContain("Change is against September 2026.");
-    expect(flat).toMatch(/Orders 38 3 days, up 111%/);
-    expect(flat).toMatch(/Avg order value \$97\.95, down \d+%/);
+    expect(flat).toMatch(/Orders\s+38\s+3 days, up 111%/);
+    expect(flat).toMatch(/Avg order value\s+\$97\.95\s+down \d+%/);
+  });
+
+  it("pdf: a month of 31 days, its chart and its total stay on one page", async () => {
+    const daily = Array.from({ length: 31 }, (_, i) => ({ ...data.daily[0], date: `2026-10-${String(i + 1).padStart(2, "0")}` }));
+    const doc = await PDFDocument.load(await buildPdf({ ...data, daily }));
+    expect(doc.getPageCount()).toBe(1);
   });
 
   it("pdf: a long summary headline wraps onto several lines instead of running off the page", async () => {

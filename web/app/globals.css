@@ -58,6 +58,12 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
 .sub { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
 
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; max-width: 100%; }
+/* a long subtitle wraps in its own column and does not push the controls to another place */
+.top > div:first-child { flex: 1 1 260px; min-width: 0; }
+.top > .controls { margin-left: auto; justify-content: flex-end; align-self: flex-start; padding-top: 6px; }
+/* the page links are a row of their own, so no control ends up among them and none of them among the controls */
+.pages { display: flex; flex-wrap: wrap; gap: 12px; flex-basis: 100%; justify-content: inherit; }
+@media (max-width: 640px) { .top > .controls { margin-left: 0; justify-content: flex-start; } }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); }
 /* a list is as wide as its longest entry, and a connection is named by a whole address: it is cut at the edge of what holds it */
 select { max-width: 100%; }
@@ -133,7 +139,7 @@ td.wrap { white-space: normal; min-width: 18rem; }
 .table-wrap:has(details.ask[open]) tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 /* a tall open box leaves the name of its row at the top, beside where the box begins */
 .table-wrap:has(details.ask[open]) :is(th, td) { vertical-align: top; }
-.jumps { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin-bottom: 8px; }
+.jumps { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin: 16px 0 8px; }
 /* the first cell of a row is its header for a screen reader, and reads like the other cells */
 tbody th { font-size: inherit; color: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; }
 tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
@@ -256,6 +262,8 @@ label, legend, summary, .linkish, .inv-actions button, .keybar > span { overflow
 .keygate input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--bad); outline-offset: 1px; }
 .field-box { display: flex; flex-direction: column; gap: 4px; align-self: flex-start; max-width: 100%; }
 .field-box p { margin: 0; }
+.signing-form:has(> .field-box [aria-invalid="true"]) { align-items: flex-start; }
+.signing-form:has(> .field-box [aria-invalid="true"]) > :is(button, .check) { margin-top: 22px; }
 /* a press target is at least 24 pixels high, so that a thumb does not hit the link below */
 .linkish { min-height: 24px; }
 summary { line-height: 24px; }

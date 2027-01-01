@@ -229,13 +229,13 @@ class ShipFlow:
             result.klaviyo_sent = True
             return
         if st.get("problem"):
-            result.skipped.append("klaviyo: tracking problem, the customer is not sent a bad number")
+            result.skipped.append("The customer is not told while the tracking number has a problem.")
             return
         if self.klaviyo is None:
-            result.skipped.append("klaviyo: not connected")
+            result.skipped.append("The customer is not told: Klaviyo is not connected.")
             return
         if not s.email:
-            result.skipped.append("klaviyo: no email on the order")
+            result.skipped.append("The customer is not told: the order has no email.")
             return
         sends = st.get("sends", 0)
         self.klaviyo.track_event("Order Shipped", {"email": s.email}, properties={"order_id": s.order_id, "tracking_number": s.tracking_number, "carrier": s.carrier, "items": s.items},

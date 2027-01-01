@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import outside
 from app.api.auth import Principal, requires
-from app.api.refused import Refused, named, turned_down
+from app.api.refused import Refused, in_words, named, turned_down
 from app.connectors import stored
 from app.connectors.base import AuthExpired, AuthRevoked, ConnectorError
 from app.connectors.registry import UnknownPlatform, registry
@@ -55,7 +55,7 @@ async def platforms(principal: Principal = Depends(requires("write:connections")
 
 def _not_taken(platform: str, exc: Exception, spent: str = "") -> str:
     """A refusal, as who refused, their words and what to do next. `spent` says what the try used up, and then it is the next thing to do."""
-    said = str(exc).rstrip(".")
+    said = in_words(str(exc), registry.get(platform).credential_fields).rstrip(".")
     if not re.match(r"[^.:]{1,40} did not (accept|take)\b", said):  # some refusals already say who refused, and once is enough
         said = "%s did not accept that: %s" % (registry.get(platform).label, said)
     return "%s.%s" % (said, spent or " Check what you typed and try again.")
@@ -74,7 +74,7 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
     except UnknownPlatform:
         raise HTTPException(404, "no such platform") from None
     except stored.BadCredentials as exc:
-        raise Refused(str(exc), getattr(exc, "fields", None) or named(str(exc), spec.credential_fields)) from None
+        raise Refused(in_words(str(exc), spec.credential_fields), getattr(exc, "fields", None) or named(str(exc), spec.credential_fields)) from None
     try:
         cipher = CredentialCipher()
     except (CryptoError, ValueError):
@@ -99,7 +99,7 @@ async def try_out(platform: str, account: str, values: dict[str, str], *, traded
     try:
         connector = stored.build(platform, account, values)
     except (ValueError, TypeError) as exc:
-        raise Refused(str(exc), named(str(exc), fields)) from None
+        raise Refused(in_words(str(exc), fields), named(str(exc), fields)) from None
     try:
         account = connector.external_account
 
