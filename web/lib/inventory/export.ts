@@ -9,6 +9,7 @@ import ExcelJS from "exceljs";
 import { AuthError, requireDownloads, resolvePrincipal } from "@/lib/server/auth";
 import { withTenant, type Db, type TenantTx } from "@/lib/server/db";
 import { NoPlanError, readPlan } from "@/lib/inventory/data";
+import { recalculatePlan, type WorkbookDeps } from "@/lib/inventory/orders";
 import { NO_PLAN } from "@/lib/inventory/format";
 import { PO_EXTENSION, PO_MIME, orderRef, orderExportSchema, planRequestSchema, poRequestSchema, promoRemoveSchema, promoRequestSchema, type PoFormat } from "@/lib/inventory/input";
 import { PO_HEADER, buildPurchaseOrders, poRows, type PurchaseOrder } from "@/lib/inventory/po";
@@ -21,8 +22,9 @@ import type { ExportActionResult } from "@/lib/report/action-types";
 export type InventoryCode = "invalid_input" | "unauthorized" | "forbidden" | "no_plan" | "duplicate" | "failed";
 export type InventoryFailure = { ok: false; code: InventoryCode; message: string; fieldErrors?: Record<string, string[]> };
 export type PlanResult = { ok: true; plan: PlanView } | InventoryFailure;
-export type PromoResult = { ok: true; promoId: string } | InventoryFailure;
-export type InventoryDeps = { db: Db; today?: () => string };
+/** `replanned` is said only of a removal the stored plan had counted: true once the plan has been worked out again without the promotion. */
+export type PromoResult = { ok: true; promoId: string; replanned?: boolean } | InventoryFailure;
+export type InventoryDeps = WorkbookDeps & { db: Db; today?: () => string };
 
 function fieldErrorsOf(issues: readonly { path: readonly PropertyKey[]; message: string }[]): Record<string, string[]> {
   const out: Record<string, string[]> = {};
@@ -118,9 +120,18 @@ export async function removePromotion(deps: InventoryDeps, raw: unknown): Promis
   try {
     const principal = await resolvePrincipal(deps.db, req.apiKey);
     if (principal.role === "viewer") return { ok: false, code: "forbidden", message: "A viewer key cannot remove a promotion." };
-    const gone = await withTenant(deps.db, principal.tenantId, (trx) => trx.deleteFrom("inventory_promo").where("id", "=", req.promoId).returning("id").executeTakeFirst());
+    const { gone, counted } = await withTenant(deps.db, principal.tenantId, async (trx) => {
+      // entered before the latest plan ran and not over by its day, so its quantities were worked out with this promotion
+      const planned = await sql<{ counted: boolean }>`
+        select exists (select 1 from inventory_promo p, (select as_of, created_at from inventory_plan_run order by as_of desc limit 1) r
+                        where p.id = ${req.promoId}::uuid and p.created_at < r.created_at and p.ends_on >= r.as_of) as counted`.execute(trx);
+      const removed = await trx.deleteFrom("inventory_promo").where("id", "=", req.promoId).returning("id").executeTakeFirst();
+      return { gone: removed, counted: planned.rows[0]?.counted === true };
+    });
     if (!gone) return { ok: false, code: "invalid_input", message: "That promotion is already gone." };
-    return { ok: true, promoId: req.promoId };
+    if (!counted) return { ok: true, promoId: req.promoId };
+    const again = await recalculatePlan(deps, { apiKey: req.apiKey });
+    return { ok: true, promoId: req.promoId, replanned: again.ok };
   } catch (err) {
     return failureOf(err);
   }

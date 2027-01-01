@@ -58,7 +58,8 @@ function found(line: LineView, query: string): boolean {
 /** What is on the way to a short variant, and whether the stock is gone before it lands. */
 function OnTheWay({ line }: { line: LineView }) {
   const cancelled = line.inboundCancelled ?? 0;
-  if (line.incoming <= 0 && line.openSince <= 0 && line.receivedSince <= 0 && cancelled <= 0) return "-";
+  const takenBack = line.takenBackSince ?? 0;
+  if (line.incoming <= 0 && line.openSince <= 0 && line.receivedSince <= 0 && cancelled <= 0 && takenBack <= 0) return "-";
   const expected = line.inboundLate ? null : line.inboundExpectedOn;
   // stock already gone, with goods coming later, is as much a gap as stock that will not last until they land; with nothing left to come there is no gap to date
   const coming = line.incoming > 0 || line.openSince > 0;
@@ -68,6 +69,7 @@ function OnTheWay({ line }: { line: LineView }) {
     <>
       {inboundText(line)}
       {cancelled > 0 ? <div>{cancelled} cancelled since the plan</div> : undefined}
+      {takenBack > 0 ? <div>{takenBack} taken back since the plan, still counted as on hand</div> : undefined}
       {line.openSince > 0 ? <div>{line.receivedSince > 0 ? `+${line.openSince} still on order` : `+${line.openSince} ordered since the plan`}</div> : undefined}
       {line.receivedSince > 0 ? <div>{line.receivedSince} received since the plan</div> : undefined}
       {line.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
@@ -78,9 +80,14 @@ function OnTheWay({ line }: { line: LineView }) {
   );
 }
 
-/** True when goods the plan counted on were cancelled and as many have not been ordered again, so the plan's quantity is too low. */
-function outdated(line: LineView): boolean {
+/** True when goods the plan counted on were cancelled and as many have not been ordered again. */
+function shortOfCancelled(line: LineView): boolean {
   return (line.inboundCancelled ?? 0) > line.orderedSince;
+}
+
+/** True when the plan counted goods that are not coming or never came, so its quantity is too low. */
+function outdated(line: LineView): boolean {
+  return shortOfCancelled(line) || (line.takenBackSince ?? 0) > 0;
 }
 
 /** Whole days since the plan was made, when that is more than one. */
@@ -542,7 +549,14 @@ export function InventoryPanel() {
       if (!result.ok) setError(result.message, result.code === "failed");
       else {
         toNotice.current = again !== undefined;
-        say("Promotion removed.", again ? () => putBack(apiKey, again) : undefined);
+        const { replanned } = result;
+        const said = replanned
+          ? "Promotion removed and the plan recalculated without it."
+          : replanned === false
+            ? "Promotion removed. Press Recalculate plan to leave it out of the figures."
+            : "Promotion removed.";
+        say(said, again ? () => putBack(apiKey, again, replanned) : undefined);
+        if (replanned) setOrdersToken((n) => n + 1);
       }
     } catch {
       if (apiKey !== current.current) return void removing.current.delete(promoId);
@@ -556,20 +570,24 @@ export function InventoryPanel() {
     removing.current.delete(promoId);
   }
 
-  /** The Undo of a removal: the same promotion is entered again. Undo stays until the server says it is back. */
-  async function putBack(apiKey: string, promo: PlanView["promos"][number]) {
+  /** The Undo of a removal: the same promotion is entered again. Undo stays until the server says it is back. A plan recalculated without it is recalculated again. */
+  async function putBack(apiKey: string, promo: PlanView["promos"][number], replanned?: boolean) {
     if (removing.current.has(promo.id)) return;
     removing.current.add(promo.id);
     setError(undefined);
     say(undefined);
-    const offerAgain = (words: string) => say(words, () => putBack(apiKey, promo));
+    const offerAgain = (words: string) => say(words, () => putBack(apiKey, promo, replanned));
     const { sku, startsOn, endsOn, factor, note } = promo;
     setChanging("Putting the promotion back");
     try {
       const result = await withTimeLimit(() => addPromoAction({ apiKey, sku: sku ?? undefined, startsOn, endsOn, factor, note: note ?? undefined }));
       if (apiKey !== current.current) return void removing.current.delete(promo.id);
       // already there: an earlier try went through although its answer was lost
-      if (result.ok || result.code === "duplicate") say("Promotion put back.");
+      if (result.ok || result.code === "duplicate") {
+        const again = replanned ? await withTimeLimit(() => recalculatePlanAction({ apiKey })).catch(() => undefined) : undefined;
+        if (apiKey !== current.current) return void removing.current.delete(promo.id);
+        say(replanned && !again?.ok ? "Promotion put back. Press Recalculate plan to use it." : "Promotion put back.");
+      }
       else {
         setError(result.message, result.code === "failed");
         offerAgain("The promotion is not back yet.");
@@ -636,8 +654,10 @@ export function InventoryPanel() {
   const unsupplied = plan ? plan.lines.filter((l) => l.status === "no_supplier").length : 0;
   // a cancelled order makes the plan's quantity wrong, and its own warning says to recalculate
   const slightly = plan ? plan.lines.filter((l) => l.slightlyShort && !outdated(l)) : [];
-  // the plan's counts and drafts were worked out with the cancelled goods on the way
+  // the plan's counts and drafts were worked out with the cancelled goods on the way, or the taken back ones on the shelf
   const wrong = !!plan && plan.lines.some(outdated);
+  const cancelledSince = !!plan && plan.lines.some(shortOfCancelled);
+  const takenBack = !!plan && plan.lines.some((l) => (l.takenBackSince ?? 0) > 0);
 
   return (
     <>
@@ -726,10 +746,16 @@ export function InventoryPanel() {
               {writer ? " Read stock from the store to bring them up to date." : ""}
             </p>
           ) : null}
-          {wrong ? (
+          {cancelledSince ? (
             <p className="inv-note bad">
               An order this plan counted on was cancelled, so some suggested quantities are too low or missing.{" "}
               {writer ? "Press Recalculate plan to get them." : "They are right again once the plan is recalculated."}
+            </p>
+          ) : null}
+          {takenBack ? (
+            <p className="inv-note bad">
+              A receipt this plan counted was taken back, so its stock, shortages and suggested quantities count goods that did not arrive.{" "}
+              {writer ? "Press Recalculate plan to put them right." : "They are right again once the plan is recalculated."}
             </p>
           ) : null}
           {unsupplied > 0 ? (
@@ -767,7 +793,7 @@ export function InventoryPanel() {
           <section className="cards" aria-label="Summary">
             <KpiCard label="Variants" value={String(plan.summary.variants)} />
             <KpiCard label="Shortages" value={String(plan.summary.shortages)} hint="short on cover or out of stock" />
-            <KpiCard label="To reorder" value={String(plan.summary.toReorder)} hint={wrong ? "counted before the cancelled order: recalculate" : undefined} />
+            <KpiCard label="To reorder" value={String(plan.summary.toReorder)} hint={cancelledSince ? "counted before the cancelled order: recalculate" : wrong ? "counted before the receipt was taken back: recalculate" : undefined} />
             <KpiCard label="Best sellers" value={String(plan.summary.bestSellers)} />
             <KpiCard label="Rising" value={String(plan.summary.rising)} />
             <KpiCard label="Slow movers" value={String(plan.summary.slowMovers)} />
@@ -992,6 +1018,7 @@ export function InventoryPanel() {
                         {l.incoming > 0 ? <span className="muted"> {inboundText(l)}</span> : undefined}
                         {l.inboundLate ? <span className="inv-tag short"> Late</span> : undefined}
                         {l.inboundCancelled ? <span className="muted"> {l.inboundCancelled} cancelled since the plan</span> : undefined}
+                        {l.takenBackSince ? <span className="muted"> {l.takenBackSince} taken back since the plan, still counted as on hand</span> : undefined}
                         {l.openSince > 0 ? <span className="muted"> +{l.openSince} ordered since the plan</span> : undefined}
                         {l.receivedSince > 0 ? <span className="muted"> {l.receivedSince} received since the plan</span> : undefined}
                       </td>

@@ -45,6 +45,7 @@ export type LineView = {
   inboundLate: boolean;
   inboundWas?: string | null;
   inboundCancelled?: number;
+  takenBackSince?: number;
 };
 
 export type OrderView = {
@@ -106,6 +107,7 @@ export function toView(plan: PlanData): PlanView {
     inboundLate: l.inboundLate,
     inboundWas: l.inboundWas,
     inboundCancelled: l.inboundCancelled,
+    takenBackSince: l.takenBackSince,
   }));
   const orders: OrderView[] = buildPurchaseOrders(plan.lines, plan.asOf).map((o) => ({
     supplier: o.supplier,

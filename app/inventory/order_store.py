@@ -26,6 +26,9 @@ async def _call(conn: asyncpg.Connection, sql: str, *args: Any) -> asyncpg.Recor
     try:
         row = await conn.fetchrow(sql, *args)
     except asyncpg.PostgresError as exc:
+        # the one rule a constraint holds and no function words
+        if getattr(exc, "constraint_name", None) == "po_expected_not_before_ordered":
+            raise orders.ExpectedTooEarly("the expected date cannot be before the day the order was placed") from None
         cls = orders.ERROR_BY_CODE.get(getattr(exc, "sqlstate", None) or "")
         if cls is not None:
             raise cls(exc.message) from None

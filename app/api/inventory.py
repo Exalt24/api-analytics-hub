@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import date, datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,7 +28,7 @@ from app.inventory.sync import read_store, save_stores
 router = APIRouter()
 
 _STATUS_OF: dict[type[orders.OrderError], int] = {
-    orders.IllegalMove: 409, orders.NotAllowedInStatus: 409, orders.OverReceipt: 409, orders.NothingToOrder: 409, orders.BadQuantity: 422, orders.NotFound: 404,
+    orders.IllegalMove: 409, orders.NotAllowedInStatus: 409, orders.OverReceipt: 409, orders.NothingToOrder: 409, orders.ExpectedTooEarly: 422, orders.BadQuantity: 422, orders.NotFound: 404,
 }
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -57,15 +57,19 @@ class CreateOrder(Strict):
     supplier: str = Field(min_length=1, max_length=120)
 
 
+# the dates the pages take; the database would keep the ends of the calendar as "infinity", which nothing can show
+Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2099, 12, 31))]
+
+
 class MoveBody(Strict):
     to: str = Field(max_length=30)
-    on: date | None = None
-    expected_on: date | None = None
+    on: Day | None = None
+    expected_on: Day | None = None
     note: str | None = Field(default=None, max_length=500)
 
 
 class ExpectedBody(Strict):
-    expected_on: date
+    expected_on: Day
 
 
 class ReceiptLine(Strict):
@@ -76,7 +80,7 @@ class ReceiptLine(Strict):
 class ReceiptBody(Strict):
     lines: list[ReceiptLine] = Field(min_length=1, max_length=200)
     allow_over: bool = False
-    on: date | None = None
+    on: Day | None = None
 
 
 def _who(principal: Principal) -> str:
@@ -113,12 +117,21 @@ async def get_order(order_id: str, request: Request, principal: Principal = Depe
         raise refuse(exc) from None
 
 
+#: Whether the latest plan was worked out with this order placed, and so counts its goods as on the way.
+_PLAN_COUNTS = """select exists (select 1 from inventory_po_event e, (select created_at from inventory_plan_run order by as_of desc limit 1) r
+                   where e.order_id = $1::uuid and e.kind = 'status' and e.to_status = 'ordered' and e.created_at < r.created_at)"""
+
+
 @router.post("/api/inventory/orders/{order_id}/status")
 async def move_order(order_id: str, body: MoveBody, request: Request, principal: Principal = Depends(requires("write:inventory"))):
     """Move an order to another status. Placing it (`ordered`) sets the expected date from the supplier's lead time unless `expected_on` is given."""
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
-            await order_store.move(conn, _order_id(order_id), body.to, _who(principal), on=body.on, expected_on=body.expected_on, note=body.note)
+            oid = _order_id(order_id)
+            counted = body.to == "cancelled" and await conn.fetchval(_PLAN_COUNTS, oid)
+            await order_store.move(conn, oid, body.to, _who(principal), on=body.on, expected_on=body.expected_on, note=body.note)
+            if counted:
+                await store.recalculate(conn, principal.tenant_id, _today())    # the stored plan must not go on counting goods that are not coming
             return await order_store.get_order(conn, order_id, as_of=_today())
     except orders.OrderError as exc:
         raise refuse(exc) from None

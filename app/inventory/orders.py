@@ -68,11 +68,15 @@ class BadQuantity(OrderError):
     code = "PO006"
 
 
+class ExpectedTooEarly(OrderError):
+    code = "PO007"
+
+
 class NotFound(OrderError):
     code = "PO404"
 
 
-ERROR_BY_CODE: Mapping[str, type[OrderError]] = {cls.code: cls for cls in (IllegalMove, NotAllowedInStatus, OverReceipt, NothingToOrder, BadQuantity, NotFound)}
+ERROR_BY_CODE: Mapping[str, type[OrderError]] = {cls.code: cls for cls in (IllegalMove, NotAllowedInStatus, OverReceipt, NothingToOrder, BadQuantity, ExpectedTooEarly, NotFound)}
 
 
 def can_move(from_status: str, to_status: str) -> bool:
