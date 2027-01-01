@@ -5,7 +5,6 @@ marked unknown, and a person looks at the account before queueing it again.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
@@ -14,6 +13,7 @@ from typing import Any, Mapping
 
 import httpx
 
+from app import holds, outside
 from app.connectors.stored import BadCredentials, check_address
 from app.crypto import CredentialCipher
 
@@ -134,19 +134,23 @@ def _send_bluesky(values: dict[str, str], post: Mapping[str, Any]) -> str:
 async def _send_pin(db, post: Mapping[str, Any]) -> str:
     """Publish one Pin. Returns its id. The refresh token the network hands back is saved before the Pin is tried, so a Pin that fails loses none."""
     tenant, account = str(post["tenant_id"]), str(post["account_id"])
-    # the account's row is held while its token is exchanged, so two passes never spend the same one
-    async with db.unscoped() as conn:
-        sealed = await conn.fetchval("select credentials_enc from social_account where id = $1 for update", post["account_id"])
+    # the account takes one turn while its token is exchanged, so two passes never spend the same one
+    async with holds.turn(db, "social_account", tenant, account):
+        async with db.unscoped() as conn:
+            sealed = await conn.fetchval("select credentials_enc from social_account where id = $1", post["account_id"])
         if sealed is None:
             raise PublishError("the account was disconnected")
         values = _open(tenant, account, "pinterest", bytes(sealed))
         client = pinterest_client(values)
-        token = await asyncio.to_thread(_signed_in, "Pinterest", client.refresh, values["refresh_token"])
+        token = await outside.run("pinterest", _signed_in, "Pinterest", client.refresh, values["refresh_token"])
         newest = token.get("refresh_token") or values["refresh_token"]
         if newest != values["refresh_token"]:
-            await conn.execute("update social_account set credentials_enc = $2 where id = $1", post["account_id"],
-                               seal(tenant, account, "pinterest", {**values, "refresh_token": newest}))
-    return await asyncio.to_thread(client.create_pin, token["access_token"], values["board_id"], post["image_url"], post["title"], post["text"], post["link"])
+            async with db.unscoped() as conn:
+                # unless the account was connected again or disconnected while Pinterest was being asked
+                await conn.execute("update social_account set credentials_enc = $2 where id = $1 and credentials_enc = $3", post["account_id"],
+                                   seal(tenant, account, "pinterest", {**values, "refresh_token": newest}), sealed)
+    return await outside.run("pinterest", client.create_pin, token["access_token"], values["board_id"], post["image_url"], post["title"], post["text"],
+                             post["link"])
 
 
 def _in_words(network: str, exc: PublishError) -> str:
@@ -207,7 +211,7 @@ async def publish_due(db) -> int:
                 result = await _send_pin(db, row)
             else:
                 values = _open(str(row["tenant_id"]), str(row["account_id"]), row["network"], bytes(row["credentials_enc"]))
-                result = await asyncio.to_thread(_send_bluesky, values, dict(row))
+                result = await outside.run("bluesky", _send_bluesky, values, dict(row))
             state, published = "published", published + 1
         except SignInEnded as exc:
             detail, ended = str(exc), str(exc)

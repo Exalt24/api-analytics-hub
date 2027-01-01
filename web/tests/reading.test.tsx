@@ -114,6 +114,21 @@ describe("a month the stored figures begin in", () => {
     expect(text()).not.toContain("on October 2026");
   });
 
+  it("names the store that begins late, and the one that stopped being read, when there is more than one", async () => {
+    server.kpis.mockImplementation(async (_days: number, _connection?: string, month?: string) => ({
+      ...(month === "2026-11" ? kpis(days("2026-11", 1, 30), days("2026-10", 1, 31)) : kpis(days("2026-12", 1, 30), days("2026-11", 3, 30))),
+      store_from: "2026-11-03",
+      store_from_names: ["R35 Shop"],
+      read_to: month === "2026-12" ? "2026-12-20" : null,
+      read_to_names: month === "2026-12" ? ["Main shop", "R35 Shop"] : [],
+    }));
+    await mount(<Dashboard />);
+    await put(monthBox(), "2026-11");
+    expect(text()).toContain("No change is shown for November 2026: R35 Shop was not read for all of October 2026. The figures of R35 Shop begin on 3 November 2026.");
+    await put(monthBox(), "2026-12");
+    expect(text()).toContain("The figures of R35 Shop begin on 3 November 2026. Main shop and R35 Shop have not been read in full from 20 December 2026 on.");
+  });
+
   it("is said the same way in the report", () => {
     const row = (date: string): DailyRow => ({ date, metricKey: "orders", label: "Orders", unit: "count", currency: null, value: 1n });
     const october = days("2026-10", 1, 31).map((p) => row(p.observed_on));
@@ -180,12 +195,13 @@ describe("a month before anything is stored", () => {
     // read on 30 December, a sync reaches back to 2 October
     const spend = (day: string): KpiPoint => ({ observed_on: day, metric_key: "ad_spend", value_numeric: 4100, currency: "USD" });
     const catalog = { ad_spend: { label: "Ad spend", unit: "minor_currency", kind: "delta" } };
+    const late = [{ metric_key: "ad_spend", label: "Ad spend", first: "2026-10-31", accounts: ["Acme ads"] }];
     server.kpis.mockImplementation(async (_days: number, _connection?: string, month?: string) =>
-      month === "2026-10" ? { ...kpis([...days("2026-10", 1, 31), spend("2026-10-31")], days("2026-09", 2, 30)), catalog } : kpis(days("2026-12", 23, 30)),
+      month === "2026-10" ? { ...kpis([...days("2026-10", 1, 31), spend("2026-10-31")], days("2026-09", 2, 30)), catalog, late } : kpis(days("2026-12", 23, 30)),
     );
     await mount(<Dashboard />);
     await put(monthBox(), "2026-10");
-    expect(text()).toContain("Ad spend is stored from 31 October 2026 only. Sync now reads this month from 2 October 2026, the furthest back it reaches.");
+    expect(text()).toContain("Ad spend is not whole before 31 October 2026: Acme ads is read from that day. Sync now reads this month from 2 October 2026, the furthest back it reaches.");
     server.kpis.mockResolvedValue({ ...kpis(days("2026-10", 20, 31)), history_from: "2026-10-20" });
     await press("30 days");
     await put(monthBox(), "2026-10");

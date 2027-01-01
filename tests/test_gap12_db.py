@@ -17,7 +17,7 @@ pytestmark = needs_db
 
 import psycopg  # noqa: E402
 
-from app.connectors.base import ConnectorError  # noqa: E402
+from app.connectors.base import AuthExpired, ConnectorError  # noqa: E402
 from app.db import Database  # noqa: E402
 from app.inventory import store  # noqa: E402
 from app.inventory.reader import OrderLine, VariantStock  # noqa: E402
@@ -320,3 +320,45 @@ def test_a_supplier_is_found_in_any_letter_case_and_a_product_can_be_taken_off(w
     assert client("post", "/api/inventory/suppliers/clear", json={"products": [cap]}).json() == {"products": 0}
     assert client("post", "/api/inventory/suppliers/clear", json={"products": []}).status_code == 422
     empty(tenant)
+
+
+def test_when_no_store_can_be_read_every_one_is_named_with_its_own_reason(world, client, monkeypatch):
+    tenant = world[0]
+    empty(tenant)
+    one, two = connect(tenant, "shopify", "one.myshopify.com"), connect(tenant, "shopify", "two.myshopify.com")
+    answers = {one: ConnectorError("the store did not answer"), two: AuthExpired("the token was refused")}
+    shops(monkeypatch, answers)
+
+    got = client("post", "/api/inventory/stock")
+
+    assert got.status_code == 424, got.text
+    said = got.json()["detail"]
+    assert "The stock of one.myshopify.com could not be read: the store did not answer." in said
+    assert "The stock of two.myshopify.com could not be read: the token was refused. The store's token needs to read products" in said, said
+    empty(tenant)
+
+
+def test_stores_disconnected_while_they_were_being_read_are_named(world, client, monkeypatch):
+    tenant = world[0]
+    empty(tenant)
+    one, two = connect(tenant, "shopify", "one.myshopify.com"), connect(tenant, "shopify", "two.myshopify.com")
+    answers = {one: ([stock(1, "Cap", "CAP", 3)], [sale(1, 1, 2, 4000)]), two: ([stock(2, "Tee", "TEE", 8)], [sale(2, 2, 1, 2000)])}
+    from app.api import inventory
+
+    class Vanishing(Shop):
+        async def read_order_lines(self, start, end):
+            admin_rows("delete from platform_connection where id = any(%s::uuid[])", ([one, two],))
+            return await super().read_order_lines(start, end)
+
+    async def connector(worker_db, tenant_id, connection_id):
+        return (Vanishing if connection_id == two else Shop)(answers[connection_id])
+
+    monkeypatch.setattr(inventory.stored, "stored_connector", connector)
+    monkeypatch.setattr(inventory, "ShopifyInventoryReader", lambda shop: shop)
+
+    got = client("post", "/api/inventory/stock")
+
+    assert got.status_code == 409, got.text
+    assert got.json()["detail"] == "one.myshopify.com and two.myshopify.com were disconnected while they were being read, so nothing was stored."
+    empty(tenant)
+

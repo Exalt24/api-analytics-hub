@@ -54,7 +54,7 @@ def world(networks):
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql", "075_social_sign_in.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql", "075_social_sign_in.sql", "076_renewal_turns.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("posts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -90,6 +90,7 @@ def client(world, networks):
 
     call.turn = lambda: loop.run_until_complete(fastapi_app.state.run_due())
     call.publish = lambda: loop.run_until_complete(service.publish_due(fastapi_app.state.worker_db))
+    call.loop, call.worker = loop, lambda: fastapi_app.state.worker_db
     call.tick = lambda: loop.run_until_complete(c.post("/api/webhooks/tick", headers={"Authorization": "Bearer timer-secret"})).json()
     yield call
     loop.run_until_complete(stack.aclose())
@@ -532,3 +533,34 @@ def test_a_sign_in_the_network_has_ended_is_said_on_the_account_until_it_is_conn
     # a post that gets through shows the sign-in works again
     assert sent("winter back", note)[0] == "published"
     assert listed("bluesky")["problem"] == ""
+
+
+def test_a_pinterest_sign_in_that_does_not_answer_holds_no_database_connection(client, world, networks):
+    assert connect(client, "pinterest", board_id="b9", client_id="id", client_secret="secret", refresh_token="r-held").status_code == 201
+    later = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    body = {"account_id": account(client, "pinterest"), "title": "Held", "image_url": "https://cdn.example.com/h.png", "publish_at": later}
+    assert client("post", "/api/social/posts", json=body).status_code == 202
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("select set_config('app.tenant_id', %s, false)", (world["tenants"]["posts"],))
+        cur.execute("update social_post set publish_at = now() where state = 'queued' and title = 'Held'")
+    asked, networks.token_gate = networks.token_asked, threading.Event()
+    pool = client.worker().pool
+
+    async def run():
+        publishing = asyncio.ensure_future(service.publish_due(client.worker()))
+        try:
+            for _ in range(200):
+                if networks.token_asked > asked:
+                    break
+                await asyncio.sleep(0.05)
+            assert networks.token_asked > asked
+            assert pool.get_size() - pool.get_idle_size() == 0, "a connection is held while the network does not answer"
+        finally:
+            networks.token_gate.set()
+            await publishing
+
+    try:
+        client.loop.run_until_complete(run())
+    finally:
+        networks.token_gate = None
+    assert next(p for p in posts(client) if p["title"] == "Held")["state"] == "published"

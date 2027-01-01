@@ -17,6 +17,7 @@ from typing import Any
 
 import asyncpg
 
+from app.access.engine import engine_actor
 from app.db import Database
 
 from . import payments, subscriptions, wallet, webhooks
@@ -164,6 +165,10 @@ async def run_story(db: Database, router: Database, tenant_a: str, tenant_b: str
         bad = await topup(tenant_a, "Orchard", 3000, "demo-topup-a-3-declined", days[4], method="pm_fake_declined")
         story.failed_payment_status, story.failed_payment_code = bad.status, bad.failure_code
         late = await deliver_payment_event(bad, "payment_intent.payment_failed", days[4])
+        # start_topup records the decline at the real clock and the daily report counts a failure on that day, so this one row is backdated like the rest of the week
+        async with db.tenant(tenant_a) as conn:
+            async with engine_actor(conn):
+                await conn.execute("update billing_payment set created_at = $2, updated_at = $2 where id = $1::uuid", bad.payment_id, _at(days[4], 10))
         story.say("day 4  Orchard: a top-up of 30.00 was declined (%s, code %s); credited nothing; the failure event after it was %s" % (bad.status, bad.failure_code, late[0].status))
 
         # --- a plan change in the middle of the period ------------------------------------------------------------------------------

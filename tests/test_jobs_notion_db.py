@@ -2,6 +2,11 @@
 a page for each open question, marked when answered, and a board that is down or refusing never loses, answers or blocks a task."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import threading
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("asyncpg")
@@ -9,7 +14,7 @@ pytest.importorskip("aio_pika")
 
 from app.connectors.fake_http import Fault  # noqa: E402
 from app.db import Database  # noqa: E402
-from app.jobs import hitl  # noqa: E402
+from app.jobs import formfill, hitl  # noqa: E402
 from app.jobs.fake_ats import FakeATS  # noqa: E402
 from app.jobs.fake_notion import FakeNotion  # noqa: E402
 from app.jobs.notion import NotionBoard, NotionError  # noqa: E402
@@ -99,3 +104,52 @@ def test_a_board_that_refuses_never_stops_the_queue_or_the_answer():
         out, tasks, res, pages = drive(bad)
         assert out.state == "waiting_review" and len(tasks) == 1 and res["pending_left"] == 0
         assert pages == [None] and n.pages == {}
+
+
+def test_a_board_that_does_not_answer_holds_no_database_connection(monkeypatch):
+    reset_schema()
+    a = add_tenant("tenant-a")
+    release, asked = threading.Event(), []
+
+    class Hung:
+        def post_review(self, *args):
+            asked.append(args)
+            release.wait(30)
+            return "page-1"
+
+    class Page:
+        page = SimpleNamespace(goto=lambda url: asyncio.sleep(0))
+
+    @contextlib.asynccontextmanager
+    async def no_browser(mode, **opts):
+        yield Page()
+
+    async def one_question(*args, **kwargs):
+        return formfill.Outcome("waiting_review", reviews=[formfill.Review("Why us?", None, None, None, 0.0, "no rule matched")])
+
+    # the browser is not what is under test: the form is taken as filled, with one question left for a person
+    monkeypatch.setattr(hitl, "open_page", no_browser)
+    monkeypatch.setattr(formfill, "fill_form", one_question)
+
+    async def go():
+        db = Database(DSN, max_size=3)
+        await db.connect()
+        try:
+            rid = await hitl.create_run(db, a, "http://127.0.0.1:9/jobs/2")
+            running = asyncio.ensure_future(hitl.run_application(db, a, rid, browser={"mode": "local"}, board=Hung()))
+            try:
+                for _ in range(300):
+                    if asked:
+                        break
+                    await asyncio.sleep(0.05)
+                assert asked
+                assert db.pool.get_size() - db.pool.get_idle_size() == 0, "a connection is held while the board does not answer"
+            finally:
+                release.set()
+                await running
+            async with db.tenant(a) as conn:
+                return await conn.fetchval("select notion_page_id from review_task where run_id = $1::uuid", rid)
+        finally:
+            await db.close()
+
+    assert run(go()) == "page-1"

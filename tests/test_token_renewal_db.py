@@ -6,9 +6,11 @@ import dataclasses
 import json
 import os
 import sys
+import threading
 import uuid
 from contextlib import AsyncExitStack
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -244,3 +246,83 @@ def test_a_bare_access_token_saved_while_a_read_is_going_stays_as_it_was_saved(c
 
     loop.run_until_complete(run())
     assert set(kept(world, cid)) == {"tenant_id", "access_token"}
+
+
+def another_connection(world, tokens):
+    cid = str(uuid.uuid4())
+    sealed = stored.seal(CredentialCipher(), world["tenant"], cid, "xero", {"tenant_id": "11111111-2222-3333-4444-555555555555", "client_id": "the-client",
+                                                                            "client_secret": "the-secret", "refresh_token": tokens.another_refresh_token()})
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("select set_config('app.tenant_id', %s, false)", (world["tenant"],))
+        cur.execute("insert into platform_connection (id, tenant_id, platform, external_account, credentials_enc) values (%s, %s, 'xero', 'second organisation', %s)",
+                    (cid, world["tenant"], sealed))
+    return cid
+
+
+def hang(monkeypatch, tokens, spent):
+    """The token address takes a request that spends one of `spent` and does not answer it until the returned event is set."""
+    release, waiting = threading.Event(), []
+    real = tokens._handle
+
+    def handle(seen):
+        if parse_qs(seen.body.decode()).get("refresh_token", [""])[0] in spent:
+            waiting.append(seen)
+            release.wait(30)
+        return real(seen)
+
+    monkeypatch.setattr(tokens, "_handle", handle)
+    return release, waiting
+
+
+def test_renewals_that_hang_hold_no_database_connection_and_a_new_credential_is_saved_meanwhile(client, world, vendor, monkeypatch):
+    api, tokens = vendor
+    first = stored_xero(client, world, tokens, api)
+    second = another_connection(world, tokens)
+    loop, c, app = client
+    release, waiting = hang(monkeypatch, tokens, {kept(world, first)["refresh_token"], kept(world, second)["refresh_token"]})
+    pool = app.state.worker_db.pool
+
+    async def run():
+        made = [await stored.stored_connector(app.state.worker_db, world["tenant"], cid) for cid in (first, second)]
+        renewing = [asyncio.ensure_future(m.grant.access()) for m in made]
+        try:
+            for _ in range(200):
+                if len(waiting) == 2:
+                    break
+                await asyncio.sleep(0.05)
+            assert len(waiting) == 2
+            assert pool.get_size() - pool.get_idle_size() == 0, "a connection is held while the vendor does not answer"
+            newer = tokens.another_refresh_token()
+            r = await asyncio.wait_for(c.post("/api/platforms/connections/%s/credentials" % first, headers={"Authorization": "Bearer " + world["key"]},
+                                              json={"credentials": {"tenant_id": api.tenant, "client_id": "the-client", "client_secret": "the-secret", "refresh_token": newer}}), 10)
+            assert r.status_code == 200, r.text
+            return kept(world, first)["refresh_token"]
+        finally:
+            release.set()
+            await asyncio.gather(*renewing, return_exceptions=True)
+            for cid, m in zip((first, second), made):
+                await stored.keep_rotated(app.state.worker_db, world["tenant"], cid, m)
+                await m.aclose()
+
+    saved = loop.run_until_complete(run())
+    # what a person saved while the old renewal was waiting is newer than anything that renewal brought back
+    assert kept(world, first)["refresh_token"] == saved
+
+
+def test_a_turn_left_by_a_run_that_stopped_is_taken_over_once_it_lapses(client, world, vendor):
+    api, tokens = vendor
+    cid = stored_xero(client, world, tokens, api)
+    loop, _, app = client
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("select set_config('app.tenant_id', %s, false)", (world["tenant"],))
+        cur.execute("update platform_connection set renewing_until = now() + interval '1 second' where id = %s", (cid,))
+
+    async def run():
+        made = await stored.stored_connector(app.state.worker_db, world["tenant"], cid)
+        try:
+            await asyncio.wait_for(made.grant.access(), 15)
+        finally:
+            await made.aclose()
+
+    loop.run_until_complete(run())
+    assert tokens.refused == 0 and kept(world, cid)["refresh_token"] == tokens.live_refresh_token

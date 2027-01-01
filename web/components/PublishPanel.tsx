@@ -238,8 +238,10 @@ export function PublishPanel() {
   const admin = account.state === "ok" && account.role === "admin";
   const maySend = !(account.state === "ok" && account.role === "viewer");
 
-  /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. */
-  const load = useCallback(async (again?: boolean) => {
+  // true once the posts are on the screen, where a press can be answered beside what was pressed
+  const drawn = useRef(false);
+  /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. `beside` takes the failure of a press made on the lists. */
+  const load = useCallback(async (again?: boolean, beside?: (words: string) => void) => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return setData(null);
     try {
@@ -250,10 +252,16 @@ export function PublishPanel() {
       if (ended.length > 0)
         announce(ended.map((p) => `The post "${shortWords(p.text || p.title, "with no text")}" ${p.state === "published" ? "is published" : `failed${p.detail ? `: ${p.detail.replace(/[.]+$/, "")}` : ""}`}.`).join(" "));
       setData(answer);
+      drawn.current = true;
       setUnread(null);
     } catch (err) {
       if (mine !== latest.current) return;
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        drawn.current = false;
+        setData(null);
+      }
+      // the top of the page can be screens above what was pressed
+      if (beside && drawn.current) return void beside(errorText(err, UNREACHED));
       setUnread(errorText(err, UNREACHED), again);
     }
   }, [setUnread]);
@@ -264,6 +272,7 @@ export function PublishPanel() {
   const keyChanged = useCallback(
     (key: string | null) => {
       setApiKey(key);
+      drawn.current = false;
       setData(null);
       setAnswer(null);
       setUnread(null);
@@ -469,12 +478,14 @@ export function PublishPanel() {
                 className="linkish"
                 onClick={(e) => {
                   past.current = (past.current || MORE) + MORE;
-                  showOlder(e.currentTarget, "posts", () => load(true));
+                  setAnswer((shown) => (shown?.at === "older:posts" ? null : shown));
+                  showOlder(e.currentTarget, "posts", () => load(true, (error) => setAnswer({ at: "older:posts", error })));
                 }}
               >
                 Show older posts
               </button>
             ) : null}
+            <Answer answer={answer} at="older:posts" />
           </section>
 
           <section aria-labelledby="accounts-heading">

@@ -14,6 +14,7 @@ import re
 from datetime import datetime
 from typing import Any, Iterable
 
+from app import outside
 from app.automations import tools
 from app.automations.words import AGAIN, again, passing, why
 from app.orchestration.errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, RateLimitedError
@@ -384,7 +385,7 @@ async def _take(bot: CommentBot, auto: bool, comments: Iterable[PageComment] | N
         return counts
 
     try:
-        return {"auto": auto, "outcomes": await asyncio.to_thread(work)}
+        return {"auto": auto, "outcomes": await outside.run("meta_page", work)}
     finally:
         bot.client.close()
 
@@ -508,10 +509,10 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
         return {"dry_run": False, "done": False, "status": "FAILED", "detail": str(exc), "message": _by_hand(action, why("Meta", exc), passing(exc))}
 
     try:
-        outcome, gone = await asyncio.to_thread(work)
+        outcome, gone = await outside.run("meta_page", work)
     except OrchestrationError as exc:  # a delete Meta refused: the comment is as it was and stays in the queue
         if action == "delete" and passing(exc) and not isinstance(exc, RateLimitedError):
-            return await asyncio.to_thread(lost_delete, exc)
+            return await outside.run("meta_page", lost_delete, exc)
         return {"dry_run": False, "done": False, "status": "FAILED", "detail": str(exc), "message": _by_hand(action, why("Meta", exc), passing(exc))}
     finally:
         bot.client.close()
@@ -581,9 +582,9 @@ async def unhide(app_db, worker_db, tenant_id: str, comment_id: str, confirm: bo
         return {"dry_run": True, "would_write": {"comment_id": comment_id, "action": "unhide"}}
     bot, _ = await _bot(app_db, worker_db, tenant_id)
     try:
-        await asyncio.to_thread(bot.client.hide, comment_id, False)
+        await outside.run("meta_page", bot.client.hide, comment_id, False)
     except OrchestrationError as exc:
-        found = await asyncio.to_thread(_now, bot, comment_id) if isinstance(exc, OutcomeUnknown) else None
+        found = await outside.run("meta_page", _now, bot, comment_id) if isinstance(exc, OutcomeUnknown) else None
         if not isinstance(found, PageComment) or found.is_hidden:
             if isinstance(exc, OutcomeUnknown) and found is None:
                 return {"dry_run": False, "done": False,

@@ -460,6 +460,60 @@ def test_a_store_that_began_after_the_month_shown_does_not_hide_one_that_began_i
             _rows("delete from platform_connection where id = %s returning id", cid, tenant=tenant)
 
 
+def test_a_sentence_about_one_store_or_account_names_it(client, seeded):
+    tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
+    today = _rows("select current_date", tenant=tenant)[0][0]
+    month = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    made, runs = [], []
+    get = lambda query="": call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()
+
+    def connect(platform, account, name=None):
+        made.append(_rows("insert into platform_connection (tenant_id, platform, external_account, display_name, credentials_enc) values (%s,%s,%s,%s,%s) returning id",
+                          tenant, platform, account, name, b"ciphertext", tenant=tenant)[0][0])
+        return made[-1]
+
+    def figure(connection, metric, day):
+        _rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) values (%s,%s,%s,%s, 1, %s) returning id",
+              tenant, connection, metric, day, None if metric == "orders" else "USD", tenant=tenant)
+
+    try:
+        for day in (month - timedelta(days=5), month):
+            figure(cid, "orders", day)
+        # one store alone is "the store": there is nothing to tell it apart from
+        alone = get("&connection_id=%s" % cid)
+        assert alone["store_from_names"] == [] and alone["read_to_names"] == []
+
+        second = connect("shopify", "second.myshopify.com", "R35 Shop")
+        figure(second, "orders", month.replace(day=2))
+        early = connect("meta", "act_1111")
+        figure(early, "refunds", month)
+        late = connect("meta", "act_2222", "Second ads")
+        figure(late, "refunds", month.replace(day=3))
+
+        read = get("&month=%s" % month.strftime("%Y-%m"))
+        assert read["store_from"] == month.replace(day=2).isoformat() and read["store_from_names"] == ["R35 Shop"]
+        assert {(l["metric_key"], l["first"], tuple(l["accounts"])) for l in read["late"]} == {
+            ("orders", month.replace(day=2).isoformat(), ("R35 Shop",)), ("refunds", month.replace(day=3).isoformat(), ("Second ads",))}, read["late"]
+        # a sync that asked about the earlier days and found none in them has read them
+        runs.append(_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+                          "values (%s,%s,'manual',%s,%s,'succeeded',now()) returning id", tenant, late, month, today, tenant=tenant)[0][0])
+        assert [l["metric_key"] for l in get("&month=%s" % month.strftime("%Y-%m"))["late"]] == ["orders"]
+        # the store that stopped being read is the one named
+        for connection, until in ((cid, today), (second, today - timedelta(days=3))):
+            runs.append(_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+                              "values (%s,%s,'manual',%s,%s,'succeeded',%s) returning id", tenant, connection, month - timedelta(days=5), until - timedelta(days=1), until,
+                              tenant=tenant)[0][0])
+        stopped = get()
+        assert stopped["read_to"] == (today - timedelta(days=3)).isoformat() and stopped["read_to_names"] == ["R35 Shop"]
+    finally:
+        for run_id in runs:
+            _rows("delete from sync_run where id = %s returning id", run_id, tenant=tenant)
+        _rows("delete from metric_snapshot where connection_id = %s and observed_on in (%s, %s) returning id", cid, month - timedelta(days=5), month, tenant=tenant)
+        for connection in made:
+            _rows("delete from metric_snapshot where connection_id = %s returning id", connection, tenant=tenant)
+            _rows("delete from platform_connection where id = %s returning id", connection, tenant=tenant)
+
+
 def test_the_figures_say_the_first_day_anything_is_stored_for(client, seeded):
     tenant, cid = seeded["tenants"]["a"], seeded["connections"]["tenant-a"]
     first = lambda query: call(client, "get", "/api/kpis?days=7" + query, key=seeded["keys"]["a_viewer"]).json()["history_from"]

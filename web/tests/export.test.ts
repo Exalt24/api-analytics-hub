@@ -293,7 +293,7 @@ run("an export of an account that stopped, began late or has no store", () => {
   it("says which figures an account read from part way through the month feeds", async () => {
     await store(LATE, "echo-two.invalid");
     await orders(LATE, "2026-10-12", 4);
-    const said = "Orders is not whole before 12 October 2026: an account reporting it is read from that day.";
+    const said = "Orders is not whole before 12 October 2026: echo-two.invalid is read from that day.";
     expect(await flatPdf("2026-10")).toContain(said);
     expect(readCsv(ok(await runExport(deps(), { ...request, format: "csv" })).bytes).flat()).toContain(said);
   });
@@ -317,5 +317,87 @@ run("an export of an account that stopped, began late or has no store", () => {
     await admin.query("update platform_connection set status = 'revoked' where tenant_id = $1", [TENANT]);
     const r = fail(await runExport(deps(), { ...request, format: "csv", month: "2026-07" }));
     expect(r.message).toBe("No store is connected to this account yet, so there is nothing stored for July 2026.");
+  });
+});
+
+/** Two stores, the second read only from the 3rd of September: the totals of September do not hold it whole. */
+run("a month a second store began a few days into", () => {
+  const TENANT = "ffffffff-0000-4000-8000-0000000000ff";
+  const MAIN = "f1f1f1f1-0000-4000-8000-0000000000f1";
+  const SECOND = "f2f2f2f2-0000-4000-8000-0000000000f2";
+  const AMAZON = "f3f3f3f3-0000-4000-8000-0000000000f3";
+  const KEY = "aah_test_foxtrot_viewer_key_0006";
+  let db: Db;
+  let admin: pg.Client;
+  const deps = () => ({ db, model: null, now: NOW });
+  const flatPdf = async (month: string) => (await readPdf(ok(await runExport(deps(), { ...base, apiKey: KEY, month, format: "pdf" })).bytes)).lines.join(" ");
+  const store = (id: string, platform: string, account: string, name: string) =>
+    admin.query("insert into platform_connection (id, tenant_id, platform, external_account, display_name, credentials_enc) values ($1, $2, $3, $4, $5, decode('00', 'hex'))",
+      [id, TENANT, platform, account, name]);
+  const orders = (conn: string, month: string, from: number, to: number, value: number) =>
+    admin.query(
+      "insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric) select $1, $2, 'orders', $3::date + g, $4 from generate_series($5::int - 1, $6::int - 1) g",
+      [TENANT, conn, `${month}-01`, value, from, to],
+    );
+  const read = (conn: string, from: string, to: string) =>
+    admin.query(
+      "insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) values ($1, $2, 'manual', $3, $4::date, 'succeeded', $4::date + interval '30 hours')",
+      [TENANT, conn, from, to],
+    );
+
+  beforeAll(async () => {
+    db = createDb(pgDialect(adminDsn, 2));
+    admin = new pg.Client({ connectionString: adminDsn });
+    await admin.connect();
+    await admin.query("delete from tenant where id = $1", [TENANT]);
+    await admin.query("insert into tenant (id, slug, name) values ($1, 'foxtrot', 'Foxtrot Supply')", [TENANT]);
+    await admin.query("insert into api_key (tenant_id, key_hash, label, role) values ($1, $2, 'test-foxtrot', 'viewer')", [TENANT, sha256(KEY)]);
+    await store(MAIN, "shopify", "foxtrot.invalid", "Main shop");
+    await store(SECOND, "shopify", "foxtrot-two.invalid", "R35 Shop");
+    await orders(MAIN, "2026-08", 31, 31, 1);
+    await orders(MAIN, "2026-09", 1, 30, 10);
+    await orders(MAIN, "2026-10", 1, 31, 10);
+    await orders(SECOND, "2026-09", 3, 30, 10);
+    await orders(SECOND, "2026-10", 1, 31, 10);
+    await read(MAIN, "2026-08-31", "2026-10-31");
+    await read(SECOND, "2026-09-03", "2026-10-31");
+  });
+  afterAll(async () => {
+    await admin.query("delete from tenant where id = $1", [TENANT]);
+    await admin.end();
+    await db.destroy();
+  });
+
+  it("compares the days both stores have, as the dashboard does, and names the store that began late", async () => {
+    const flat = await flatPdf("2026-10");
+    expect(flat).toContain("Change is against 3 to 30 September, when the figures of R35 Shop begin.");
+    // 560 on the 28 days of each, not the 620 of October against the 580 of a September that is short two days of one store
+    expect(flat).toContain("Orders 620 31 days, no change (560)");
+  });
+
+  it("says that the month it began in does not hold it whole, and names it", async () => {
+    expect(await flatPdf("2026-09")).toContain("Orders is not whole before 3 September 2026: R35 Shop is read from that day.");
+  });
+
+  it("names the store that stopped being read", async () => {
+    await admin.query("delete from sync_run where connection_id = $1", [SECOND]);
+    await read(SECOND, "2026-09-03", "2026-10-20");
+    try {
+      expect(await flatPdf("2026-10")).toContain("R35 Shop has not been read in full after 20 October 2026");
+    } finally {
+      await admin.query("delete from sync_run where connection_id = $1", [SECOND]);
+      await read(SECOND, "2026-09-03", "2026-10-31");
+    }
+  });
+
+  it("counts an Amazon account as one of the stores, as the dashboard does", async () => {
+    await store(AMAZON, "amazon_sp_api", "A1FOXTROT", "Amazon shelf");
+    await orders(AMAZON, "2026-10", 1, 12, 1);
+    await read(AMAZON, "2026-08-31", "2026-10-12");
+    try {
+      expect(await flatPdf("2026-10")).toContain("Amazon shelf has not been read in full after 12 October 2026");
+    } finally {
+      await admin.query("delete from platform_connection where id = $1", [AMAZON]);
+    }
   });
 });

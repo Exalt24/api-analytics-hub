@@ -49,7 +49,7 @@ MUTATIONS = [
      ['ordered = sorted(fresh, key=lambda j: fingerprint(j["dedupe_key"]))', "DEADLOCK_TRIES = 4"], ["ordered = list(fresh)", "DEADLOCK_TRIES = 1"], [T_PIPE], "parallel vendors sharing jobs must not deadlock"),
     ("notion: a 429 is not waited out", "app/jobs/notion.py", "            if r.status_code == 429:\n                if attempt + 1 == self._attempts:", "            if False:\n                if attempt + 1 == self._attempts:",
      ["tests/test_jobs_notion_db.py"], "a rate limited board must be retried by its Retry-After"),
-    ("hitl: a board that refuses stops the queue", "app/jobs/hitl.py", "                except Exception as exc:\n                    log.warning(\"the Notion board refused a review page", "                except ZeroDivisionError as exc:\n                    log.warning(\"the Notion board refused a review page",
+    ("hitl: a board that refuses stops the queue", "app/jobs/hitl.py", "            except Exception as exc:\n                log.warning(\"the Notion board refused a review page", "            except ZeroDivisionError as exc:\n                log.warning(\"the Notion board refused a review page",
      ["tests/test_jobs_notion_db.py"], "the hub's own table is the queue, never the board"),
     ("pipeline: a finished batch is processed again", "app/jobs/pipeline.py", 'if prior and prior["finished_at"] is not None and prior["status"] != "partial":', "if False:", [T_PIPE],
      "a retried delivery must be answered from the first run"),

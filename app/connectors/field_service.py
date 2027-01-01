@@ -6,11 +6,11 @@ a run cannot write half a day, and a day with no job is written as zero because 
 """
 from __future__ import annotations
 
-import asyncio
 import os
 from datetime import date, timedelta
 from typing import Any, AsyncIterator, Iterable
 
+from app import outside
 from app.orchestration.errors import ApiError, AuthError, OrchestrationError, RateLimitedError
 
 from .base import AuthRevoked, CanonicalPoint, Connector, FetchResult, RateLimited, UpstreamBroken
@@ -26,7 +26,7 @@ def operator_address(variable: str, default: str) -> str:
 async def call(what: str, work, *args: Any) -> Any:
     """Run a blocking vendor call and say its failures the way the sync runner reads them."""
     try:
-        return await asyncio.to_thread(work, *args)
+        return await outside.run(what, work, *args)
     except AuthError as exc:
         raise AuthRevoked("%s did not accept the credential (HTTP %d)" % (what, exc.status)) from None
     except RateLimitedError as exc:
@@ -53,7 +53,7 @@ class JobCounter(Connector):
         raise NotImplementedError
 
     async def aclose(self) -> None:
-        await asyncio.to_thread(self._client.close)
+        await outside.run(self.what, self._client.close)
 
     def _count(self, start: date, end: date) -> tuple[dict[date, int], dict[date, int]]:
         opened: dict[date, int] = {}

@@ -96,7 +96,10 @@ const MUTANTS = [
   { name: "data.fold_overwrites", tests: [T.iso], edits: [e("lib/report/data.ts", "if (seen) seen.value += r.value;", "if (seen) seen.value = r.value;")] },
   { name: "data.empty_month_exported", tests: [T.iso, T.exp], edits: [e("lib/report/data.ts", "if (daily.length === 0) throw new NoDataError(month, began, !(await hasStore(trx)));", "")] },
     { name: "data.unread_days_compared", tests: [T.exp], edits: [e("lib/report/data.ts", "if (cut) through = readThrough;", "")] },
-    { name: "data.late_account_not_said", tests: [T.exp], edits: [e("lib/report/data.ts", "return lateWords(found.rows.filter(", "return lateWords([].filter(")] },
+    { name: "data.late_account_not_said", tests: [T.exp], edits: [e("lib/report/data.ts", "return lateWords(rows.filter(", "return lateWords(rows.slice(0, 0).filter(")] },
+    { name: "data.late_store_compared_whole", tests: [T.exp], edits: [e("lib/report/data.ts", "const comparedFrom = short ? store.first : began;", "const comparedFrom = began;")] },
+    { name: "data.late_store_not_named", tests: [T.exp], edits: [e("lib/report/data.ts", "through, short ? store.names : []);", "through, []);")] },
+    { name: "data.stopped_store_not_named", tests: [T.exp], edits: [e("lib/report/data.ts", "until, latest, stopped);", "until, latest);")] },
     { name: "data.no_store_told_to_sync", tests: [T.exp], edits: [e("lib/report/export.ts", "if (err.noStore) return", "if (false) return")] },
 
   // ---- the export and its input (lib/report/export.ts, input.ts)
@@ -300,8 +303,8 @@ const MUTANTS = [
   { name: "sync_words.connector_reason_left_out", tests: ["tests/sync-words.test.ts"], edits: [e("lib/sync-words.ts", "REASONED.has(run.error_code as string) ?", "false ?")] },
   { name: "dashboard.first_of_month_blames_history", tests: ["tests/live-use.test.tsx"], edits: [e("app/page.tsx", "else if (today === `${month}-01`)", "else if (false)")] },
   { name: "receipts.refusal_leaves_the_file_box", tests: ["tests/operations-panel.test.tsx"], edits: [e("components/operations/ReceiptsSection.tsx", 'new ApiError(422, why, ["file"])', "new ApiError(422, why)")] },
-  { name: "after_a_press.older_texts_unwatched", tests:["tests/after-a-press.test.tsx"], edits: [e("components/TextingPanel.tsx", "showOlder(e.currentTarget, what, () => load(true));", "void load();")] },
-  { name: "after_a_press.older_posts_unwatched", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/PublishPanel.tsx", 'showOlder(e.currentTarget, "posts", () => load(true));', "void load();")] },
+  { name: "after_a_press.older_texts_unwatched", tests:["tests/after-a-press.test.tsx"], edits: [e("components/TextingPanel.tsx", "showOlder(e.currentTarget, what, () => load(true, (error) => setAnswer({ at: `older:${what}`, error })));", "void load();")] },
+  { name: "after_a_press.older_posts_unwatched", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/PublishPanel.tsx", 'showOlder(e.currentTarget, "posts", () => load(true, (error) => setAnswer({ at: "older:posts", error })));', "void load();")] },
   { name: "after_a_press.dismiss_onto_the_empty_box", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/InventoryPanel.tsx", "else focusOn(heading ?? promoHeading.current);", "else focusOn(noticeBox.current, false, true);")] },
   { name: "after_a_press.inventory_notice_tab_scrolls", tests: ["tests/after-a-press.test.tsx"], edits: [e("app/inventory/inventory.css", ":not(:has(.answers :focus))", "")] },
   { name: "after_a_press.pinned_answer_tab_scrolls", tests: ["tests/after-a-press.test.tsx"], edits: [e("app/globals.css", ":not(:has(.said :focus))", "")] },

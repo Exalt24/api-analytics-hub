@@ -96,6 +96,23 @@ def test_the_warning_about_a_short_report_stays_while_an_older_month_keeps_faili
     assert page(client, key)["stale_month"] == "2026-10"
 
 
+def test_every_month_that_could_not_go_out_is_said_not_only_the_oldest(client, world):
+    tenant, key, store = short_report("threefail", "Kape shop")
+    admin_rows("update report_schedule set updated_at = '2026-08-15' returning 1")
+
+    def refuses(message):
+        raise OSError("down")
+
+    done = mail_job(refuses, date(2026, 11, 2))[tenant]
+    said = page(client, key)["problem"]
+
+    assert done.state == "failed"
+    for month in ("August 2026", "September 2026", "October 2026"):
+        assert month in said, said
+    assert "the mail server could not be reached" in said, said
+    assert said.count("The server tries again every day, for three months.") == 1
+
+
 def test_the_corrected_deck_lists_the_stores_of_its_own_month(client, world):
     tenant, key, main, pop = two_stores("months")
     admin_rows(READ, (tenant, main, "2026-10-20", "2026-10-20 09:00+00"))

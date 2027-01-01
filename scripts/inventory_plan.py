@@ -19,6 +19,12 @@
     order-receive --order ID --line SKU_OR_ID --qty N [--allow-over] [--on D] [--by WHO]   record units received on a line (more than ordered needs --allow-over)
     workbook --out FILE [--as-of D] [--promo-factor F --promo-from D --promo-to D] [--service-level S] [--review-days N]   the stored plan as an Excel workbook with live formulas
 
+Once a plan is stored, `sync`, `supplier`, `assign` and `promo` work it out again and say so. `order-expect` and `order-receive` leave it as it was, as the
+dashboard does, and say to run `plan`.
+
+Once a plan is stored, `sync`, `supplier`, `assign` and `promo` work it out again and say so. `order-expect` and `order-receive` leave it as it was, as the
+dashboard does, and say to run `plan`.
+
 SHOPIFY. `sync` reads the development store whose token file SHOPIFY_DEV_TOKEN_FILE names (or .secrets/shopify_dev_token.txt): SHOP=<store>.myshopify.com and ACCESS_TOKEN=<token>.
 It only reads. The Slack style webhook URL is a secret read from the environment and never printed.
 
@@ -160,17 +166,36 @@ def table(rows) -> str:
     return "\n".join("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)) for row in out)
 
 
+async def planned(conn) -> bool:
+    return await conn.fetchval("select exists (select 1 from inventory_plan_run)")
+
+
+async def work_out_again(conn, tenant: str) -> str | None:
+    """The stored plan must not go on showing figures worked out from what was just replaced. What to print, and nothing before the first plan."""
+    if not await planned(conn):
+        return None
+    await store.recalculate(conn, tenant, _today())
+    return "the plan was worked out again"
+
+
 async def run(args, db: Database) -> int:
     tenant = args.tenant
     if args.command == "sync":
         result = await sync_tenant(db, tenant, shopify_reader(), today=_today(), order_days=args.days)
         print("variants %d, snapshots written %d for %s, order lines stored %d (from %d orders), Shopify calls %d"
               % (result.variants, result.snapshots, result.snapshot_day, result.order_lines, result.orders_read, result.api_calls))
+        async with db.tenant(tenant) as conn:
+            again = await work_out_again(conn, tenant)
+        if again:
+            print(again)
         return 0
     if args.command == "supplier":
         async with db.tenant(tenant) as conn:
             sid = await store.upsert_supplier(conn, tenant, name=args.name, lead_time_days=args.lead_days, lead_time_sd_days=args.lead_sd, note=args.note)
+            again = await work_out_again(conn, tenant)
         print("supplier %s (%s): lead time %d days, deviation %.1f" % (args.name, sid[:8], args.lead_days, args.lead_sd))
+        if again:
+            print(again)
         return 0
     if args.command == "assign":
         if (args.cost is None) != (args.currency is None):
@@ -178,12 +203,18 @@ async def run(args, db: Database) -> int:
         cost = minor_from_amount(args.cost, args.currency) if args.cost else None
         async with db.tenant(tenant) as conn:
             vid = await store.assign_supplier(conn, args.variant, args.supplier, moq=args.moq, pack_size=args.pack, unit_cost_minor=cost, currency=args.currency)
+            again = await work_out_again(conn, tenant)
         print("variant %s now ordered from %s" % (vid[:8], args.supplier))
+        if again:
+            print(again)
         return 0
     if args.command == "promo":
         async with db.tenant(tenant) as conn:
             pid = await store.add_promo(conn, tenant, ref=args.variant, starts_on=args.starts, ends_on=args.ends, factor=args.factor, entered_by=args.by, note=args.note)
+            again = await work_out_again(conn, tenant)
         print("promotion %s: factor %.2f from %s to %s for %s" % (pid[:8], args.factor, args.starts, args.ends, args.variant or "every variant"))
+        if again:
+            print(again)
         return 0
     if args.command in ORDER_COMMANDS:
         return await run_orders(args, db)
@@ -262,15 +293,24 @@ async def run_orders(args, db: Database) -> int:
             return 0
         oid = await _resolve_order(conn, args.order)
         if args.command == "order-move":
+            counted = args.to == "cancelled" and await order_store.plan_counts(conn, oid)
             status = await order_store.move(conn, oid, args.to, args.by, on=args.on, expected_on=args.expected)
+            if counted:
+                await store.recalculate(conn, tenant, today)    # the stored plan must not go on counting goods that are not coming
             o = await order_store.get_order(conn, oid, as_of=today)
             print("order %s is now %s, expected %s" % (oid[:8], status, o["expected_on"] or "no date"))
-        elif args.command == "order-expect":
-            print("order %s is now expected %s" % (oid[:8], await order_store.set_expected(conn, oid, args.date, args.by)))
+            if counted:
+                print("the plan was worked out again, since it counted this order as on the way")
         else:
-            line = await order_store.find_line(conn, oid, args.line)
-            status = await order_store.receive(conn, oid, [(line, args.qty)], args.by, allow_over=args.allow_over, on=args.on)
-            print("received %d on line %d: order %s is now %s" % (args.qty, line, oid[:8], status))
+            if args.command == "order-expect":
+                print("order %s is now expected %s" % (oid[:8], await order_store.set_expected(conn, oid, args.date, args.by)))
+            else:
+                line = await order_store.find_line(conn, oid, args.line)
+                status = await order_store.receive(conn, oid, [(line, args.qty)], args.by, allow_over=args.allow_over, on=args.on)
+                print("received %d on line %d: order %s is now %s" % (args.qty, line, oid[:8], status))
+            # as on the dashboard, these two leave the plan as it was until it is asked for
+            if await planned(conn):
+                print("run `plan` to update the run-out dates and suggested quantities")
     return 0
 
 

@@ -1,13 +1,15 @@
 """A hold on a piece of work that lasts only while the process doing it is alive.
 
-A row says "held until a time" so that two runs do not do one thing at once. The holder pushes that time on every few seconds, so a process that stops (a
+A row says "held until a time" so that two runs do not do one thing at once. A lock in the database would say it too, and would keep a connection for as
+long as the work takes, which for a call to a vendor that does not answer is minutes. The holder pushes that time on every few seconds, so a process that stops (a
 deploy, a crash) leaves a hold that lapses within half a minute, and nothing goes on saying the work is being done when nothing is doing it.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 log = logging.getLogger("hub")
 
@@ -31,6 +33,51 @@ def keep(renew: Callable[[], Awaitable[Any]]) -> asyncio.Task:
                 log.warning("a hold was not renewed", extra={"event": "hold_not_renewed", "error": type(exc).__name__})
 
     return asyncio.create_task(beat())
+
+
+class StillHeld(RuntimeError):
+    """Another run has had its turn for longer than any renewal takes."""
+
+
+#: How long a run waits for another's turn to end: longer than a vendor's token address is given, which is three tries of 30 seconds.
+PATIENCE = 150.0
+#: How often a waiting run looks again.
+LOOK = 0.2
+
+
+@contextlib.asynccontextmanager
+async def turn(db: Any, table: str, tenant_id: str, row_id: str) -> AsyncIterator[None]:
+    """One run at a time at one row, across every process, with no database connection held while it works: the turn is a time on the row
+    (migrations/076), pushed on while the holder lives. `table` is a name written in this code, never one from a request. A row that is gone has nobody
+    to wait for."""
+    claim = ("update %s set renewing_until = now() + $3::text::interval where id = $1::uuid and tenant_id = $2::uuid "
+             "and (renewing_until is null or renewing_until < now()) returning true" % table)
+    until = asyncio.get_running_loop().time() + PATIENCE
+    while True:
+        async with db.unscoped() as conn:
+            mine = await conn.fetchval(claim, row_id, tenant_id, INTERVAL)
+            there = mine or await conn.fetchval("select true from %s where id = $1::uuid and tenant_id = $2::uuid" % table, row_id, tenant_id)
+        if mine or not there:
+            break
+        if asyncio.get_running_loop().time() > until:
+            raise StillHeld("another run has been renewing this sign-in for more than %d seconds" % PATIENCE)
+        await asyncio.sleep(LOOK)
+
+    async def renew() -> None:
+        async with db.unscoped() as conn:
+            await conn.execute("update %s set renewing_until = now() + $2::text::interval where id = $1::uuid" % table, row_id, INTERVAL)
+
+    beat = keep(renew) if mine else None
+    try:
+        yield
+    finally:
+        if beat is not None:
+            await drop(beat)
+            try:
+                async with db.unscoped() as conn:
+                    await conn.execute("update %s set renewing_until = null where id = $1::uuid" % table, row_id)
+            except Exception as exc:  # noqa: BLE001  it lapses by itself, and what the turn was for is already done
+                log.warning("a turn was not given back", extra={"event": "turn_not_given_back", "error": type(exc).__name__})
 
 
 async def drop(beat: asyncio.Task) -> None:

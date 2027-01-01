@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from app import outside
 from app.billing import wallet
 
 from . import dispatch, segments, smpp, tendlc
@@ -187,7 +188,7 @@ class Gateway:
 
     async def close(self) -> None:
         for provider in self.providers:
-            await asyncio.to_thread(provider.client.unbind)
+            await outside.run("smsc", provider.client.unbind)
 
     async def _claim(self, limit: int = CHUNK) -> tuple[list, list]:
         """The texts given up as too old, and those claimed to be sent now, each with what may have changed since it was queued."""
@@ -251,7 +252,7 @@ class Gateway:
             claimed.append((tenant, r["key"], message, r))
         if not claimed:
             return len(rows), False, 0
-        sent = await asyncio.to_thread(self.dispatcher.run_once)
+        sent = await outside.run("smsc", self.dispatcher.run_once)
         for tenant, key, message, row in claimed:
             await self._write(
                 tenant, key, state=message.state, attempts=message.attempts, provider=message.provider, part_ids=list(message.part_ids),
@@ -286,7 +287,7 @@ class Gateway:
             return client.receive()
 
         try:
-            events = await asyncio.to_thread(read)
+            events = await outside.run("smsc", read)
         except (smpp.SmppError, OSError, TimeoutError) as exc:
             client.close()
             log.warning("the SMSC link could not be read", extra={"event": "smsc_unreachable", "provider": provider.name, "error": type(exc).__name__})
@@ -309,7 +310,7 @@ class Gateway:
                 log.warning("a delivery from the SMSC is not stored yet", extra={"event": "sms_held", "error": type(exc).__name__})
                 return
             del held[key]
-            await asyncio.to_thread(client.acknowledge, event)
+            await outside.run("smsc", client.acknowledge, event)
 
     async def _receipt(self, provider: str, receipt: smpp.Receipt) -> None:
         async with self.db.unscoped() as conn:

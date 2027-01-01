@@ -251,3 +251,121 @@ test("the answer to a saved supplier never lies over its button, on a phone", as
   await expect.poll(overlap).toBe(0);
   await expect(save).toBeInViewport({ ratio: 1 });
 });
+
+/** Access with one connected store, on a phone: a disconnect changes the list, and may change a draft order. */
+const accessFacts = (stores: unknown[]) => ({
+  portal_url: null,
+  can_connect_store: true,
+  can_add_client: false,
+  keys: [{ id: "k1", label: "Owner", role: "admin", created_at: "2026-12-01T10:00:00Z", revoked_at: null, last_used_at: null, current: true }],
+  stores,
+  connections: [],
+});
+const SHOP = { id: "c1", shop: "demo-store.invalid", name: null };
+
+async function askToDisconnect(page: Page): Promise<void> {
+  await page.goto("/access");
+  await signIn(page, "aah_browser_test_key");
+  await page.getByLabel("Disconnect demo-store.invalid", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Yes, disconnect it: demo-store.invalid" }).focus();
+}
+
+for (const size of [{ width: 390, height: 844 }, { width: 1366, height: 800 }]) {
+  test(`what a disconnect did is on the screen, with the keyboard on it, at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    let gone = false;
+    await stub(page, (path, method) => {
+      if (path === "me") return { role: "admin" };
+      if (path === "access") return accessFacts(gone ? [] : [SHOP]);
+      if (path === "platforms") return { platforms: [] };
+      if (method === "POST" && path === "access/connections/c1/disconnect") {
+        gone = true;
+        return { figures_kept: true, draft_lines_removed: 1 };
+      }
+      return undefined;
+    });
+    await askToDisconnect(page);
+    await page.keyboard.press("Enter");
+    const said = page.locator(".ok-note").filter({ hasText: "Its products were taken off your draft orders (lines: 1)." });
+    await expect(said).toBeInViewport({ ratio: 1 });
+    await expect(said).toBeFocused();
+  });
+}
+
+test("a disconnect that gets no answer says so on a phone's screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stub(page, (path) => (path === "me" ? { role: "admin" } : path === "access" ? accessFacts([SHOP]) : path === "platforms" ? { platforms: [] } : undefined));
+  await page.route(`${API}/access/connections/**`, (route) => (route.request().method() === "OPTIONS" ? route.fulfill({ status: 204, headers: CORS }) : route.abort()));
+  await askToDisconnect(page);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Check in the list whether the store is still connected." })).toBeInViewport({ ratio: 1 });
+});
+
+for (const pressed of ["Find", "Show older texts"]) {
+  test(`"${pressed}" that fails on Texting says so on a phone's screen`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const all = Array.from({ length: 50 }, (_, i) => text(i, `+1555000${String(i).padStart(4, "0")}`));
+    let down = false;
+    await stub(page, (path) => {
+      if (path === "me") return { role: "admin" };
+      if (path !== "sms") return undefined;
+      return { can_send: true, brands: [], campaigns: [], numbers: [], opt_ins: 1, opt_outs: 0, consents: [consent("+15551230141")], messages: all, inbound: [], older_texts: true };
+    });
+    await page.route(`${API}/sms**`, (route) => (down && route.request().method() !== "OPTIONS" ? route.abort() : route.fallback()));
+    await page.goto("/texting");
+    await signIn(page, "aah_browser_test_key");
+    const button = page.getByRole("button", { name: pressed, exact: true });
+    await button.focus();
+    await button.evaluate((b) => b.scrollIntoView({ block: "center" }));
+    down = true;
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: "Could not reach the server." })).toBeInViewport({ ratio: 1 });
+    await expect(button).toBeInViewport();
+  });
+}
+
+
+test(`"Show older posts" that fails says so on a phone's screen`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const posts = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, network: "bluesky", account: "a.invalid", text: `Post ${i}`, title: "", link: "", image_url: "", state: "published", detail: "", publish_at: "2026-12-30T10:00:00Z", published_at: "2026-12-30T10:00:00Z", remote_id: "" }));
+  let down = false;
+  await stub(page, (path) => (path === "me" ? { role: "admin" } : path === "social" ? { accounts: [], posts, older: true } : undefined));
+  await page.route(`${API}/social**`, (route) => (down && route.request().method() !== "OPTIONS" ? route.abort() : route.fallback()));
+  await page.goto("/publish");
+  await signIn(page, "aah_browser_test_key");
+  const button = page.getByRole("button", { name: "Show older posts", exact: true });
+  await button.focus();
+  await button.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  down = true;
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Could not reach the server." })).toBeInViewport({ ratio: 1 });
+  await expect(button).toBeInViewport();
+});
+
+// a press far down the dashboard whose failure is said at the top of it
+for (const pressed of ["Show 90 days", "Try again to load the sync log"]) {
+  test(`"${pressed}" that fails says so on a short phone's screen`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 640 });
+    const figures = { window_days: 7, metrics: ["gross_sales", "orders"], points: [], last_synced_at: null, today: "2027-01-01", earlier_points: [], history_from: null, store_from: null, store_from_names: [], read_to: null, read_to_names: [], late: [], disconnected: [], catalog: {} };
+    const connection = { id: "c1", platform: "shopify", external_account: "demo-store.invalid", display_name: null, status: "active" };
+    let down = false;
+    await stub(page, (path) => {
+      if (path === "me") return { role: "admin" };
+      if (path === "connections") return { connections: [connection] };
+      if (path === "kpis") return figures;
+      // unread for one of the two, which is what offers to read the sync log again
+      if (path === "runs" && pressed === "Show 90 days") return { runs: [] };
+      return undefined;
+    });
+    await page.route(`${API}/**`, (route) => (down && route.request().method() !== "OPTIONS" ? route.abort() : route.fallback()));
+    await page.goto("/");
+    await signIn(page, "aah_browser_test_key");
+    const button = page.getByRole("button", { name: pressed, exact: true });
+    await button.focus();
+    await button.evaluate((b) => b.scrollIntoView({ block: "center" }));
+    down = true;
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: "Could not reach the server." })).toBeInViewport({ ratio: 1 });
+  });
+}

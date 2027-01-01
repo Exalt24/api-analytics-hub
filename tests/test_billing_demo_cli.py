@@ -66,6 +66,26 @@ def test_the_story_ends_with_the_facts_it_claims_and_both_tenants_reconcile(worl
     assert out["B"][4] == "past_due" and out["B"][3] == 1 and out["A"][3] == 1          # a failed card notice for Orchard, a past due notice for Birchwood
 
 
+def test_the_daily_report_puts_each_event_on_the_day_the_story_says(world):
+    async def go(rig):
+        story = await demo.run_story(rig.db, rig.router, world.a, world.b)
+        out = {}
+        for label, t in (("A", world.a), ("B", world.b)):
+            async with rig.db.tenant(t) as conn:
+                out[label] = await reports.daily_report(conn, t, CURRENCY, story.today - timedelta(days=6), story.today)
+        return out
+    out = with_rig(go)
+
+    def on(label, name):
+        """Which of the story's days (0 to 6) have this figure."""
+        return [i for i, d in enumerate(out[label].days) if getattr(d, name)]
+
+    assert on("A", "failed_payments") == [4] and on("B", "failed_payments") == [6]
+    assert on("A", "topups_minor") == [0, 3] and on("B", "topups_minor") == [1]
+    assert on("A", "subscription_credits_minor") == [0, 4] and on("B", "subscription_credits_minor") == [0]
+    assert on("A", "refunds_minor") == [5] and on("B", "adjustments_minor") == [3]
+
+
 def test_the_demo_refuses_a_tenant_that_already_has_history(world):
     async def go(rig):
         await demo.run_story(rig.db, rig.router, world.a, world.b)

@@ -31,7 +31,8 @@ import {
 } from "@/lib/api";
 import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
-import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS } from "@/lib/history";
+import { intoView } from "@/lib/focus";
+import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
@@ -169,6 +170,12 @@ export default function Page() {
     if (ready) void load();
   }, [ready, load]);
 
+  // every reading follows a press or the opening of the page, and its failure is said above what was pressed, which can be screens down
+  const failedBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) intoView(failedBox.current);
+  }, [error]);
+
   // A new key, or a sign out: nothing read with the old one stays.
   function keyChanged() {
     setData(null);
@@ -210,14 +217,18 @@ export default function Page() {
   // ads can reach further back than the store, so a change is worked out only over days the store has
   const comparedFrom = data?.store_from ?? began;
   // the first day the key sees is not the first day stored, and is not said to be
-  const beginsText = comparedFrom ? (comparedFrom === keyFloor ? `This key's figures start on ${dayWords(comparedFrom)}.` : comparedFrom === began ? `The stored figures begin on ${dayWords(comparedFrom)}.` : `The store's figures begin on ${dayWords(comparedFrom)}.`) : "";
+  // with more than one store, a sentence about one of them says which
+  const lateStores = data?.store_from_names ?? [];
+  const storeFigures = lateStores.length ? `The figures of ${listWords(lateStores)}` : "The store's figures";
+  const beginsText = comparedFrom ? (comparedFrom === keyFloor ? `This key's figures start on ${dayWords(comparedFrom)}.` : comparedFrom === began ? `The stored figures begin on ${dayWords(comparedFrom)}.` : `${storeFigures} begin on ${dayWords(comparedFrom)}.`) : "";
   const readTo = data?.read_to && today && data.read_to < today ? data.read_to : null;
   // a disconnected store whose sales stop inside one of the two periods is in one and not the other, so no change is worked out across it
   const gone = data?.disconnected?.length ? data.disconnected : null;
   const byMonth = data && today && month && !gone ? compareMonth(data.points, data.earlier_points ?? [], month, today, comparedFrom, readTo) : null;
   const byDays = data && today && !month && !gone ? compare(all, today, data.window_days, comparedFrom, readTo) : null;
   const moved = month ? byMonth : byDays;
-  const unread = readTo ? ` Nothing from ${dayWords(readTo)} on has been read in full.` : "";
+  const stopped = data?.read_to_names ?? [];
+  const unread = !readTo ? "" : stopped.length ? ` ${listWords(stopped)} ${stopped.length === 1 ? "has" : "have"} not been read in full from ${dayWords(readTo)} on.` : ` Nothing from ${dayWords(readTo)} on has been read in full.`;
   // what each change is against, the days it is of when they are not all of those on the card, and the sentence under the cards
   let against: number | string = data?.window_days ?? 0;
   let compared = `the last ${data?.window_days} full days`;
@@ -240,7 +251,7 @@ export default function Page() {
     else if (today === `${month}-01`) missing = `${monthName(month)} has no full day yet, so there is no change to show against ${before}. Today is left out.`;
     // one store begins too late for the month before: the reason the portal and the PDF give
     if (comparedFrom && comparedFrom !== began && (comparedFrom.startsWith(month) || firstDayStored(earlier, comparedFrom) > HALF_A_MONTH))
-      missing = `No change is shown for ${monthName(month)}: an account reporting these figures was not read for all of ${before}.`;
+      missing = `No change is shown for ${monthName(month)}: ${lateStores.length ? `${listWords(lateStores)} ${lateStores.length === 1 ? "was" : "were"}` : "an account reporting these figures was"} not read for all of ${before}.`;
     if (comparedFrom && (comparedFrom.startsWith(month) || firstDayStored(earlier, comparedFrom) > 1)) missing += ` ${beginsText}`;
     if (month === reportsFrom && comparedFrom === keyFloor && keyFloor) missing = `There is no change to show against ${before}: this key's figures start on ${dayWords(keyFloor)}.`;
   } else if (comparedFrom && comparedFrom !== began) {
@@ -272,13 +283,8 @@ export default function Page() {
         ? " Sync now reads any earlier days the store still gives."
         : ` Sync now reads this month from ${dayWords(reachFrom)}, the furthest back it reaches.`;
   // a platform connected later than the store: its figures in this month start part way through, with none before
-  const lateFigures =
-    month && data && !part
-      ? [...new Set(otherPoints(data.points, data.catalog).map((p) => p.metric_key))].flatMap((key) => {
-          const of = all.filter((p) => p.metric_key === key).map((p) => p.observed_on).sort();
-          return of[0] > `${month}-03` && of[0].startsWith(month) ? [{ label: data.catalog?.[key]?.label ?? key, from: of[0] }] : [];
-        })
-      : [];
+  const platformFigures = new Set(data ? otherPoints(data.points, data.catalog).map((p) => p.metric_key) : []);
+  const lateFigures = month && data && !part ? (data.late ?? []).filter((f) => platformFigures.has(f.metric_key)) : [];
   // the chart's days are the period's own, with the matching earlier day behind each: one window back, or the same day of the month before
   const chartDays = data && today ? (month ? monthDays(month, today) : Array.from({ length: data.window_days }, (_, i) => shiftDay(today, i - data.window_days + 1))) : [];
   const figures = new Map(byDay(all).map((r) => [r.day, r.values]));
@@ -398,7 +404,7 @@ export default function Page() {
       {apiKey && account.state === "ok" ? <MailProblem apiKey={apiKey} /> : null}
 
       {error ? (
-        <div className="error">
+        <div className="error" ref={failedBox}>
           <span role="alert">{error}</span>
           <button type="button" className="linkish" onClick={() => void load(true)}>
             Try again
@@ -465,15 +471,9 @@ export default function Page() {
       ) : null}
       {month && lateFigures.length > 0 && rows.length > 0 ? (
         <p className="muted small">
-          {/* one sentence for each day accounts begin on, not one for each figure they feed */}
-          {[...new Set(lateFigures.map((f) => f.from))]
-            .map((from) => {
-              const labels = lateFigures.filter((f) => f.from === from).map((f) => f.label);
-              const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
-              return `${list} ${labels.length === 1 ? "is" : "are"} stored from ${dayWords(from)} only.`;
-            })
-            .join(" ")}
-          {syncLine(lateFigures.map((f) => f.from).sort().at(-1)!)}
+          {/* one sentence for each day accounts begin on, not one for each figure they feed: the words of the monthly report */}
+          {lateWords(lateFigures)}
+          {syncLine(lateFigures.map((f) => f.first).sort().at(-1)!)}
         </p>
       ) : null}
 
