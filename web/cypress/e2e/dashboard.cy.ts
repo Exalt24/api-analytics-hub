@@ -93,6 +93,7 @@ describe("the dashboard against the real API", () => {
     cy.get(".card-value").each((el) => expect(el.text()).to.eq("not available"));
     cy.contains("h2", "By day").parent().find("tbody tr").should("not.exist");
     cy.contains("h2", "Recent syncs").parent().contains("No syncs recorded yet.");
-    cy.contains("label", "Connection").find("option").should("have.length", 1);
+    // signed out there is no connection list at all, so no account name stays behind
+    cy.contains("label", "Connection").should("not.exist");
   });
 });
