@@ -183,8 +183,10 @@ export function TextingPanel() {
 
   // each text's state as last read, so that one that ends while the page is open is said
   const states = useRef(new Map<string, string>());
-  /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. */
-  const load = useCallback(async (again?: boolean) => {
+  // true once the lists are on the screen, where a press can be answered beside what was pressed
+  const drawn = useRef(false);
+  /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. `beside` takes the failure of a press made on the lists. */
+  const load = useCallback(async (again?: boolean, beside?: (words: string) => void) => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return void setData(null);
     try {
@@ -196,12 +198,18 @@ export function TextingPanel() {
       states.current = new Map(read.messages.map((m) => [m.key, m.state]));
       if (ended.length > 0) announce(ended.map((m) => `The text to ${m.to_number} is ${smsState(m.state)}.`).join(" "));
       setData(read);
+      drawn.current = true;
       setSearched(find.current);
       setUnread(null);
       return read;
     } catch (err) {
       if (mine !== latest.current) return;
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setData(null);
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        drawn.current = false;
+        setData(null);
+      }
+      // the top of the page can be screens above what was pressed
+      if (beside && drawn.current) return void beside(errorText(err, UNREACHED));
       setUnread(errorText(err, UNREACHED), again);
     }
   }, [setUnread]);
@@ -212,6 +220,7 @@ export function TextingPanel() {
   const keyChanged = useCallback(
     (key: string | null) => {
       setApiKey(key);
+      drawn.current = false;
       setData(null);
       setAnswer(null);
       setUnread(null);
@@ -291,7 +300,7 @@ export function TextingPanel() {
     more.current = { texts: 0, replies: 0 };
     // the lists above the box are filtered too, so the box is held where it is while they shrink or grow
     void held(async () => {
-      const found = await load(true);
+      const found = await load(true, (error) => setAnswer({ at: "find", error }));
       if (!found) return;
       const words = find.current ? `Numbers found: ${found.consents.length}.` : "Showing the newest.";
       setAnswer({ at: "find", done: words });
@@ -300,16 +309,20 @@ export function TextingPanel() {
   };
 
   const older = (what: "texts" | "replies", first: number) => (
-    <button
-      type="button"
-      className="linkish"
-      onClick={(e) => {
-        more.current[what] = (more.current[what] || first) + first;
-        showOlder(e.currentTarget, what, () => load(true));
-      }}
-    >
-      Show older {what}
-    </button>
+    <>
+      <button
+        type="button"
+        className="linkish"
+        onClick={(e) => {
+          more.current[what] = (more.current[what] || first) + first;
+          setAnswer((shown) => (shown?.at === `older:${what}` ? null : shown));
+          showOlder(e.currentTarget, what, () => load(true, (error) => setAnswer({ at: `older:${what}`, error })));
+        }}
+      >
+        Show older {what}
+      </button>
+      <Answer answer={answer} at={`older:${what}`} />
+    </>
   );
 
   /** A press that needs a second one, for what takes something away. */

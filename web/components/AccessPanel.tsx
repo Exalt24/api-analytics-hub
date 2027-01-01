@@ -59,7 +59,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean };
 type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "app_id" | "app_secret" | "app_refresh" | "client" | "slug" | "agency" | "lost_slug" | "lost_agency" | `replace-${string}`;
 type Problem = { field: Field; text: string; time?: number };
-type Part = "keys" | "store" | "client";
+type Part = "keys" | "store" | "client" | "stores";
 /** Where the answer to a change is said (beside its form), and which box a refusal is about, when it is about one. */
 type Where = { at: Part; form?: HTMLFormElement; box?: (refusal: ApiError) => Field | null };
 
@@ -439,7 +439,7 @@ export function AccessPanel() {
       const done = (answer.figures_kept ? `${store.shop} is disconnected. Its saved figures are kept.` : `${store.shop} is removed.`) + off;
       setGone(done);
       announce(done);
-    }, "No answer came back. Check in the list whether the store is still connected.");
+    }, "No answer came back. Check in the list whether the store is still connected.", { at: "stores" });
   }
 
   function addClient(event: FormEvent<HTMLFormElement>) {
@@ -620,6 +620,13 @@ export function AccessPanel() {
             ) : null}
             {doing === "Saving the token" || doing === "Disconnecting the store" ? <Waiting what={doing} /> : null}
             {replaced ? <p className="ok-note">{replaced}</p> : null}
+            {/* under the list the row left, where the screen still is: on a phone the foot of the form is a screen away */}
+            {gone ? (
+              <p className="ok-note" data-focus-target>
+                {gone}
+              </p>
+            ) : null}
+            {said("stores")}
             {data.can_connect_store ? (
               <>
                 <form className="signing-form" onSubmit={connect} noValidate>
@@ -639,7 +646,6 @@ export function AccessPanel() {
                 {said("store")}
                 <p className="muted small">After connecting, press Sync now on the dashboard.</p>
                 {connected ? <p className="ok-note">{connected}</p> : null}
-                {gone ? <p className="ok-note">{gone}</p> : null}
               </>
             ) : (
               // COPY-OK: the setting's own name, for whoever runs the server

@@ -31,6 +31,7 @@ import {
 } from "@/lib/api";
 import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
+import { intoView } from "@/lib/focus";
 import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
@@ -168,6 +169,12 @@ export default function Page() {
   useEffect(() => {
     if (ready) void load();
   }, [ready, load]);
+
+  // every reading follows a press or the opening of the page, and its failure is said above what was pressed, which can be screens down
+  const failedBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) intoView(failedBox.current);
+  }, [error]);
 
   // A new key, or a sign out: nothing read with the old one stays.
   function keyChanged() {
@@ -397,7 +404,7 @@ export default function Page() {
       {apiKey && account.state === "ok" ? <MailProblem apiKey={apiKey} /> : null}
 
       {error ? (
-        <div className="error">
+        <div className="error" ref={failedBox}>
           <span role="alert">{error}</span>
           <button type="button" className="linkish" onClick={() => void load(true)}>
             Try again
