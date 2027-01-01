@@ -80,7 +80,7 @@ select { max-width: 100%; }
 }
 .primary:disabled, .primary[aria-disabled="true"] { opacity: .55; cursor: default; }
 .sync { display: flex; align-items: center; gap: 10px; }
-.sync-msg { font-size: 12px; color: var(--muted); max-width: 240px; }
+.sync-msg { font-size: 12px; color: var(--muted); max-width: 240px; overflow-wrap: anywhere; }
 /* out of the layout while empty, but never hidden: a region that appears together with its words is often not read out */
 .sync-msg:empty { position: absolute; }
 

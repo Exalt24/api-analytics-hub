@@ -1,6 +1,6 @@
 """A stand-in 17TRACK server, written from the page saved in docs/vendor-contract/17track/17track-api-doc.txt (read 2026-12-10). It is not 17TRACK.
 
-It speaks what that page describes, under `/track/v2.4`: the `17token` header (a wrong key is HTTP 401), `POST /register` and `POST /gettrackinfo` with a JSON list of `{"number", ...}` objects (at most 40,
+It speaks what that page describes, under `/track/v2.4`: the `17token` header (a wrong key is HTTP 401), `POST /register`, `POST /changecarrier` and `POST /gettrackinfo` with a JSON list of `{"number", ...}` objects (at most 40,
 else code -18010014), answers `{"code": 0, "data": {"accepted": [...], "rejected": [{"number", "error": {"code", "message"}}]}}`, and these rejections with the page's own codes and wording: -18010012
 "The format of '1234' is invalid." (the page's own example number), -18019901 already registered, -18019902 not registered yet, -18019903 the carrier can not be detected, -18019908 the quota has
 run out. A request limit (`quota` per `window` seconds, 3 a second on the page) answers HTTP 429. `push(number, status)` plays 17TRACK's side of a status push: `{"event": "TRACKING_UPDATED", "data": {...}}`
@@ -49,6 +49,8 @@ class Fake17Track(FakeHTTP):
         self.webhook_url: str | None = None
         self.pushes: list[dict[str, Any]] = []
         self.waits: list[int] = []
+        #: (code, message) every carrier change is refused with, while set.
+        self.change_refusal: tuple[int, str] | None = None
         #: The next n registers are APPLIED and then their answer is dropped.
         self.lose_answers = 0
 
@@ -72,7 +74,7 @@ class Fake17Track(FakeHTTP):
             self._stamps.append(now)
             if len(self._stamps) > self.quota:
                 return 429, {}, {"code": 429, "data": {}}
-        if seen.method != "POST" or seen.path not in ("/track/v2.4/register", "/track/v2.4/gettrackinfo"):
+        if seen.method != "POST" or seen.path not in ("/track/v2.4/register", "/track/v2.4/gettrackinfo", "/track/v2.4/changecarrier"):
             return 404, {}, {"code": 404, "data": {}}
         try:
             items = json.loads(seen.body.decode("utf-8"))
@@ -82,6 +84,8 @@ class Fake17Track(FakeHTTP):
             return 200, {}, {"code": -18010013, "data": {"error": {"code": -18010013, "message": "Invalid submitted data."}}}
         if len(items) > MAX_NUMBERS:
             return 200, {}, {"code": -18010014, "data": {"error": {"code": -18010014, "message": "Request numbers exceed the maximum limit."}}}
+        if seen.path.endswith("/changecarrier"):
+            return self._change_carrier(items)
         return self._register(items) if seen.path.endswith("/register") else self._info(items)
 
     @staticmethod
@@ -110,6 +114,24 @@ class Fake17Track(FakeHTTP):
             self.registered[number] = {"carrier": carrier, "tag": item.get("tag"), "order_no": item.get("order_no")}
             self.statuses.setdefault(number, ("NotFound", "NotFound_Other"))
             accepted.append({"origin": 1, "number": number, "carrier": carrier, "email": item.get("email"), "lang": item.get("lang")})
+        return 200, {}, {"code": 0, "data": {"accepted": accepted, "rejected": rejected}}
+
+    def _change_carrier(self, items: list[dict[str, Any]]) -> Answer:
+        accepted, rejected = [], []
+        for item in items:
+            number, new = str(item.get("number", "")), item.get("carrier_new")
+            held = self.registered.get(number)
+            if self.change_refusal:
+                rejected.append(self._rej(number, *self.change_refusal))
+            elif held is None:
+                rejected.append(self._rej(number, -18019902, "Tracking number %s is not registered yet. Please register first." % number))
+            elif not isinstance(new, int):
+                rejected.append(self._rej(number, -18019802, "The parameter carrier_new %s is incorrect." % new))
+            elif held["carrier"] == new:
+                rejected.append(self._rej(number, -18019803, "The Carrier Code to be changed can not be the same of the current one."))
+            else:
+                held["carrier"] = new
+                accepted.append({"number": number, "carrier": new, "final_carrier": 0})
         return 200, {}, {"code": 0, "data": {"accepted": accepted, "rejected": rejected}}
 
     def _info(self, items: list[dict[str, Any]]) -> Answer:

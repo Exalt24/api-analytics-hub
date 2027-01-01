@@ -69,10 +69,11 @@ def test_one_run_registers_tells_the_customer_and_opens_a_task(world):
 
 def test_a_second_run_of_the_same_order_does_nothing_new(world):
     world.flow.order_shipped(order())
-    sent = [len(world.kl.requests), len(world.cu.requests), len(world.tr.requests)]
+    sent, asked = [len(world.kl.requests), len(world.tr.requests)], len(world.cu.requests)
     again = world.flow.order_shipped(order())
     assert again.task_id and not again.task_created and again.klaviyo_sent
-    assert [len(world.kl.requests), len(world.cu.requests), len(world.tr.requests)] == sent
+    assert [len(world.kl.requests), len(world.tr.requests)] == sent
+    assert [r.method for r in world.cu.requests[asked:]] == ["GET"]  # it only looks that the task is still there
     assert len(world.shipped_events()) == 1 and len(world.tasks()) == 1
 
 

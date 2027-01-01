@@ -79,6 +79,15 @@ describe("a product that has run out", () => {
     expect(host.querySelector('a[href="/inventory"]')).not.toBeNull();
   });
 
+  it("is not said to be all when the plan still counts goods that were taken back or cancelled", async () => {
+    server.kpis.mockResolvedValue({ window_days: 30, metrics: ["orders"], today: "2026-12-31", last_synced_at: null, points: [] });
+    for (const undone of [{ takenBackSince: 408 }, { inboundCancelled: 408 }]) {
+      actions.loadPlanAction.mockResolvedValue({ ok: true, plan: planOf("2026-12-30", [line(undone)]) });
+      await mount(<Dashboard key={Object.keys(undone)[0]} />);
+      expect(host.textContent).toContain("The stock plan of 30 December 2026 still counts goods that were cancelled or taken back, so more may be short than it says. Open Inventory");
+    }
+  });
+
   it("is not said when nothing is short or there is no plan", async () => {
     server.kpis.mockResolvedValue({ window_days: 30, metrics: ["orders"], today: "2026-12-31", last_synced_at: null, points: [] });
     actions.loadPlanAction.mockResolvedValue({ ok: false, code: "no_plan", message: "No plan." });

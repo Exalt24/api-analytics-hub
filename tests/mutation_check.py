@@ -2541,8 +2541,8 @@ MUTATIONS = [
     (
         'r23_webhook',
         'webhook: the sync is queued ahead of the sale',
-        '    if topic == "orders/paid":\n        background',
-        '    if topic in CHANGES_FIGURES:\n        background.add_task(request.app.state.run_due)\n    if topic == "orders/paid":\n        background',
+        '    if topic == "orders/paid":\n        if not sale.said_no(body):',
+        '    if topic in CHANGES_FIGURES:\n        background.add_task(request.app.state.run_due)\n    if topic == "orders/paid":\n        if not sale.said_no(body):',
         'a paid order is kept before the long sync',
     ),
     (

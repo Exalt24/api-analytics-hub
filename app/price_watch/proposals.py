@@ -3,6 +3,7 @@
     proposed -> approved | rejected          a person decides (approve, reject)
     approved -> applied | failed             the sync finishes (sync.py)
     failed   -> applied | failed             the sync is run again; only the failed shop is tried again
+    failed   -> rejected                     a person gives it up, as when the product was deleted in the shop that keeps refusing it
 
 Every move goes through `move`, which locks the row, refuses a move the table above does not list, changes the state and writes
 its audit row (who, when, from, to, why) in the same transaction. So a double approval is an error and writes nothing, two people
@@ -26,7 +27,7 @@ from .report import ReportLine
 TRANSITIONS: dict[str, frozenset[str]] = {
     "proposed": frozenset({"approved", "rejected"}),
     "approved": frozenset({"applied", "failed"}),
-    "failed": frozenset({"applied", "failed"}),
+    "failed": frozenset({"applied", "failed", "rejected"}),
     "rejected": frozenset(),
     "applied": frozenset(),
 }

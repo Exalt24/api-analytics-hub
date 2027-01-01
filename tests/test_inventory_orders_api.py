@@ -27,6 +27,7 @@ from inventory_fixtures import DSN, TODAY, add_tenant, admin_rows, needs_db, pla
 
 pytestmark = needs_db
 
+from app.api import inventory as inventory_api  # noqa: E402
 from app.api.auth import PERMISSIONS, Role, generate_key, hash_key  # noqa: E402
 from app.db import Database  # noqa: E402
 from app.inventory import store  # noqa: E402
@@ -255,3 +256,30 @@ def test_the_workbook_takes_a_promotion_and_refuses_a_bad_one_and_a_tenant_with_
         refused = call(client, "get", "/api/inventory/workbook?" + part, seeded.keys["a_viewer"])
         assert refused.status_code == 422 and named in refused.json()["detail"], part
     assert call(client, "get", "/api/inventory/workbook", seeded.keys["b_viewer"]).status_code == 404
+
+
+def test_a_date_the_order_cannot_take_is_said_and_not_a_500(client, seeded):
+    key = seeded.keys["a_operator"]
+    order = next(o for o in call(client, "get", "/api/inventory/orders", key).json()["orders"] if o["status"] in ("ordered", "confirmed", "shipped", "partly_received"))
+    for day in ("2000-01-01",):
+        early = call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": day})
+        assert early.status_code == 422, early.text
+    # the database would keep the last and first days of the calendar as "infinity", which no page can show
+    for day in ("9999-12-31", "0001-01-01"):
+        assert call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": day}).status_code == 422
+        assert call(client, "post", "/api/inventory/orders/%s/status" % order["id"], key, json={"to": "cancelled", "on": day}).status_code == 422
+        assert call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": [{"line_id": order["lines"][0]["id"], "quantity": 1}], "on": day}).status_code == 422
+    early = call(client, "post", "/api/inventory/orders/%s/expected" % order["id"], key, json={"expected_on": "2000-01-01"})
+    assert early.status_code == 422 and "before" in early.json()["detail"], early.text
+
+
+def test_cancelling_a_placed_order_works_the_plan_out_again_so_it_stops_counting_it(client, seeded, monkeypatch):
+    monkeypatch.setattr(inventory_api, "_today", lambda: TODAY)    # the plan is worked out again on the fixture's day
+    placed = call(client, "get", "/api/inventory/orders?status=open", seeded.keys["a_viewer"]).json()["orders"]    # left on the way by the tests above
+    assert placed
+    assert call(client, "post", "/api/inventory/plan", seeded.keys["a_operator"]).status_code == 200
+    counted = "select l.inbound_source from inventory_plan_line l join inventory_plan_run r on r.id = l.run_id where r.tenant_id = %s and l.sku = 'TEE-1' order by r.as_of desc limit 1"
+    assert admin_rows(counted, (seeded.a,))[0][0] == "orders"
+    for o in placed:
+        assert call(client, "post", "/api/inventory/orders/%s/status" % o["id"], seeded.keys["a_operator"], json={"to": "cancelled"}).status_code == 200
+    assert admin_rows(counted, (seeded.a,))[0][0] != "orders"

@@ -29,7 +29,7 @@ import {
   workbookRequestSchema,
   type OrderStatus,
 } from "@/lib/inventory/input";
-import { readPlan } from "@/lib/inventory/data";
+import { readPlan, type PlanLine } from "@/lib/inventory/data";
 import { NO_PLAN } from "@/lib/inventory/format";
 import { draftSeen, orderSeen } from "@/lib/inventory/seen";
 import { toView } from "@/lib/inventory/view";
@@ -81,7 +81,8 @@ export type OrderView = {
   canReceive: boolean;
 };
 
-export type OrdersResult = { ok: true; orders: OrderView[] } | OrderFailure;
+/** `replanned` is said only when the change took back something the stored plan counted: true once the plan has been worked out again without it. */
+export type OrdersResult = { ok: true; orders: OrderView[]; replanned?: boolean } | OrderFailure;
 export type WorkbookDeps = { fetchImpl?: typeof fetch; apiBase?: string };
 export type OrdersDeps = WorkbookDeps & { db: Db; today?: () => string };
 
@@ -276,16 +277,34 @@ export async function editOrder(deps: OrdersDeps, raw: unknown): Promise<OrdersR
   });
 }
 
+/**
+ * After a change that takes something back: when the stored plan still counts it, the plan is worked out again at once, so that no stock figure, shortage or
+ * warning goes on counting it. The change is already saved, so a plan that cannot be worked out is reported beside it and never turns it into a failure.
+ */
+async function replanIfCounted(deps: OrdersDeps, apiKey: string, changed: OrdersResult, counts: (line: PlanLine) => boolean): Promise<OrdersResult> {
+  if (!changed.ok) return changed;
+  try {
+    const principal = await resolvePrincipal(deps.db, apiKey);
+    const plan = await withTenant(deps.db, principal.tenantId, (trx) => readPlan(trx));
+    if (!plan.lines.some(counts)) return changed;
+  } catch {
+    return changed; // no plan to keep true
+  }
+  const again = await recalculatePlan(deps, { apiKey });
+  return { ...changed, replanned: again.ok };
+}
+
 /** Place, confirm, ship or cancel an order. Placing it sets the expected date from the supplier's lead time unless one is given. */
 export async function moveOrder(deps: OrdersDeps, raw: unknown): Promise<OrdersResult> {
   const parsed = moveOrderSchema.safeParse(raw);
   if (!parsed.success) return invalid(parsed.error.issues);
   const req = parsed.data;
-  return change(deps, req.apiKey, async (trx, by) => {
+  const moved = await change(deps, req.apiKey, async (trx, by) => {
     await asShown(trx, req.orderId, req.seen);
     // COPY-OK: SQL, not screen text
     await sql`select (inventory_po_move(${req.orderId}::uuid, ${req.to}, ${by}, ${req.on ?? null}::date, ${req.expectedOn ?? null}::date, ${null}::text)).id`.execute(trx);
   });
+  return req.to === "cancelled" ? replanIfCounted(deps, req.apiKey, moved, (l) => (l.inboundCancelled ?? 0) > 0) : moved;
 }
 
 export async function setExpectedDate(deps: OrdersDeps, raw: unknown): Promise<OrdersResult> {
@@ -316,10 +335,11 @@ export async function correctReceipt(deps: OrdersDeps, raw: unknown): Promise<Or
   const parsed = correctionSchema.safeParse(raw);
   if (!parsed.success) return invalid(parsed.error.issues);
   const req = parsed.data;
-  return change(deps, req.apiKey, async (trx, by) => {
+  const corrected = await change(deps, req.apiKey, async (trx, by) => {
     // COPY-OK: SQL, not screen text
     await sql`select (inventory_po_correct(${req.orderId}::uuid, ${req.lineId}, ${req.quantity}, ${req.received}, ${by})).id`.execute(trx);
   });
+  return replanIfCounted(deps, req.apiKey, corrected, (l) => (l.takenBackSince ?? 0) > 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the plan

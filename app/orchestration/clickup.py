@@ -1,6 +1,6 @@
 """A client for the parts of ClickUp's API v2 a shipping flow needs: tasks, comments, a webhook, and the check of a webhook's signature.
 
-Written from the pages saved in docs/vendor-contract/clickup (read 2026-12-10).
+Written from the pages saved in docs/vendor-contract/clickup (read 2026-12-10; Get Task 2027-01-01).
 
   * Authentication: a personal token is sent as `Authorization: {personal_token}`, with no `Bearer` word (the authentication page). An OAuth token is not handled here.
   * Rate limit: "The ClickUp API applies rate limits per token" (100 a minute on the Free, Unlimited and Business plans); a 429 carries `X-RateLimit-Reset`, "Time when the rate limit will reset, in
@@ -90,6 +90,20 @@ class ClickUpClient:
         """GET /list/{list_id}: the name of the status that closes a task there. Each list names its own statuses, so "complete" is not one every list has."""
         statuses = self._call("GET", "/list/%s" % list_id).get("statuses") or []
         return next((str(s["status"]) for s in statuses if s.get("type") == "closed"), None)
+
+    def open_status(self, list_id: str) -> str | None:
+        """The name of the status a new task starts in on that list."""
+        statuses = self._call("GET", "/list/%s" % list_id).get("statuses") or []
+        return next((str(s["status"]) for s in statuses if s.get("type") == "open"), None)
+
+    def get_task(self, task_id: str) -> dict[str, Any] | None:
+        """GET /task/{task_id}: the task as it is now, or None when ClickUp no longer has it (a person deleted it)."""
+        try:
+            return self._call("GET", "/task/%s" % task_id)
+        except ApiError as exc:
+            if exc.status == 404:
+                return None
+            raise
 
     def iter_tasks(self, list_id: str, *, tags: list[str] | None = None, include_closed: bool = False) -> Iterator[dict[str, Any]]:
         params: dict[str, Any] = {"include_closed": "true" if include_closed else "false"}

@@ -758,3 +758,45 @@ describe("the answer pinned over the page", () => {
     expect(host.querySelector(".answers")?.textContent).toContain("The export failed.");
   });
 });
+
+describe("what was taken back since the plan (round 34)", () => {
+  const counted = line({ name: "Black Tee", available: 408, suggestedQty: 0, needsReorder: false, shortage: null, takenBackSince: 408 });
+
+  it("says which figures still count goods that were taken back, and asks for the plan to be recalculated", async () => {
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...PLAN, lines: [counted] } });
+    await mount();
+    const all = [...host.querySelectorAll("table")].find((t) => t.textContent?.includes("Black Tee"));
+    expect(all?.textContent).toContain("408 taken back since the plan, still counted as on hand");
+    expect(all?.querySelector("tbody tr td:nth-child(2)")?.textContent).toBe("Recalculate the plan");
+    expect(host.textContent).toContain("A receipt this plan counted was taken back, so its stock, shortages and suggested quantities count goods that did not arrive. Press Recalculate plan to put them right.");
+  });
+
+  it("says in the answer to a cancel that the plan was recalculated when it was", async () => {
+    server.moveOrderAction.mockResolvedValue({ ok: true, replanned: true, orders: [order({ status: "cancelled", nextStatuses: [], canReceive: false })] });
+    await mount();
+    await press("Cancel order for Borealis");
+    await press("Yes, cancel order");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Borealis: cancelled. The plan is recalculated without it.");
+  });
+
+  it("says so for a removed promotion too, and to press Recalculate plan when it could not be", async () => {
+    server.removePromoAction.mockResolvedValue({ ok: true, promoId: "p1", replanned: true });
+    await mount();
+    await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Promotion removed and the plan recalculated without it.");
+    server.removePromoAction.mockResolvedValue({ ok: true, promoId: "p1", replanned: false });
+    await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Promotion removed. Press Recalculate plan to leave it out of the figures.");
+  });
+
+  it("works the plan out again when the Undo puts back a promotion the plan had been recalculated without", async () => {
+    server.removePromoAction.mockResolvedValue({ ok: true, promoId: "p1", replanned: true });
+    server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    server.recalculatePlanAction.mockResolvedValue({ ok: true, asOf: "2026-11-24" });
+    await mount();
+    await press("Remove promotion: Studio Tee (TEE-1), factor 1.5, 2026-12-01 to 2026-12-07");
+    await press("Undo");
+    expect(server.recalculatePlanAction).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Promotion put back.");
+  });
+});

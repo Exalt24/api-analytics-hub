@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +52,15 @@ def runtime(request: Request) -> JobsRuntime:
     if rt is None:
         raise HTTPException(status_code=503, detail="the job pipeline is not configured on this server")
     return rt
+
+
+def _is_id(value: str) -> bool:
+    """Whether a value from an address can name a row at all: the database answers anything else with an error, not with "no such row"."""
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 class IngestBody(BaseModel):
@@ -91,15 +101,20 @@ async def list_jobs(request: Request, q: str | None = Query(default=None, max_le
 
 class ApplyBody(BaseModel):
     apply_url: str = Field(pattern="^https?://", max_length=2000)
-    job_id: str | None = None
+    job_id: uuid.UUID | None = None
     resume_url: str | None = Field(default=None, pattern="^https?://", max_length=2000)
 
 
 @router.post("/api/jobs/apply", status_code=status.HTTP_202_ACCEPTED)
 async def apply(body: ApplyBody, request: Request, principal: Principal = Depends(requires("write:jobs"))):
-    rt = runtime(request)
     db = request.app.state.db
-    run_id = await hitl.create_run(db, principal.tenant_id, body.apply_url, job_id=body.job_id, resume_url=body.resume_url)
+    job_id = str(body.job_id) if body.job_id else None
+    if job_id:
+        async with db.tenant(principal.tenant_id) as conn:
+            if not await conn.fetchval("select 1 from job_posting where id = $1::uuid", job_id):
+                raise HTTPException(status_code=404, detail="no such job")
+    rt = runtime(request)
+    run_id = await hitl.create_run(db, principal.tenant_id, body.apply_url, job_id=job_id, resume_url=body.resume_url)
 
     async def work() -> None:
         try:
@@ -193,8 +208,8 @@ async def get_run(run_id: str, request: Request, principal: Principal = Depends(
 
 
 @router.get("/api/jobs/review")
-async def review_queue(request: Request, run_id: str | None = None, principal: Principal = Depends(requires("read:jobs"))):
-    return {"tasks": await hitl.pending_tasks(request.app.state.db, principal.tenant_id, run_id)}
+async def review_queue(request: Request, run_id: uuid.UUID | None = None, principal: Principal = Depends(requires("read:jobs"))):
+    return {"tasks": await hitl.pending_tasks(request.app.state.db, principal.tenant_id, str(run_id) if run_id else None)}
 
 
 class AnswerBody(BaseModel):
@@ -204,6 +219,8 @@ class AnswerBody(BaseModel):
 
 @router.post("/api/jobs/review/{task_id}/answer")
 async def answer_task(task_id: str, body: AnswerBody, request: Request, principal: Principal = Depends(requires("write:jobs"))):
+    if not _is_id(task_id):
+        raise HTTPException(status_code=409, detail="the task does not exist or is already answered")
     rt = runtime(request)
     try:
         res = await hitl.resolve_task(request.app.state.db, principal.tenant_id, task_id, body.answer, "key:%s" % principal.key_id[:8], broker=rt.broker,
@@ -223,7 +240,7 @@ class ManualBody(BaseModel):
 async def manual(run_id: str, body: ManualBody, request: Request, principal: Principal = Depends(requires("write:jobs"))):
     db = request.app.state.db
     async with db.tenant(principal.tenant_id) as conn:
-        exists = await conn.fetchval("select 1 from application_run where id = $1::uuid and state = 'waiting_review'", run_id)
+        exists = _is_id(run_id) and await conn.fetchval("select 1 from application_run where id = $1::uuid and state = 'waiting_review'", run_id)
     if not exists:
         raise HTTPException(status_code=404, detail="no such run waiting for review")
     await hitl.send_to_manual(db, principal.tenant_id, run_id, "key:%s" % principal.key_id[:8], body.reason)

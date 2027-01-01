@@ -2,6 +2,15 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { tenantSlugFromHost } from "@/lib/portal";
 
+const readable = (path: string): boolean => {
+  try {
+    decodeURIComponent(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Subdomain client portals. A request to `alpha.<PORTAL_BASE_DOMAIN>` is rewritten to the
  * internal route `/portal/alpha/...`; the browser keeps the subdomain URL.
@@ -18,6 +27,11 @@ export function proxy(request: NextRequest) {
   const base = process.env.PORTAL_BASE_DOMAIN;
   const path = request.nextUrl.pathname;
 
+  // a percent code that spells no text: the framework fails while reading it as an id and answers 500, and no page or call has such an address
+  if (!readable(path)) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // the calls are looked at for that alone
+  if (path.startsWith("/api/")) return NextResponse.next();
+
   if (path === "/portal" || path.startsWith("/portal/")) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
@@ -31,6 +45,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Pages only: the framework's own files and the API routes are never portal pages.
-  matcher: ["/((?!_next/|api/|favicon.ico).*)"],
+  // Pages only: the framework's own files and the API routes are never portal pages. The calls take a name from the address, so its spelling is checked too.
+  matcher: ["/((?!_next/|api/|favicon.ico).*)", "/api/calls/:name*"],
 };

@@ -2,12 +2,14 @@
  * The bounds on what the public endpoints read: the preset sync body, the portal's sign-in key and the sign form. Each is refused
  * before any database is opened, so these need none.
  */
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as submitSignature } from "@/app/portal/[slug]/sign/[id]/submit/route";
 import { POST as session } from "@/app/portal/[slug]/session/route";
 import { SIGN_FORM_MAX_BYTES, TYPED_NAME_MAX, readSignForm } from "@/lib/esign";
 import { PORTAL_KEY_MAX } from "@/lib/portal";
 import { MAX_SYNC_BYTES, respond } from "@/lib/replicache/route";
+import { config, proxy } from "@/proxy";
 
 const seen = vi.hoisted(() => ({ getDb: vi.fn(async () => ({})), authorize: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/lib/server/db", async (original) => ({ ...(await original<object>()), getDb: seen.getDb }));
@@ -72,5 +74,35 @@ describe("the portal", () => {
     const response = await submitSignature(request as never, { params: Promise.resolve({ slug: "alpha", id }) });
     expect(response.status).toBe(413);
     expect(seen.getDb).not.toHaveBeenCalled();
+  });
+});
+
+describe("a post that is not a form, which no browser sends from the portal's pages", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const post = (path: string, type: string) =>
+    new Request(`http://alpha.localhost${path}`, { method: "POST", headers: { origin: "http://alpha.localhost", host: "alpha.localhost", "content-type": type }, body: "--x" });
+
+  it.each(["application/json", "text/plain", "multipart/form-data", "multipart/form-data; boundary=x"])("is answered as a bad request and never a 500: %s", async (type) => {
+    expect((await session(post("/session", type), { params: Promise.resolve({ slug: "alpha" }) })).status).toBe(400);
+    expect((await submitSignature(post(`/sign/${id}/submit`, type), { params: Promise.resolve({ slug: "alpha", id }) })).status).toBe(400);
+  });
+});
+
+describe("an address with a broken percent code", () => {
+  it.each([
+    ["alpha.portal.test", "/sign/%ED%A0%80"],
+    ["alpha.portal.test", "/sign/%FF/document"],
+    ["hub.test", "/api/calls/%FF"],
+  ])("is not found on %s%s, where the framework would answer 500", (host, path) => {
+    expect(proxy(new NextRequest(`http://${host}${path}`, { headers: { host } })).status).toBe(404);
+  });
+
+  it("leaves a well formed call alone", () => {
+    const passed = proxy(new NextRequest("http://hub.test/api/calls/account", { headers: { host: "hub.test" } }));
+    expect([passed.status, passed.headers.get("x-middleware-next")]).toEqual([200, "1"]);
+  });
+
+  it("is looked at for the calls too", () => {
+    expect(config.matcher).toContain("/api/calls/:name*");
   });
 });

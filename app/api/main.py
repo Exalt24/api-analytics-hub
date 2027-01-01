@@ -337,10 +337,11 @@ async def me(principal: Principal = Depends(requires("read:kpis"))):
 @app.get("/api/kpis", response_model=KpiResponse)
 async def kpis(
     days: int = Query(7),
-    connection_id: str | None = Query(None),
+    connection_id: uuid.UUID | None = Query(None),
     month: str | None = Query(None),
     principal: Principal = Depends(requires("read:kpis")),
 ):
+    connection_id = None if connection_id is None else str(connection_id)
     if days not in ALLOWED_WINDOWS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -499,14 +500,18 @@ async def sync_now(
     A connection this server cannot sync answers 409 with the reason, so nothing
     is ever reported as queued when nothing was started.
     """
+    try:
+        asked_for = str(uuid.UUID(body.connection_id))
+    except ValueError:  # not an id at all: no connection answers to it
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="connection not found") from None
     async with app.state.db.tenant(principal.tenant_id) as conn:
         found = await conn.fetchrow(
             "select id, platform, status from platform_connection where id = $1::uuid",
-            body.connection_id,
+            asked_for,
         )
         running = found is not None and await conn.fetchval(
             "select exists (select 1 from sync_run where connection_id = $1::uuid and status = 'running' and lease_expires_at > now())",
-            body.connection_id,
+            asked_for,
         )
         # by the database's clock, as the run's started_at is: the page tells this press's run from an earlier one by it
         queued_at = await conn.fetchval("select now()")

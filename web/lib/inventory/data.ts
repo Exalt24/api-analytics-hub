@@ -62,6 +62,8 @@ export type PlanLine = {
   inboundWas?: string | null;
   /** Units the plan counted as inbound that were on an order cancelled since: the suggested quantity does not allow for their loss until the plan is recalculated. */
   inboundCancelled?: number;
+  /** Units taken back from a receipt since the plan ran that the plan had counted as on hand: its stock, shortage and quantity count goods that are not there. */
+  takenBackSince?: number;
 };
 
 export type PlanAlert = { kind: Shortage; eventRef: string; asOf: string; sku: string | null; product: string; raisedAt: string };
@@ -142,6 +144,17 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
      where r.id = ${run.id}::uuid
      group by l.variant_id`.execute(trx);
   const came = new Map(arrived.rows.map((a) => [a.variant_id, a]));
+  // a receipt the plan added to the stock, then taken back: the receipt is older than the plan and newer than the stock reading it was added to, as app/inventory/store.py counts it
+  const undone = await sql<{ variant_id: string; units: number }>`
+    select l.variant_id::text as variant_id, -sum((e.detail->>'quantity')::integer)::integer as units
+      from inventory_plan_run r
+      join inventory_po_event e on e.tenant_id = r.tenant_id and e.kind = 'receipt' and e.detail->>'correction' = 'true' and e.created_at > r.created_at
+                                and (e.detail->>'receipt_at')::timestamptz <= r.created_at
+      join inventory_purchase_order_line l on l.id = (e.detail->>'line_id')::bigint
+      join lateral (select s.synced_at from inventory_snapshot s where s.variant_id = l.variant_id and s.observed_on <= r.as_of order by s.observed_on desc limit 1) counted on true
+     where r.id = ${run.id}::uuid and (e.detail->>'receipt_at')::timestamptz > counted.synced_at
+     group by l.variant_id`.execute(trx);
+  const tookBack = new Map(undone.rows.map((u) => [u.variant_id, u.units]));
   // what the orders the plan counted as inbound still have open, and when they are expected now: goods that have arrived, an order cancelled and a supplier's new
   // date are all true before the plan is worked out again. Counted means placed before the plan ran and, at that time, not yet finished.
   const expected = await sql<{ variant_id: string; due: string | null; open: number; cancelled: number }>`
@@ -204,6 +217,7 @@ export async function readPlan(trx: TenantTx): Promise<PlanData> {
       shortage: r.shortage,
       inboundSource: r.inbound_source,
       ...(lost > 0 ? { inboundCancelled: lost } : {}),
+      ...((tookBack.get(variant) ?? 0) > 0 ? { takenBackSince: tookBack.get(variant) } : {}),
       ...(short.has(String(r.id)) && r.status === "ok" && r.needs_reorder ? { slightlyShort: short.get(String(r.id)) } : {}),
       ...(nothing ? { inboundExpectedOn: null, inboundLate: false } : datedNow(counted?.due, r.inboundExpectedOn, r.inbound_late, run.asOf)),
     };

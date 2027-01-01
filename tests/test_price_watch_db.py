@@ -238,6 +238,20 @@ def test_rejecting_is_audited_too_and_a_rejected_proposal_goes_nowhere(world):
     assert [t["to_state"] for t in trail] == ["proposed", "rejected"]
 
 
+def test_a_change_a_shop_will_never_take_can_be_given_up_so_the_product_is_proposed_again(world):
+    """A product deleted in a shop fails every sync, and one open proposal per product means no later report could queue another."""
+    pid = first_proposal(world)
+
+    async def go(db):
+        async with db.tenant(str(world.a)) as conn:
+            await proposals.approve(conn, str(world.a), pid, "dana@example.com")
+            await proposals.move(conn, str(world.a), pid, "failed", "price-watch sync", shopify_status="failed", shopify_error="rejected 404")
+            await proposals.reject(conn, str(world.a), pid, "dana@example.com", "the product was deleted in the shop")
+        async with db.tenant(str(world.a)) as conn:
+            return (await conn.fetchrow("select state from price_change_proposal where id = $1::uuid", pid))["state"]
+    assert with_db(go) == "rejected"
+
+
 def test_a_second_approval_is_refused_and_writes_nothing(world):
     pid = first_proposal(world)
 
@@ -289,7 +303,7 @@ def test_an_actor_is_required_and_unknown_states_and_columns_are_refused(world):
 def test_every_legal_move_is_in_the_table_and_the_terminal_states_have_none():
     assert proposals.TRANSITIONS["proposed"] == {"approved", "rejected"}
     assert proposals.TRANSITIONS["approved"] == {"applied", "failed"}
-    assert proposals.TRANSITIONS["failed"] == {"applied", "failed"}
+    assert proposals.TRANSITIONS["failed"] == {"applied", "failed", "rejected"}
     assert proposals.TRANSITIONS["rejected"] == frozenset() == proposals.TRANSITIONS["applied"]
 
 

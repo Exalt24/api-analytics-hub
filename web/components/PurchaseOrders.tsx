@@ -12,7 +12,8 @@ import { focusOn, holdPlace, intoView } from "@/lib/focus";
 
 /** What a change came to: done, refused by the server, or unanswered, in which case nobody here knows whether it happened. */
 type Outcome = "ok" | "refused" | "stale" | "lost";
-type Apply = (change: () => Promise<OrdersResult>, done: string, lost: string) => Promise<Outcome>;
+/** `done` may depend on whether the plan was worked out again after the change. */
+type Apply = (change: () => Promise<OrdersResult>, done: string | ((replanned?: boolean) => string), lost: string) => Promise<Outcome>;
 
 type Props = {
   apiKey: string | undefined;
@@ -99,7 +100,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
         return result.code === "stale" ? "stale" : "refused";
       }
       take(result.orders);
-      setNotice(done);
+      setNotice(typeof done === "string" ? done : done(result.replanned));
       onChanged();
       return "ok";
     } catch {
@@ -416,10 +417,11 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
       if (outcome !== "refused") setQuantities({});
     } else {
       // a placed order may be one the plan counts on, so its suggestions can be short until it is worked out again
-      const next = step === "cancelled" && order.status !== "draft" ? " Press Recalculate plan to update the suggested quantities." : "";
+      const next = (replanned?: boolean) =>
+        replanned ? " The plan is recalculated without it." : step === "cancelled" && order.status !== "draft" ? " Press Recalculate plan to update the suggested quantities." : "";
       await apply(
         () => moveOrderAction({ apiKey: key, orderId: order.id, to: step, seen: orderSeen(order) }),
-        `${label}: ${ORDER_STATUS_TEXT[step].toLowerCase()}.${next}`,
+        (replanned) => `${label}: ${ORDER_STATUS_TEXT[step].toLowerCase()}.${next(replanned)}`,
         "No answer came back. Check the order's status before pressing again.",
       );
     }
@@ -440,7 +442,8 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     setBusy("Correcting");
     const outcome = await apply(
       () => correctReceiptAction({ apiKey: key, orderId: order.id, lineId: line.id, quantity, received: line.received }),
-      `${file}: ${plural(quantity, "unit")} of ${line.sku ?? line.description} taken back. Press Recalculate plan to update the suggested quantities.`,
+      (replanned) =>
+        `${file}: ${plural(quantity, "unit")} of ${line.sku ?? line.description} taken back.${replanned ? " The plan is recalculated without them." : " Press Recalculate plan to update the suggested quantities."}`,
       "No answer came back. Check the Received column before correcting again.",
     );
     setBusy("");

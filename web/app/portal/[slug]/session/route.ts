@@ -19,7 +19,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const { slug } = await params;
   if (!isSameOrigin(request.headers.get("origin"), request.headers.get("host"))) return new Response(null, { status: 403 });
   if (Number(request.headers.get("content-length") ?? 0) > SESSION_FORM_MAX_BYTES) return new Response(null, { status: 413 });
-  const form = await request.formData();
+  // the portal's pages post a form; anything that cannot be read as one did not come from them
+  const form = await request.formData().catch(() => null);
+  if (!form) return new Response(null, { status: 400 });
 
   // the page the person was sent from, so that a signing link leads to its document after signing in
   const next = signInNext(form.get("next"));

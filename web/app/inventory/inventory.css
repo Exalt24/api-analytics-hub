@@ -42,7 +42,7 @@
 html:has(.answers :is(.ok-note, .error, .waiting)):not(:has(.answers :focus)) { scroll-padding-top: max(150px, var(--answers-room, 0px)); }
 /* the name column stays put while a wide table is scrolled sideways */
 .inv-wide th:first-child, .inv-wide td:first-child {
-  position: sticky; left: 0; z-index: 1; background: var(--bg); white-space: normal; min-width: 130px; max-width: 240px; border-right: 1px solid var(--line);
+  position: sticky; left: 0; z-index: 1; background: var(--bg); white-space: normal; overflow-wrap: anywhere; min-width: 130px; max-width: 240px; border-right: 1px solid var(--line);
 }
 /* a phone cuts the table after two columns, so it says there is more */
 .inv-cue { display: none; }
@@ -54,7 +54,7 @@ html:has(.answers :is(.ok-note, .error, .waiting)):not(:has(.answers :focus)) { 
   .inv-order thead { display: none; }
   .inv-order tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .inv-order tbody tr:last-child { border-bottom: 0; }
-  .inv-order tbody th, .inv-order td { border-bottom: 0; padding: 3px 10px; white-space: normal; }
+  .inv-order tbody th, .inv-order td { border-bottom: 0; padding: 3px 10px; white-space: normal; overflow-wrap: anywhere; }
   .inv-order td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
   .inv-order .inv-qty { width: 96px; }
 }
@@ -63,7 +63,7 @@ html:has(.answers :is(.ok-note, .error, .waiting)):not(:has(.answers :focus)) { 
 @media (max-width: 360px) {
   .inv-wide th:first-child, .inv-wide td:first-child { position: static; min-width: 110px; }
   .inv-wide th, .inv-wide td { white-space: normal; }
-  .inv-wide td { min-width: 90px; max-width: 200px; }
+  .inv-wide td { min-width: 90px; max-width: 200px; overflow-wrap: anywhere; }
 }
 .inv-alerts { margin-top: 6px; font-size: 13px; }
 .inv-alerts summary { cursor: pointer; color: var(--accent); }

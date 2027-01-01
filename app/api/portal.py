@@ -94,7 +94,7 @@ class Body(BaseModel):
 
 
 class CreateOrder(Body):
-    clinic_id: str | None = Field(default=None, max_length=40)
+    clinic_id: uuid.UUID | None = None
 
 
 class Line(Body):
@@ -104,7 +104,7 @@ class Line(Body):
 
 
 class CreateInvoice(Body):
-    clinic_id: str = Field(max_length=40)
+    clinic_id: uuid.UUID
     currency: str = Field(default="USD", max_length=3)
     lines: list[Line] = Field(max_length=invoices.MAX_LINES)
 
@@ -141,6 +141,8 @@ def refuse(exc: Exception) -> HTTPException:
         return HTTPException(status_code=403, detail="not allowed")
     if isinstance(exc, asyncpg.RestrictViolationError):
         return HTTPException(status_code=409, detail="not allowed in the current state")
+    if isinstance(exc, (asyncpg.exceptions.DataError, asyncpg.CheckViolationError)):
+        return HTTPException(status_code=422, detail="one of the values is out of range or not allowed here")
     if isinstance(exc, ProviderError):
         return HTTPException(status_code=502, detail="the payment provider refused or did not answer")
     if isinstance(exc, (BillingError, FulfillmentError)):
@@ -158,8 +160,9 @@ def needs(value: Any, what: str) -> Any:
 
 @router.post("/orders", status_code=status.HTTP_201_CREATED)
 async def create_order(body: CreateOrder, request: Request, principal: PortalPrincipal = Depends(requires_access("orders", "create"))):
-    clinic = principal.clinic_id or body.clinic_id
-    if principal.clinic_id and body.clinic_id and body.clinic_id != principal.clinic_id:
+    wanted = str(body.clinic_id) if body.clinic_id else None
+    clinic = principal.clinic_id or wanted
+    if principal.clinic_id and wanted and wanted != principal.clinic_id:
         raise HTTPException(status_code=403, detail="an order is for your own clinic")
     if not clinic:
         raise HTTPException(status_code=422, detail="clinic_id is required")
@@ -222,7 +225,7 @@ async def partner_webhook(request: Request):
 @router.post("/invoices", status_code=status.HTTP_201_CREATED)
 async def create_invoice(body: CreateInvoice, request: Request, key: str = Depends(key_header), principal: PortalPrincipal = Depends(requires_access("invoices", "create"))):
     try:
-        invoice, replayed = await invoices.create_draft(principal.acting(rt(request).db), principal.tenant_id, clinic_id=body.clinic_id, currency=body.currency,
+        invoice, replayed = await invoices.create_draft(principal.acting(rt(request).db), principal.tenant_id, clinic_id=str(body.clinic_id), currency=body.currency,
                                                         lines=[l.model_dump() for l in body.lines], key=key, actor=principal.user_id)
     except Exception as exc:
         raise refuse(exc) from None

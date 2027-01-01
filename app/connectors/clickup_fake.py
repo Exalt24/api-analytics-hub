@@ -1,7 +1,7 @@
 """A stand-in ClickUp server, written from the pages saved in docs/vendor-contract/clickup (read 2026-12-10). It is not ClickUp.
 
 It speaks what those pages describe: a personal token sent as `Authorization: {token}` with no `Bearer` word (anything else is 401), `POST /list/{list_id}/task` (`name` required),
-`GET /list/{list_id}/task` ("Page to fetch (starts at 0)", "limited to 100 tasks per page", `tags[]` and `include_closed` filters), `PUT /task/{task_id}`, `POST /task/{task_id}/comment`
+`GET /list/{list_id}/task` ("Page to fetch (starts at 0)", "limited to 100 tasks per page", `tags[]` and `include_closed` filters), `GET /task/{task_id}`, `PUT /task/{task_id}`, `POST /task/{task_id}/comment`
 (`comment_text`), `GET /user`, and `POST /team/{team_id}/webhook`, which returns a webhook object with a `secret`. `deliver(webhook_id, event, history_items)` plays ClickUp's side of a delivery:
 a JSON body with `webhook_id`, `event` and `history_items`, and an `X-Signature` header that is the hex SHA-256 HMAC of the raw body under the secret.
 
@@ -94,6 +94,9 @@ class FakeClickUp(FakeHTTP):
         m = re.fullmatch(r"/task/([^/]+)", path)
         if m and seen.method == "PUT":
             return self._update_task(m.group(1), body)
+        if m and seen.method == "GET":
+            task = self.tasks.get(m.group(1))
+            return (200, {}, task) if task else self._error(404, "Task not found", "ITEM_013")
         m = re.fullmatch(r"/task/([^/]+)/comment", path)
         if m and seen.method == "POST":
             return self._comment(m.group(1), body)
