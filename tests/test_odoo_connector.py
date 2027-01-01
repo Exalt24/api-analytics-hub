@@ -219,12 +219,16 @@ def test_a_malformed_order_is_refused_and_the_same_order_well_formed_is_read(ser
         run(collect(make(server), START, END))
 
 
-def test_two_currencies_and_a_repeated_order_are_refused(server):
+def test_two_currencies_are_kept_apart_rather_than_added(server):
+    server.add_order("2026-10-01 08:00:00", "1.00")
+    server.add_order("2026-10-01 09:00:00", "2.00", currency="EUR")
+    pages = run(collect(make(server), START, date(2026, 10, 2)))
+    assert {p.currency: p.value_numeric for p in points_of(pages) if p.metric_key == "odoo_order_amount"} == {"USD": 100, "EUR": 200}
+
+
+def test_a_repeated_order_is_refused(server):
     server.add_order("2026-10-01 08:00:00", "1.00")
     run(collect(make(server), START, END))
-    server.add_order("2026-10-01 09:00:00", "1.00", currency="EUR")
-    with pytest.raises(UpstreamBroken, match="two currencies"):
-        run(collect(make(server), START, END))
     rows = order() + order()
     server.faults.append(Fault(200, rows))
     with pytest.raises(UpstreamBroken, match="twice"):

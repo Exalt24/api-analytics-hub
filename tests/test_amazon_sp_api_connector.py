@@ -420,13 +420,11 @@ def test_a_malformed_order_is_refused_and_the_same_order_well_formed_is_read(ser
         run(collect(make(server, clock), START, END))
 
 
-def test_two_currencies_in_one_window_are_refused(server, clock):
-    server.add_order("1", "2026-10-01T08:00:00Z", currency="USD")
-    server.add_order("2", "2026-10-01T09:00:00Z", currency="USD")
-    run(collect(make(server, clock), START, END))                                    # positive control
-    server.add_order("3", "2026-10-01T10:00:00Z", currency="EUR")
-    with pytest.raises(UpstreamBroken, match="two currencies"):
-        run(collect(make(server, clock), START, END))
+def test_two_currencies_are_kept_apart_rather_than_added(server, clock):
+    server.add_order("1", "2026-10-01T08:00:00Z", total="1.00", currency="GBP")
+    server.add_order("2", "2026-10-01T09:00:00Z", total="2.00", currency="EUR")
+    pages = run(collect(make(server, clock), START, date(2026, 10, 2)))
+    assert {p.currency: p.value_numeric for p in points_of(pages) if p.metric_key == "amazon_order_revenue"} == {"GBP": 100, "EUR": 200}
 
 
 def test_an_order_repeated_across_pages_is_refused(server, clock):

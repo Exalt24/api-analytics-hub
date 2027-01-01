@@ -6,7 +6,7 @@ The eleventh connector behind the contract in `base.py`, and the first for a CRM
     sf_leads_converted        Lead rows with `IsConverted` true, by `ConvertedDate` (a date, no time zone)
     sf_opportunities_created  Opportunity rows by `CreatedDate`, the UTC day
     sf_opportunities_won      Opportunity rows with `IsWon` true, by `CloseDate`
-    sf_won_amount             the `Amount` of those won opportunities (money, in the connection's currency)
+    sf_won_amount             the `Amount` of those won opportunities (money, one figure for each currency the org's rows name)
 
 `leads()` returns the Lead rows themselves (Id, CreatedDate, Email, Phone, MobilePhone, LeadSource, IsConverted) for `app/lead_match.py`, which dedupes them
 and attributes them to a call and a source.
@@ -31,7 +31,7 @@ calls are left, so a sync never starves the org's other users, and a 403 `REQUES
 help). 500, 502 and 503 are retried with a bound.
 
 MONEY. `Amount` is a JSON number read as an exact decimal; it may be null (counted as won, adds 0) and may be negative. In a multi-currency org each row names its
-`CurrencyIsoCode`; a row in a currency other than the connection's is refused, never added in.
+`CurrencyIsoCode`; each currency has its own figure and no two are ever added.
 
 THE TOKEN AND THE ORG'S DATA never appear in an error message: only the HTTP status and Salesforce's `errorCode` (an upper case word) are quoted.
 """
@@ -482,7 +482,7 @@ class SalesforceConnector(Connector):
         multi = "CurrencyIsoCode" in opp_fields
         s, e = window_start, window_end
         counts: dict[tuple[str, date], int] = {}
-        amounts: dict[date, int] = {}
+        amounts: dict[tuple[date, str], int] = {}
         calls, waits = self._spent
         self._spent = [0, 0]
 
@@ -508,24 +508,26 @@ class SalesforceConnector(Connector):
         rows, c, w = await self._query(
             "SELECT %s FROM Opportunity WHERE IsWon = true AND %s ORDER BY CloseDate, Id" % (fields, self._range("CloseDate", s, e, as_datetime=False)), "Opportunity")
         calls, waits = calls + c, waits + w
+        currencies = {self.currency}
         for r in rows:
             if r.get("IsWon") is not True:
                 raise UpstreamBroken("an opportunity in the won query is not won")
             day = self._day_of(r, "CloseDate", "an opportunity's CloseDate", s, e, as_datetime=False)
-            if multi and r.get("CurrencyIsoCode") != self.currency:
-                raise UpstreamBroken("opportunity %s is in %s and this connection sums %s: refusing to add across currencies"
-                                     % (r["Id"], r.get("CurrencyIsoCode") if isinstance(r.get("CurrencyIsoCode"), str) else "an unnamed currency", self.currency))
+            currency = r.get("CurrencyIsoCode") if multi else self.currency
+            if not isinstance(currency, str) or not _CURRENCY_RE.match(currency):
+                raise UpstreamBroken("opportunity %s has no CurrencyIsoCode" % r["Id"])
+            currencies.add(currency)
             amount = r.get("Amount")
             bump("sf_opportunities_won", day)
             if amount is not None:
-                amounts[day] = amounts.get(day, 0) + minor_units(amount, self.currency, "Amount of opportunity %s" % r["Id"], allow_negative=True)
+                amounts[day, currency] = amounts.get((day, currency), 0) + minor_units(amount, currency, "Amount of opportunity %s" % r["Id"], allow_negative=True)
         raw = {"source": "query", "instance": self.external_account, "api": self._api.rsplit("/", 1)[1]}
         points: list[CanonicalPoint] = []
         day = window_start
         while day < window_end:
             for key in METRICS[:4]:
                 points.append(CanonicalPoint(key, day, counts.get((key, day), 0), None, raw))
-            points.append(CanonicalPoint("sf_won_amount", day, amounts.get(day, 0), self.currency, raw))
+            points += [CanonicalPoint("sf_won_amount", day, amounts.get((day, c), 0), c, raw) for c in sorted(currencies)]
             day += timedelta(days=1)
         calls += (self._tokens.refresh_calls - refreshed_before) if self._tokens else 0
         yield FetchResult(points=points, cursor=None, api_calls=calls, throttle_waits=waits)

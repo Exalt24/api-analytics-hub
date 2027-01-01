@@ -5,7 +5,7 @@ The twelfth connector behind the contract in `base.py`, and the first for a time
     harvest_hours              hours tracked that day, in whole seconds (`hours` x 3600)
     harvest_billable_hours     the same for entries with `billable` true
     harvest_time_entries       how many entries were logged that day
-    harvest_billable_amount    `rounded_hours` x `billable_rate` of the billable entries (money, in the connection's currency)
+    harvest_billable_amount    `rounded_hours` x `billable_rate` of the billable entries (money, one figure for each currency the projects bill in)
 
 `projects()` returns the projects with their budget in hours, and `budget_alerts()` turns those and the hours spent so far into a status per project
 (under, warn, over). That is the "budget monitoring" half of a project dashboard: the figures a registry of projects needs without a person opening Harvest.
@@ -23,8 +23,8 @@ and raises `RateLimited` BEFORE the 101st inside 15 seconds, leaving the wait to
 is handed back, never slept). 500, 502, 503 and 504 are retried with a bound.
 
 MONEY. Amounts are computed here, not read: Harvest gives a rate and hours, not a line total. `rounded_hours` is used because the page says it is the figure "used in
-summary reports and invoices"; hours and rates are JSON numbers read as exact decimals. A project's currency is read from `/v2/projects` first, and an entry on a project
-in another currency than the connection's is refused, never added in. If the key may not read projects (403) the amount is left out and `degraded_metrics` says so,
+summary reports and invoices"; hours and rates are JSON numbers read as exact decimals. A project's currency is read from `/v2/projects` first, and each currency
+has its own figure: no two are ever added. If the key may not read projects (403) the amount is left out and `degraded_metrics` says so,
 while the three hour counts are still written.
 
 A running timer's hours so far are counted; the next sync replaces them, because a day's figures are overwritten, not added to.
@@ -380,7 +380,8 @@ class HarvestConnector(Connector):
         seconds: dict[date, int] = {}
         billable_seconds: dict[date, int] = {}
         counts: dict[date, int] = {}
-        amounts: dict[date, int] = {}
+        amounts: dict[tuple[date, str], int] = {}
+        billed = {self.currency}
         for r in entries:
             day = date.fromisoformat(r["spent_date"])
             hours = to_decimal(r["hours"], "hours")
@@ -393,11 +394,10 @@ class HarvestConnector(Connector):
                     pid = r["project"]["id"]
                     if pid not in currencies:
                         raise UpstreamBroken("time entry %d names project %d, which the project list does not hold" % (r["id"], pid))
-                    if currencies[pid] != self.currency:
-                        raise UpstreamBroken("time entry %d is on a project in %s and this connection sums %s: refusing to add across currencies"
-                                             % (r["id"], currencies[pid], self.currency))
+                    currency = currencies[pid]
+                    billed.add(currency)
                     value = to_decimal(r.get("rounded_hours"), "the rounded_hours of time entry %d" % r["id"]) * to_decimal(rate, "the billable_rate of time entry %d" % r["id"])
-                    amounts[day] = amounts.get(day, 0) + minor_units(value, self.currency, "the amount of time entry %d" % r["id"])
+                    amounts[day, currency] = amounts.get((day, currency), 0) + minor_units(value, currency, "the amount of time entry %d" % r["id"])
         raw = {"source": "time_entries", "account": self._account}
         points: list[CanonicalPoint] = []
         day = window_start
@@ -406,6 +406,6 @@ class HarvestConnector(Connector):
             points.append(CanonicalPoint("harvest_billable_hours", day, billable_seconds.get(day, 0), None, raw))
             points.append(CanonicalPoint("harvest_time_entries", day, counts.get(day, 0), None, raw))
             if currencies is not None:
-                points.append(CanonicalPoint("harvest_billable_amount", day, amounts.get(day, 0), self.currency, raw))
+                points += [CanonicalPoint("harvest_billable_amount", day, amounts.get((day, c), 0), c, raw) for c in sorted(billed)]
             day += timedelta(days=1)
         yield FetchResult(points=points, cursor=None, api_calls=self._spent[0], throttle_waits=self._spent[1])

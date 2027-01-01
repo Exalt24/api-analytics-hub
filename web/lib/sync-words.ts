@@ -1,6 +1,7 @@
 /**
  * Why a sync failed, in words a person can act on. The server keeps each failure's code and the connector's own words (app/connectors/base.py);
- * those words name exceptions and protocols, so the screen says these instead. A code not listed here keeps what was stored.
+ * those words name exceptions and protocols, so the screen says these first. Where a connector refused something, its words are the only account of
+ * what was wrong, so they follow. A code not listed here keeps what was stored.
  */
 import type { SyncRun } from "@/lib/api";
 
@@ -19,6 +20,22 @@ const UNREACHED = "The store could not be reached. Check the store address on th
 
 const FAULTY = "The store had a fault of its own and could not answer. Try again in a few minutes.";
 
+/** The codes a connector raises with its own reason. The others carry the retrier's tries or an exception's name, which help nobody. */
+const REASONED = new Set(["upstream_broken", "connector_error", "auth_expired", "auth_revoked", "protected_data_denied"]);
+
+// other platforms file a closed shop or a refused account under the same code as Shopify's form
+const NOT_SHARED = "The store does not share this data with this app.";
+
+const LONGEST_REASON = 300;
+
+/** One line, cut short: a store that answers with a whole web page has that page in the stored words. */
+function reason(detail: string): string {
+  const line = detail.replace(/\s+/g, " ").trim();
+  if (line.length > LONGEST_REASON) return `${line.slice(0, LONGEST_REASON)}...`;
+  // another sentence may follow this one on the screen
+  return /[.!?]$/.test(line) ? line : `${line}.`;
+}
+
 export function runProblem(run: Pick<SyncRun, "error_code" | "error_detail">): string {
   // a store that never answered, or answered with a server fault, is filed with the busy ones since all are worth trying again. The detail of
   // one that was tried to the end reads "gave up after 3 attempts: ..."
@@ -26,5 +43,8 @@ export function runProblem(run: Pick<SyncRun, "error_code" | "error_detail">): s
     if (run.error_detail?.includes("transport failure")) return UNREACHED;
     if (/: (LWA )?HTTP 5\d\d/.test(run.error_detail ?? "")) return FAULTY;
   }
-  return (run.error_code && WORDS[run.error_code]) || (run.error_detail ?? "");
+  let words = run.error_code ? WORDS[run.error_code] : undefined;
+  if (!words) return run.error_detail ?? "";
+  if (run.error_code === "protected_data_denied" && run.error_detail && !/protected customer data/i.test(run.error_detail)) words = NOT_SHARED;
+  return run.error_detail && REASONED.has(run.error_code as string) ? `${words} Details: ${reason(run.error_detail)}` : words;
 }

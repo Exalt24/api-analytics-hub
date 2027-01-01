@@ -24,7 +24,7 @@ FAULTS = [
     ("bills counted as sales", '"where": \'Type=="ACCREC" AND \' + ', '"where": '),
     ("only the first page read", "if page >= count:", "if page >= 1:"),
     ("duplicate row accepted", "if ident in seen:", "if False:"),
-    ("currencies added together", "if len(currencies) > 1:", "if len(currencies) > 2:"),
+    ("currencies added together", "row = money.setdefault((day, currency), [0, 0])", 'row = money.setdefault((day, "NZD"), [0, 0])'),
     ("total used as open balance", 'invoice.get("AmountDue")', 'invoice.get("Total")'),
     ("invoice outside the window accepted", 'raise UpstreamBroken("%s is dated %s, outside the window" % (ident, day))', "pass"),
     ("item outside the window accepted", 'raise UpstreamBroken("%s is dated %s, outside the window" % (what, day))', "pass"),

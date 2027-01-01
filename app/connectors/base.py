@@ -130,7 +130,7 @@ MONEY_METRICS = frozenset({
 class DimensionRow:
     """One day's figures for one value of one dimension, such as one search query or one page.
 
-    The snapshot table has no room for a dimension (its key is connection, metric and day), so a
+    The snapshot table has no room for a dimension (its key is connection, metric, day and currency), so a
     connector that has per-query or per-page rows hands them back beside its points. `position_milli`
     is an average position in thousandths, an integer for the same reason money is.
     """

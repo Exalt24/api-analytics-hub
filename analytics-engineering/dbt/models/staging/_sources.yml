@@ -12,7 +12,7 @@ sources:
     loaded_at_field: synced_at
     tables:
       - name: metric_snapshot
-        description: One row per connection, metric and day, as the hub stores it. This is the source of truth the marts are reconciled to.
+        description: One row per connection, metric, day and currency, as the hub stores it. This is the source of truth the marts are reconciled to.
         columns:
           - name: connection_id
           - name: metric_key

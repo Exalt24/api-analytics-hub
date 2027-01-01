@@ -206,12 +206,12 @@ def test_a_malformed_entry_is_refused_for_its_own_reason_and_a_good_one_passes(s
         fetch(server)
 
 
-def test_an_entry_on_a_project_in_another_currency_is_refused_not_added_in(server):
+def test_an_entry_on_a_project_in_another_currency_has_its_own_amount(server):
     server.add_entry(1, date(2026, 10, 1), "1.0", project=1, rate=100)
     assert by_key(fetch(server))[("harvest_billable_amount", 1)] == 10000, "positive control: same currency"
     server.projects[0]["currency"] = "EUR"
-    with pytest.raises(UpstreamBroken, match="refusing to add across currencies"):
-        fetch(server)
+    billed = {p.currency: p.value_numeric for p in points_of(fetch(server)) if p.metric_key == "harvest_billable_amount" and p.observed_on == START}
+    assert billed == {"EUR": 10000, "USD": 0}
 
 
 def test_an_entry_on_a_project_the_list_does_not_hold_is_refused(server):

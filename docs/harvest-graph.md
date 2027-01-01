@@ -8,7 +8,7 @@ Harvest and Microsoft Graph are written from the vendors' public documentation a
 
 - It follows `links.next` as given and never leaves the Harvest host, so the token cannot be sent elsewhere.
 - It counts its own requests and stops before the 101st in 15 seconds (the documented limit), and waits for a short `Retry-After` and hands a long one to the runner.
-- It refuses an entry on a project in another currency than the connection's, never adding the two.
+- A project billed in another currency has its own billable amount; no two currencies are added.
 - A key that may not read projects still gets the three hour counts; `degraded_metrics` lists the amount as left out.
 - `budget_alerts` turns the projects' hour budgets and the hours spent into `under`, `warn`, `over` or `no_hours_budget` per project. A budget that resets every month is reported as `monthly_not_checked` rather than compared with hours counted over another span.
 

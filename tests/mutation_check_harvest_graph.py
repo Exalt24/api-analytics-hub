@@ -59,7 +59,7 @@ MUTATIONS = [
      ["four_counts", "seeded_worlds"], "unbilled time is not billable time"),
     (HV, "hours instead of rounded", [('to_decimal(r.get("rounded_hours"), "the rounded_hours of time entry %d" % r["id"])', 'to_decimal(r.get("hours"), "the hours of time entry %d" % r["id"])')],
      ["four_counts", "seeded_worlds"], "invoices use the rounded hours"),
-    (HV, "other currency added in", [("if currencies[pid] != self.currency:", "if False:")],
+    (HV, "other currency added in", [("currency = currencies[pid]\n", "currency = self.currency\n")],
      ["another_currency"], "euros added to dollars is the defect that charts without complaint"),
     (HV, "unknown project allowed", [("if pid not in currencies:", "if False:")],
      ["list_does_not_hold"], "an entry on a project nobody listed has no known currency"),
