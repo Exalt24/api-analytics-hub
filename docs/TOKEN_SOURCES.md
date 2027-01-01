@@ -31,11 +31,12 @@ Renewal has been run against Google itself for GA4 and Search Console. Business 
 
 ## QuickBooks Online
 
-Intuit's own SDK pages: https://github.com/intuit/oauth-jsclient (README) and https://github.com/IntuitDeveloper/OAuth2-Dotnet_UsingSDK/blob/master/docs/help/Tokens.md.
+Pages: https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/faq and https://github.com/intuit/oauth-jsclient (README).
 
-- The access token lasts an hour (`expires_in` 3600).
-- A refresh can answer with a new refresh token. Always use the one from the most recent answer: the previous ones expire 24 hours after a new one is received.
-- A refresh token is valid for 100 days before the company has to be connected again.
+- The access token lasts an hour (3,600 seconds).
+- A refresh can answer with a new refresh token (Intuit changes the value about every 24 hours). Always use the one from the most recent answer, since the one before it stops working.
+- A refresh token is valid for 100 days, rolling: each use extends it. Five years is the hard limit, after which the company has to be connected again.
+- Two refreshes with the same token at once can leave the second with `invalid_grant`, so a renewal holds the connection's row.
 - The client id and secret go in a Basic header to `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`.
 - Nothing here trades a code: the refresh token is made in Intuit's OAuth 2.0 Playground with your own app, and pasted.
 
