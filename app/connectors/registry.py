@@ -259,7 +259,8 @@ def _google(account: CredentialField, scope: str, api: str) -> dict:
     }
 
 
-_XERO_SCOPES = "offline_access accounting.invoices.read accounting.settings.read"
+#: The last two are read by the reconciliation check alone (BankTransactions and Payments).
+_XERO_SCOPES = "offline_access accounting.invoices.read accounting.settings.read accounting.banktransactions.read accounting.payments.read"
 _XERO_APPROVAL = XERO.approve_url + "?response_type=code&client_id={value}&redirect_uri=" + XERO.redirect_uri + "&scope=" + quote(_XERO_SCOPES)
 
 
@@ -285,6 +286,7 @@ def _register_builtin() -> None:
     from .lazada import LazadaConnector
     from .tiktok_shop import TikTokShopConnector
     from .shopify import ShopifyConnector
+    from .shopify_access import connect as connect_shopify
     from .shopmonkey import ShopmonkeyConnector
     from .servicem8 import ServiceM8Connector
     from .servicetitan import ServiceTitanConnector
@@ -303,9 +305,13 @@ def _register_builtin() -> None:
             credential_fields=(
                 CredentialField("shop_domain", "Shop domain", secret=False,
                                 hint="the *.myshopify.com domain, not a custom domain"),
-                CredentialField("access_token", "Admin API access token"),
+                CredentialField("access_token", "Admin API access token", optional=True,
+                                hint="from an app made in the store admin, which does not end; or leave empty and give a Dev Dashboard app's client ID and secret"),
+                CredentialField("client_id", "Client ID", secret=False, optional=True, hint="of a Dev Dashboard app installed on the store"),
+                CredentialField("client_secret", "Client secret", optional=True, hint="shown with the client ID"),
+                CredentialField("refresh_token", "Refresh token", optional=True, hint="only for an expiring offline token"),
             ),
-            factory=ShopifyConnector,
+            factory=connect_shopify,
             max_history_days=DEFAULT_ORDER_HISTORY_DAYS,
             supports_backfill=True,
             notes=(

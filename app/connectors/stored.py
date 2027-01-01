@@ -14,8 +14,9 @@ import socket
 from functools import partial
 from urllib.parse import urlparse
 
-from app.connectors import renewal
+from app.connectors import renewal, shopify_access
 from app.connectors.base import Connector
+from app.connectors.renewal import BadCredentials
 from app.connectors.registry import ConnectorSpec, registry
 from app.crypto import CredentialCipher, CryptoError
 
@@ -31,10 +32,6 @@ ADDRESS_FIELDS = frozenset({"base_url", "api_url", "instance_url"})
 
 class Unreadable(RuntimeError):
     """The stored credential cannot be turned back into a connector. The message says why, without any of it."""
-
-
-class BadCredentials(ValueError):
-    """What a person typed cannot be kept. The message is for them and carries no secret."""
 
 
 def check_address(value: str) -> None:
@@ -127,21 +124,28 @@ def notice(platform: str, values: dict[str, str]) -> str | None:
     return renewal.runs_out(vendor, "kept")
 
 
-async def notices(worker_db, tenant_id: str) -> dict[str, str]:
-    """connection id -> notice, for the tenant's connections. `worker_db` is the worker role's pool, the only one that may read a credential."""
-    renewing = [p for p in registry.platforms() if registry.get(p).renews is not None]
+async def _readable(worker_db, tenant_id: str, platforms: list[str]):
+    """(id, platform, fields) of the tenant's connections on these platforms. `worker_db` is the worker role's pool, the only one that may read a credential."""
     async with worker_db.unscoped() as conn:
         rows = await conn.fetch("select id, platform, credentials_enc from platform_connection where tenant_id = $1::uuid and platform = any($2::text[]) "
-                                "and status <> 'revoked' and octet_length(credentials_enc) > 0", tenant_id, renewing)
-    out = {}
+                                "and status <> 'revoked' and octet_length(credentials_enc) > 0", tenant_id, platforms)
     for row in rows:
         try:
-            said = notice(row["platform"], _open(CredentialCipher(), tenant_id, str(row["id"]), row))
+            values = _open(CredentialCipher(), tenant_id, str(row["id"]), row)
         except (CryptoError, ValueError):
             continue  # an unreadable credential is said by the sync that meets it
-        if said:
-            out[str(row["id"])] = said
-    return out
+        yield str(row["id"]), row["platform"], values
+
+
+async def notices(worker_db, tenant_id: str) -> dict[str, str]:
+    """connection id -> notice, for the tenant's connections."""
+    renewing = [p for p in registry.platforms() if registry.get(p).renews is not None]
+    return {ident: said async for ident, platform, values in _readable(worker_db, tenant_id, renewing) if (said := notice(platform, values))}
+
+
+async def sign_ins(worker_db, tenant_id: str) -> dict[str, str]:
+    """connection id -> which of the three ways in each of the tenant's Shopify stores keeps (shopify_access.kind)."""
+    return {ident: shopify_access.kind(values) async for ident, _, values in _readable(worker_db, tenant_id, ["shopify"])}
 
 
 def build(platform: str, account: str, values: dict[str, str]) -> Connector:

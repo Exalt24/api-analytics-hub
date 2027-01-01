@@ -1,6 +1,6 @@
 # Connectors and what each was tested against
 
-*Every source but Shopify is connected under Access, "Connect another platform", or with `POST /api/platforms/{platform}/connections`: the form is drawn from `app/connectors/registry.py`, the credential is checked against the platform before it is stored encrypted, and the hourly clock reads it. A server address a person types must be https and public; `ALLOW_PRIVATE_CONNECTOR_HOSTS=1` lifts that for a local run.*
+*A Shopify store is connected under Access with an access token, or with a Dev Dashboard app's client ID and secret, which renews itself ([how](TOKEN_SOURCES.md#shopify)). Every other source is connected under Access, "Connect another platform", or with `POST /api/platforms/{platform}/connections`: the form is drawn from `app/connectors/registry.py`, the credential is checked against the platform before it is stored encrypted, and the hourly clock reads it. A server address a person types must be https and public; `ALLOW_PRIVATE_CONNECTOR_HOSTS=1` lifts that for a local run.*
 
 *Moved out of the README to keep it short. The table says, for each source, whether it ran against a real account or a stand-in server written from the vendor's documentation.*
 

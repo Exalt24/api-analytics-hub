@@ -1,6 +1,6 @@
 """Checks a GoAffPro sales export against the Shopify orders it pays commission on, and writes a review list. It pays and changes nothing.
 
-    python -m app.affiliate.reconcile fetch --shop my-store.myshopify.com --since 2026-12-01 --out orders.json     # SHOPIFY_ACCESS_TOKEN
+    python -m app.affiliate.reconcile fetch --shop my-store.myshopify.com --since 2026-12-01 --out orders.json     # token as below
     python -m app.affiliate.reconcile check --sales goaffpro_sales.csv --orders orders.json --rate 15 \
         --coupon CREATOR10=sample.creator@example.com --out review.csv
 
@@ -22,6 +22,7 @@ It stops, writing nothing, on a missing column, an unreadable amount or a sale w
 from __future__ import annotations
 
 import argparse
+import asyncio
 import csv
 import json
 import os
@@ -31,6 +32,9 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
 import httpx
+
+from app.connectors import env_access, shopify_access
+from app.connectors.base import ConnectorError
 
 API_VERSION = "2026-07"
 CENT = Decimal("0.01")
@@ -183,7 +187,8 @@ def fetch_orders(shop: str, token: str, since: str, client: httpx.Client) -> lis
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check a GoAffPro sales export against Shopify orders.")
     commands = parser.add_subparsers(dest="command", required=True)
-    pull = commands.add_parser("fetch", help="save the Shopify orders since a date (token in SHOPIFY_ACCESS_TOKEN)")
+    pull = commands.add_parser(
+        "fetch", help="save the Shopify orders since a date (SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET, SHOPIFY_TOKEN_FILE, or SHOPIFY_ACCESS_TOKEN)")
     pull.add_argument("--shop", required=True)
     pull.add_argument("--since", required=True)
     pull.add_argument("--out", required=True, type=Path)
@@ -196,9 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
-            token = os.environ.get("SHOPIFY_ACCESS_TOKEN")
+            renewing = shopify_access.from_env(args.shop)
+            token = asyncio.run(renewing.access()) if renewing else os.environ.get("SHOPIFY_ACCESS_TOKEN")
             if not token:
-                raise Unreadable("set SHOPIFY_ACCESS_TOKEN")
+                raise Unreadable("set SHOPIFY_ACCESS_TOKEN, or %s" % env_access.ways(shopify_access.SHOPIFY, "SHOPIFY"))
             with httpx.Client(timeout=30.0) as client:
                 orders = fetch_orders(args.shop, token, args.since, client)
             args.out.write_text(json.dumps(orders, indent=1), encoding="utf-8")
@@ -210,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         items, payable = check(read_sales(args.sales), json.loads(args.orders.read_text(encoding="utf-8")),
                                rate=money(args.rate, "--rate"), coupons=coupons)
         write_review(items, args.out)
-    except (Unreadable, OSError, ValueError, KeyError, csv.Error, httpx.HTTPError) as error:
+    except (Unreadable, ConnectorError, OSError, ValueError, KeyError, csv.Error, httpx.HTTPError) as error:
         print("Stopped, nothing written: %s" % error, file=sys.stderr)
         return 2
     for action in ("hold", "review"):

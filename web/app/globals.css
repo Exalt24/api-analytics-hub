@@ -236,6 +236,7 @@ h1, h3, li, p { overflow-wrap: anywhere; }
 .signing-form > .under { flex-basis: 100%; margin: 0; }
 /* a tall group of boxes takes its own row: beside the other boxes it pushed them far down, out of the order Tab goes in */
 .signing-form > fieldset { flex-basis: 100%; min-width: 0; margin: 0; }
+.signing-form > fieldset.way-in { border: 1px solid var(--control); border-radius: var(--radius); padding: 2px 12px 4px; }
 .product-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
 .product-list { max-height: 280px; overflow: auto; }
 .product-list [hidden] { display: none; }

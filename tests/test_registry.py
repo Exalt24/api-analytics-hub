@@ -52,7 +52,7 @@ def test_an_unknown_platform_names_what_is_registered():
 
 
 def test_secrets_are_declared_and_redaction_is_centralised():
-    assert registry.secret_keys("shopify") == frozenset({"access_token"})
+    assert registry.secret_keys("shopify") == frozenset({"access_token", "client_secret", "refresh_token"})
     out = registry.redact("shopify", {"shop_domain": "x.myshopify.com", "access_token": "shpat_secret"})
     assert out["access_token"] == "***"
     assert out["shop_domain"] == "x.myshopify.com", "non-secret fields stay readable"

@@ -48,9 +48,11 @@ import httpx
 
 from app.crypto import Secret
 
+from . import env_access
 from .base import AuthExpired, AuthRevoked, CanonicalPoint, Connector, FetchResult, UpstreamBroken
 from .common import Retrier, Retry, micros_to_minor, milli_units, minor_units, retry_after, whole_number
 from .ga4 import settled_window_end  # noqa: F401 - the same window rule, re-exported for the sync script
+from .renewal import GOOGLE
 
 BASE_URL = "https://googleads.googleapis.com"
 #: Pinned in the URL. v26 is the version the REST pages read (2026-11-06) use in every example.
@@ -150,18 +152,16 @@ class GoogleAdsConnector(Connector):
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> "GoogleAdsConnector":
-        """Build from GOOGLE_ADS_CUSTOMER_ID and GOOGLE_ADS_ACCESS_TOKEN (GOOGLE_ADS_LOGIN_CUSTOMER_ID, GOOGLE_ADS_API_BASE_URL optional)."""
+        """Build from GOOGLE_ADS_CUSTOMER_ID and either GOOGLE_ADS_ACCESS_TOKEN or what renews (env_access.py).
+        GOOGLE_ADS_LOGIN_CUSTOMER_ID and GOOGLE_ADS_API_BASE_URL are optional."""
         env = os.environ if env is None else env
-        missing = [n for n in ("GOOGLE_ADS_CUSTOMER_ID", "GOOGLE_ADS_ACCESS_TOKEN") if not env.get(n)]
-        if missing:
-            raise ValueError("set %s in the environment" % " and ".join(missing))
         if env.get("GOOGLE_ADS_API_BASE_URL"):
             kwargs.setdefault("base_url", env["GOOGLE_ADS_API_BASE_URL"])
         if env.get("GOOGLE_ADS_LOGIN_CUSTOMER_ID"):
             kwargs.setdefault("login_customer_id", env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"])
         if env.get("GOOGLE_ADS_LOCAL_SERVICES", "").lower() in ("1", "true", "yes"):
             kwargs.setdefault("local_services", True)
-        return cls(customer_id=env["GOOGLE_ADS_CUSTOMER_ID"], access_token=env["GOOGLE_ADS_ACCESS_TOKEN"], **kwargs)
+        return env_access.connector(cls, GOOGLE, "GOOGLE_ADS", env, {"customer_id": "GOOGLE_ADS_CUSTOMER_ID"}, kwargs)
 
     def __repr__(self) -> str:
         return "GoogleAdsConnector(customer_id=%r, base_url=%r)" % (self.customer_id, self._base)

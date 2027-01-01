@@ -80,8 +80,14 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
             raise HTTPException(424, "The platform could not be reached, so nothing was saved. Open the approval page again for a new code.") from None
         raise HTTPException(422, _not_taken(platform, exc)) from None
     spent = " The code has been used up: open the approval page again and paste the new one." if traded else ""
+    account = await try_out(platform, "", values, traded=traded, spent=spent)
+    return account, values, cipher
+
+
+async def try_out(platform: str, account: str, values: dict[str, str], *, traded: bool = False, spent: str = "") -> str:
+    """Ask the platform once with these values, and put into them whatever it renewed. Returns the account they reach; a refusal is an HTTPException."""
     try:
-        connector = stored.build(platform, "", values)
+        connector = stored.build(platform, account, values)
     except (ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from None
     try:
@@ -112,7 +118,7 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
         values.update(getattr(connector, "rotated_credentials", dict)())
     finally:
         await connector.aclose()
-    return account, values, cipher
+    return account
 
 
 async def _schedule(request: Request, tenant_id: str, connection_id: str) -> None:

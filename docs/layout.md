@@ -37,6 +37,8 @@ app/
     msp_common.py    what the MSP connectors share: strict date parsing, the plain address check, hours to whole seconds
     google_ads_fake.py, tiktok_fake.py, square_fake.py, quickbooks_fake.py, shopmonkey_fake.py   stand-in servers, written from each vendor's pages
     shopify_oauth.py install flow, offline tokens
+    shopify_access.py what a store signs in with: a token, a client ID and secret, or those with a refresh token
+    env_access.py    how a script on a clock renews its own access token from the environment or a token file
     shopify_webhooks.py  HMAC verification over the raw body
     tokens.py        refresh behind one lock, absolute expiry
     registry.py      per-platform auth kind and rate-limit style

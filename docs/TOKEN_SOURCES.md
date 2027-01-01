@@ -7,10 +7,13 @@ A platform connected in the hub is read on a schedule, so what is kept has to ou
 | GA4, Search Console, Business Profile, Google Ads | about an hour | your Desktop app client and a refresh token | not replaced on use |
 | QuickBooks Online | about an hour | your app's client and a refresh token | replaced from time to time, the new one stored |
 | Xero | 30 minutes | your Web app's client and a refresh token | replaced on every use, the new one stored |
+| Shopify, Dev Dashboard app | 24 hours | the app's client ID and secret | none: a new token is asked for |
+| Shopify, expiring offline token | an hour | the app's client ID and secret and a refresh token | replaced on every use, the new one stored |
+| Shopify, app made in the store admin | no end | the token you paste | none |
 | Meta Ads | hours, about 60 days, or no end | the token you paste: a system user token can be set never to expire | none |
 | Square | 30 days through OAuth | the token you paste: the personal access token of your own application | not used |
 
-A bare access token is still accepted for Google, QuickBooks and Xero, for a short trial. The connect answer, the Access page and the refusal all say that it runs out.
+A bare access token is still accepted for Google, QuickBooks and Xero, for a short trial. The connect answer, the Access page and the refusal all say that it runs out. A bare Shopify token is kept as it is, and the Access page says what it can and cannot tell about it (below).
 
 ## How a renewal is made safe
 
@@ -50,10 +53,40 @@ Pages: https://developer.xero.com/documentation/guides/oauth2/auth-flow, .../sco
 - The access token lasts 30 minutes. An unused refresh token expires after 60 days.
 - A refresh answers with a new refresh token, and both must be saved. The old one can be retried for 30 minutes when the answer was lost.
 - A code lasts 5 minutes and works once. The redirect address must be https, except `http://localhost` for testing, and `http://127.0.0.1` is refused.
-- Scopes: `offline_access accounting.invoices.read accounting.settings.read`, the granular scopes every Web app has had since March 2026. The connector's reconciliation check would need `accounting.banktransactions.read` and `accounting.payments.read` too, which the scheduled read does not ask for.
+- Scopes: `offline_access accounting.invoices.read accounting.settings.read accounting.banktransactions.read accounting.payments.read`, the granular scopes every Web app has had since March 2026. The scopes page puts `BankTransactions` under `accounting.banktransactions.read` and `Payments` under `accounting.payments.read`; the reconciliation check reads both. A connection approved before the last two were in the link holds only the first three: open the approval page again and paste the new code for the check to read.
 - `GET https://api.xero.com/connections` lists the organisations an approval reached, which fills the organisation id when there is one.
 
 Run against the stand-in only.
+
+## Shopify
+
+Pages, all under https://shopify.dev/docs/apps/build/authentication-authorization: access-tokens, access-tokens/client-credentials-grant, access-tokens/offline-access-tokens, access-tokens/authorization-code-grant, migrate-to-expiring-offline-access-tokens and legacy/admin-custom-apps. The code is `app/connectors/shopify_access.py`.
+
+The Access page takes any one of three:
+
+1. **An access token on its own.** An app made in the store admin gives a token that does not expire. No new app of that kind can be made, and the ones that exist keep working. A Dev Dashboard app's token ends within 24 hours. The pages say both begin `shpat_`; on a development store the client credentials token began `shpca_` and an authorization code token `shpua_`, and `currentAppInstallation` answered the same for each. So neither the prefix nor the API says whether a token ends, and the page says exactly that instead of guessing.
+2. **A Dev Dashboard app's client ID and client secret** (client credentials grant). `POST https://{shop}.myshopify.com/admin/oauth/access_token` answers a token with `expires_in` 86399 and no refresh token. It works only when the app and the store are in the same organisation (`shop_not_permitted` otherwise).
+3. **The same two with a refresh token** (an expiring offline token, `expiring=1` on the authorization code grant). The token lasts an hour. The refresh token lasts 90 days and each refresh answers a new one; the old one still works until the new one is used, or 30 days after its first use. `python install.py --expiring FILE` makes one for the development store.
+
+- Shopify requires expiring tokens of public apps (new ones since 2026-04-01, and public apps still on non-expiring tokens are delisted from 2027-01-01) and of every app created on or after 2026-12-01. A token that never ends and is refused for that reason answers 403 with "Non-expiring access tokens are no longer accepted for the Admin API", which the hub says in those terms.
+- The client secret is sent only to an address that passes the `*.myshopify.com` check.
+- Nothing here migrates a non-expiring token: Shopify's token exchange for that ends the old token for good.
+
+Run against a real development store on 2027-01-01: through the Access page and `POST /api/sync`, the store was connected with the client ID and secret (301 rows read), then with its stored non-expiring token (301 rows, and reported as "access token"), then with a refresh token made by `install.py --expiring` (301 rows on each of two reads, and the stored refresh token changed each time). A refused access token and one past its time were both renewed. The order fetch ran from the environment with the client ID and secret (12 orders), the token file rotated its refresh token twice, and a refresh token already replaced was refused with `invalid_grant`. The non-expiring token still answered after the expiring one was made. The price writer and the webhook subscription were not run, since both change the store. The refusals the stand-in gives for a wrong secret, an unknown client ID and a dead refresh token are what that store answered. `shop_not_permitted` and `app_not_installed` are from the page; one store cannot produce them.
+
+## Scripts on a clock
+
+A script started by a clock finds a token in its environment that has usually ended. The sync scripts for GA4, Search Console, Business Profile, Google Ads, QuickBooks and Xero, `scripts/gbp_content.py`, `scripts/support_queue.py`, `scripts/price_watch.py`, `scripts/subscribe_shopify_webhooks.py` and `python -m app.affiliate.reconcile fetch` can be given what renews instead (`app/connectors/env_access.py`). `<PREFIX>` is `GA4`, `GSC`, `GBP`, `GOOGLE_ADS`, `QUICKBOOKS`, `XERO` or `SHOPIFY`.
+
+| Set | For |
+|---|---|
+| `<PREFIX>_CLIENT_ID`, `<PREFIX>_CLIENT_SECRET`, `<PREFIX>_REFRESH_TOKEN` | Google, whose refresh token is not replaced |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | a Shopify Dev Dashboard app |
+| `<PREFIX>_TOKEN_FILE`, a JSON file with `client_id`, `client_secret`, `refresh_token` | any of them; the only way for QuickBooks, Xero and a Shopify refresh token, since the new one has to be written back |
+
+A variable cannot keep a replaced refresh token, so one given for QuickBooks, Xero or Shopify is refused with the name of the file variable. The file is locked (a `.lock` file beside it) from before the token is spent until the new one is written, so two overlapping runs never spend the same one. Keep a refresh token in one place: a token used by both the hub and a file is replaced by whichever reads first. With neither set, the access token variable works as before.
+
+Run on 2027-01-01: `sync_gsc.py` and `sync_ga4.py` against Google itself with a client ID, client secret and refresh token and no access token. The Shopify paths were run as above; the Business Profile, Google Ads, QuickBooks and Xero ones against stand-ins only.
 
 ## Meta
 

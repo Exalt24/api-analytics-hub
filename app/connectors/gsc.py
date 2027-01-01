@@ -47,6 +47,7 @@ import httpx
 
 from app.crypto import Secret
 
+from . import env_access
 from .base import (
     AuthExpired,
     AuthRevoked,
@@ -58,6 +59,7 @@ from .base import (
     UpstreamBroken,
 )
 from .ga4 import settled_window_end  # noqa: F401 - the same window rule, re-exported for the sync script
+from .renewal import GOOGLE
 
 BASE_URL = "https://www.googleapis.com"
 SCOPE = "https://www.googleapis.com/auth/webmasters.readonly"
@@ -218,15 +220,12 @@ class GSCConnector(Connector):
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> "GSCConnector":
-        """Build from GSC_SITE_URL and GSC_ACCESS_TOKEN (and GSC_API_BASE_URL for a stand-in)."""
+        """Build from GSC_SITE_URL and either GSC_ACCESS_TOKEN or what renews (env_access.py); GSC_API_BASE_URL is for a stand-in."""
         env = os.environ if env is None else env
-        missing = [name for name in ("GSC_SITE_URL", "GSC_ACCESS_TOKEN") if not env.get(name)]
-        if missing:
-            raise ValueError("set %s in the environment" % " and ".join(missing))
         base = env.get("GSC_API_BASE_URL")
         if base:
             kwargs.setdefault("base_url", base)
-        return cls(site_url=env["GSC_SITE_URL"], access_token=env["GSC_ACCESS_TOKEN"], **kwargs)
+        return env_access.connector(cls, GOOGLE, "GSC", env, {"site_url": "GSC_SITE_URL"}, kwargs)
 
     def __repr__(self) -> str:
         return "GSCConnector(site_url=%r, base_url=%r)" % (self.site_url, self._base)

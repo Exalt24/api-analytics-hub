@@ -7,9 +7,15 @@ verifies it, exchanges the code, and writes the token to the secrets file.
 Deliberately NOT using `shopify store auth`, which stores an ONLINE token: 24
 hours, dies on logout, useless for a scheduled sync. This flow omits
 `grant_options[]=per-user`, which is what makes Shopify issue an offline token.
+
+    python install.py                       a token that never ends, into the development token file (apps made before 2026-12-01)
+    python install.py --expiring FILE       an expiring offline token: FILE gets the client ID, client secret and refresh token, which is
+                                            what SHOPIFY_TOKEN_FILE takes and what the Access page's three boxes take. The development
+                                            token file is left alone. Use a refresh token in one place only, since each use replaces it.
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import http.server
 import json
@@ -73,6 +79,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--expiring", type=Path, metavar="FILE", help="ask for an expiring offline token and write what renews it to FILE")
+    args = parser.parse_args()
     creds = read_creds()
     scopes = dev_store_scope_string()
 
@@ -81,6 +90,7 @@ async def main() -> int:
         client_secret=creds["CLIENT_SECRET"],
         redirect_uri=f"http://localhost:{PORT}/callback",
         scopes=scopes,
+        expiring=args.expiring is not None,
     )
 
     url, _state = oauth.authorize_url(STORE)
@@ -117,6 +127,17 @@ async def main() -> int:
         print("callback rejected:", exc)
         return 1
 
+    if args.expiring is not None:
+        if not tokens.refresh_token:
+            print("Shopify gave no refresh token, so nothing was written")
+            return 1
+        args.expiring.write_text(json.dumps({"client_id": creds["CLIENT_ID"], "client_secret": creds["CLIENT_SECRET"],
+                                             "refresh_token": tokens.refresh_token}, indent=1), encoding="utf-8")
+        print("SUCCESS")
+        print(f"  shop        : {shop}")
+        print(f"  written to  : {args.expiring}")
+        return 0
+
     DEV_TOKEN.write(
         "Shopify OFFLINE access token (dac-dev-store)\n"
         "Obtained via the app's own OAuth flow, NOT `shopify store auth` (which\n"
@@ -130,7 +151,7 @@ async def main() -> int:
 
     print("SUCCESS")
     print(f"  shop        : {shop}")
-    print(f"  token       : {tokens.access_token[:12]}... ({len(tokens.access_token)} chars)")
+    print(f"  token       : {len(tokens.access_token)} characters")
     print(f"  expires_at  : {tokens.expires_at or 'never (non-expiring offline token)'}")
     print(f"  refreshable : {tokens.is_refreshable}")
     print(f"  written to  : {DEV_TOKEN.path()}")

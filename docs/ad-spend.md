@@ -104,7 +104,7 @@ What it will not do, by rule:
 ## Limits, stated
 
 - **None of this has run against a live account.** Where a vendor page did not say, the code says UNVERIFIED and the sources page lists it (for example: whether TikTok's `end_date` is inclusive, whether a Google Ads `FROM customer` query returns a row for a quiet day, whether Shopmonkey's `totalCostCents` includes tax).
-- **The command line takes an already issued token** (or a function returning the current one). A connection made in the hub keeps what renews it for Google and Intuit, whose access tokens last about an hour; for Square it takes the personal access token, since one made through OAuth ends after 30 days. See [TOKEN_SOURCES.md](TOKEN_SOURCES.md).
+- **The sync scripts take an issued token, or what renews it** for Google Ads and QuickBooks ([TOKEN_SOURCES.md](TOKEN_SOURCES.md#scripts-on-a-clock)). A connection made in the hub keeps what renews it for Google and Intuit, whose access tokens last about an hour; for Square it takes the personal access token, since one made through OAuth ends after 30 days. See [TOKEN_SOURCES.md](TOKEN_SOURCES.md).
 - **Square, QuickBooks and Shopmonkey write a window whole or not at all.** A day's total needs every page, so they read all pages and yield once, with no resume cursor. A failure writes nothing for that window ([test](../tests/test_ads_business_sync_db.py)).
 - **Shopmonkey reads every order on each sync** and keeps the ones in the window, because the pages give no filter syntax. It is bounded at 500 pages of orders, and the first thing to replace for a large shop.
 - **A Square refund is counted on the day of its payment**, not the day of the refund; the Refunds API would give that date.

@@ -4,13 +4,15 @@
     DATABASE_URL=postgresql://... GSC_SITE_URL=<sc-domain:example.com or https://www.example.com/> GSC_ACCESS_TOKEN=<token> \
         python scripts/sync_gsc.py --tenant <tenant uuid> --connection <connection uuid> [--days N] [--end 2026-11-01] [--top 10]
 
+A token ends within an hour, so a run on a clock is given GSC_CLIENT_ID, GSC_CLIENT_SECRET and GSC_REFRESH_TOKEN (or GSC_TOKEN_FILE) in its place (app/connectors/env_access.py).
+
 The window is half open: it runs up to, not including, END (default: the UTC date twelve hours ago) and starts DAYS
 before it (default: the first day of the month before END's month, so a run on the 1st holds the whole month that has
 just ended). GSC_SITE_URL must be the property that connection holds, or the run is refused. The newest days are still being collected by Google: they are stored marked provisional and a later
 run over the same days rewrites them, so run it again a few days later for a month that has just ended. Dates are
 Pacific time. `--top` is the number of top queries and top pages kept for each day (0 keeps none). The
 credentials come from the environment only; GSC_API_BASE_URL points it at another server, which is how it is run
-against the stand-in in app/connectors/gsc_fake.py. It has never been run against a live property.
+against the stand-in in app/connectors/gsc_fake.py.
 
 Exit 0: the run succeeded. Exit 1: it ran and failed, or another worker holds the connection. Exit 2: it could
 not start, with the reason on stderr.

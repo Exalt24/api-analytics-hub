@@ -1,6 +1,6 @@
-"""Access that lasts for the platforms whose access tokens end within the hour: Google, Intuit (QuickBooks) and Xero.
+"""Access that lasts for the platforms whose access tokens end: Google, Intuit (QuickBooks), Xero and Shopify (its vendor is in shopify_access.py).
 
-WHAT IS KEPT is what the vendor's own guide says to keep for work done with nobody there: the OAuth client's id and secret and a refresh token. A `Grant` sits on a
+WHAT IS KEPT is what the vendor's own guide says to keep for work done with nobody there: the OAuth client's id and secret and a refresh token. Shopify can also do without the refresh token and ask again with the id and secret. A `Grant` sits on a
 connector's HTTP client. It asks for an access token when the connector first needs one, again shortly before that one ends, and once more when a call answers 401.
 A vendor that hands back a new refresh token (Intuit, Xero) has ended the old one or soon will, so the new one is written over the old BEFORE the lock that guards
 the renewal is let go (`hold`, set by app/connectors/stored.py), and every renewal starts from what is stored at that moment.
@@ -45,6 +45,15 @@ class Vendor:
     lasts: str
     #: why a refresh token stops working, in words
     ends: str
+    #: the header the access token goes in, and the word before it
+    header: str = "Authorization"
+    scheme: str = "Bearer "
+    #: a refresh token is replaced when it is used, so the new one has to be kept
+    rotates: bool = True
+    #: a client id and secret alone are enough for a new access token
+    client_credentials: bool = False
+    #: the vendor's own refusals of a token request, in words; None leaves one to the rules below
+    says: Callable[[httpx.Response], "str | None"] | None = None
 
     def url(self) -> str:
         return os.environ.get(self.variable) or self.token_url
@@ -52,7 +61,7 @@ class Vendor:
 
 GOOGLE = Vendor(
     "Google", "https://oauth2.googleapis.com/token", "GOOGLE_TOKEN_URL", False, "https://accounts.google.com/o/oauth2/v2/auth", "http://127.0.0.1", "about an hour",
-    "access was taken back, it went unused for six months, or the app's publishing status is Testing, where a refresh token ends after seven days")
+    "access was taken back, it went unused for six months, or the app's publishing status is Testing, where a refresh token ends after seven days", rotates=False)
 INTUIT = Vendor(
     "Intuit", "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer", "INTUIT_TOKEN_URL", True, "", "", "about an hour",
     "access was taken back, it went unused for 100 days, or it reached the end of its life")
@@ -64,9 +73,9 @@ XERO_CONNECTIONS_URL = "https://api.xero.com/connections"
 
 
 class Grant(httpx.Auth):
-    """One connection's refresh token, and the access token made from it."""
+    """One connection's refresh token (or, for a vendor that takes them alone, its client id and secret), and the access token made from it."""
 
-    def __init__(self, vendor: Vendor, *, client_id: str, client_secret: str, refresh_token: str, retrier: Retrier | None = None,
+    def __init__(self, vendor: Vendor, *, client_id: str, client_secret: str, refresh_token: str = "", retrier: Retrier | None = None,
                  clock: Callable[[], float] = time.monotonic):
         self.vendor = vendor
         self._client_id, self._secret, self._refresh = client_id, Secret(client_secret), Secret(refresh_token)
@@ -83,6 +92,12 @@ class Grant(httpx.Auth):
         """For a connector that writes its own header: this object writes the real one over it, so before the first renewal any word will do."""
         return self._access.reveal() if self._access is not None else "not-issued-yet"
 
+    async def access(self) -> str:
+        """The access token as a word, for a caller that writes its own request: asked for now if there is none or it is about to end."""
+        if self._access is None or self._clock() >= self._until:
+            await self.renew(self._access)
+        return self._access.reveal()
+
     def replaced(self) -> dict[str, str]:
         """The refresh token to store, when the vendor handed out another one."""
         return {"refresh_token": self._refresh.reveal()} if self._refresh.reveal() != self._started else {}
@@ -92,11 +107,11 @@ class Grant(httpx.Auth):
         if used is None or self._clock() >= self._until:
             await self.renew(used)
         used = self._access
-        request.headers["Authorization"] = "Bearer " + used.reveal()
+        request.headers[self.vendor.header] = self.vendor.scheme + used.reveal()
         response = yield request
         if response.status_code == 401:
             await self.renew(used)
-            request.headers["Authorization"] = "Bearer " + self._access.reveal()
+            request.headers[self.vendor.header] = self.vendor.scheme + self._access.reveal()
             yield request
 
     async def renew(self, stale: Secret | None) -> None:
@@ -116,14 +131,17 @@ class Grant(httpx.Auth):
     def _take_up(self, values: Mapping[str, str]) -> None:
         """What is stored now is newer than what this run began with: another run renewed it, or a person saved new credentials."""
         newest = values.get("refresh_token")
-        if newest and newest != self._refresh.reveal():
-            self._client_id = values.get("client_id", self._client_id)
-            self._secret = Secret(values.get("client_secret", self._secret.reveal()))
+        if self._refresh.reveal():
+            if not newest or newest == self._refresh.reveal():
+                return
             self._refresh, self._started = Secret(newest), newest
+        self._client_id = values.get("client_id") or self._client_id
+        self._secret = Secret(values.get("client_secret") or self._secret.reveal())
 
     async def _ask(self) -> None:
-        body = await _token_call(self.vendor, self._client_id, self._secret.reveal(),
-                                 {"grant_type": "refresh_token", "refresh_token": self._refresh.reveal()}, self._retrier, self._refused)
+        refresh = self._refresh.reveal()
+        form = {"grant_type": "refresh_token", "refresh_token": refresh} if refresh else {"grant_type": "client_credentials"}
+        body = await _token_call(self.vendor, self._client_id, self._secret.reveal(), form, self._retrier, self._refused)
         lifetime = body.get("expires_in")
         self._access = Secret(body["access_token"])
         self._until = self._clock() + (float(lifetime) - EARLY if str(lifetime).isdigit() else 0.0)
@@ -178,6 +196,8 @@ async def _token_call(vendor: Vendor, client_id: str, client_secret: str, form: 
             error = ""
         if error == "invalid_grant":
             raise refused()
+        if vendor.says is not None and (words := vendor.says(response)):
+            raise AuthRevoked(words)
         if error in ("invalid_client", "unauthorized_client") or http == 401:
             raise AuthRevoked("%s did not take the client ID and client secret." % vendor.name)
         raise UpstreamBroken("%s refused the token request (HTTP %d %s)" % (vendor.name, http, error[:40]))
@@ -191,6 +211,10 @@ async def _token_call(vendor: Vendor, client_id: str, client_secret: str, form: 
     if not isinstance(body, dict) or not isinstance(body.get("access_token"), str) or not body["access_token"]:
         raise UpstreamBroken("%s answered the token request with no access token" % vendor.name)
     return body
+
+
+class BadCredentials(ValueError):
+    """What a person typed cannot be kept. The message is for them and carries no secret."""
 
 
 class BadCode(ValueError):

@@ -99,6 +99,8 @@ TARGETS = {
     "insights": ROOT / "app" / "report" / "insights.py",
     "deck": ROOT / "app" / "report" / "deck.py",
     "ga4": ROOT / "app" / "connectors" / "ga4.py",
+    "env_access": ROOT / "app" / "connectors" / "env_access.py",
+    "shopify_access": ROOT / "app" / "connectors" / "shopify_access.py",
     "web": ROOT / "app" / "report" / "web.py",
     "service": ROOT / "app" / "report" / "service.py",
     "m006": ROOT / "migrations" / "006_ga4_metrics.sql",
@@ -1445,11 +1447,39 @@ MUTATIONS = [
         "paging without a row count would stop or loop on a guess",
     ),
     (
-        "ga4",
+        "env_access",
         "a missing environment variable is not named",
-        '        if missing:\n            raise ValueError("set %s in the environment"',
-        '        if False:\n            raise ValueError("set %s in the environment"',
+        '    if missing:\n        raise ValueError("set %s in the environment%s"',
+        '    if False:\n        raise ValueError("set %s in the environment%s"',
         "a missing credential must be a plain error naming the variable",
+    ),
+    (
+        "env_access",
+        "a refresh token that is replaced is taken from a variable",
+        "    if refresh and vendor.rotates:",
+        "    if False:",
+        "a variable cannot keep the new refresh token, so the next run would present a spent one",
+    ),
+    (
+        "env_access",
+        "the new refresh token is not written back to the file",
+        "            os.replace(beside, self._path)",
+        "            pass",
+        "the next run must start from the token the vendor handed out",
+    ),
+    (
+        "shopify_access",
+        "the client secret is sent to any address",
+        "        address = validate_shop_domain(shop)",
+        "        address = shop",
+        "only a myshopify.com address may be given the secret",
+    ),
+    (
+        "shopify_access",
+        "a client secret pasted as the token is kept",
+        "        if token.startswith(prefix):",
+        "        if False:",
+        "the person is told what they pasted before anything is stored",
     ),
     (
         "ga4",
@@ -2593,6 +2623,9 @@ SCOPED_SUITE.update({
 SCOPED_SUITE.update({key: "tests/test_monthly_report.py tests/test_report_insights.py tests/test_report_deck.py tests/test_report_service_db.py tests/test_report_cli.py tests/test_report_web.py tests/test_report_web_deck.py tests/test_report_paid.py tests/test_report_search.py tests/test_report_sources_deck.py" for key in ("report", "insights", "deck")})
 #: The GA4 connector's guards run its own tests (a real HTTP server on the loopback address, a few seconds) and the registry's.
 SCOPED_SUITE["ga4"] = "tests/test_ga4_connector.py tests/test_ga4_fake_server.py tests/test_registry.py"
+#: Signing in from the environment and the three kinds of Shopify sign-in: no database.
+SCOPED_SUITE["env_access"] = "tests/test_ga4_connector.py tests/test_shopify_token_renewal.py"
+SCOPED_SUITE["shopify_access"] = "tests/test_shopify_token_renewal.py"
 SCOPED_SUITE["web"] = "tests/test_report_web.py tests/test_report_web_deck.py"
 #: The service and migration guards need Postgres: the sync through to the report, and the report's own database tests.
 SCOPED_SUITE.update({key: "tests/test_ga4_sync_db.py tests/test_report_service_db.py tests/test_report_sources_db.py" for key in ("service", "m006")})
