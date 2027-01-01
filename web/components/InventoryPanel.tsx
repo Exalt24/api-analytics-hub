@@ -219,16 +219,31 @@ export function InventoryPanel() {
   // the notice sits at the top of the window, far from the promotion form by the keyboard, so it is given the focus: its Undo is one Tab on
   const noticeBox = useRef<HTMLDivElement>(null);
   const toNotice = useRef(false);
-  // The pinned answers, and where the person was before they stepped into them, which is where Dismiss puts them back.
+  // The pinned answers, and where the person was before they stepped into them, which is where Dismiss and Tab put them back.
   const answers = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<HTMLElement | null>(null);
   // the section that was in: a removed button leaves its heading to go back to
   const cameFromSection = useRef<HTMLElement | null>(null);
+  // the keyboard was moved to the notice from code, so leaving it goes back to where the person was and not on from the top of the page
+  const jumped = useRef(false);
+  // the last place outside the answers, noted as it is reached: a button that is gone by the time its notice shows still says which section it was in
+  useEffect(() => {
+    const note = (event: Event) => {
+      const on = event.target;
+      if (!(on instanceof HTMLElement) || answers.current?.contains(on)) return;
+      cameFrom.current = on;
+      cameFromSection.current = on.closest("section");
+      jumped.current = false;
+    };
+    document.addEventListener("focusin", note);
+    return () => document.removeEventListener("focusin", note);
+  }, []);
   useEffect(() => {
     if (!toNotice.current || !notice) return;
     toNotice.current = false;
     // without scrolling: it is stuck to the top of the window, and scrolling to it takes the person away from the form
     focusOn(noticeBox.current, false, true);
+    jumped.current = true;
   }, [notice, undo]);
   // the answers wrap to many lines on a narrow screen, so the room the page keeps above a control reached by Tab is measured (inventory.css)
   useEffect(() => {
@@ -591,10 +606,14 @@ export function InventoryPanel() {
     const inside = answers.current?.contains(document.activeElement);
     if (which !== "notice") setError(undefined);
     if (which !== "error") say(undefined);
-    // without scrolling: the person may have read far down the page since
-    if (!inside) return;
+    if (inside) goBack();
+  }
+  /** The keyboard goes back to where the person was before the answers. */
+  function goBack(pressable = false) {
     const heading = cameFromSection.current?.isConnected ? cameFromSection.current.querySelector<HTMLElement>("h2, h3") : null;
-    if (cameFrom.current?.isConnected) focusOn(cameFrom.current, false, true);
+    // without scrolling: the person may have read far down the page since
+    // a button takes the keyboard itself only where the key that brought it there presses nothing
+    if (cameFrom.current?.isConnected) focusOn(cameFrom.current, pressable, true);
     // the button that was pressed is gone: back to the heading over where it was, in view, not to the empty box the notice leaves
     else focusOn(heading ?? promoHeading.current);
   }
@@ -631,12 +650,13 @@ export function InventoryPanel() {
       <div
         className="answers"
         ref={answers}
-        onFocus={(e) => {
-          const from = e.relatedTarget;
-          if (from instanceof HTMLElement && !e.currentTarget.contains(from)) {
-            cameFrom.current = from;
-            cameFromSection.current = from.closest("section");
-          }
+        onKeyDown={(e) => {
+          if (e.key !== "Tab" || !jumped.current) return;
+          const ahead = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+          const on = e.target as Node;
+          // the browser goes on to the next button of the answers; past the last one it moves on from where the person was
+          if ([...e.currentTarget.querySelectorAll("button:not(:disabled), a[href]")].some((el) => el !== on && on.compareDocumentPosition(el) & ahead)) return;
+          goBack(true);
         }}
       >
         {error ? (

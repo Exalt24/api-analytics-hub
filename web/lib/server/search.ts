@@ -19,7 +19,8 @@ export const MAX_QUERY_LENGTH = 300;
 const encoder = new TextEncoder();
 
 export function normalise(text: string): string {
-  return text.trim().toLowerCase().replace(/\s+/g, " ");
+  // the database stores no NUL and cannot compare with one
+  return text.replaceAll("\u0000", "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 /** 64 numbers, unit length. Each character trigram adds +1 or -1 to one slot picked by its hash. */

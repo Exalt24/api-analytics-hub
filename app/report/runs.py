@@ -24,6 +24,7 @@ from pathlib import Path
 
 from pptx import Presentation
 
+from app import holds
 from app.db import Database
 from app.report.monthly import MonthlyReport, ReportError
 from app.report.service import generate
@@ -32,8 +33,8 @@ from app.report.service import generate
 #: before it reaches the database.
 KEY_RE = re.compile(r"^[A-Za-z0-9:_.@-]{8,128}$")
 MONTH_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
-#: A run that has said it is running for this long is taken to have died, and a later request may take it over.
-STALE_SECONDS = 900
+#: A build pushes `started_at` on while it goes (app/holds.py), so one silent for this long has died and a later request may take it over.
+STALE_SECONDS = 60
 
 
 class RunInProgress(Exception):
@@ -101,11 +102,20 @@ async def claim(db: Database, tenant_id: str, key: str, month: str) -> tuple[str
 async def build(db: Database, tenant_id: str, key: str, month: str, *, as_of: date | None, **named) -> StoredRun:
     """Build the deck for a claimed key, keep it, and return the stored run. A failure is recorded and re-raised."""
     year, mon = parse_month(month)
+
+    async def renew() -> None:
+        async with db.tenant(tenant_id) as conn:
+            await conn.execute("update report_run set started_at = now() where idempotency_key = $1 and status = 'running'", key)
+
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            path, report, insights = await generate(db, tenant_id, year, mon, Path(tmp) / "deck.pptx", as_of=as_of, **named)
-            deck = Path(path).read_bytes()
-            slides = len(Presentation(str(path)).slides)
+        beat = holds.keep(renew)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path, report, insights = await generate(db, tenant_id, year, mon, Path(tmp) / "deck.pptx", as_of=as_of, **named)
+                deck = Path(path).read_bytes()
+                slides = len(Presentation(str(path)).slides)
+        finally:
+            await holds.drop(beat)
         sources = _sources(report)
         sha = hashlib.sha256(deck).hexdigest()
         async with db.tenant(tenant_id) as conn:
@@ -117,7 +127,7 @@ async def build(db: Database, tenant_id: str, key: str, month: str, *, as_of: da
     except ReportError as exc:
         await _fail(db, tenant_id, key, str(exc))
         raise
-    except Exception as exc:  # noqa: BLE001 - whatever broke, the run must not stay `running` for a quarter of an hour
+    except Exception as exc:  # noqa: BLE001 - whatever broke, the run must not stay `running` until it goes stale
         await _fail(db, tenant_id, key, "the report could not be built (%s)" % type(exc).__name__)
         raise
 

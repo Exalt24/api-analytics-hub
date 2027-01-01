@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import asyncpg
+import httpx
 
-from app.automations.words import META_ADS_TOKEN, META_PAGE_TOKEN, why
+from app.automations.words import META_ADS_TOKEN, META_PAGE_TOKEN, passing, why
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
 from app.orchestration.clickup import ClickUpClient
@@ -92,6 +93,20 @@ def _lacking(values: dict[str, str], granted: frozenset[str]) -> list[str]:
     return [s for s in needed if s not in granted]
 
 
+#: Said after anything that went wrong once a code was pasted: the same code is never taken again.
+_NEW_CODE = "A code works only once, so open the approval page again, press Allow and paste the new code."
+#: A code that was taken, and a first look at the folders that got no answer: what the code bought is kept.
+_FIRST_LOOK = "Connected. Dropbox did not answer a first look at its folders just now. There is no need to connect it again."
+
+
+def _spent(exc: BaseException) -> Exception:
+    """A failure that came after a code was pasted, as a refusal that does not send the person round with the same code."""
+    if passing(exc):
+        return Unanswered("Dropbox is busy or down, so nothing was saved. " + _NEW_CODE)
+    said = why("Dropbox", exc, replace="").strip()
+    return BadFields("%s Nothing was saved. %s" % (said if said.endswith((".", "?", "!")) else said + ".", _NEW_CODE), "code")
+
+
 def _trade_code(values: dict[str, str]) -> dict[str, str]:
     """The values with the code a person pasted traded for the refresh token that is kept in its place."""
     api = _addresses("dropbox").get("api_url")
@@ -99,10 +114,12 @@ def _trade_code(values: dict[str, str]) -> dict[str, str]:
         refresh, granted = exchange_code(values["code"], values["app_key"], values["app_secret"], **({"api_url": api} if api else {}))
     except AuthError:
         raise BadFields("Dropbox did not take that code, app key and app secret. A code works once and only for a few minutes: open the approval page again, press Allow "
-                        "and paste the new code.") from None
+                        "and paste the new code.", "code") from None
+    except (OrchestrationError, httpx.HTTPError) as exc:
+        raise _spent(exc) from None
     if granted and _lacking(values, granted):
         raise BadFields("The Dropbox app is not allowed to do this. On its Permissions tab turn on %s, press Save changes, then open the approval page again for a new code."
-                        % ", ".join(_lacking(values, granted)))
+                        % ", ".join(_lacking(values, granted)), "code")
     kept = {k: v for k, v in values.items() if k not in ("code", "access_token")}
     return {**kept, "refresh_token": refresh}
 
@@ -190,7 +207,15 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
 
 
 class BadFields(ValueError):
-    """What a person typed cannot be kept. The message is for them and carries no secret."""
+    """What a person typed cannot be kept. The message is for them and carries no secret. `fields` are the boxes it is about."""
+
+    def __init__(self, message: str, *fields: str):
+        super().__init__(message)
+        self.fields = list(fields)
+
+
+class Unanswered(RuntimeError):
+    """The vendor did not answer, and what was typed cannot be sent again. The message is for the person and carries no secret."""
 
 
 class NotConnected(RuntimeError):
@@ -205,28 +230,28 @@ def clean(tool: Tool, typed: dict[str, str]) -> dict[str, str]:
     if unknown:
         raise BadFields("%s has no field named %s." % (tool.label, ", ".join(unknown)))
     values = {key: str(typed.get(key, "")).strip() for key in known}
-    missing = [f.label for f in tool.fields if not values[f.key] and not f.optional]
+    missing = [f for f in tool.fields if not values[f.key] and not f.optional]
     if missing:
-        raise BadFields("Give %s." % ", ".join(missing))
+        raise BadFields("Give %s." % ", ".join(f.label for f in missing), *(f.key for f in missing))
     values = {k: v for k, v in values.items() if v}
     if tool.name == "meta_ads":
         values["ad_account_id"] = values["ad_account_id"].removeprefix("act_")
     if tool.name == "meta_ads" and not values["ad_account_id"].isdigit():
-        raise BadFields("The ad account id is digits only.")
+        raise BadFields("The ad account id is digits only.", "ad_account_id")
     if tool.name == "dropbox":
         if ("code" in values or "refresh_token" in values) and "app_key" not in values:
-            raise BadFields("Give App key.")
+            raise BadFields("Give App key.", "app_key")
         if not values.keys() & {"code", "refresh_token", "access_token"}:
-            raise BadFields("Give App key and Code from Dropbox.")
+            raise BadFields("Give App key and Code from Dropbox.", "app_key", "code")
         if "code" in values:
             values.pop("refresh_token", None)
         if "code" in values or "refresh_token" in values:
             values.pop("access_token", None)
         inbox, filed = (values[k].rstrip("/").lower() for k in ("inbox_folder", "filed_folder"))
         if not inbox.startswith("/") or not filed.startswith("/"):
-            raise BadFields("A Dropbox folder starts with /.")
+            raise BadFields("A Dropbox folder starts with /.", "filed_folder" if inbox.startswith("/") else "inbox_folder")
         if filed == inbox or filed.startswith(inbox + "/"):
-            raise BadFields("The folder to file into cannot be the folder read, or inside it.")
+            raise BadFields("The folder to file into cannot be the folder read, or inside it.", "filed_folder")
     return values
 
 
@@ -329,17 +354,22 @@ _connecting: dict[tuple[str, str], asyncio.Lock] = {}
 
 
 async def connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str, str]) -> dict[str, Any]:
-    """Check the fields, try them once, and keep them. Raises BadFields, CryptoError or an OrchestrationError; nothing is kept then."""
+    """Check the fields, try them once, and keep them. Raises BadFields, Unanswered, CryptoError or an OrchestrationError; nothing is kept then."""
     async with _connecting.setdefault((tenant_id, name), asyncio.Lock()):
+        values = clean(TOOLS[name], typed)
+        CredentialCipher()  # a server that cannot keep a credential says so before a code is spent
+        traded = name == "dropbox" and "code" in values
+        if traded:
+            values = await asyncio.to_thread(_trade_code, values)
         try:
-            return await _connect(app_db, worker_db, tenant_id, name, typed)
+            return await _connect(app_db, worker_db, tenant_id, name, dict(values), traded)
         except asyncpg.UniqueViolationError:  # another server process connected it in between: there is a row to write over now
-            return await _connect(app_db, worker_db, tenant_id, name, typed)
+            return await _connect(app_db, worker_db, tenant_id, name, dict(values), traded)
 
 
-async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str, str]) -> dict[str, Any]:
+async def _connect(app_db, worker_db, tenant_id: str, name: str, values: dict[str, str], traded: bool) -> dict[str, Any]:
+    """`values` are cleaned, and `traded` says they were bought with a code that cannot be used again."""
     tool = TOOLS[name]
-    values = clean(tool, typed)
     cipher = CredentialCipher()
     async with app_db.tenant(tenant_id) as conn:
         earlier = await conn.fetchrow("select id, hook_token, account from tool_connection where tool = $1", name)
@@ -351,13 +381,18 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str
         address = public_url() + hook_path(tool, token)
         if held and held.values.get("webhook_url") == address and held.values.get("team_id") == values.get("team_id"):
             values["webhook_secret"], values["webhook_url"] = held.values["webhook_secret"], address
-    if name == "dropbox" and "code" in values:
-        values = await asyncio.to_thread(_trade_code, values)
     client = tool.build(values)
     problem = None
     try:
         if tool.check is not None:
-            await asyncio.to_thread(tool.check, client, values)
+            try:
+                await asyncio.to_thread(tool.check, client, values)
+            except (OrchestrationError, httpx.HTTPError) as exc:
+                if not traded:
+                    raise
+                if not passing(exc):
+                    raise _spent(exc) from None
+                problem = _FIRST_LOOK
         if name == "clickup" and values.get("team_id") and public_url() and not values.get("webhook_secret"):
             # the webhook only brings task changes back, so ClickUp refusing it (it refuses some addresses) does not stop orders getting their tasks
             try:

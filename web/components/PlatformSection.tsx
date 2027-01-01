@@ -75,11 +75,10 @@ function typed(form: HTMLFormElement, platform: Platform) {
   return { values, missing };
 }
 
-/** The box the platform or the server turned down: the one it names, or else the first secret, which is the one to paste again. */
-function markRefused(form: HTMLFormElement, platform: Platform, err: unknown, at: string) {
+/** The box the server says the refusal is about. Where it names none, none is marked: a guess would send the person to retype what was right. */
+function markRefused(form: HTMLFormElement, err: unknown, at: string) {
   if (!(err instanceof ApiError) || err.status !== 422) return;
-  const named = err.fields.length ? err.fields : platform.fields.filter((f) => f.secret).map((f) => f.key);
-  for (const key of named) if (markBox(form, `field-${key}`, answerId(at))) return;
+  for (const key of err.fields) if (markBox(form, `field-${key}`, answerId(at))) return;
 }
 
 /** Every platform the server can read besides Shopify: connect one, give it a new token, or disconnect it. */
@@ -155,7 +154,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
         return `${platform.label} account ${answer.account} is connected. Its first read starts within a few minutes.${answer.notice ? ` ${answer.notice}` : ""}`;
       },
       "No answer came back, so the account may be connected. Check the list before trying again.",
-      (err) => markRefused(form, platform, err, "new"),
+      (err) => markRefused(form, err, "new"),
     );
   }
 
@@ -176,7 +175,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
         return `The credentials of ${connection.account} are replaced, and it is due to be read now.${answer.notice ? ` ${answer.notice}` : ""}`;
       },
       "No answer came back, so the credentials may have been saved. Press Sync now on the dashboard to see.",
-      (err) => markRefused(form, platform, err, at),
+      (err) => markRefused(form, err, at),
     );
   }
 

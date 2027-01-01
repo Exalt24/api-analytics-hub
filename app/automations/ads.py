@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app import holds
 from app.automations import tools
 from app.automations.words import why
 from app.orchestration.errors import OrchestrationError, OutcomeUnknown
@@ -265,7 +266,8 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
     if row["stale"] or row["superseded"] or row["moved"]:
         raise Refused("That plan is out of date. Make a new one and read it before applying.")
     async with app_db.tenant(tenant_id) as conn:
-        if not await conn.fetchval("update ad_plan set lease_until = now() + interval '5 minutes' where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1", plan_id):
+        if not await conn.fetchval("update ad_plan set lease_until = now() + $2::text::interval where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1",
+                                   plan_id, holds.INTERVAL):
             raise Refused("That plan is being applied now.")
         # this plan's own writes, and the raises any plan of this account made for the same days
         found = await conn.fetch(
@@ -277,6 +279,12 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
     unanswered = {key for key, r in last.items() if r["outcome"] == "SENDING"}
     unsure = unanswered | {r.key for r in earlier if r.outcome == "UNKNOWN"}
     done = False
+
+    async def renew() -> None:
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute("update ad_plan set lease_until = now() + $2::text::interval where id = $1::uuid", plan_id, holds.INTERVAL)
+
+    beat = holds.keep(renew)
     try:
         for key in unanswered:
             r = last[key]
@@ -295,6 +303,7 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
         # a plan with a change that did not happen is not applied: it can be applied again once the reason is gone
         done = result.stopped_by is None and not any(r.outcome in ("FAILED", "UNKNOWN") for r in result.rows) and (not result.rows or any(r.outcome in ("APPLIED", "ALREADY") for r in result.rows))
     finally:
+        await holds.drop(beat)
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update ad_plan set lease_until = null, applied_at = case when $2 then now() else applied_at end where id = $1::uuid", plan_id, done)
     return {"dry_run": False, "writes": [dataclasses.asdict(r) for r in result.rows], "skipped": result.skipped, "stopped_by": result.stopped_by,

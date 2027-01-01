@@ -273,7 +273,7 @@ export default async function Page({
                     <th scope="row">
                       {r.date}
                       {r.date === today ? <span className="muted so-far"> today, so far</span> : null}
-                      {report.unreadFrom && r.date >= report.unreadFrom && r.date !== today ? <span className="muted so-far"> not read in full</span> : null}
+                      {report.unreadFrom && (r.date === "Total" ? report.unreadFrom < today : r.date >= report.unreadFrom && r.date !== today) ? <span className="muted so-far"> not read in full</span> : null}
                     </th>
                     {figures.columns.map((column, i) => {
                       const value = r.cells[i];

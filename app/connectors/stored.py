@@ -63,7 +63,11 @@ def clean_fields(platform: str, typed: dict[str, str]) -> dict[str, str]:
     if spec.renews is not None:
         values = _access_fields(spec, values)
     for key in ADDRESS_FIELDS & set(values):
-        check_address(values[key])
+        try:
+            check_address(values[key])
+        except BadCredentials as exc:
+            exc.fields = [key]  # the words say "server address", which is not what every platform calls the box
+            raise
     return {key: value for key, value in values.items() if value}
 
 

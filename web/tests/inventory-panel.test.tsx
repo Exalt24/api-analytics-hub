@@ -708,6 +708,50 @@ describe("the answer pinned over the page", () => {
     expect(document.activeElement).toBe(came);
   });
 
+  const tab = (from: Element, shiftKey = false) => act(async () => void from.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true })));
+  const saved = async () => {
+    server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    await mount();
+    await fill('input[name="startsOn"]', "2026-12-10");
+    await fill('input[name="endsOn"]', "2026-12-12");
+    await fill('input[name="factor"]', "2");
+    await press("Save promotion");
+    expect(document.activeElement?.textContent).toContain("Promotion saved.");
+  };
+
+  it("hands Tab back to where the person was once it leaves a notice the keyboard was moved to", async () => {
+    await saved();
+    const from = button("Save promotion") as HTMLButtonElement;
+    const box = document.activeElement as HTMLElement;
+    // still inside the notice: the browser goes on to its buttons
+    await tab(box);
+    expect(document.activeElement).toBe(box);
+    const undo = button("Undo") as HTMLButtonElement;
+    await act(async () => undo.focus());
+    await tab(undo);
+    expect(document.activeElement).toBe(undo);
+    // past the last one: the browser moves on from the button the person pressed, not from the top of the page
+    const dismiss = button("Dismiss") as HTMLButtonElement;
+    await act(async () => dismiss.focus());
+    await tab(dismiss);
+    expect(document.activeElement).toBe(from);
+  });
+
+  it("does the same for Shift and Tab out of the top of it", async () => {
+    await saved();
+    await tab(document.activeElement as HTMLElement, true);
+    expect(document.activeElement).toBe(button("Save promotion"));
+  });
+
+  it("leaves Tab alone for someone who walked into the answers themselves", async () => {
+    await paste();
+    const came = host.querySelector<HTMLInputElement>('input[type="search"]') as HTMLInputElement;
+    await act(async () => came.focus());
+    const dismiss = button("Dismiss") as HTMLButtonElement;
+    await act(async () => dismiss.focus());
+    await tab(dismiss);
+    expect(document.activeElement).toBe(dismiss);
+  });
   it("leaves Escape to a question or a box that has it", async () => {
     await paste();
     await escape(host.querySelector('input[type="search"]') as Element);

@@ -6,6 +6,12 @@ const BODY_MAX = 100_000;
 
 const refuse = (status: number, error: string) => Response.json({ error }, { status });
 
+/** The database stores no NUL character, and would answer one with a failure that reads as ours. */
+const UNSAVABLE = "What was sent holds a character that cannot be saved. Type that box again instead of pasting it, then send it.";
+
+const holdsNul = (value: unknown): boolean =>
+  typeof value === "string" ? value.includes("\u0000") : value !== null && typeof value === "object" && Object.values(value).some(holdsNul);
+
 export async function POST(request: Request, context: { params: Promise<{ name: string }> }) {
   const { name } = await context.params;
   if (!Object.hasOwn(CALLS, name)) return refuse(404, "not found");
@@ -21,5 +27,7 @@ export async function POST(request: Request, context: { params: Promise<{ name: 
     // COPY-OK: an answer to a program, never shown on a page
     return refuse(400, "not JSON");
   }
-  return Response.json(await CALLS[name](raw), { headers: { "Cache-Control": "no-store" } });
+  // "account" takes only a key, which is hashed and never stored, and answers about the key
+  const answer = name !== "account" && holdsNul(raw) ? { ok: false, code: "invalid_input", message: UNSAVABLE } : await CALLS[name](raw);
+  return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 }

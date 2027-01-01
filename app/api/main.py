@@ -47,6 +47,8 @@ from app.api.shopify_webhook import router as shopify_webhook_router
 from app.api.sms import router as sms_router
 from app.api.search import router as search_router
 from app.api.social import router as social_router
+from app.api import refused
+from app.api.unsavable import RefuseUnsavable
 from app.connectors.base import Connector
 from app.smsgate import service as sms_service
 from app.social import service as social_service
@@ -222,6 +224,11 @@ app.include_router(sms_router)
 app.include_router(search_router)
 app.include_router(social_router)
 app.include_router(automations_router)
+app.add_exception_handler(refused.Refused, refused.answer)
+
+# The innermost of the three, so its refusal still carries the allow-origin header and is counted.
+app.add_middleware(RefuseUnsavable)
+
 
 # Registered BEFORE CORS so it sits inside it: a fault nobody handled becomes an answer that still carries the allow-origin header. Without that header the browser throws
 # the 500 away and the page tells the visitor to check their own connection.
@@ -382,6 +389,7 @@ async def kpis(
         if floor is not None:
             rows = [r for r in rows if r["observed_on"] >= floor]
             earlier = [r for r in earlier if r["observed_on"] >= floor]
+            gone = [r for r in gone if r["last"] >= floor]
             history_from = None if history_from is None else max(history_from, floor)
             store_from = None if store_from is None else max(store_from, floor)
         if connection_id:

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.access import _cipher
 from app.api.auth import Principal, requires
+from app.api.refused import Refused
 from app.social import PublishError, service
 from app.social.bluesky import MAX_GRAPHEMES
 
@@ -89,13 +90,13 @@ async def connect(body: NewAccount, request: Request, principal: Principal = Dep
     wanted = [k for k, *_ in service.FIELDS[body.network]]
     values = {k: str(body.fields.get(k, "")).strip() for k in wanted}
     if set(body.fields) - set(wanted) or not all(values.values()) or any(len(v) > 1000 for v in values.values()):
-        raise HTTPException(422, "Fill in every field for this network.")
+        raise Refused("Fill in every field for this network.", [k for k, v in values.items() if not v or len(v) > 1000])
     if _cipher() is None:
         raise HTTPException(409, "This server has no usable credential key, so no account can be kept.")
     if body.network == "bluesky":
         values[service.NAMED_BY["bluesky"]] = _handle(values[service.NAMED_BY["bluesky"]])
         if not values[service.NAMED_BY["bluesky"]]:
-            raise HTTPException(422, "Fill in every field for this network.")
+            raise Refused("Fill in every field for this network.", [service.NAMED_BY["bluesky"]])
     try:
         kept = await asyncio.to_thread(service.check_account, body.network, values)
     except PublishError as exc:

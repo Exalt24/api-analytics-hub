@@ -3,21 +3,22 @@
 import { type FormEvent, useState } from "react";
 import { api, ApiError, type Tool } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
-import { useChangedElsewhere } from "@/lib/changed";
+import { changed, useChangedElsewhere } from "@/lib/changed";
 import { cleanKey } from "@/lib/clean-key";
 import { Said, useChange, useLoaded } from "./shared";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 
 /** The tools the hub acts through, drawn from what the server says each one asks for. */
-export function ToolsSection({ onChanged }: { onChanged: () => void }) {
+export function ToolsSection() {
   const { data, error, reload } = useLoaded(api.tools);
   useChangedElsewhere("tools", reload);
   // what is typed in the box a tool's link is made from, by tool
   const [typed, setTyped] = useState<Record<string, string>>({});
+  // a connected or removed tool changes what the other sections can do: they read again, and what is typed in them stays
   const change = useChange(async () => {
     await reload();
-    onChanged();
+    changed("connected");
   });
 
   function connect(event: FormEvent<HTMLFormElement>, tool: Tool) {
@@ -39,11 +40,7 @@ export function ToolsSection({ onChanged }: { onChanged: () => void }) {
     void change.run(`Checking with ${tool.label}`, async () => {
       const empty = emptier(form);
       if (missing.length) throw new ApiError(422, `Give ${missing.join(", ")}.`, unfilled);
-      const answer = await api.connectTool(tool.tool, values).catch((err: unknown) => {
-        // a credential the vendor refused is marked, so it is clear what to type again
-        if (err instanceof ApiError && err.status === 422 && !err.fields.length) throw new ApiError(422, err.message, tool.fields.filter((f) => f.secret).map((f) => f.key));
-        throw err;
-      });
+      const answer = await api.connectTool(tool.tool, values);
       empty();
       setTyped((held) => ({ ...held, [tool.tool]: "" }));
       return `${tool.label} is connected (${answer.account}).`;

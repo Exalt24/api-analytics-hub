@@ -407,7 +407,9 @@ async function send<T>(path: string, signal: AbortSignal, read: (res: Response) 
     let fields: string[] = [];
     try {
       const body = await res.json();
+      // a list names them one by one; the server's own sentence names them beside it
       if (Array.isArray(body?.detail)) fields = (body.detail as Invalid[]).map(fieldOf);
+      else if (Array.isArray(body?.fields)) fields = (body.fields as unknown[]).map(String);
       if (body?.detail) detail = reasonOf(body.detail);
     } catch {
       /* a non-JSON error body is still an error, just a less useful one */

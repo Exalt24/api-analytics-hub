@@ -226,7 +226,25 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
     if earlier is not None:
         async with request.app.state.worker_db.unscoped() as conn:
             await restart(conn, connection_id, principal.tenant_id)
+        # its kept stock counts again, as disconnecting it worked the plan out without it. Asked as the request role, which is the one that may see the tables.
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            planned = await _planned(conn)
+        if planned:
+            await _replan(request, principal.tenant_id)
     return {"id": connection_id, "shop": shop, "kind": way, "kept": shopify_access.KEPT[way]}
+
+
+async def _planned(conn) -> bool:
+    """Whether the database has the stock planning tables: one without them has no plan to keep or to work out again."""
+    return await conn.fetchval("select exists (select 1 from information_schema.columns where table_name = 'inventory_variant' and column_name = 'connection_id')")
+
+
+async def _replan(request: Request, tenant_id: str) -> None:
+    async with request.app.state.db.tenant(tenant_id) as conn:
+        try:
+            await inventory_store.recalculate(conn, tenant_id, datetime.now(timezone.utc).date())
+        except LookupError:
+            pass  # no plan was ever made
 
 
 async def _store(conn, connection_id: str, *, any_platform: bool = False):
@@ -271,8 +289,7 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
     Saved figures are kept unless `remove_figures` asks for them to go, for an account connected by mistake."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         found = await _store(conn, connection_id, any_platform=True)
-        # a database without the stock planning tables has no plan to keep or to work out again
-        planned = await conn.fetchval("select exists (select 1 from information_schema.columns where table_name = 'inventory_variant' and column_name = 'connection_id')")
+        planned = await _planned(conn)
         if planned:
             await order_store.adopt_unowned(conn, str(found))
         kept = not remove_figures and (await conn.fetchval("select exists (select 1 from metric_snapshot where connection_id = $1::uuid)", found)
@@ -286,11 +303,7 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
             await conn.execute("delete from platform_connection where id = $1::uuid", found)
     # the plan is worked out again, so nothing is still ordered for a store that has gone
     if planned:
-        async with request.app.state.db.tenant(principal.tenant_id) as conn:
-            try:
-                await inventory_store.recalculate(conn, principal.tenant_id, datetime.now(timezone.utc).date())
-            except LookupError:
-                pass
+        await _replan(request, principal.tenant_id)
     return {"id": found, "figures_kept": kept, **({"draft_lines_removed": dropped} if dropped else {})}
 
 
