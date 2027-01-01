@@ -267,7 +267,7 @@ describe("clients and access", () => {
     await put('input[name="shop"]', "ana.myshopify.com");
     await put('input[name="token"]', "shpat_token_123");
     await press("Connect store");
-    expect(server.connectStore).toHaveBeenCalledWith("ana.myshopify.com", "shpat_token_123", "");
+    expect(server.connectStore).toHaveBeenCalledWith("ana.myshopify.com", { access_token: "shpat_token_123" }, "");
     await put('input[name="client"]', "Bravo");
     await put('input[name="slug"]', "bravo");
     await put('input[name="agency"]', "the-agency-secret");

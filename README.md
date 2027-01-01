@@ -116,7 +116,7 @@ Each feature below has its own section in [docs/features.md](docs/features.md): 
 `reconcile()` lists, for each bank, credit card and PayPal account, the money in the period that Xero does not mark as reconciled, with totals in and out, and flags each spend or receipt that has no document attached. It reads payments as well as bank transactions, because Xero's `BankTransactions` endpoint does not return payments applied to invoices and bills.
 
 ```python
-connector = XeroConnector.from_env()   # XERO_TENANT_ID, XERO_ACCESS_TOKEN
+connector = XeroConnector.from_env()   # XERO_TENANT_ID, with XERO_TOKEN_FILE (renews itself) or XERO_ACCESS_TOKEN (30 minutes)
 for account in await connector.reconcile(window_start=date(2026, 11, 1), window_end=date(2026, 12, 1)):
     print(account.name, account.total_minor("in"), account.total_minor("out"), len(account.unreconciled))
 ```

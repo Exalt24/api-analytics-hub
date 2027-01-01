@@ -3,6 +3,8 @@
 
     DATABASE_URL=postgresql://... QUICKBOOKS_REALM_ID=<number> QUICKBOOKS_ACCESS_TOKEN=<token> python scripts/sync_quickbooks.py --tenant <tenant uuid> --connection <connection uuid> [--days N] [--end 2026-11-01]
 
+A token ends within an hour, so a run on a clock is given QUICKBOOKS_TOKEN_FILE (a JSON file with client_id, client_secret and refresh_token, rewritten when Intuit replaces the token) in its place (app/connectors/env_access.py).
+
 The window is half open: it runs up to, not including, END (default: the UTC date twelve hours ago, so no day that is still running in any time
 zone is pulled) and starts DAYS before it (default: the first day of the month before END's month, so a run on the 1st holds the whole month that
 has just ended). QUICKBOOKS_REALM_ID must be the account that connection holds, or the run is refused. Running it again over the same window rewrites the same

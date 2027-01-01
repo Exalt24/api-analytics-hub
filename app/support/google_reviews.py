@@ -86,6 +86,10 @@ class GoogleReviewsClient:
         if self._owns_client:
             await self._client.aclose()
 
+    def sign_with(self, auth: httpx.Auth) -> None:
+        """Put a renewing token (app/connectors/renewal.py) in charge of the requests, in place of the one given."""
+        self._client.auth = auth
+
     def _classify(self, response: httpx.Response) -> Retry | None:
         http = response.status_code
         if http == 200:

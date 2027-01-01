@@ -8,11 +8,13 @@ What `app/gbp_content/` and its stand-in (`app/gbp_content/fakes.py`) were writt
 python scripts/gbp_content.py demo --out out/            # three made up businesses against the stand-in; writes out/calendar.html
 python scripts/gbp_content.py plan --db gbp.db --config examples/gbp_content/businesses.json --start 2027-01-04
 python scripts/gbp_content.py approve --db gbp.db --by "Your Name" 1 2 3
-python scripts/gbp_content.py run --db gbp.db            # publish what is due, then read and answer reviews (needs GBP_ACCESS_TOKEN)
+python scripts/gbp_content.py run --db gbp.db            # publish what is due, then read and answer reviews
 python scripts/gbp_content.py queue --db gbp.db          # the reviews waiting for a person, and the notification record
 ```
 
 `run` is meant to be called on a schedule, once an hour or so. Calling it again is safe.
+
+A token lasts about an hour, so a run on a clock is given what makes one: `GBP_CLIENT_ID`, `GBP_CLIENT_SECRET` and `GBP_REFRESH_TOKEN`, or `GBP_TOKEN_FILE` ([how](TOKEN_SOURCES.md#scripts-on-a-clock)). `GBP_ACCESS_TOKEN` still works for a run by hand.
 
 ## The rules it follows
 

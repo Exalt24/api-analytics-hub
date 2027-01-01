@@ -22,7 +22,8 @@ LIMITS. 60 calls a minute and 5 at once per organisation; a 429 carries `Retry-A
 (the daily limit) is raised as `RateLimited` for the caller to own.
 
 THE TOKEN is an OAuth 2.0 access token (30 minutes), held in a `Secret`. A connection made in the hub keeps a refresh token and renews it by itself
-(app/connectors/renewal.py); the command line takes an issued one. No URL or response body is put in an error message.
+(app/connectors/renewal.py); XeroConnector.from_env renews from XERO_TOKEN_FILE (app/connectors/env_access.py) or takes an issued one. No URL or response body
+is put in an error message.
 """
 from __future__ import annotations
 
@@ -38,8 +39,10 @@ import httpx
 
 from app.crypto import Secret
 
+from . import env_access
 from .base import AuthExpired, AuthRevoked, CanonicalPoint, Connector, FetchResult, UpstreamBroken
 from .common import Retrier, Retry, minor_units, retry_after
+from .renewal import XERO
 
 BASE_URL = "https://api.xero.com"
 SUPPORTED = frozenset({"invoices", "invoiced_amount", "invoice_open_balance"})
@@ -155,16 +158,13 @@ class XeroConnector(Connector):
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> "XeroConnector":
-        """Build from XERO_TENANT_ID and XERO_ACCESS_TOKEN (and XERO_API_BASE_URL for a stand-in)."""
+        """Build from XERO_TENANT_ID and either XERO_ACCESS_TOKEN or XERO_TOKEN_FILE (env_access.py); XERO_API_BASE_URL is for a stand-in."""
         env = os.environ if env is None else env
-        missing = [n for n in ("XERO_TENANT_ID", "XERO_ACCESS_TOKEN") if not env.get(n)]
-        if missing:
-            raise ValueError("set %s in the environment" % " and ".join(missing))
         if env.get("XERO_API_BASE_URL"):
             kwargs.setdefault("base_url", env["XERO_API_BASE_URL"])
         if env.get("XERO_CURRENCY"):
             kwargs.setdefault("currency", env["XERO_CURRENCY"])
-        return cls(tenant_id=env["XERO_TENANT_ID"], access_token=env["XERO_ACCESS_TOKEN"], **kwargs)
+        return env_access.connector(cls, XERO, "XERO", env, {"tenant_id": "XERO_TENANT_ID"}, kwargs)
 
     def __repr__(self) -> str:
         return "XeroConnector(tenant_id=%r, base_url=%r)" % (self.tenant_id, self._base)

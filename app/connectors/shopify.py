@@ -165,16 +165,21 @@ class ShopifyConnector(Connector):
         self,
         *,
         shop_domain: str,
-        access_token: str,
+        access_token: str | None = None,
+        token_provider: Callable[[], str] | None = None,
         client: httpx.AsyncClient | None = None,
         page_size: int = 100,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
+        if (access_token is None) == (token_provider is None):
+            raise ValueError("give exactly one of access_token and token_provider")
         self._sleep = sleep
         # myshopify.com domain, not the storefront domain. Getting this wrong
         # yields a 404 that reads like a malformed query.
         self.shop_domain = shop_domain.replace("https://", "").strip("/")
         self._token = access_token
+        #: Gives the token of a connection that renews itself (app/connectors/shopify_access.py).
+        self._token_provider = token_provider
         self._page_size = page_size
         self._client = client or httpx.AsyncClient(timeout=30.0)
         #: Last throttle status Shopify reported. None until the first response,
@@ -198,6 +203,10 @@ class ShopifyConnector(Connector):
         the moment a field is withheld.
         """
         return frozenset(self.supported_metrics) - self.degraded_metrics
+
+    @property
+    def external_account(self) -> str:
+        return self.shop_domain
 
     async def aclose(self) -> None:
         """Close the HTTP client, so a caller that syncs once leaves no socket open."""
@@ -263,7 +272,7 @@ class ShopifyConnector(Connector):
             r = await self._client.post(
                 self._endpoint,
                 headers={
-                    "X-Shopify-Access-Token": self._token,
+                    "X-Shopify-Access-Token": self._token if self._token_provider is None else self._token_provider(),
                     "Content-Type": "application/json",
                 },
                 content=json.dumps({"query": query, "variables": dict(variables or {})}),
@@ -274,8 +283,17 @@ class ShopifyConnector(Connector):
         # 401 vs 402 vs 403 mean genuinely different things here and conflating
         # them makes a billing problem look like a bug in our auth code.
         if r.status_code == 401:
-            raise AuthExpired("access token rejected")
+            if self.grant is not None:
+                raise AuthExpired("Shopify refused an access token it had just issued (HTTP 401).")
+            raise AuthExpired(
+                "Shopify refused the access token (HTTP 401). A token from a Dev Dashboard app ends within 24 hours: give that app's client ID and "
+                "client secret, and the connection renews by itself. A token made in the store admin never ends, so a refused one was revoked or its "
+                "app removed."
+            )
         if r.status_code == 403:
+            if "Non-expiring access tokens are no longer accepted" in r.text:
+                raise AuthRevoked("Shopify no longer takes a token that never ends from this app. Give the app's client ID and client secret, or a "
+                                  "refresh token, instead.")
             raise AuthRevoked("app lacks scope or was uninstalled")
         if r.status_code == 402:
             raise AuthRevoked("shop is frozen or unpaid, no data will be served")

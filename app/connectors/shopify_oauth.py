@@ -106,6 +106,8 @@ class ShopifyOAuth:
     #: use: consumed on the first successful callback.
     _pending: dict[str, float] = field(default_factory=dict, repr=False)
     state_ttl_seconds: float = 600.0
+    #: Ask for an offline token that ends after an hour and comes with a refresh token. Apps made from 2026-12-01 must.
+    expiring: bool = False
 
     def authorize_url(self, shop: str) -> tuple[str, str]:
         """Build the install URL. Returns (url, state).
@@ -163,6 +165,7 @@ class ShopifyOAuth:
                     "client_id": self.client_id,
                     "client_secret": self.client_secret,
                     "code": code,
+                    **({"expiring": 1} if self.expiring else {}),
                 },
             )
         finally:

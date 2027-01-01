@@ -15,7 +15,6 @@ A NEW CLIENT is a new tenant, which no tenant's key may make on its own: the req
 from __future__ import annotations
 
 import hmac
-import json
 import os
 import re
 import uuid
@@ -28,7 +27,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import access_rules
 from app.api.auth import Principal, generate_key, hash_key, requires
 from app.api.esign import portal_link_base
-from app.connectors.stored import notices
+from app.api.platforms import try_out
+from app.connectors import shopify_access, stored
+from app.connectors.renewal import BadCredentials
 from app.crypto import CredentialCipher, CryptoError
 from app.inventory import order_store
 from app.inventory import store as inventory_store
@@ -62,14 +63,24 @@ class NewKey(Strict):
     reports_from: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
 
 
-class NewConnection(Strict):
-    shop: str = Field(min_length=1, max_length=200)
-    access_token: str = Field(min_length=8, max_length=500)
-    name: str | None = Field(default=None, max_length=120)
-
-
 class NewToken(Strict):
-    access_token: str = Field(min_length=8, max_length=500)
+    """One of the three ways into a store: an access token, a client ID and secret, or those with a refresh token (app/connectors/shopify_access.py)."""
+
+    access_token: str | None = Field(default=None, min_length=8, max_length=500)
+    client_id: str | None = Field(default=None, max_length=200)
+    client_secret: str | None = Field(default=None, max_length=500)
+    refresh_token: str | None = Field(default=None, max_length=500)
+
+    def kept_values(self) -> dict[str, str]:
+        try:
+            return shopify_access.typed(self.model_dump(include={"access_token", "client_id", "client_secret", "refresh_token"}))
+        except BadCredentials as exc:
+            raise _refuse(422, str(exc)) from None
+
+
+class NewConnection(NewToken):
+    shop: str = Field(min_length=1, max_length=200)
+    name: str | None = Field(default=None, max_length=120)
 
 
 class NewClient(Strict):
@@ -123,9 +134,11 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
         others = await conn.fetch(
             "select id, platform, external_account, display_name from platform_connection where platform <> 'shopify' and status <> 'revoked' order by platform, external_account")
-    said = await notices(request.app.state.worker_db, principal.tenant_id)
+    said = await stored.notices(request.app.state.worker_db, principal.tenant_id)
+    ways = await stored.sign_ins(request.app.state.worker_db, principal.tenant_id)
     return {
-        "stores": [{"id": str(r["id"]), "shop": r["external_account"], "name": r["display_name"]} for r in stores],
+        "stores": [{"id": str(r["id"]), "shop": r["external_account"], "name": r["display_name"],
+                    "sign_in": shopify_access.SHORT.get(ways.get(str(r["id"])))} for r in stores],
         "connections": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"],
                          "notice": said.get(str(r["id"]))} for r in others],
         "portal_url": _portal(slug),
@@ -175,7 +188,8 @@ async def revoke_key(key_id: str, request: Request, principal: Principal = Depen
 
 @router.post("/api/access/connections", status_code=status.HTTP_201_CREATED)
 async def connect_store(body: NewConnection, request: Request, principal: Principal = Depends(requires("write:connections"))):
-    """Keep a Shopify store's Admin API token, encrypted and tied to this row. The store is first read by the next sync."""
+    """Keep what signs in to a Shopify store, encrypted and tied to this row. What renews is tried first, since a wrong secret would otherwise only show at the
+    next sync; an access token on its own is kept as given. The store is first read by the next sync."""
     shop = body.shop.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
     if not SHOP_RE.match(shop):
         raise _refuse(422, "Give the store's myshopify.com address, like example.myshopify.com.")
@@ -183,6 +197,14 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
     if cipher is None:
         raise _refuse(409, NO_CIPHER)
     name = (body.name or "").strip() or None
+    values = body.kept_values()
+    way = shopify_access.kind(values)
+    if way != "token":
+        # before a refresh token is spent on a store that cannot be added
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            if await conn.fetchval("select 1 from platform_connection where platform = 'shopify' and external_account = $1 and status <> 'revoked'", shop):
+                raise _refuse(409, ALREADY)
+        await try_out("shopify", shop, values)
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             # a store disconnected earlier still holds its figures, so its own row is taken up again
@@ -190,7 +212,7 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
             if earlier is not None and earlier["status"] != "revoked":
                 raise _refuse(409, ALREADY)
             connection_id = str(earlier["id"]) if earlier is not None else str(uuid.uuid4())
-            blob = _sealed(cipher, principal.tenant_id, connection_id, body.access_token)
+            blob = stored.seal(cipher, principal.tenant_id, connection_id, "shopify", values)
             if earlier is not None:
                 await conn.execute("update platform_connection set credentials_enc = $2, status = 'active', display_name = coalesce($3, display_name) where id = $1::uuid",
                                    connection_id, blob, name)
@@ -204,11 +226,7 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
     if earlier is not None:
         async with request.app.state.worker_db.unscoped() as conn:
             await restart(conn, connection_id, principal.tenant_id)
-    return {"id": connection_id, "shop": shop}
-
-
-def _sealed(cipher: CredentialCipher, tenant_id: str, connection_id: str, token: str) -> bytes:
-    return cipher.encrypt(json.dumps({"access_token": token.strip()}), CredentialCipher.aad(tenant_id, connection_id, "shopify"))
+    return {"id": connection_id, "shop": shop, "kind": way, "kept": shopify_access.KEPT[way]}
 
 
 async def _store(conn, connection_id: str, *, any_platform: bool = False):
@@ -226,17 +244,24 @@ async def _store(conn, connection_id: str, *, any_platform: bool = False):
 
 @router.post("/api/access/connections/{connection_id}/token")
 async def replace_token(connection_id: str, body: NewToken, request: Request, principal: Principal = Depends(requires("write:connections"))):
-    """A mistyped or rotated token put right. The next sync uses it."""
+    """A mistyped or rotated token put right, or one way in changed for another. The next sync uses it."""
     cipher = _cipher()
     if cipher is None:
         raise _refuse(409, NO_CIPHER)
+    values = body.kept_values()
+    way = shopify_access.kind(values)
+    if way != "token":
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            found = await _store(conn, connection_id)
+            shop = await conn.fetchval("select external_account from platform_connection where id = $1::uuid", found)
+        await try_out("shopify", shop, values)  # with no row held: a sync renewing this store holds it while it asks Shopify
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         found = await _store(conn, connection_id)
         await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid",
-                           found, _sealed(cipher, principal.tenant_id, found, body.access_token))
+                           found, stored.seal(cipher, principal.tenant_id, found, "shopify", values))
     async with request.app.state.worker_db.unscoped() as conn:
         await restart(conn, found, principal.tenant_id)
-    return {"id": found}
+    return {"id": found, "kind": way, "kept": shopify_access.KEPT[way]}
 
 
 @router.post("/api/access/connections/{connection_id}/disconnect")

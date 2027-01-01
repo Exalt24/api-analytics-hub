@@ -42,9 +42,11 @@ import httpx
 
 from app.crypto import Secret
 
+from . import env_access
 from .base import AuthExpired, AuthRevoked, CanonicalPoint, Connector, FetchResult, UpstreamBroken
 from .common import Retrier, Retry, minor_units, retry_after
 from .ga4 import settled_window_end  # noqa: F401 - the same window rule, re-exported for the sync script
+from .renewal import INTUIT
 
 BASE_URL = "https://quickbooks.api.intuit.com"
 SANDBOX_URL = "https://sandbox-quickbooks.api.intuit.com"
@@ -122,16 +124,14 @@ class QuickBooksConnector(Connector):
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> "QuickBooksConnector":
-        """Build from QUICKBOOKS_REALM_ID and QUICKBOOKS_ACCESS_TOKEN (and QUICKBOOKS_API_BASE_URL for the sandbox or a stand-in)."""
+        """Build from QUICKBOOKS_REALM_ID and either QUICKBOOKS_ACCESS_TOKEN or QUICKBOOKS_TOKEN_FILE (env_access.py).
+        QUICKBOOKS_API_BASE_URL is for the sandbox or a stand-in."""
         env = os.environ if env is None else env
-        missing = [n for n in ("QUICKBOOKS_REALM_ID", "QUICKBOOKS_ACCESS_TOKEN") if not env.get(n)]
-        if missing:
-            raise ValueError("set %s in the environment" % " and ".join(missing))
         if env.get("QUICKBOOKS_API_BASE_URL"):
             kwargs.setdefault("base_url", env["QUICKBOOKS_API_BASE_URL"])
         if env.get("QUICKBOOKS_CURRENCY"):
             kwargs.setdefault("currency", env["QUICKBOOKS_CURRENCY"])
-        return cls(realm_id=env["QUICKBOOKS_REALM_ID"], access_token=env["QUICKBOOKS_ACCESS_TOKEN"], **kwargs)
+        return env_access.connector(cls, INTUIT, "QUICKBOOKS", env, {"realm_id": "QUICKBOOKS_REALM_ID"}, kwargs)
 
     def __repr__(self) -> str:
         return "QuickBooksConnector(realm_id=%r, base_url=%r)" % (self.realm_id, self._base)

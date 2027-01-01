@@ -46,9 +46,11 @@ import httpx
 
 from app.crypto import Secret
 
+from . import env_access
 from .base import AuthExpired, AuthRevoked, CanonicalPoint, Connector, FetchResult, UpstreamBroken
 from .common import BIGINT_MAX, Retrier, Retry, retry_after
 from .ga4 import settled_window_end  # noqa: F401 - the same window rule, re-exported for the sync script
+from .renewal import GOOGLE
 
 BASE_URL = "https://businessprofileperformance.googleapis.com"
 
@@ -138,14 +140,11 @@ class GBPConnector(Connector):
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> "GBPConnector":
-        """Build from GBP_LOCATION_ID and GBP_ACCESS_TOKEN (and GBP_API_BASE_URL for a stand-in)."""
+        """Build from GBP_LOCATION_ID and either GBP_ACCESS_TOKEN or what renews (env_access.py); GBP_API_BASE_URL is for a stand-in."""
         env = os.environ if env is None else env
-        missing = [n for n in ("GBP_LOCATION_ID", "GBP_ACCESS_TOKEN") if not env.get(n)]
-        if missing:
-            raise ValueError("set %s in the environment" % " and ".join(missing))
         if env.get("GBP_API_BASE_URL"):
             kwargs.setdefault("base_url", env["GBP_API_BASE_URL"])
-        return cls(location_id=env["GBP_LOCATION_ID"], access_token=env["GBP_ACCESS_TOKEN"], **kwargs)
+        return env_access.connector(cls, GOOGLE, "GBP", env, {"location_id": "GBP_LOCATION_ID"}, kwargs)
 
     def __repr__(self) -> str:
         return "GBPConnector(location_id=%r, base_url=%r)" % (self.location_id, self._base)

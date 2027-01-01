@@ -4,6 +4,8 @@
     DATABASE_URL=postgresql://... GA4_PROPERTY_ID=<number> GA4_ACCESS_TOKEN=<token> \
         python scripts/sync_ga4.py --tenant <tenant uuid> --connection <connection uuid> [--days N] [--end 2026-11-01]
 
+A token ends within an hour, so a run on a clock is given GA4_CLIENT_ID, GA4_CLIENT_SECRET and GA4_REFRESH_TOKEN (or GA4_TOKEN_FILE) in its place (app/connectors/env_access.py).
+
 The window is half open: it runs up to, not including, END (default: the UTC date twelve hours ago, so no day that is
 still running in any time zone is pulled) and starts DAYS before it (default: the first day of the month before END's
 month, so a run on the 1st holds the whole month that has just ended). Running it again over the same window rewrites

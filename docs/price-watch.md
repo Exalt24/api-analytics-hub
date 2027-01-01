@@ -45,7 +45,7 @@ The demo shows each case once: a stated shipping figure matched by GTIN; a shipp
 
 | Variable | Used by |
 |---|---|
-| `SHOPIFY_SHOP_DOMAIN` (the `.myshopify.com` domain), `SHOPIFY_ADMIN_TOKEN` | `ShopifyPriceAdapter` (needs the `write_products` scope) |
+| `SHOPIFY_SHOP_DOMAIN` (the `.myshopify.com` domain), and `SHOPIFY_CLIENT_ID` with `SHOPIFY_CLIENT_SECRET`, `SHOPIFY_TOKEN_FILE` or `SHOPIFY_ADMIN_TOKEN` ([which renews](TOKEN_SOURCES.md#scripts-on-a-clock)) | `ShopifyPriceAdapter` (needs the `write_products` scope) |
 | `ZOHO_REGION` (`com`, `eu`, `in`, `com.au`, `jp`, `ca`, `sa`), `ZOHO_ORGANIZATION_ID`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN` | `ZohoInventoryAdapter` (needs the `ZohoInventory.items.UPDATE` scope). An Australian account is `com.au`: API domain `https://www.zohoapis.com.au`, token server `https://accounts.zoho.com.au`. |
 
 No token is stored in code, in the tests or in the database. The Shopify call uses Admin GraphQL `productVariantsBulkUpdate` on API version **2026-10** (the version the Shopify pages list as latest on 2026-10-30). The Zoho call is `PUT /inventory/v1/items/{item_id}?organization_id=...` with an `Authorization: Zoho-oauthtoken` header, a fresh access token from the refresh token flow, and a body of the item's `name` (required by that endpoint) and its new `rate`.

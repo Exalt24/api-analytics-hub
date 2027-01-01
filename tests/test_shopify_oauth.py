@@ -9,8 +9,10 @@ an HTTPS request to it.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import hmac
+import json
 import sys
 import time
 import urllib.parse
@@ -208,6 +210,22 @@ def test_an_expiring_offline_token_gets_an_ABSOLUTE_expiry():
     assert tokens.refresh_token == "shprt_y"
     assert tokens.expires_at is not None
     assert before + 3500 < tokens.expires_at < before + 3700
+
+
+@pytest.mark.parametrize("expiring, sent", [(False, None), (True, 1)])
+def test_an_expiring_token_is_asked_for_only_when_wanted(expiring, sent):
+    """Apps made from 2026-12-01 are refused a token that never ends, and ask with expiring=1. The older answer stays the default, since the
+    scripts that read the development store's token file expect one that lasts."""
+    o = dataclasses.replace(oauth(), expiring=expiring)
+    _, state = o.authorize_url(SHOP)
+    bodies = []
+
+    def answer(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"access_token": "shpat_x"})
+
+    asyncio.run(o.exchange(signed({"shop": SHOP, "code": "abc", "state": state}), client=httpx.AsyncClient(transport=httpx.MockTransport(answer))))
+    assert bodies[0].get("expiring") == sent
 
 
 def test_a_failed_exchange_raises_with_the_status():

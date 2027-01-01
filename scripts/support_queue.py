@@ -2,7 +2,8 @@
 
     python scripts/support_queue.py --demo                       stand-in servers on 127.0.0.1 with sample tickets and reviews
     python scripts/support_queue.py --weights weights.json       HELPSCOUT_APP_ID and HELPSCOUT_APP_SECRET; add
-                                                                 GBP_REVIEWS_LOCATION (accounts/1/locations/2) and GBP_ACCESS_TOKEN for reviews
+                                                                 GBP_REVIEWS_LOCATION (accounts/1/locations/2) for reviews, with GBP_ACCESS_TOKEN or
+                                                                 GBP_CLIENT_ID, GBP_CLIENT_SECRET and GBP_REFRESH_TOKEN (or GBP_TOKEN_FILE)
 
 `weights.json` is an object of tag name to points, for example {"site-down": 100, "billing": 30}. It only reads: no tag is changed, no reply posted.
 """
@@ -18,6 +19,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.connectors import env_access  # noqa: E402
+from app.connectors.renewal import GOOGLE  # noqa: E402
 from app.support.fakes import FakeHelpScout, FakeReviews  # noqa: E402
 from app.support.google_reviews import GoogleReviewsClient  # noqa: E402
 from app.support.helpscout import HelpScoutClient  # noqa: E402
@@ -79,7 +82,10 @@ def main() -> int:
     env = os.environ
     reviews = None
     if env.get("GBP_REVIEWS_LOCATION"):
-        reviews = GoogleReviewsClient(location=env["GBP_REVIEWS_LOCATION"], access_token=env["GBP_ACCESS_TOKEN"])
+        renewing = env_access.grant(GOOGLE, "GBP", env)
+        reviews = GoogleReviewsClient(location=env["GBP_REVIEWS_LOCATION"], access_token=renewing.current() if renewing else env["GBP_ACCESS_TOKEN"])
+        if renewing:
+            reviews.sign_with(renewing)
     helpscout = HelpScoutClient(app_id=env["HELPSCOUT_APP_ID"], app_secret=env["HELPSCOUT_APP_SECRET"])
     asyncio.run(show(helpscout, reviews, json.loads(args.weights.read_text(encoding="utf-8"))))
     return 0

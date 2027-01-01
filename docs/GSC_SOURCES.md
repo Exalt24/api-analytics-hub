@@ -44,7 +44,7 @@ UNVERIFIED: the metadata on a page that has no rows, and whether the metadata ob
 ## Authentication
 
 **Scope.** Query page: "https://www.googleapis.com/auth/webmasters.readonly" (and "https://www.googleapis.com/auth/webmasters"). The registry entry names the read-only one.
-**What it takes.** An access token, already issued, from `GSC_ACCESS_TOKEN` (or a function that returns the current one), held in a `Secret` and sent only in the Authorization header. The property is `GSC_SITE_URL`. UNVERIFIED: the literal `Authorization: Bearer <token>` header on these pages; it is the standard form for OAuth 2.0 and the stand-in checks for it. Not built from the command line: getting or refreshing a token; a connection made in the hub renews by itself ([TOKEN_SOURCES.md](TOKEN_SOURCES.md)).
+**What it takes.** An access token, already issued, from `GSC_ACCESS_TOKEN` (or a function that returns the current one), held in a `Secret` and sent only in the Authorization header. The property is `GSC_SITE_URL`. UNVERIFIED: the literal `Authorization: Bearer <token>` header on these pages; it is the standard form for OAuth 2.0 and the stand-in checks for it. A connection made in the hub renews by itself, and so does the sync script when it is given a client and a refresh token ([TOKEN_SOURCES.md](TOKEN_SOURCES.md#scripts-on-a-clock)).
 
 ## Errors
 

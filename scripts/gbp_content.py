@@ -9,8 +9,9 @@
     python scripts/gbp_content.py reply --db gbp.db --by "Name" --review accounts/1/locations/2/reviews/x [--text "..."]
     python scripts/gbp_content.py page --db gbp.db --out calendar.html
 
-`run` and `reply` call Google: they need GBP_ACCESS_TOKEN (business.manage scope), and GBP_API_BASE_URL points them at a stand-in instead. Nothing
-here has been run against Google (docs/GBP_CONTENT_SOURCES.md).
+`run` and `reply` call Google and need the business.manage scope. Give GBP_CLIENT_ID, GBP_CLIENT_SECRET and GBP_REFRESH_TOKEN (or GBP_TOKEN_FILE) and each
+run makes its own access token, which is what a run on a clock needs; GBP_ACCESS_TOKEN still works for the hour it lasts. GBP_API_BASE_URL points them
+at a stand-in instead. Nothing here has been run against Google (docs/GBP_CONTENT_SOURCES.md).
 """
 from __future__ import annotations
 
@@ -26,7 +27,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from app.connectors import env_access  # noqa: E402
 from app.connectors.base import ConnectorError  # noqa: E402
+from app.connectors.renewal import GOOGLE, Grant  # noqa: E402
 from app.gbp_content import citations, health, posts, render, reviews  # noqa: E402
 from app.gbp_content.drafting import Business, Offering, TemplateDrafter  # noqa: E402
 from app.gbp_content.fakes import FakeBusinessProfile  # noqa: E402
@@ -42,18 +45,23 @@ def load_businesses(path: Path) -> list[Business]:
     return [Business(**dict(row, offerings=tuple(Offering(*o) for o in row["offerings"]))) for row in rows]
 
 
-def clients(token: str, base_url: str):
+def clients(token: str, base_url: str, renewing: Grant | None = None):
+    def signed(client):
+        if renewing is not None:
+            client.sign_with(renewing)
+        return client
+
     def posts_for(business: Business) -> LocalPostsClient:
-        return LocalPostsClient(location=business.location, access_token=token, base_url=base_url)
+        return signed(LocalPostsClient(location=business.location, access_token=token, base_url=base_url))
 
     def reviews_for(business: Business) -> GoogleReviewsClient:
-        return GoogleReviewsClient(location=business.location, access_token=token, base_url=base_url)
+        return signed(GoogleReviewsClient(location=business.location, access_token=token, base_url=base_url))
 
     return posts_for, reviews_for
 
 
-async def run_once(store: Store, token: str, base_url: str, now: datetime) -> None:
-    posts_for, reviews_for = clients(token, base_url)
+async def run_once(store: Store, token: str, base_url: str, now: datetime, renewing: Grant | None = None) -> None:
+    posts_for, reviews_for = clients(token, base_url, renewing)
     published = await posts.publish_due(store, posts_for, now=now)
     print("posts: %d published, %d already there, %d unconfirmed, %d held, %d missed" % (
         len(published.published), len(published.adopted), len(published.unconfirmed), len(published.held), len(published.missed)))
@@ -191,17 +199,18 @@ def main(argv: list[str] | None = None) -> int:
                 args.out.write_text(render.page_html(store), encoding="utf-8")
                 print("wrote %s" % args.out)
             else:
-                token = env.get("GBP_ACCESS_TOKEN")
+                renewing = env_access.grant(GOOGLE, "GBP", env)
+                token = renewing.current() if renewing else env.get("GBP_ACCESS_TOKEN")
                 if not token:
-                    parser.error("set GBP_ACCESS_TOKEN")
+                    parser.error("set GBP_ACCESS_TOKEN, or %s" % env_access.ways(GOOGLE, "GBP"))
                 base_url = env.get("GBP_API_BASE_URL") or BASE_URL
                 if args.command == "run":
-                    asyncio.run(run_once(store, token, base_url, now))
+                    asyncio.run(run_once(store, token, base_url, now, renewing))
                 else:
                     row = store.one("SELECT business FROM review WHERE name = ?", args.review)
                     if row is None:
                         raise ValueError("%r is not held" % args.review)
-                    client = clients(token, base_url)[1](store.business(row["business"]))
+                    client = clients(token, base_url, renewing)[1](store.business(row["business"]))
 
                     async def send() -> None:
                         try:

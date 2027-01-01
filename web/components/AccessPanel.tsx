@@ -11,7 +11,7 @@ import { announce } from "@/lib/announce";
 import { cleanKey } from "@/lib/clean-key";
 import { useFailure } from "@/lib/failure";
 import { focusOn, holdPlace, intoView } from "@/lib/focus";
-import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store } from "@/lib/api";
+import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store, type StoreSignIn } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
 import { UNFINISHED_TIME, utcStamp } from "@/lib/messages";
@@ -43,7 +43,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
 type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean };
-type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "client" | "slug" | "agency" | "lost_slug" | "lost_agency" | `replace-${string}`;
+type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "app_id" | "app_secret" | "app_refresh" | "client" | "slug" | "agency" | "lost_slug" | "lost_agency" | `replace-${string}`;
 type Problem = { field: Field; text: string; time?: number };
 type Part = "keys" | "store" | "client";
 /** Where the answer to a change is said (beside its form), and which box a refusal is about, when it is about one. */
@@ -75,6 +75,61 @@ function Box({ name, text, problem, children }: { name: Field; text: string; pro
       ) : null}
     </div>
   );
+}
+
+/** The names of the four boxes a way into a store is typed into. */
+type WayIn = { token: Field; id: Field; secret: Field; refresh: Field };
+const NEW_STORE: WayIn = { token: "token", id: "app_id", secret: "app_secret", refresh: "app_refresh" };
+const oldStore = (id: string): WayIn => ({ token: `replace-${id}`, id: `replace-id-${id}`, secret: `replace-secret-${id}`, refresh: `replace-refresh-${id}` });
+
+function SignInBoxes({ names, token, problem }: { names: WayIn; token: string; problem: Problem | null }) {
+  const secret = (name: Field, text: string) => (
+    <Box name={name} text={text} problem={problem}>
+      {(marks) => <input type="password" name={name} autoComplete="off" maxLength={500} {...marks} />}
+    </Box>
+  );
+  return (
+    <>
+      {secret(names.token, token)}
+      <fieldset className="way-in">
+        <legend className="small">Or a Shopify Dev Dashboard app</legend>
+        <p className="muted small">Leave the access token empty and give the app&apos;s client ID and client secret. The connection then renews itself.</p>
+        <div className="signing-form">
+          <Box name={names.id} text="Client ID" problem={problem}>
+            {(marks) => <input type="text" name={names.id} autoComplete="off" maxLength={200} {...marks} />}
+          </Box>
+          {secret(names.secret, "Client secret")}
+          {secret(names.refresh, "Refresh token (only for an expiring offline token)")}
+        </div>
+      </fieldset>
+    </>
+  );
+}
+
+/** What those boxes hold, as the server takes it, or else the box to go back to and why. */
+function signInOf(form: HTMLFormElement, names: WayIn): { signIn: StoreSignIn } | { box: Field; text: string } {
+  const filled = new FormData(form);
+  const [access_token, client_id, client_secret, refresh_token] = [names.token, names.id, names.secret, names.refresh].map((name) => cleanKey(String(filled.get(name) ?? "")));
+  if (client_id || client_secret || refresh_token) {
+    if (!client_id) return { box: names.id, text: "Give the app's client ID too." };
+    if (!client_secret) return { box: names.secret, text: "Give the app's client secret too." };
+    return { signIn: { client_id, client_secret, ...(refresh_token ? { refresh_token } : {}) } };
+  }
+  if (!access_token) return { box: names.token, text: "Paste the whole access token. Or give a client ID and client secret instead." };
+  if (access_token.length < 8) return { box: names.token, text: "Paste the whole access token." };
+  return { signIn: { access_token } };
+}
+
+/** The box a refusal of the server is about, from its words, or null when it names none of the four. */
+function signInBox(message: string, names: WayIn): Field | null {
+  if (/not an access token|^give an access token/i.test(message)) return names.token;
+  if (/not a refresh token/i.test(message)) return names.refresh;
+  if (/not the client secret/i.test(message)) return names.secret;
+  if (/no app has that client ID|same Shopify organisation/i.test(message)) return names.id;
+  if (/client secret/i.test(message)) return names.secret;
+  if (/client ID/i.test(message)) return names.id;
+  if (/refresh token/i.test(message)) return names.refresh;
+  return /access token/i.test(message) ? names.token : null;
 }
 
 /** Said to a viewer or operator key: asking again cannot change it, so no Try again is offered beside it. */
@@ -293,21 +348,23 @@ export function AccessPanel() {
 
   function connect(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
-    const [shop, token, name] = [...fields(event, "shop", "token").map(cleanKey), String(new FormData(form).get("name") ?? "").trim()];
+    const [shop] = fields(event, "shop").map(cleanKey);
+    const name = String(new FormData(form).get("name") ?? "").trim();
     if (!shop) return refuse(form, "shop", "Give the store's myshopify.com address.");
-    if (token.length < 8) return refuse(form, "token", "Paste the whole access token.");
+    const given = signInOf(form, NEW_STORE);
+    if ("box" in given) return refuse(form, given.box, given.text);
     void change("Connecting the store", async (here) => {
       const empty = emptier(form);
-      const answer = await api.connectStore(shop, token, name);
+      const answer = await api.connectStore(shop, given.signIn, name);
       if (!here()) return;
       empty();
-      setConnected(answer.shop);
+      setConnected([`${answer.shop} is connected.`, answer.kept].filter(Boolean).join(" "));
       setGone("");
       announce(`${answer.shop} is connected.`);
     }, "No answer came back, so the store may be connected. Check the connections on the dashboard before trying again.", {
       at: "store",
       form,
-      box: (refusal) => (refusal.status === 422 || /already connected/i.test(refusal.message) ? "shop" : null),
+      box: (refusal) => (refusal.status === 422 ? signInBox(refusal.message, NEW_STORE) ?? "shop" : /already connected/i.test(refusal.message) ? "shop" : null),
     });
   }
 
@@ -321,18 +378,23 @@ export function AccessPanel() {
 
   function replaceToken(event: FormEvent<HTMLFormElement>, store: Store) {
     const form = event.currentTarget;
-    const field = `replace-${store.id}` as const;
-    const [token] = fields(event, field).map(cleanKey);
-    if (token.length < 8) return refuse(form, field, "Paste the whole access token.");
+    event.preventDefault();
+    const names = oldStore(store.id);
+    const given = signInOf(form, names);
+    if ("box" in given) return refuse(form, given.box, given.text);
     void change("Saving the token", async (here) => {
       const empty = emptier(form);
-      await api.replaceStoreToken(store.id, token);
+      const answer = await api.replaceStoreToken(store.id, given.signIn);
       if (!here()) return;
       empty();
       shut(form);
       announce(`The token of ${store.shop} is replaced.`);
-      setReplaced(store.shop);
-    }, "No answer came back, so the token may have been saved. Press Sync now on the dashboard to see.");
+      setReplaced([`The token of ${store.shop} is replaced.`, answer.kept, "Press Sync now on the dashboard."].filter(Boolean).join(" "));
+    }, "No answer came back, so the token may have been saved. Press Sync now on the dashboard to see.", {
+      at: "store",
+      form,
+      box: (refusal) => (refusal.status === 422 ? signInBox(refusal.message, names) : null),
+    });
   }
 
   function disconnect(store: Store, remove = false) {
@@ -497,13 +559,12 @@ export function AccessPanel() {
                   <li key={s.id}>
                     <strong>{s.name ?? s.shop}</strong>
                     {s.name ? ` (${s.shop})` : ""}
+                    {s.sign_in ? <div className="muted small">Signs in with: {s.sign_in}</div> : null}
                     {data.can_connect_store ? (
                       <details className="ask">
                         <summary aria-label={`Replace token of ${s.shop}`}>Replace token</summary>
                         <form className="signing-form" aria-label={`New token of ${s.shop}`} onSubmit={(e) => replaceToken(e, s)} noValidate>
-                          <Box name={`replace-${s.id}`} text="New access token" problem={problem}>
-                            {(marks) => <input type="password" name={`replace-${s.id}`} autoComplete="off" maxLength={500} {...marks} />}
-                          </Box>
+                          <SignInBoxes names={oldStore(s.id)} token="New access token" problem={problem} />
                           <button type="submit" className="primary" aria-label={`Save token: ${s.shop}`} aria-disabled={busy || undefined}>
                             Save token
                           </button>
@@ -526,16 +587,14 @@ export function AccessPanel() {
               </ul>
             ) : null}
             {doing === "Saving the token" || doing === "Disconnecting the store" ? <Waiting what={doing} /> : null}
-            {replaced ? <p className="ok-note">The token of {replaced} is replaced. Press Sync now on the dashboard.</p> : null}
+            {replaced ? <p className="ok-note">{replaced}</p> : null}
             {data.can_connect_store ? (
               <>
                 <form className="signing-form" onSubmit={connect} noValidate>
                   <Box name="shop" text="Store address" problem={problem}>
                     {(marks) => <input type="text" name="shop" autoComplete="off" placeholder="example.myshopify.com" maxLength={200} {...marks} />}
                   </Box>
-                  <Box name="token" text="Access token" problem={problem}>
-                    {(marks) => <input type="password" name="token" autoComplete="off" maxLength={500} {...marks} />}
-                  </Box>
+                  <SignInBoxes names={NEW_STORE} token="Access token" problem={problem} />
                   <label className="field">
                     Name (optional)
                     <input type="text" name="name" autoComplete="off" maxLength={120} />
@@ -547,7 +606,7 @@ export function AccessPanel() {
                 {doing === "Connecting the store" ? <Waiting what={doing} /> : null}
                 {said("store")}
                 <p className="muted small">After connecting, press Sync now on the dashboard.</p>
-                {connected ? <p className="ok-note">{connected} is connected.</p> : null}
+                {connected ? <p className="ok-note">{connected}</p> : null}
                 {gone ? <p className="ok-note">{gone}</p> : null}
               </>
             ) : (

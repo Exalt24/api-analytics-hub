@@ -63,6 +63,10 @@ class LocalPostsClient:
         if self._owns_client:
             await self._client.aclose()
 
+    def sign_with(self, auth: httpx.Auth) -> None:
+        """Put a renewing token (app/connectors/renewal.py) in charge of the requests, in place of the one given."""
+        self._client.auth = auth
+
     def _headers(self) -> dict[str, str]:
         return {"Authorization": "Bearer " + self._token.reveal()}
 

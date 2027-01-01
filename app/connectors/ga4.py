@@ -41,6 +41,7 @@ import httpx
 
 from app.crypto import Secret
 
+from . import env_access
 from .base import (
     AuthExpired,
     AuthRevoked,
@@ -50,6 +51,7 @@ from .base import (
     RateLimited,
     UpstreamBroken,
 )
+from .renewal import GOOGLE
 
 BASE_URL = "https://analyticsdata.googleapis.com"
 #: Pinned in the URL. `v1beta` is the version every runReport page names.
@@ -185,15 +187,12 @@ class GA4Connector(Connector):
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> "GA4Connector":
-        """Build from GA4_PROPERTY_ID and GA4_ACCESS_TOKEN (and GA4_API_BASE_URL for a stand-in)."""
+        """Build from GA4_PROPERTY_ID and either GA4_ACCESS_TOKEN or what renews (env_access.py); GA4_API_BASE_URL is for a stand-in."""
         env = os.environ if env is None else env
-        missing = [name for name in ("GA4_PROPERTY_ID", "GA4_ACCESS_TOKEN") if not env.get(name)]
-        if missing:
-            raise ValueError("set %s in the environment" % " and ".join(missing))
         base = env.get("GA4_API_BASE_URL")
         if base:
             kwargs.setdefault("base_url", base)
-        return cls(property_id=env["GA4_PROPERTY_ID"], access_token=env["GA4_ACCESS_TOKEN"], **kwargs)
+        return env_access.connector(cls, GOOGLE, "GA4", env, {"property_id": "GA4_PROPERTY_ID"}, kwargs)
 
     def __repr__(self) -> str:
         return "GA4Connector(property_id=%r, base_url=%r)" % (self.property_id, self._base)

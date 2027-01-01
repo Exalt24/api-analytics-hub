@@ -59,6 +59,10 @@ from typing import Any, Awaitable, Callable, Protocol
 
 import httpx
 
+from app.connectors import shopify_access
+from app.connectors.base import ConnectorError
+from app.connectors.renewal import Grant
+
 from .money import format_minor
 
 SHOPIFY_API_VERSION = "2026-10"
@@ -181,16 +185,21 @@ class ShopifyPriceAdapter:
     name = "shopify"
 
     def __init__(self, client: httpx.AsyncClient, shop_domain: str, access_token: str, *, api_version: str = SHOPIFY_API_VERSION,
-                 sleep: Sleep = asyncio.sleep, max_attempts: int = MAX_ATTEMPTS):
+                 sleep: Sleep = asyncio.sleep, max_attempts: int = MAX_ATTEMPTS, renewing: Grant | None = None):
         if not shop_domain.endswith(".myshopify.com"):
             raise ValueError("shop_domain must be the store's .myshopify.com domain")
         self._client, self._token, self._sleep, self._attempts = client, access_token, sleep, max_attempts
+        # given per request, because the HTTP client is the caller's and may serve Zoho as well
+        self._signed: dict[str, Any] = {"auth": renewing} if renewing is not None else {}
         self.endpoint = "https://%s/admin/api/%s/graphql.json" % (shop_domain, api_version)
 
     @classmethod
     def from_env(cls, client: httpx.AsyncClient, env: dict[str, str] | None = None) -> "ShopifyPriceAdapter":
+        """SHOPIFY_SHOP_DOMAIN, with SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET (or SHOPIFY_TOKEN_FILE) to renew, or else SHOPIFY_ADMIN_TOKEN."""
         e = os.environ if env is None else env
-        return cls(client, e["SHOPIFY_SHOP_DOMAIN"], e["SHOPIFY_ADMIN_TOKEN"])
+        shop = e["SHOPIFY_SHOP_DOMAIN"]
+        renewing = shopify_access.from_env(shop, e)
+        return cls(client, shop, renewing.current() if renewing else e["SHOPIFY_ADMIN_TOKEN"], renewing=renewing)
 
     def applies_to(self, target: PriceTarget) -> bool:
         return bool(target.shopify_product_gid and target.shopify_variant_gid)
@@ -211,9 +220,11 @@ class ShopifyPriceAdapter:
             try:
                 resp = await self._client.post(
                     self.endpoint, json={"query": SHOPIFY_MUTATION, "variables": variables},
-                    headers={"X-Shopify-Access-Token": self._token, "Content-Type": "application/json"})
+                    headers={"X-Shopify-Access-Token": self._token, "Content-Type": "application/json"}, **self._signed)
             except httpx.TransportError as exc:
                 raise VendorTransient("connection failed: %s" % type(exc).__name__) from exc
+            except ConnectorError as exc:  # the renewal that goes before the call
+                raise (VendorTransient(str(exc)) if exc.retryable else VendorRejected(None, str(exc))) from exc
             _check_status(resp)
             try:
                 body = resp.json()

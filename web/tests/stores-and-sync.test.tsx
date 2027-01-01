@@ -91,7 +91,7 @@ describe("a store that was connected with the wrong token", () => {
     expect(server.replaceStoreToken).not.toHaveBeenCalled();
     await put('input[name="replace-c1"]', "shpat_the_right_one");
     await press("Save token");
-    expect(server.replaceStoreToken).toHaveBeenCalledWith("c1", "shpat_the_right_one");
+    expect(server.replaceStoreToken).toHaveBeenCalledWith("c1", { access_token: "shpat_the_right_one" });
     expect(host.textContent).toContain("The token of north.myshopify.com is replaced. Press Sync now on the dashboard.");
   });
 

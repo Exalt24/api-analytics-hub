@@ -149,7 +149,10 @@ export type PlatformAccount = { id: string; platform: string; account: string; n
 /** What one platform asks for, as the server's registry says it (app/api/platforms.py). */
 export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean };
 export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null };
-export type Store = { id: string; shop: string; name: string | null };
+/** `sign_in`: how the connection signs in to the store, in a few words (app/connectors/shopify_access.py). */
+export type Store = { id: string; shop: string; name: string | null; sign_in?: string | null };
+/** One of the three ways into a Shopify store: an access token, a Dev Dashboard app's client ID and secret, or those with a refresh token. */
+export type StoreSignIn = { access_token?: string; client_id?: string; client_secret?: string; refresh_token?: string };
 
 /** The flows that act (app/api/automations.py). */
 /** `steps` is what a person does at the vendor before there is anything to paste; `link` is a page there, its address holding what was typed in `field` where it says {value}. */
@@ -329,6 +332,7 @@ const FIELD_NAMES: Record<string, string> = {
   from_number: "From", to_number: "To", recipient: "Their number", number: "Sending number", time_zone: "Their time zone", text: "Text", key: "Send key",
   brand_id: "Brand short name", campaign_id: "Campaign short name", tax_id: "Tax id", use_case: "What it is for", opt_out_reply: "Answer to STOP", help_reply: "Answer to HELP",
   agency_key: "Agency key", publish_at: "Time", image_url: "Image address", reports_from: "Reports from month", stops_on: "Last day it works", access_token: "Access token",
+  client_id: "Client ID", client_secret: "Client secret", refresh_token: "Refresh token",
 };
 
 const PHONE = "write the number with its country code, like +15551234567";
@@ -492,9 +496,10 @@ export const api = {
     request<{ account: string; notice?: string | null }>(`/api/platforms/${platform}/connections`, { method: "POST", body: JSON.stringify({ credentials, ...(name ? { name } : {}) }) }),
   replaceCredentials: (id: string, credentials: Record<string, string>) =>
     request<{ id: string; notice?: string | null }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials }) }),
-  connectStore: (shop: string, access_token: string, name: string) =>
-    request<{ shop: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, access_token, ...(name ? { name } : {}) }) }),
-  replaceStoreToken: (id: string, access_token: string) => request<{ id: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify({ access_token }) }),
+  // `kept`: what the server says about the kind of sign in it saved
+  connectStore: (shop: string, signIn: StoreSignIn, name: string) =>
+    request<{ shop: string; kept?: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, ...signIn, ...(name ? { name } : {}) }) }),
+  replaceStoreToken: (id: string, signIn: StoreSignIn) => request<{ id: string; kept?: string }>(`/api/access/connections/${id}/token`, { method: "POST", body: JSON.stringify(signIn) }),
   disconnectStore: (id: string) => request<{ figures_kept: boolean; draft_lines_removed?: number }>(`/api/access/connections/${id}/disconnect`, { method: "POST" }),
   removeStore: (id: string) => request<{ figures_kept: boolean; draft_lines_removed?: number }>(`/api/access/connections/${id}/disconnect?remove_figures=true`, { method: "POST" }),
   addClient: (name: string, slug: string, agency_key: string) =>
