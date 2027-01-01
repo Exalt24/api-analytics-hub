@@ -230,12 +230,14 @@ export function sortDays(rows: readonly DayRow[], sort: DaySort): DayRow[] {
  * in more than one currency the day rows cannot, so each money figure then has a column for each currency, named as on Reports.
  */
 export function daysCsv(rows: readonly DayRow[], today?: string, points: readonly KpiPoint[] = [], readTo: string | null = null): string {
-  const held = heldCurrencies(points);
+  // money a platform reports in its own currency is no column here, so it does not set the layout
+  const shown = new Set(METRICS.filter((m) => m.kind === "money").map((m) => m.key));
+  const held = heldCurrencies(points.filter((p) => shown.has(p.metric_key)));
   if (held.length > 1) return daysCsvByCurrency(rows, held, points, today, readTo);
   // the last column says which day is not over or not read in full, so that its figures are not read as a fall
   const lines = [["day", ...METRICS.map((m) => m.key), "currency", "note"].join(",")];
   for (const row of rows) {
-    const currency = Object.values(row.values).find((p) => p.currency)?.currency ?? "";
+    const currency = METRICS.map((m) => row.values[m.key]?.currency).find(Boolean) ?? "";
     const cells = METRICS.map((m) => {
       const p = row.values[m.key];
       if (!p) return "";

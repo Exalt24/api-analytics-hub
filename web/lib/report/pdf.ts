@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { ReportData } from "@/lib/report/data";
-import { displayAmount, monthName, type Unit } from "@/lib/report/format";
+import { displayAmount, monthName, namedDollar, type Unit } from "@/lib/report/format";
 import { AOV_KEY, averageOrder, columnChange, comparedFigure, percentChange, wide } from "@/lib/report/wide";
 import type { ReportSummary } from "@/lib/report/summary-types";
 
@@ -126,7 +126,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   };
   for (const t of data.totals) {
     const value = displayAmount(t.total, t.unit, t.currency);
-    draw(`${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} ${t.daysWithData === 1 ? "day" : "days"}${moved(t.metricKey, t.currency, t.total, t.unit)}`, mono);
+    draw(`${namedDollar(t.label, t, data.totals).padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} ${t.daysWithData === 1 ? "day" : "days"}${moved(t.metricKey, t.currency, t.total, t.unit)}`, mono);
   }
   const average = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
   if (average) {
@@ -146,7 +146,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   if (top > 0) {
     const column = table.columns[charted];
     ensure(CHART_HEIGHT + 60);
-    heading(`${column.label} by day`);
+    heading(`${namedDollar(column.label, column, table.columns)} by day`);
     draw(`Tallest bar: ${displayAmount(BigInt(top), column.unit, column.currency)}`, text, 9);
     const slot = (PAGE.width - 2 * MARGIN) / series.length;
     const base = y - CHART_HEIGHT;

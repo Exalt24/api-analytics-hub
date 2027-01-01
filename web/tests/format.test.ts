@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { buildCsv, csvCell } from "@/lib/report/csv";
 import { compareMonths, computeTotals, lateWords, partMonth, readThroughDay, foldDaily, type DailyRow, type ReportData } from "@/lib/report/data";
-import { displayAmount, monthBounds, monthName, plainAmount } from "@/lib/report/format";
+import { displayAmount, monthBounds, monthName, namedDollar, plainAmount } from "@/lib/report/format";
 import { buildPdf, pdfSafe } from "@/lib/report/pdf";
 import { buildXlsx } from "@/lib/report/xlsx";
 import { readCsv, readPdf, readXlsx } from "./readback";
 import { sampleData } from "./report-data";
+
+describe("a bare dollar sign beside another currency", () => {
+  const usd = { unit: "minor_currency", currency: "USD" } as const;
+  const aud = { unit: "minor_currency", currency: "AUD" } as const;
+  const count = { unit: "count", currency: null } as const;
+
+  it("is named only when the report holds another currency", () => {
+    expect(namedDollar("Sales", usd, [usd, aud])).toBe("Sales (USD)");
+    expect(namedDollar("Sales", usd, [usd, count])).toBe("Sales");
+    expect(namedDollar("Gross sales", aud, [usd, aud])).toBe("Gross sales");
+    expect(namedDollar("Orders", count, [usd, aud])).toBe("Orders");
+  });
+});
 
 describe("money in integers", () => {
   it("formats minor units without a float", () => {

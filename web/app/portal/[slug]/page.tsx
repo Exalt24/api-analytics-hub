@@ -9,7 +9,7 @@ import { getDb } from "@/lib/server/db";
 import { SIGN_STATUS_TEXT, listSigningRequests, namedDocument, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
 import { monthDays, shiftDay } from "@/lib/kpis";
 import { dayWords } from "@/lib/history";
-import { displayAmount, monthName } from "@/lib/report/format";
+import { displayAmount, monthName, namedDollar } from "@/lib/report/format";
 import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wide";
 
 export const metadata: Metadata = { title: "Client portal" };
@@ -29,7 +29,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
 const LOST: Record<string, string> = { "3": "Your signature was not recorded. ", "4": "Your answer was not recorded. " };
 
 const titleOf = (column: Column, columns: readonly Column[]): string =>
-  columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;
+  columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : namedDollar(column.label, column, columns);
 
 function Documents({ requests, all }: { requests: readonly SigningSummary[]; all: readonly SigningSummary[] }) {
   return (
