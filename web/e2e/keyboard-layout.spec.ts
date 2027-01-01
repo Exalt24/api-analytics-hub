@@ -456,3 +456,24 @@ test("a sync answer naming a store with nowhere to break stays inside its place 
   }, `${LONG_SKU} could not be read`);
   await expect.poll(() => printedOver(page)).toEqual([]);
 });
+
+test("on a phone the account switcher's word is never broken in the middle, however long the client names are", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/inventory");
+  await signIn(page, KEY_A_OPERATOR);
+  await expect(page.locator(".keybar")).toBeVisible();
+  // the switcher shows only with two clients, so it is put in the key bar as the page would draw it
+  const lines = await page.evaluate(() => {
+    const label = document.createElement("label");
+    label.className = "keybar-client";
+    label.append("Client");
+    const select = document.createElement("select");
+    select.append(new Option("Northwind Outdoor Supply and Hardware Company of the Pacific Northwest (operator)"));
+    label.append(select);
+    document.querySelector(".keybar")!.append(label);
+    const range = document.createRange();
+    range.selectNodeContents(label.firstChild!);
+    return range.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+});

@@ -68,6 +68,13 @@ describe("a refusal the server wrote as a list of fields (422)", () => {
     return errorText(failure, "Request failed");
   };
 
+  it("calls the number of a stop request by its own box, not the consent form's", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: [{ type: "string_pattern_mismatch", loc: ["body", "recipient"], msg: "String should match pattern" }] }), { status: 422 }));
+    const failure = await api.recordStop("12345").catch((err: unknown) => err);
+    expect(errorText(failure, "Request failed")).toBe("Number that asked to stop: write the number with its country code, like +15551234567.");
+    expect((failure as { fields: string[] }).fields).toEqual(["recipient"]);
+  });
+
   it("says which field is wrong and the form it takes", async () => {
     expect(await refused([{ type: "string_pattern_mismatch", loc: ["body", "to_number"], msg: "String should match pattern", ctx: { pattern: "^\\+[1-9]\\d{7,14}$" } }])).toBe(
       "To: write the number with its country code, like +15551234567.",

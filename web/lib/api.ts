@@ -489,7 +489,12 @@ export const api = {
     const asked = new URLSearchParams({ ...(find ? { find } : {}), ...(texts ? { texts: String(texts) } : {}), ...(replies ? { replies: String(replies) } : {}) }).toString();
     return request<Texting>(asked ? `/api/sms?${asked}` : "/api/sms");
   },
-  recordStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }),
+  recordStop: (recipient: string) =>
+    request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }).catch((err: unknown) => {
+      // this number has its own box, and "Their number" is the consent form's
+      if (!(err instanceof ApiError)) throw err;
+      throw new ApiError(err.status, err.message.replace(/^Their number:/, "Number that asked to stop:"), err.fields);
+    }),
   removeStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs/remove", { method: "POST", body: JSON.stringify({ recipient }) }),
   removeOptIn: (body: { campaign_id: string; recipient: string }) => request<{ recipient: string }>("/api/sms/opt-ins/remove", { method: "POST", body: JSON.stringify(body) }),
   changeBrand: (id: string, body: { type: string; tax_id?: string; seen?: BrandWords }) => request<{ status: string }>(`/api/sms/brands/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
