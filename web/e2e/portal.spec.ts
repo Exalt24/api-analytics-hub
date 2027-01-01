@@ -93,7 +93,7 @@ test.describe("the client portal on the built app", () => {
     }
   });
 
-  test("a refused signature is said under the name box, which is marked in red, on a phone", async ({ page }) => {
+  test("a refused signature is said right above the name box, which is marked in red, on a phone and on a desktop", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
     await page.goto(PORTAL);
     await signIn(page);
@@ -109,12 +109,21 @@ test.describe("the client portal on the built app", () => {
     await page.getByRole("button", { name: "Sign", exact: true }).click();
     const said = page.getByRole("alert").filter({ hasText: "The typed name is not the signer's name." });
     await expect(said).toBeInViewport();
-    const [under, above] = [(await said.boundingBox())!, (await box.boundingBox())!];
-    expect(under.y).toBeGreaterThanOrEqual(above.y + above.height);
-    expect(under.y - (above.y + above.height)).toBeLessThan(30);
+    const [sentence, field] = [(await said.boundingBox())!, (await box.boundingBox())!];
+    expect(field.y).toBeGreaterThanOrEqual(sentence.y + sentence.height);
+    // the label sits between the sentence and its box
+    expect(field.y - (sentence.y + sentence.height)).toBeLessThan(60);
     await expect(box).toHaveAttribute("aria-invalid", "true");
     await box.blur();
     expect(await box.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe(plain);
+    // a desktop window left the sentence below it when it was drawn under the box
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${PORTAL}/sign/${OPEN}`);
+    await box.fill("Somebody Else");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Sign", exact: true }).click();
+    await expect(said).toBeInViewport({ ratio: 1 });
+    await expect(box).toBeInViewport({ ratio: 1 });
   });
 
   test("the signer keeps the document and the certificate", async ({ page }) => {
