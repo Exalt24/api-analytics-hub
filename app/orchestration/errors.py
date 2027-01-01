@@ -43,3 +43,7 @@ class RateLimitedError(ApiError):
 
 class OutcomeUnknown(OrchestrationError):
     """A request that creates something got no answer (a dropped connection, a 5xx). The thing may exist."""
+
+
+class NotYet(ApiError):
+    """The service cannot do this yet and says so in words a person can read: asked again later."""

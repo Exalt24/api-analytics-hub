@@ -64,19 +64,36 @@ async def _paid(worker_db, app_db, connection_ids: list[str], tenant_ids: list[s
     await resend.keep(worker_db, webhook_id, result, note)
 
 
-async def _shipped(worker_db, app_db, tenant_ids: list[str], fulfillment: dict) -> None:
-    """A fulfillment with a tracking number is followed for every account holding the shop that connected 17TRACK."""
+#: The accounts holding a shop that have not been given this delivery yet: one sent again does not start a shipment over.
+_NOT_YET_GIVEN = ("select c.tenant_id from platform_connection c where c.platform = 'shopify' and lower(c.external_account) = $1 and c.status = 'active' "
+                  "and not exists (select 1 from shopify_delivery d where d.connection_id = c.id and d.webhook_id = $2)")
+
+
+async def _keep_shipment(worker_db, app_db, shop: str, webhook_id: str, fulfillment: dict) -> list[tuple[str, str]]:
+    """A fulfillment with a tracking number is written down for every account holding the shop that connected 17TRACK, and a cancelled one is stopped. This is done
+    before the delivery is recorded: a server stopped after that would never be sent it again, while a row already written is run by the clock. Returns what to run."""
+    async with worker_db.unscoped() as conn:
+        tenant_ids = sorted({str(r["tenant_id"]) for r in await conn.fetch(_NOT_YET_GIVEN, shop, webhook_id)})
     order = shipping.from_fulfillment(fulfillment)
-    if order is None:
-        return
+    to_run: list[tuple[str, str]] = []
     for tenant_id in tenant_ids:
         try:
-            if not await tools.load(worker_db, tenant_id, "track17"):
-                continue
-            order_id, changed = await shipping.save(app_db, tenant_id, order)
-            if changed:
-                await shipping.run(app_db, worker_db, tenant_id, order_id)
-        except Exception:  # noqa: BLE001  the row is kept once saved and the clock runs it again
+            if str(fulfillment.get("status") or "") == "cancelled":
+                await shipping.cancelled(app_db, tenant_id, str(fulfillment.get("id") or ""), shipping.when(fulfillment.get("updated_at")))
+            elif order is not None and await tools.load(worker_db, tenant_id, "track17"):
+                order_id, changed = await shipping.save(app_db, tenant_id, order)
+                if changed:
+                    to_run.append((tenant_id, order_id))
+        except (asyncpg.DataError, shipping.Refused, shipping.Stale):  # sending it again would not change it
+            log.warning("shipment not followed", extra={"event": "shipment_failed"})
+    return to_run
+
+
+async def _shipped(worker_db, app_db, shipments: list[tuple[str, str]]) -> None:
+    for tenant_id, order_id in shipments:
+        try:
+            await shipping.run(app_db, worker_db, tenant_id, order_id)
+        except Exception:  # noqa: BLE001  the row is kept and the clock runs it again
             log.warning("shipment not followed", extra={"event": "shipment_failed"})
 
 
@@ -140,6 +157,7 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     fresh: list[str] = []
     owners: list[str] = []
     gone: list[tuple[str, str]] = []
+    to_run = await _keep_shipment(db, request.app.state.db, shop, webhook_id, body) if topic in FOLLOWS_SHIPPING else []
     async with db.unscoped() as conn:
         connections = await conn.fetch(
             "select id, tenant_id from platform_connection where platform = 'shopify' and lower(external_account) = $1 and status = 'active'", shop,
@@ -180,11 +198,15 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     if not fresh:
         return {"result": "already received"}
     if gone:
-        background.add_task(_gone, request.app.state.db, gone)
+        # before the answer, since nothing would do it later: a recorded delivery is not handled twice
+        await _gone(request.app.state.db, gone)
     if topic == "orders/paid":
+        if not sale.said_no(body):
+            # held before the answer, so that a report this server is stopped before sending is sent by the clock
+            await resend.hold(db, webhook_id, body, None)
         background.add_task(_paid, db, request.app.state.db, fresh, sorted(set(owners)), webhook_id, body)
-    if topic in FOLLOWS_SHIPPING:
-        background.add_task(_shipped, db, request.app.state.db, sorted(set(owners)), body)
+    if to_run:
+        background.add_task(_shipped, db, request.app.state.db, to_run)
     if topic in CHANGES_FIGURES:
         # last: these run one after another, and a long or failed sync must not stand between an order and its sale being kept
         background.add_task(request.app.state.run_due)

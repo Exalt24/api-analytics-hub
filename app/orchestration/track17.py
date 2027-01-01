@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Mapping
 import httpx
 
 from . import http
-from .errors import ApiError, AuthError, OrchestrationError, UnreadableAnswer
+from .errors import ApiError, AuthError, NotYet, OrchestrationError, UnreadableAnswer
 from .webhook import MAX_BODY, Reply
 
 DEFAULT_BASE = "https://api.17track.net/track/v2.4"
@@ -39,6 +39,9 @@ QUOTA = "quota"
 AUTH = "auth"
 TRANSIENT = "transient"
 OTHER = "other"
+NOT_REGISTERED = -18019902
+SAME_CARRIER = -18019803
+NO_RESULT_YET = -18019808  # a carrier can be changed only after the last registration has a result
 
 _CLASS = {
     -18019901: ALREADY,
@@ -140,8 +143,28 @@ class Track17Client:
                     result.rejected.append({"number": rej.get("number"), "class": kind, "code": error.get("code"), "message": error.get("message", ""), "retryable": kind == TRANSIENT})
         return result
 
+    def change_carrier(self, number: str, carrier: int) -> str | None:
+        """POST /changecarrier for a number already registered. None when 17TRACK holds that carrier now, its own words when it refuses for good; raises when waiting can mend it."""
+        data = self._post("/changecarrier", [{"number": number, "carrier_new": carrier}])
+        for rej in data.get("rejected") or []:
+            error = rej.get("error") or {}
+            code, message = int(error.get("code", 0)), str(error.get("message") or "")
+            if code == SAME_CARRIER:
+                return None
+            if code == NO_RESULT_YET:
+                raise NotYet(200, [message or "17TRACK code %s" % code], retryable=True)
+            if classify(code) == TRANSIENT:
+                raise ApiError(200, ["17TRACK code %s %s" % (code, message)], retryable=True)
+            if classify(code) == AUTH:
+                raise AuthError(200, ["17TRACK code %s" % code])
+            return message or "code %s" % code
+        if not data.get("accepted"):
+            raise ApiError(200, ["17TRACK answered neither accepted nor rejected"], retryable=True)
+        return None
+
     def get_track_info(self, numbers: Iterable[str]) -> dict[str, dict[str, Any]]:
-        """POST /gettrackinfo: {number: {"status": ..., "sub_status": ...}} for every number the vendor answered; the rest are left out."""
+        """POST /gettrackinfo: {number: {"status": ..., "sub_status": ...}} for every number the vendor answered. One it says it does not hold (deleted there) is
+        {"status": None, "gone": True}; the rest are left out."""
         items = [{"number": n} for n in dict.fromkeys(numbers)]
         out: dict[str, dict[str, Any]] = {}
         for start in range(0, len(items), MAX_REGISTER):
@@ -149,6 +172,9 @@ class Track17Client:
             for row in data.get("accepted") or []:
                 latest = ((row.get("track_info") or {}).get("latest_status")) or {}
                 out[str(row.get("number"))] = {"status": latest.get("status"), "sub_status": latest.get("sub_status"), "carrier": row.get("carrier"), "at": _event_time(row)}
+            for rej in data.get("rejected") or []:
+                if (rej.get("error") or {}).get("code") == NOT_REGISTERED:
+                    out[str(rej.get("number"))] = {"status": None, "gone": True}
         return out
 
 

@@ -32,6 +32,14 @@ QUIET_HOURS = 6
 #: Days after which a parcel with no news is left alone.
 ASK_DAYS = 90
 _UNHANDLED = "A tracking status could not be handled yet"
+_PROMISE = ", and will be tried again."
+#: Takes the place of that promise once the parcel is too old to be asked about.
+_LEFT = ". The hub stopped asking about this parcel after %d days." % ASK_DAYS
+#: A person deleted the number in 17TRACK, so no status can come. Only their press registers it again: it uses quota, and may undo what they meant to do.
+_GONE = "17TRACK no longer holds this number, so no status will arrive. Press Try again to register it again."
+_CANCELLED = "Shopify cancelled this fulfillment, so it is no longer followed."
+#: A task status is about one task: it goes when the order's task is forgotten or replaced. $2 is the new state.
+_TASK_STATUS = "task_status = case when (state ->> 'task_id') is distinct from ($2::jsonb ->> 'task_id') then null else task_status end"
 #: Added to the failure an order is given up on: the clock has stopped, so only a person starts it again.
 _GIVEN_UP = " The hub stopped after %d tries: press Try again."
 #: How many times in a row one run starts over because the order was changed while it ran; after that the clock takes it.
@@ -68,7 +76,7 @@ def _problem_words(problem: str) -> str:
     return words % message if "%s" in words else words
 
 
-def _when(text: Any) -> datetime | None:
+def when(text: Any) -> datetime | None:
     """A time as Shopify writes it, or None when it is missing or unreadable."""
     try:
         found = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
@@ -90,7 +98,7 @@ def from_fulfillment(body: Mapping[str, Any]) -> dict[str, Any] | None:
     return {"order_id": order_id[:64], "full_name": name[:64] or None, "shop_order_id": shop_order_id[:64], "shop_fulfillment_id": str(body.get("id") or "")[:64] or None,
             "tracking_number": number[:64], "email": str(body.get("email") or "").strip()[:254] or None, "carrier": None,
             "value": None, "currency": None, "items": [str(line.get("title") or "")[:120] for line in lines][:50], "shipped_at": str(body.get("created_at") or "") or None,
-            "updated_at": _when(body.get("updated_at"))}
+            "updated_at": when(body.get("updated_at"))}
 
 
 def _plain(order_id: str) -> str:
@@ -160,7 +168,7 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
         await conn.execute(
             "insert into shipment (tenant_id, order_id, tracking_number, carrier, email, value, currency, items, shipped_at, shop_order_id, shop_fulfillment_id, shop_tracking_number, shop_updated_at) "
             "values ($1::uuid, $2, $3, $4, $5, $6::text::numeric, $7, $8::jsonb, $9, $10, $11, $12, $13) "
-            "on conflict (tenant_id, order_id) do update set tracking_number = excluded.tracking_number, "
+            "on conflict (tenant_id, order_id) do update set tracking_number = excluded.tracking_number, state = shipment.state - 'cancelled', "
             "carrier = coalesce(excluded.carrier, case when shipment.tracking_number = excluded.tracking_number then shipment.carrier end), "
             "email = coalesce(excluded.email, shipment.email), shop_updated_at = coalesce(excluded.shop_updated_at, shipment.shop_updated_at), status = 'pending', note = null, attempts = 0, removed_at = null, updated_at = now(), "
             "tracking_status = case when shipment.tracking_number = excluded.tracking_number then shipment.tracking_status end, "
@@ -264,11 +272,11 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
             changed = any(now[key] != row[key] for key in _SENT)
             if changed:
                 # saved again while this ran: what was done is kept, and what this run found is not said about what the row holds now
-                await conn.execute("update shipment set state = $2::jsonb, lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
+                await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
                 kept = now
             else:
                 kept = await conn.fetchrow(
-                    "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
+                    "update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
                     "note = case when $5 = 'pending' and attempts + $4::int >= $6 then coalesce($7, $3) else $3 end, "
                     "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status, note",
                     order_id, json.dumps(state), None if note is None else note[:400], attempted, status, limit, given_up)
@@ -287,10 +295,10 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
     if row is None:
         return "unknown_order"
     state = json.loads(row["state"])
-    if state.get("tracking_number") != event["number"] or row["tracking_number"] != event["number"]:
+    if state.get("cancelled") or state.get("tracking_number") != event["number"] or row["tracking_number"] != event["number"]:
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute("update shipment set lease_until = null where order_id = $1", order_id)
-        return "ignored"  # a push for a number that was since corrected
+        return "ignored"  # a push for a number that was since corrected, or a fulfillment since cancelled
     outcome, clients, unhandled = "failed", [], None
     # said only where `ask_again` will come: a delivery or a failure it has not yet seen, on a parcel it still asks about. Read before the flow changes the state.
     newer = bool(state.get("status_at")) and (event.get("at") or "") > state["status_at"]
@@ -301,7 +309,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
         flow, clients = await _flow(worker_db, tenant_id, order_id, state)
         outcome = await asyncio.to_thread(flow.on_tracking_event, {**event, "tag": order_id})
     except Exception as exc:
-        unhandled = "%s%s %s" % (_UNHANDLED, ", and will be tried again." if asked_again else ".", why(getattr(exc, "vendor", "A connected tool"), exc))
+        unhandled = "%s%s %s" % (_UNHANDLED, _PROMISE if asked_again else ".", why(getattr(exc, "vendor", "A connected tool"), exc))
         raise
     finally:
         await holds.drop(beat)
@@ -310,7 +318,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
         async with app_db.tenant(tenant_id) as conn:
             # the number may have been corrected while the news was being handled: it is then about a parcel the row no longer follows
             await conn.execute(
-                "update shipment set state = $2::jsonb, lease_until = null, updated_at = now(), "
+                "update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now(), "
                 "tracking_status = case when tracking_number = $7 and $3 in ('delivered', 'problem', 'stopped', 'ignored') then $4 else tracking_status end, "
                 "status = case when tracking_number <> $7 then status when $3 in ('delivered', 'problem', 'stopped') then $3 when $3 = 'late' then 'problem' else status end, "
                 "delivered_at = case when tracking_number = $7 and $3 = 'delivered' then coalesce(delivered_at, now()) else delivered_at end, "
@@ -367,8 +375,27 @@ async def listed(app_db, tenant_id: str, find: str = "") -> list[dict[str, Any]]
     return out
 
 
+async def _stop_promising(app_db, worker_db) -> None:
+    """A row too old to be asked about no longer says its news will be tried again."""
+    async with worker_db.unscoped() as conn:
+        rows = await conn.fetch("select tenant_id, order_id from shipment where removed_at is null and starts_with(note, $1) and created_at <= now() - make_interval(days => $2)",
+                                _UNHANDLED + _PROMISE, ASK_DAYS)
+    for row in rows:
+        async with app_db.tenant(str(row["tenant_id"])) as conn:
+            await conn.execute("update shipment set note = left(replace(note, $2, $3), 400) where order_id = $1", row["order_id"], _PROMISE, _LEFT)
+
+
+async def cancelled(app_db, tenant_id: str, fulfillment_id: str, said: datetime | None) -> None:
+    """Shopify cancelled a fulfillment: its parcel is not coming, so nothing more is asked or told about it. An older message sent again does not revive it."""
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update shipment set status = 'stopped', note = $2, state = state || jsonb_build_object('cancelled', true), shop_updated_at = coalesce($3, shop_updated_at), "
+                           "updated_at = now() where shop_fulfillment_id = $1 and removed_at is null and status <> 'delivered' "
+                           "and ($3::timestamptz is null or shop_updated_at is null or shop_updated_at <= $3)", fulfillment_id, _CANCELLED, said)
+
+
 async def ask_again(app_db, worker_db, limit: int = 200) -> int:
     """The clock's turn for parcels with no news: 17TRACK is asked, and a delivery or a failure it holds is handled as its push would have been."""
+    await _stop_promising(app_db, worker_db)
     async with worker_db.unscoped() as conn:
         rows = await conn.fetch(
             "select tenant_id, order_id, tracking_number, tracking_status, state ->> 'status_at' as status_at from shipment where status in ('tracking', 'problem') and removed_at is null "
@@ -391,6 +418,12 @@ async def ask_again(app_db, worker_db, limit: int = 200) -> int:
             continue
         for r in parcels:
             news = found.get(r["tracking_number"]) or {}
+            if news.get("gone"):
+                async with app_db.tenant(tenant_id) as conn:
+                    await conn.execute("update shipment set status = 'failed', note = $3, state = state - 'registered', updated_at = now() "
+                                       "where order_id = $1 and tracking_number = $2 and removed_at is null and (lease_until is null or lease_until < now())",
+                                       r["order_id"], r["tracking_number"], _GONE)
+                continue
             status = news.get("status")
             # the status already held is news again when the carrier dates it later: a second missed delivery whose pushes were all lost
             newer = bool(r["status_at"]) and (news.get("at") or "") > r["status_at"]

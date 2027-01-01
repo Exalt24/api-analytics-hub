@@ -36,6 +36,11 @@ FIGURES = {"SUBTOTAL": "Subtotal", "DISCOUNT": "Discount", "TAX": "Tax", "TOTAL"
 LOOK_AGAIN = 0.2
 #: Minutes before a filing that failed is tried again, by how often it has failed; the last holds from then on.
 FILE_AGAIN = [1, 5, 15, 60, 180, 360]
+#: What a receipt says while Dropbox has been asked and has not answered, and goes on saying when the server stops in between.
+UNCONFIRMED = "Dropbox has not confirmed it yet." + AGAIN
+UNLINKED = "The file is filed, but its shared link is not made yet." + AGAIN
+#: Its filed copy is not where it was put, so there is nothing to make a link for.
+MOVED = "The file is filed, but it was moved or deleted in Dropbox before its link was made, so it has none."
 
 
 class Refused(RuntimeError):
@@ -62,6 +67,15 @@ def _row(row) -> dict[str, Any]:
             "created_at": row["created_at"].isoformat()}
 
 
+def _owed(dropbox, filed: str | None, link: str | None) -> bool:
+    return filed is None or (link is None and dropbox.values.get("share_links", "").lower() == "yes")
+
+
+async def _say_waiting(conn, receipt_id: str) -> None:
+    await conn.execute("update receipt set filing_problem = coalesce(filing_problem, case when filed_path is null then $2 else $3 end) where id = $1::uuid "
+                       "and exists (select 1 from receipt_unfiled where receipt_id = $1::uuid)", receipt_id, UNCONFIRMED, UNLINKED)
+
+
 async def _file(app_db, worker_db, tenant_id: str, receipt_id: str, sha: str, name: str, data: bytes) -> None:
     """Put the file in the filing folder and make its link. What fails is said on the receipt, and the bytes are kept in `receipt_unfiled` for the clock to try again."""
     dropbox = await tools.load(worker_db, tenant_id, "dropbox")
@@ -73,8 +87,15 @@ async def _file(app_db, worker_db, tenant_id: str, receipt_id: str, sha: str, na
     filed, link, path, tries = held["filed_path"], held["filed_link"], held["path"], held["tries"]
     if path is None or not path.lower().startswith(folder.lower() + "/"):
         path, tries = "%s/%s/%s-%s" % (folder, datetime.now(timezone.utc).strftime("%Y-%m"), sha[:10], _safe_name(name)), None
+    if _owed(dropbox, filed, link):
+        # written down before Dropbox is asked: a server stopped while filing leaves a row the clock files, and the receipt says it is waiting
+        async with app_db.tenant(tenant_id) as conn:
+            await conn.execute(
+                "insert into receipt_unfiled (receipt_id, tenant_id, content, path, tries) select id, $2::uuid, $3, $4, 1 from receipt where id = $1::uuid and removed_at is null "
+                "on conflict (receipt_id) do update set path = excluded.path, tries = receipt_unfiled.tries + 1, next_try_at = now()", receipt_id, tenant_id, data, path)
+            await _say_waiting(conn, receipt_id)
     client = dropbox.client()
-    problem = None
+    problem, lost = None, False
     try:
         if filed is None and tries:
             # an earlier try may have landed although no answer came back: it is looked for before anything is sent again
@@ -87,24 +108,23 @@ async def _file(app_db, worker_db, tenant_id: str, receipt_id: str, sha: str, na
             link = await asyncio.to_thread(client.create_shared_link, filed)
     except Exception as exc:  # noqa: BLE001  the figures are kept whatever Dropbox does
         log.warning("receipt not filed", extra={"event": "receipt_not_filed"})
-        said = why("Dropbox", exc, replace=tools.dropbox_replace(dropbox.values))
-        if filed is not None:
-            said = "The file is filed, but no shared link was made. " + said
-        problem = said[:300 - len(AGAIN)] + AGAIN
+        lost = filed is not None and isinstance(exc, ConflictError) and exc.tag == "path" and "not_found" in str(exc.error)
+        if lost:
+            problem = MOVED
+        else:
+            said = why("Dropbox", exc, replace=tools.dropbox_replace(dropbox.values))
+            if filed is not None:
+                said = "The file is filed, but no shared link was made. " + said
+            problem = said[:300 - len(AGAIN)] + AGAIN
     finally:
         client.close()
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute("update receipt set filed_path = $2, filed_link = $3, filing_problem = $4 where id = $1::uuid", receipt_id, filed, link, problem)
-        if problem is None:
+        if problem is None or lost:
             await conn.execute("delete from receipt_unfiled where receipt_id = $1::uuid", receipt_id)
         else:
-            await conn.execute(
-                # nothing is held for a receipt removed while this ran; the update above holds its row, so a removal that comes now waits and then finds this one
-                "insert into receipt_unfiled (receipt_id, tenant_id, content, path, tries, next_try_at) "
-                "select id, $2::uuid, $3, $4, 1, now() + make_interval(mins => ($5::int[])[1]) from receipt where id = $1::uuid and removed_at is null "
-                "on conflict (receipt_id) do update set path = excluded.path, tries = receipt_unfiled.tries + 1, "
-                "next_try_at = now() + make_interval(mins => ($5::int[])[least(receipt_unfiled.tries + 1, cardinality($5::int[]))])",
-                receipt_id, tenant_id, data, path, FILE_AGAIN)
+            await conn.execute("update receipt_unfiled set next_try_at = now() + make_interval(mins => ($2::int[])[least(greatest(tries, 1), cardinality($2::int[]))]) "
+                               "where receipt_id = $1::uuid", receipt_id, FILE_AGAIN)
 
 
 async def file_due(app_db, worker_db, limit: int = 10) -> int:
@@ -181,11 +201,17 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
         finally:
             reader.close()
         kept = {kind: {"amount": str(amount), "confidence": round(confidence, 1)} for kind, (amount, confidence) in fields.items()}
+        dropbox = await tools.load(worker_db, tenant_id, "dropbox")
         async with app_db.tenant(tenant_id) as conn:
             await conn.execute(
                 "update receipt set name = $2, source = $3, fields = $4::jsonb, problems = $5::jsonb, status = $6, details = $7::jsonb, removed_at = null, confirmed_at = null, filing_problem = null, "
                 "created_at = now() where id = $1::uuid",
                 receipt_id, name[:200], source, json.dumps(kept), json.dumps(problems), "needs_review" if problems else "ok", json.dumps(details))
+            if dropbox is not None and _owed(dropbox, held["filed_path"], held["filed_link"]):
+                # in the same step as the row is shown: it is never listed as done with nothing holding the file for Dropbox
+                await conn.execute("insert into receipt_unfiled (receipt_id, tenant_id, content, path, tries) values ($1::uuid, $2::uuid, $3, '', 0) "
+                                   "on conflict (receipt_id) do nothing", receipt_id, tenant_id, data)
+                await _say_waiting(conn, receipt_id)
         # also when the file is already there: a link it was still owed went with the removal
         await _file(app_db, worker_db, tenant_id, receipt_id, sha, name, data)
         return await _get(app_db, tenant_id, receipt_id)

@@ -95,32 +95,110 @@ class ShipFlow:
             st["told_number"], st["told_email"], st["sends"] = st.get("tracking_number"), st.get("email"), 1
         corrected = st.get("tracking_number") not in (None, shipment.tracking_number)
         recarried = bool(st.get("problem")) and shipment.carrier != st.get("carrier")
-        if corrected:  # a person fixed the number the vendor refused: register the new one from scratch
-            for key in ("registered", "problem", "statuses_seen", "status_at"):
+        arrived = self._arrived(st)
+        # What a change still has to carry somewhere is written on the order (the `_owed` keys) and struck off when that call goes through: a run that stops
+        # half way has already saved the new value, so the next one cannot tell from it that anything changed.
+        if corrected:  # a person fixed the number: register the new one from scratch
+            for key in ("registered", "problem", "statuses_seen", "status_at", "carrier_owed", "delivered_owed"):
                 st.pop(key, None)
+            if arrived:
+                st["reopen_owed"] = True  # the task was closed for a parcel that was not this order's
+            self._forget_delivered(st)
+            st["task_owed"] = "number"
         elif recarried:  # the carrier was what was missing
             st.pop("problem", None)
+            st.setdefault("task_owed", "carrier")
+        elif st.get("registered") and shipment.carrier is not None and shipment.carrier != st.get("carrier"):
+            st["carrier_owed"] = True
+        if not corrected and arrived and shipment.email and shipment.email != st.get("delivered_to", st.get("email") if st.get("delivered_sent") else None):
+            self._forget_delivered(st)
+            st["delivered_owed"] = True  # the new address has not heard that it arrived
         st["tracking_number"], st["email"], st["carrier"] = shipment.tracking_number, shipment.email, shipment.carrier
         self._register(shipment, st, result)
+        if st.get("carrier_owed"):
+            refused = self.track.change_carrier(shipment.tracking_number, shipment.carrier)
+            if refused:
+                result.skipped.append("17TRACK kept the old carrier code: %s" % refused)
+            else:
+                st.setdefault("task_owed", "carrier")
+            del st["carrier_owed"]
         try:
             self._notify_customer(shipment, st, result)
         except Exception as exc:
             # the shop's own task does not wait for a customer event service that is down: the run still fails, so the event is tried again
             if _down(exc) and not st.get("task_id"):
                 self._ensure_task(shipment, st, result)
+                if result.task_created:
+                    st.pop("task_owed", None)
+                    st.pop("reopen_owed", None)
                 st["event_owed"] = True
                 self.state.save()
             raise
-        had_task = bool(st.get("task_id"))
+        task = self._task(st)
         self._ensure_task(shipment, st, result)
+        if result.task_created:  # it was made with what the order holds now
+            st.pop("task_owed", None)
+            st.pop("reopen_owed", None)
         if st.get("event_owed") and result.klaviyo_sent:
-            self.clickup.add_comment(st["task_id"], "Customer event sent.")
+            if task:
+                self.clickup.add_comment(st["task_id"], "Customer event sent.")
             del st["event_owed"]
-        if (corrected or recarried) and had_task:
+        if st.get("reopen_owed"):
+            reopened = self.clickup.open_status(self._list_of(task))
+            if reopened:
+                self.clickup.update_task(st["task_id"], status=reopened)
+            del st["reopen_owed"]
+        if st.get("task_owed"):
+            said = "Tracking number corrected to %s." % shipment.tracking_number if st["task_owed"] == "number" else "Carrier code set to %s." % shipment.carrier
             self.clickup.update_task(st["task_id"], name=self._task_name(shipment, result.problem))
-            self.clickup.add_comment(st["task_id"], "Tracking number corrected to %s." % shipment.tracking_number if corrected else "Carrier code set to %s." % shipment.carrier)
+            self.clickup.add_comment(st["task_id"], said)
+            del st["task_owed"]
+        if st.get("delivered_owed"):
+            self._tell_delivered(shipment.order_id, shipment.tracking_number, st)
+            del st["delivered_owed"]
         self.state.save()
         return result
+
+    @staticmethod
+    def _arrived(st: Mapping[str, Any]) -> bool:
+        return bool(st.get("delivered_sent")) or any(m.startswith("Delivered/") for m in st.get("statuses_seen", []))
+
+    @staticmethod
+    def _forget_delivered(st: dict[str, Any]) -> None:
+        """The customer is to be told of an arrival again. The count stays, so the new event is not taken for the old one sent twice."""
+        st.pop("delivered_to", None)
+        if st.pop("delivered_sent", None):
+            st.setdefault("delivered_sends", 1)
+
+    def _tell_delivered(self, order_id: str, number: str, st: dict[str, Any]) -> None:
+        email = st.get("email")
+        if not email or self.klaviyo is None:
+            return
+        sends = st.get("delivered_sends", 0)
+        self.klaviyo.track_event("Order Delivered", {"email": email}, properties={"order_id": order_id, "tracking_number": number},
+                                 unique_id="delivered:%s:%d" % (order_id, sends) if sends else "delivered:%s" % order_id)
+        st["delivered_sent"], st["delivered_to"], st["delivered_sends"] = True, email, sends + 1
+
+    def _task(self, st: dict[str, Any]) -> dict[str, Any] | None:
+        """The order's task as ClickUp holds it now. One a person deleted there is forgotten, so that nothing waits on it again."""
+        if not st.get("task_id"):
+            return None
+        task = self.clickup.get_task(st["task_id"])
+        if task is None:
+            del st["task_id"]
+            st["task_lost"] = True
+        return task
+
+    def _list_of(self, task: Mapping[str, Any] | None) -> str:
+        """The list a task is in now: a person may have moved it to one with other status names."""
+        return str(((task or {}).get("list") or {}).get("id") or self.list_id)
+
+    def _task_for_news(self, order_id: str, number: str, st: dict[str, Any]) -> str | None:
+        """The task a problem is written on: a new one when a person deleted the order's task, since someone still has to see it."""
+        self._task(st)
+        if st.get("task_lost"):
+            self._ensure_task(Shipment(order_id, number, email=st.get("email"), carrier=st.get("carrier")), st, RunResult(order_id))
+        return st.get("task_id")
 
     def _register(self, s: Shipment, st: dict[str, Any], result: RunResult) -> None:
         if st.get("registered") or st.get("problem"):
@@ -172,8 +250,11 @@ class ShipFlow:
             extra = {"priority": HIGH, "description": "17TRACK refused %s. %s" % (s.tracking_number, st["problem"])}
         else:
             extra = {"description": "Registered with 17TRACK. Customer event sent: %s." % ("yes" if st.get("klaviyo_sent") else "no")}
+        if st.get("task_lost"):
+            extra["description"] = "The task this order had was deleted in ClickUp. " + extra["description"]
         task, created = self.clickup.ensure_task(self.list_id, self.task_tag(s.order_id), self._task_name(s, st.get("problem")), **extra)
         st["task_id"] = str(task["id"])
+        st.pop("task_lost", None)
         result.task_id, result.task_created = st["task_id"], created
 
     @staticmethod
@@ -213,24 +294,24 @@ class ShipFlow:
         if status != "Delivered" and any(m.startswith("Delivered/") for m in seen):
             return "stale"  # a retry of an older push: nothing changes about a parcel after it arrived
         outcome = "ignored"
-        task_id = st.get("task_id")
         if status == "Delivered":
-            email = st.get("email")
-            if email and self.klaviyo is not None and not st.get("delivered_sent"):
-                self.klaviyo.track_event("Order Delivered", {"email": email}, properties={"order_id": order_id, "tracking_number": event["number"]}, unique_id="delivered:%s" % order_id)
-                st["delivered_sent"] = True
-            if task_id:
-                self.clickup.add_comment(task_id, "Delivered (%s)." % event.get("sub_status"))
-                closed = self.clickup.closed_status(self.list_id)
+            if not st.get("delivered_sent"):
+                self._tell_delivered(order_id, event["number"], st)
+            task = self._task(st)
+            if task:
+                self.clickup.add_comment(st["task_id"], "Delivered (%s)." % event.get("sub_status"))
+                closed = self.clickup.closed_status(self._list_of(task))
                 if closed:
-                    self.clickup.update_task(task_id, status=closed)
+                    self.clickup.update_task(st["task_id"], status=closed)
             outcome = "delivered"
         elif status in PROBLEM_STATUSES:
+            task_id = self._task_for_news(order_id, event["number"], st)
             if task_id:
                 self.clickup.add_comment(task_id, "%s: %s" % (status, event.get("sub_status")))
                 self.clickup.update_task(task_id, priority=URGENT)
             outcome = "problem"
         elif status == "Stopped":
+            task_id = self._task_for_news(order_id, event["number"], st)
             if task_id:
                 self.clickup.add_comment(task_id, "17TRACK stopped tracking this number.")
             outcome = "stopped"

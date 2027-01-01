@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 
 from app.connectors.base import AuthExpired, AuthRevoked, ConnectorError, RateLimited, UpstreamBroken
-from app.orchestration.errors import ApiError, AuthError, OutcomeUnknown, RateLimitedError, UnreadableAnswer
+from app.orchestration.errors import ApiError, AuthError, NotYet, OutcomeUnknown, RateLimitedError, UnreadableAnswer
 
 #: A refusal over a permission says which one, so the vendor's words are kept; a refusal of the key itself only says to replace it.
 _PERMISSION = re.compile(r"permission|scope|_manage|ads_read|access denied", re.I)
@@ -64,6 +64,8 @@ def why(vendor: str, exc: BaseException, *, replace: str = "Replace it under Con
         return unreachable
     if isinstance(exc, UnreadableAnswer):
         return "%s gave an answer that could not be read." % vendor
+    if isinstance(exc, NotYet):
+        return "%s cannot do this yet: %s" % (vendor, said(exc))
     if isinstance(exc, ApiError):
         return unreachable if exc.retryable or exc.status >= 500 else "%s answered: %s" % (vendor, said(exc))
     if isinstance(exc, UpstreamBroken):
