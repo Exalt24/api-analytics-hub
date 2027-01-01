@@ -286,7 +286,7 @@ def test_resyncing_a_day_corrects_the_row_instead_of_duplicating_it(two_tenants)
                        (tenant_id, connection_id, metric_key, observed_on,
                         value_numeric, currency)
                    values (%s, %s, 'orders', '2026-08-06', %s, null)
-                   on conflict (connection_id, metric_key, observed_on, currency)
+                   on conflict (connection_id, metric_key, observed_on)
                    do update set value_numeric = excluded.value_numeric,
                                  synced_at = now()""",
                 (a, conn_id, value),

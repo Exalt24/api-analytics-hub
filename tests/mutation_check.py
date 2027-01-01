@@ -231,8 +231,8 @@ MUTATIONS = [
     (
         "shopify",
         "protected-data denial flattened into a revoked token",
-        'if "protected-customer-data" in doc or "protected customer data" in message.lower():\n                    raise ProtectedDataDenied(message)',
-        'pass',
+        'if "protected-customer-data" in doc or "protected customer data" in message.lower():',
+        'if False:',
         "the two ACCESS_DENIED kinds must stay distinct",
     ),
     (
