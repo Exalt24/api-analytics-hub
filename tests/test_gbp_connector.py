@@ -246,11 +246,11 @@ def test_verify_reaches_the_location_with_one_day_and_one_metric(server):
     assert q.query_all["dailyMetrics"] == ["CALL_CLICKS"] and q.query["dailyRange.start_date.day"] == q.query["dailyRange.end_date.day"]
 
 
-def test_the_connector_is_registered_with_its_six_metrics_and_two_credential_fields():
+def test_the_connector_is_registered_with_its_six_metrics_and_credential_fields():
     spec = registry.get("gbp")
     assert spec.label == "Google Business Profile" and spec.supported_metrics == frozenset(METRICS) and len(METRICS) == 6
-    assert [f.key for f in spec.credential_fields] == ["location_id", "access_token"]
-    assert [f.secret for f in spec.credential_fields] == [False, True]
+    assert [f.key for f in spec.credential_fields] == ["location_id", "client_id", "client_secret", "code", "refresh_token", "access_token"]
+    assert [f.secret for f in spec.credential_fields] == [False, False, True, True, True, True]
 
 
 # ---------------------------------------------------------------- errors and retries

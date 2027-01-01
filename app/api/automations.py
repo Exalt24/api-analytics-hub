@@ -99,7 +99,7 @@ async def connect_tool(name: str, body: ToolFields, request: Request, principal:
         except ValueError as exc:  # a client refused its own arguments
             raise HTTPException(422, str(exc)) from None
         except AuthError:
-            raise HTTPException(422, "%s did not accept that. Check what you typed and try again." % label) from None
+            raise HTTPException(422, "%s did not accept that. Check what you typed and try again.%s" % (label, tools.TOOLS[name].refusal)) from None
         except (OrchestrationError, ConnectorError) as exc:
             code = getattr(exc, "status", None)
             # busy or broken says nothing about what was typed, so it must not read as a wrong key

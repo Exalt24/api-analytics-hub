@@ -18,6 +18,11 @@ from app.orchestration.errors import ApiError, AuthError, OutcomeUnknown, RateLi
 #: A refusal over a permission says which one, so the vendor's words are kept; a refusal of the key itself only says to replace it.
 _PERMISSION = re.compile(r"permission|scope|_manage|ads_read|access denied", re.I)
 
+#: Which Meta token lasts: the ads tool takes a system user token, the comments tool a Page token.
+META_ADS_TOKEN = "A user token ends within hours, or about 60 days once extended: use a system user token, which can be set never to expire."
+META_PAGE_TOKEN = "Use a Page access token made from a long-lived user token, which does not expire."
+_WHICH_META_TOKEN = " A user token ends within hours, or about 60 days once extended: use a system user token, or for Page comments a Page access token made from a long-lived user token."
+
 #: Said only where something does try again.
 AGAIN = " It will be tried again."
 
@@ -48,7 +53,9 @@ def why(vendor: str, exc: BaseException, *, replace: str = "Replace it under Con
         return "%s refused the store's token. Replace it on the Access page." % vendor
     if isinstance(exc, AuthError):
         words = said(exc)
-        return "%s refused: %s" % (vendor, words) if _PERMISSION.search(words) else "%s refused the key. %s" % (vendor, replace)
+        if _PERMISSION.search(words):
+            return "%s refused: %s" % (vendor, words)
+        return "%s refused the key. %s%s" % (vendor, replace, _WHICH_META_TOKEN if vendor == "Meta" else "")
     if isinstance(exc, RateLimited):
         return unreachable if re.search(r"transport|\b5\d\d\b", str(exc)) else slow
     if isinstance(exc, RateLimitedError):

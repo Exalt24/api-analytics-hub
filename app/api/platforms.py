@@ -44,13 +44,19 @@ async def platforms(principal: Principal = Depends(requires("write:connections")
             "label": spec.label,
             "metrics": sorted(spec.supported_metrics),
             "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional} for f in spec.credential_fields],
+            "steps": list(spec.steps),
+            "link": None if spec.link is None else {"text": spec.link[0], "url": spec.link[1], "field": spec.link[2]},
         })
     return {"platforms": out}
 
 
-async def _checked(platform: str, typed: dict[str, str]) -> tuple[str, dict[str, str], CredentialCipher]:
-    """The account these fields belong to, the values to keep, and the cipher to keep them with, once the platform has accepted them."""
+async def _checked(platform: str, typed: dict[str, str], known: str | None = None) -> tuple[str, dict[str, str], CredentialCipher]:
+    """The account these fields belong to, the values to keep, and the cipher to keep them with, once the platform has accepted them. `known` is the
+    account of a connection whose credentials are being replaced, so it need not be typed again."""
     try:
+        field = registry.get(platform).account_field
+        if known and field and not str(typed.get(field, "")).strip():
+            typed = {**typed, field: known}
         values = stored.clean_fields(platform, typed)
     except UnknownPlatform:
         raise HTTPException(404, "no such platform") from None
@@ -60,6 +66,15 @@ async def _checked(platform: str, typed: dict[str, str]) -> tuple[str, dict[str,
         cipher = CredentialCipher()
     except (CryptoError, ValueError):
         raise HTTPException(409, "This server has no usable credential key, so it cannot keep a token. Nothing was saved.") from None
+    try:
+        values, traded = await stored.trade(platform, values)
+    except stored.BadCredentials as exc:
+        raise HTTPException(422, str(exc)) from None
+    except ConnectorError as exc:
+        if exc.retryable:
+            raise HTTPException(424, "The platform could not be reached, so nothing was saved. Open the approval page again for a new code.") from None
+        raise HTTPException(422, "The platform did not accept that: %s" % exc) from None
+    spent = " The code has been used up: open the approval page again and paste the new one." if traded else ""
     try:
         connector = stored.build(platform, "", values)
     except (ValueError, TypeError) as exc:
@@ -77,13 +92,15 @@ async def _checked(platform: str, typed: dict[str, str]) -> tuple[str, dict[str,
             pass  # no cheap call on this platform: the first sync is the check
         except ConnectorError as exc:
             if not exc.retryable or isinstance(exc, AuthExpired):
-                raise HTTPException(422, "The platform did not accept that: %s" % exc) from None
+                if not traded and renewed():
+                    spent = " The refresh token has been used up by this check: make a new one before trying again."
+                raise HTTPException(422, "The platform did not accept that: %s%s" % (exc, spent)) from None
             # a renewal that went through has spent the token that was typed: the new one is kept, and the first sync checks the rest
-            if not renewed():
+            if not renewed() and not traded:
                 raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None
         except Exception:  # noqa: BLE001  a network or parse failure here is the platform not answering, and nothing is kept
             log.exception("could not check a new connection", extra={"event": "connect_check_failed", "platform": platform})
-            if not renewed():
+            if not renewed() and not traded:
                 # not a 5xx: this server answered, and it knows that nothing was saved
                 raise HTTPException(424, "The platform could not be reached, so nothing was saved.") from None
         # a check can renew a single use token, and the one to keep is the newest
@@ -123,7 +140,7 @@ async def connect(platform: str, body: NewPlatformConnection, request: Request, 
     except asyncpg.UniqueViolationError:
         raise HTTPException(409, ALREADY) from None
     await _schedule(request, principal.tenant_id, connection_id)
-    return {"id": connection_id, "platform": platform, "account": account}
+    return {"id": connection_id, "platform": platform, "account": account, "notice": stored.notice(platform, values)}
 
 
 @router.post("/api/platforms/connections/{connection_id}/credentials")
@@ -139,11 +156,11 @@ async def replace_credentials(connection_id: str, body: NewPlatformConnection, r
             "select platform, external_account from platform_connection where id = $1::uuid and platform <> 'shopify' and status <> 'revoked'", connection_id)
     if found is None:
         raise HTTPException(404, NO_CONNECTION)
-    account, values, cipher = await _checked(found["platform"], body.credentials)
+    account, values, cipher = await _checked(found["platform"], body.credentials, known=found["external_account"])
     if account != found["external_account"]:
         raise HTTPException(422, "Those belong to %s. This connection reads %s." % (account, found["external_account"]))
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid and status <> 'revoked'",
                            connection_id, stored.seal(cipher, principal.tenant_id, connection_id, found["platform"], values))
     await _schedule(request, principal.tenant_id, connection_id)
-    return {"id": connection_id}
+    return {"id": connection_id, "notice": stored.notice(found["platform"], values)}

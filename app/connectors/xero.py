@@ -21,8 +21,8 @@ The `BankTransfers` endpoint is not read, so transfers between accounts are not 
 LIMITS. 60 calls a minute and 5 at once per organisation; a 429 carries `Retry-After` and `X-Rate-Limit-Problem`. A wait longer than `backoff_cap`
 (the daily limit) is raised as `RateLimited` for the caller to own.
 
-THE TOKEN is an already issued OAuth 2.0 access token (30 minutes), held in a `Secret`. Getting and refreshing it is not built. No URL or response
-body is put in an error message.
+THE TOKEN is an OAuth 2.0 access token (30 minutes), held in a `Secret`. A connection made in the hub keeps a refresh token and renews it by itself
+(app/connectors/renewal.py); the command line takes an issued one. No URL or response body is put in an error message.
 """
 from __future__ import annotations
 
