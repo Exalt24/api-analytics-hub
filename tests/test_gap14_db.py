@@ -90,7 +90,7 @@ def test_a_draft_being_placed_is_left_as_it_is_by_a_disconnect(world, client, mo
             assert not disconnect.done(), "the disconnect waits for the order being placed"
         return await disconnect
 
-    assert with_db(go) == 0
+    assert with_db(go) == (0, 0)  # no line taken off and no draft cancelled
     assert admin_rows("select status from inventory_purchase_order where id = %s", (made["id"],))[0][0] == "ordered"
     assert admin_rows("select count(*) from inventory_purchase_order_line where order_id = %s", (made["id"],))[0][0] == 1
 
