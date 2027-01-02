@@ -252,6 +252,12 @@ def test_a_receipt_uploaded_or_dropped_in_the_folder_is_read_checked_and_filed(w
     assert row["status"] == "ok" and row["filed_path"].startswith("/receipts/filed/") and row["filed_link"]
     assert world.call("POST", "/api/receipts", key="operator", json=upload).json()["already_read"]
     said("uploaded", row)
+    # a correction typed on a screen that still shows another total is refused, and nothing changes
+    old = world.call("POST", "/api/receipts/%s/edit" % row["id"], key="operator", json={"figures": {"TAX": "7.00"}, "seen": {"TOTAL": "99.00"}})
+    assert old.status_code == 409 and "changed since you saw them" in old.json()["detail"], old.text
+    seen = {**{kind: figure["amount"] for kind, figure in row["fields"].items()}, "vendor": row["vendor"] or ""}
+    same = world.call("POST", "/api/receipts/%s/edit" % row["id"], key="operator", json={"figures": {"TAX": "6.00"}, "seen": seen})
+    assert same.status_code == 200 and same.json()["fields"]["TAX"]["amount"] == row["fields"]["TAX"]["amount"], same.text
 
     off = b"\x89PNG-does-not-add-up"
     world.textract.load(off, [textract_fake.field(k, v) for k, v in (("SUBTOTAL", "80.00"), ("TAX", "6.00"), ("TOTAL", "90.00"))])

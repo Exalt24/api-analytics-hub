@@ -133,7 +133,7 @@ describe("what a dropped reply or a switched account leaves on a page", () => {
     const now = new Date().toISOString();
     const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const post = (state: string, publish_at: string) => ({ state, publish_at });
-    server.social.mockResolvedValue({ accounts: [], posts: [post("failed", now), post("failed", now), post("unknown", now), post("failed", old), post("published", now)] });
+    server.social.mockResolvedValue({ accounts: [], posts: [post("failed", now), post("failed", now), post("unknown", now), post("failed", old), post("published", now), { ...post("failed", now), posted_again: true }] });
     await act(async () => root.render(<PostsFailed apiKey="aah_admin_key_1" />));
     await settle();
     expect(host.textContent).toContain("2 posts did not go out and 1 post may not have gone out in the past week. Open Publish");

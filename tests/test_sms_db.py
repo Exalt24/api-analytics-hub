@@ -103,6 +103,12 @@ def send(client, world, key, text="Your visit is tomorrow at ten.", to=THEIRS_PE
     return call(client, world, "post", "/api/sms/messages", role=role, json={"from_number": OURS, "to_number": to, "text": text, "key": key})
 
 
+def test_a_server_with_no_agency_key_says_so_and_never_blames_the_typed_one(client, world, smsc, monkeypatch):
+    monkeypatch.delenv("AGENCY_KEY")
+    refused = call(client, world, "post", "/api/sms/campaigns/visits/status", json={"status": "approved", "agency_key": AGENCY})
+    assert refused.status_code == 403 and "This server has no agency key" in refused.json()["detail"], refused.text
+
+
 def test_nothing_goes_until_the_registration_is_ruled_and_the_person_opted_in(client, world, smsc):
     post = lambda url, **body: call(client, world, "post", url, json=body)
     assert post("/api/sms/brands", brand_id="acme", type="low_volume_standard", tax_id="12-345").status_code == 201

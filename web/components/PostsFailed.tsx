@@ -18,7 +18,8 @@ export function PostsFailed({ apiKey }: { apiKey: string }) {
       .then(() => api.social())
       .then(({ posts }) => {
         if (!current) return;
-        const recent = posts.filter((p) => Date.now() - new Date(p.publish_at).getTime() < WEEK_MS);
+        // one already posted again is answered for by the newer post
+        const recent = posts.filter((p) => !p.posted_again && Date.now() - new Date(p.publish_at).getTime() < WEEK_MS);
         setMissed({ failed: recent.filter((p) => p.state === "failed").length, unsure: recent.filter((p) => p.state === "unknown").length });
       })
       .catch(() => {});

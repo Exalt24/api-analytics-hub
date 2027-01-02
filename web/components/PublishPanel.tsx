@@ -388,8 +388,8 @@ export function PublishPanel() {
   const pending = useRef({ text: "", key: "" });
 
   /** Queue what a form holds, and say where it went. */
-  async function queue(form: HTMLFormElement) {
-    const post = postFrom(form, {});
+  async function queue(form: HTMLFormElement, replaces?: string) {
+    const post = { ...postFrom(form, {}), ...(replaces ? { replaces } : {}) };
     const to = named(post.account_id);
     const text = JSON.stringify(post);
     if (pending.current.text !== text) pending.current = { text, key: newKey() };
@@ -398,6 +398,9 @@ export function PublishPanel() {
     // the words stay in the boxes; the next press is a post of its own, made by someone who has looked
     if (answer.already && answer.state === "unknown") {
       throw new ApiError(409, `That post may already be on ${to}, so it was not sent again. Look there, and press Post again only if it is missing.`);
+    }
+    if (answer.already && (answer.state === "failed" || answer.state === "cancelled")) {
+      throw new ApiError(409, "That post was already posted again, and that try did not go out. Use the newer entry under Earlier posts.");
     }
     if (answer.already && answer.state === "published") return `That post is already on ${to}, so it was not sent twice.`;
     if (answer.already) return `That post was already queued for ${to}, so it was not queued twice.`;
@@ -444,7 +447,7 @@ export function PublishPanel() {
             ) : null}
             <details className="ask">
               <summary aria-label={`Cancel: ${what}`}>Cancel</summary>
-              <form data-forgets="a button with nothing to type" onSubmit={(e) => change(e, at, "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."), place)}>
+              <form data-forgets="a button with nothing to type" onSubmit={(e) => change(e, at, "Cancelling", async () => (await api.cancelPost(p.id, { account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link, publish_at: p.publish_at }), "The post is cancelled."), place)}>
                 <p className="muted small">It will not go out. It stays under Earlier posts, where it can be posted again.</p>
                 <button type="submit" className="linkish" aria-label={`Yes, cancel it: ${what}`}>
                   Yes, cancel it
@@ -453,7 +456,8 @@ export function PublishPanel() {
             </details>
           </>
         ) : null}
-        {again && maySend && usable.length > 0 ? (
+        {p.posted_again ? <div className="muted small">Posted again as a newer post.</div> : null}
+        {again && !p.posted_again && maySend && usable.length > 0 ? (
           <details className="ask">
             <summary aria-label={`${again}: ${what}`}>{again}</summary>
             <PostForm
@@ -462,7 +466,7 @@ export function PublishPanel() {
               accounts={usable}
               // a time still ahead is kept, so that a cancelled post brought back does not go out at once
               start={{ account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link, publish_at: p.publish_at && Date.parse(p.publish_at) > Date.now() ? p.publish_at : undefined }}
-              send={(e) => change(e, at, "Queueing the post", queue, place)}
+              send={(e) => change(e, at, "Queueing the post", (form) => queue(form, p.id), place)}
             />
           </details>
         ) : null}

@@ -42,10 +42,17 @@ class NewPost(Strict):
     publish_at: datetime | None = None
     #: Send the same post under the same key again and nothing is queued twice.
     key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,80}$")
+    #: The post that did not go out, when this one takes its place.
+    replaces: uuid.UUID | None = None
 
 
 class ChangedPost(NewPost):
     #: What the boxes were drawn from; a save made from an older screen is refused.
+    seen: NewPost | None = None
+
+
+class CancelledPost(Strict):
+    #: What the screen showed; a cancel pressed on an older one is refused.
     seen: NewPost | None = None
 
 
@@ -63,7 +70,8 @@ def _post_url(network: str, result: str) -> str | None:
 
 #: How many posts that are over (published, failed, cancelled, not known) one answer lists until more are asked for.
 PAST = 50
-_POSTS = ("select p.id, p.account_id, p.text, p.title, p.image_url, p.link, p.publish_at, p.state, p.result, p.detail, a.network, a.account "
+_POSTS = ("select p.id, p.account_id, p.text, p.title, p.image_url, p.link, p.publish_at, p.state, p.result, p.detail, a.network, a.account, "
+          "exists (select 1 from social_post n where n.replaces = p.id) as posted_again "
           "from social_post p join social_account a on a.id = p.account_id ")
 
 
@@ -217,19 +225,31 @@ async def queue(body: NewPost, request: Request, background: BackgroundTasks, pr
                     return row
                 key += "~"
 
+    async def replacement():
+        """The post already made in the place of the one this press replaces, if there is one."""
+        if body.replaces is None:
+            return None
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            old = await conn.fetchval("select state from social_post where id = $1", body.replaces)
+            if old is None:
+                raise HTTPException(404, "That post is not here.")
+            if old in ("queued", "sending", "published"):
+                raise HTTPException(409, "Only a post that did not go out can be posted again.")
+            return await conn.fetchrow("select id, state from social_post where replaces = $1", body.replaces)
+
     # asked before anything else is judged: a second press is answered even when its time has since gone by
-    if before := await held():
+    if before := await held() or await replacement():
         return {"id": str(before["id"]), "state": before["state"], "already": True}
     now = datetime.now(timezone.utc)
     when = _when(body.publish_at, now)
     await _sendable(request, principal.tenant_id, body)
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         post_id = await conn.fetchval(
-            "insert into social_post (tenant_id, account_id, text, title, image_url, link, publish_at, send_key) values ($1::uuid, $2, $3, $4, $5, $6, $7, $8) "
-            "on conflict (tenant_id, send_key) where send_key is not null do nothing returning id",
-            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when, key)
+            "insert into social_post (tenant_id, account_id, text, title, image_url, link, publish_at, send_key, replaces) "
+            "values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing returning id",
+            principal.tenant_id, body.account_id, body.text, body.title, body.image_url, body.link, when, key, body.replaces)
     if post_id is None:
-        before = await held()
+        before = await held() or await replacement()
         return {"id": str(before["id"]), "state": before["state"], "already": True}
     _wake(request, background, when, now)
     return {"id": str(post_id), "state": "queued"}
@@ -266,8 +286,14 @@ async def change(post_id: uuid.UUID, body: ChangedPost, request: Request, backgr
 
 
 @router.post("/posts/{post_id}/cancel")
-async def cancel(post_id: uuid.UUID, request: Request, principal: Principal = Depends(requires("write:sync"))):
+async def cancel(post_id: uuid.UUID, request: Request, body: CancelledPost | None = None, principal: Principal = Depends(requires("write:sync"))):
+    seen = body.seen if body else None
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        if await conn.fetchval("update social_post set state = 'cancelled' where id = $1 and state = 'queued' returning 1", post_id) is None:
+        # the row is held while it is compared, so a save at the same moment is either before the comparison or after the cancel
+        held = await conn.fetchrow("select account_id, text, title, image_url, link, publish_at from social_post where id = $1 and state = 'queued' for update", post_id)
+        if held is None:
             raise HTTPException(409, "Only a post that is still waiting can be cancelled.")
+        if seen and (any(getattr(seen, name) != held[name] for name in _WORDS) or (seen.publish_at and seen.publish_at != held["publish_at"])):
+            raise HTTPException(409, "The post was changed since you saw it. Check it before cancelling it.")
+        await conn.execute("update social_post set state = 'cancelled' where id = $1", post_id)
     return {"state": "cancelled"}

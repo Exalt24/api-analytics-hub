@@ -626,6 +626,16 @@ describe("a saved draft, typed quantities and what backing out leaves", () => {
     expect(document.activeElement?.textContent).toBe("Receive all open");
   });
 
+  it("says which factor is used when a larger one already covers some of the days", async () => {
+    server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    await mount();
+    await fill('input[name="startsOn"]', "2026-12-05");
+    await fill('input[name="endsOn"]', "2026-12-09");
+    await fill('input[name="factor"]', "1.2");
+    await press("Save promotion");
+    expect(host.textContent).toContain("A factor of 1.5 already covers some of these days, and the larger one is used there");
+  });
+
   it("puts the focus on the notice after a promotion is saved, so that a second press removes nothing, and its removal can be undone", async () => {
     server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
     await mount();

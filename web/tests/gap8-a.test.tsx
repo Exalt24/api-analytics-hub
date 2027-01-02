@@ -384,7 +384,7 @@ describe("receipts", () => {
     calls.dismissSkipped.mockResolvedValue({ dismissed: "k1" });
     await operations();
     await submit(form("Correct taxi.png"), { TOTAL: "86.00" });
-    expect(calls.editReceipt).toHaveBeenCalledWith("r1", { figures: { TOTAL: "86.00" } });
+    expect(calls.editReceipt).toHaveBeenCalledWith("r1", { figures: { TOTAL: "86.00" }, seen: { TOTAL: "180.00", SUBTOTAL: "", TAX: "", DISCOUNT: "", vendor: "Taxi Co", receipt_date: "2026-12-20", currency: "USD" } });
     await press("I checked it, confirm taxi.png");
     expect(calls.confirmReceipt).toHaveBeenCalledWith("r1", { TOTAL: "180.00" });
     await press("Yes, remove it: blur.png");

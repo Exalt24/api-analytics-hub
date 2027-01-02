@@ -159,7 +159,7 @@ describe("publish", () => {
     await press(/^Cancel: Open late/);
     expect(calls.cancelPost).not.toHaveBeenCalled();
     await press(/^Yes, cancel it: Open late/);
-    expect(calls.cancelPost).toHaveBeenCalledWith("p1");
+    expect(calls.cancelPost).toHaveBeenCalledWith("p1", expect.anything());
     await settle(); // the focus keeper waits a moment after the page stops changing
     const rows = [...host.querySelectorAll('[aria-label="Waiting posts"] > li')];
     expect(rows[0].textContent).toBe("The post is cancelled.");
@@ -207,7 +207,7 @@ describe("publish", () => {
     await mount(<PublishPanel />);
     const again = form(/^Correct and post again: /);
     await send(again, { image: "https://cdn.example.com/other.jpg" });
-    expect(calls.queuePost).toHaveBeenCalledWith({ account_id: "a1", text: "Open late on Friday", title: "The shop front", image_url: "https://cdn.example.com/other.jpg", link: "https://example.com/friday", key: expect.stringMatching(/^web-/) });
+    expect(calls.queuePost).toHaveBeenCalledWith({ account_id: "a1", text: "Open late on Friday", title: "The shop front", image_url: "https://cdn.example.com/other.jpg", link: "https://example.com/friday", replaces: "p1", key: expect.stringMatching(/^web-/) });
   });
 
   it("does not offer an account that cannot post", async () => {

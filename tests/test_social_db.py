@@ -54,7 +54,7 @@ def world(networks):
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql", "075_social_sign_in.sql", "076_renewal_turns.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql", "075_social_sign_in.sql", "076_renewal_turns.sql", "083_social_reposts.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("posts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -659,3 +659,35 @@ def test_a_save_that_another_beat_while_the_picture_was_looked_at_is_refused(cli
     assert stale.status_code == 409 and "changed since you saw it" in stale.json()["detail"], stale.text
     assert next(p for p in listed(client)["posts"] if p["id"] == post_id)["text"] == "Saturday"
     client("post", "/api/social/posts/%s/cancel" % post_id)
+
+
+def days_on(days: int) -> str:
+    return (datetime.now(timezone.utc) + timedelta(days=days)).replace(microsecond=0).isoformat()
+
+
+def test_a_cancel_from_a_screen_that_shows_the_old_words_is_refused(client, networks):
+    mine = account(client, "bluesky")
+    made = client("post", "/api/social/posts", json={"account_id": mine, "text": "cancel me", "publish_at": days_on(3)}).json()
+    shown = next(p for p in posts(client) if p["id"] == made["id"])
+    drawn = {name: shown[name] for name in ("account_id", "text", "title", "image_url", "link", "publish_at")}
+    assert client("post", "/api/social/posts/%s" % made["id"], json={**drawn, "text": "moved, keep this", "publish_at": days_on(30)}).status_code == 200
+    refused = client("post", "/api/social/posts/%s/cancel" % made["id"], json={"seen": drawn})
+    assert refused.status_code == 409 and "changed since you saw it" in refused.json()["detail"], refused.text
+    now = next(p for p in posts(client) if p["id"] == made["id"])
+    assert now["state"] == "queued"
+    assert client("post", "/api/social/posts/%s/cancel" % made["id"], json={"seen": {name: now[name] for name in drawn}}).status_code == 200
+
+
+def test_a_post_that_did_not_go_out_is_posted_again_once(client, networks):
+    mine = account(client, "bluesky")
+    first = client("post", "/api/social/posts", json={"account_id": mine, "text": "again once", "publish_at": days_on(5)}).json()["id"]
+    assert client("post", "/api/social/posts", json={"account_id": mine, "text": "x", "replaces": first}).status_code == 409, "it is still waiting"
+    assert client("post", "/api/social/posts", json={"account_id": mine, "text": "x", "replaces": str(uuid.uuid4())}).status_code == 404
+    _run("update social_post set state = 'failed' where id = '%s'" % first)
+    assert next(p for p in posts(client) if p["id"] == first)["posted_again"] is False
+    later = {"account_id": mine, "text": "again once", "publish_at": days_on(8), "replaces": first}
+    one = client("post", "/api/social/posts", json={**later, "key": "tab-one"}).json()
+    two = client("post", "/api/social/posts", json={**later, "key": "tab-two"}).json()
+    assert two["already"] is True and two["id"] == one["id"] and two["state"] == "queued"
+    assert [p["text"] for p in posts(client)].count("again once") == 2, "the failed one and its one replacement"
+    assert next(p for p in posts(client) if p["id"] == first)["posted_again"] is True

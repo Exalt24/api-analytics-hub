@@ -268,12 +268,16 @@ class ReceiptEdit(Body):
     vendor: str | None = Field(default=None, max_length=200)
     receipt_date: str | None = Field(default=None, max_length=40)
     currency: str | None = Field(default=None, max_length=10)
+    seen: dict[str, str] | None = Field(default=None, max_length=8)  # what the screen showed, so a correction made elsewhere is not overwritten
 
 
 @router.post("/api/receipts/{receipt_id}/edit")
 async def edit_receipt(receipt_id: str, body: ReceiptEdit, request: Request, principal: Principal = Depends(requires("write:work"))):
     with answered():
-        return await receipts.edit(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt"), body.figures, body.vendor, body.receipt_date, body.currency)
+        try:
+            return await receipts.edit(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt"), body.figures, body.vendor, body.receipt_date, body.currency, body.seen)
+        except receipts.Stale as exc:
+            raise HTTPException(409, str(exc)) from None
 
 
 @router.post("/api/receipts/{receipt_id}/remove")

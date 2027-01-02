@@ -583,7 +583,10 @@ export function InventoryPanel() {
     toNotice.current = true;
     // the plan on screen does not have it yet, so what was typed is what Undo of its removal enters again
     const promo = { id: promoId, sku: entered.sku ?? null, name: null, startsOn: entered.startsOn, endsOn: entered.endsOn, factor: entered.factor, note: entered.note ?? null };
-    say("Promotion saved. Press Recalculate plan to use it.", () => removePromo(promoId, promo));
+    // the larger factor wins a day two promotions cover, so a smaller one typed to correct it would change nothing there
+    const larger = (plan?.promos ?? []).filter((p) => p.factor > promo.factor && p.startsOn <= promo.endsOn && promo.startsOn <= p.endsOn && (!p.sku || !promo.sku || p.sku === promo.sku));
+    const covered = larger.length ? ` A factor of ${Math.max(...larger.map((p) => p.factor))} already covers some of these days, and the larger one is used there: remove it to use this one.` : "";
+    say(`Promotion saved.${covered} Press Recalculate plan to use it.`, () => removePromo(promoId, promo));
     await load(key);
   }
 
@@ -1188,7 +1191,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
   return (
     <>
       <p className="sub">A factor of 1.5 means half as much again. Leave the SKU empty for all variants.</p>
-      <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year.</p>
+      <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year. Where two cover the same day, the larger factor is used.</p>
       <form data-kept="state" className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
         <label>
           SKU

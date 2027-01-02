@@ -46,9 +46,10 @@ export type Social = {
 export type SocialPost = {
   id: string; account_id: string; text: string; title: string; image_url: string; link: string; publish_at: string; state: string; result: string;
   url?: string | null; detail: string; network: string; account: string;
+  posted_again?: boolean;
 };
 
-export type NewPost = { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string; key?: string };
+export type NewPost = { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string; key?: string; replaces?: string };
 
 /** Texting as the server holds it (app/api/sms.py). */
 export type Texting = {
@@ -212,7 +213,7 @@ export type ReceiptRow = {
   created_at: string;
 };
 /** Only what was changed; an empty text takes the value away. */
-export type ReceiptEdit = { figures: Record<string, string>; vendor?: string; receipt_date?: string; currency?: string };
+export type ReceiptEdit = { figures: Record<string, string>; vendor?: string; receipt_date?: string; currency?: string; seen?: Record<string, string> };
 /** A file in the watched folder that was not taken. */
 export type SkippedFile = { id: string; name: string; reason: string; at: string };
 export type AdPolicy = { min_spend: number; dead_spend: number; budget_ceiling: number };
@@ -497,7 +498,7 @@ export const api = {
   connectSocial: (body: { network: string; fields: Record<string, string> }) => request<{ account: string }>("/api/social/accounts", { method: "POST", body: JSON.stringify(body) }),
   removeSocial: (id: string) => request<{ removed: boolean }>(`/api/social/accounts/${encodeURIComponent(id)}/remove`, { method: "POST" }),
   queuePost: (body: NewPost) => request<{ id: string; already?: boolean; state?: SocialPost["state"] }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
-  cancelPost: (id: string) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  cancelPost: (id: string, seen?: NewPost) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ seen }) }),
   texting: (find?: string, texts?: number, replies?: number) => {
     const asked = new URLSearchParams({ ...(find ? { find } : {}), ...(texts ? { texts: String(texts) } : {}), ...(replies ? { replies: String(replies) } : {}) }).toString();
     return request<Texting>(asked ? `/api/sms?${asked}` : "/api/sms");

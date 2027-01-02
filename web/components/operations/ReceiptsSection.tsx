@@ -103,6 +103,13 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
       const saved = await api.editReceipt(r.id, {
         figures: Object.fromEntries(changed.map(([kind]) => [kind, value(kind)])),
         ...Object.fromEntries(details.map((key) => [key, value(key)])),
+        // what the boxes were drawn from, so that a correction made elsewhere since is not overwritten
+        seen: {
+          ...Object.fromEntries(FIGURES.map(([kind]) => [kind, r.fields[kind]?.amount ?? ""])),
+          vendor: r.vendor ?? "",
+          receipt_date: r.receipt_date ?? "",
+          currency: r.currency ?? "",
+        },
       });
       return `${name} is saved${saved.status === "ok" ? " and its figures add up" : ""}.`;
     });

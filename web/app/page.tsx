@@ -38,7 +38,7 @@ import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, fileSpan, h
 import { monthName } from "@/lib/report/format";
 import { mayReadMonth } from "@/lib/key-limits";
 import { keep, recall } from "@/lib/remember";
-import { saveText } from "@/lib/report/download";
+import { connectionSlug, saveText } from "@/lib/report/download";
 import { runProblem } from "@/lib/sync-words";
 import { WideTable } from "@/components/WideTable";
 
@@ -309,7 +309,7 @@ export default function Page() {
   // the days that would be drawn behind are before the first this key sees: whether they are stored is not for this page to say
   const heldBack = !behind && !!keyFloor && comparedFrom === keyFloor && chartDays.length > 0 && earlierDay(chartDays[0]) < keyFloor;
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
-  const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
+  const slug = (account.state === "ok" && account.slug ? `${account.slug}-` : "") + connectionSlug(connections, selected);
   // a file is named for the days it holds: a window or a month that starts later than asked says from when
   const span = fileSpan(month, days, partFrom, shortFrom);
   const failed = runs.filter((r) => r.status === "failed");

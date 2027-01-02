@@ -308,7 +308,8 @@ def _corrected(figures: dict[str, str], vendor: str | None, receipt_date: str | 
     return amounts, details
 
 
-async def edit(app_db, tenant_id: str, receipt_id: str, figures: dict[str, str], vendor: str | None, receipt_date: str | None, currency: str | None) -> dict[str, Any]:
+async def edit(app_db, tenant_id: str, receipt_id: str, figures: dict[str, str], vendor: str | None, receipt_date: str | None, currency: str | None,
+               seen: dict[str, str] | None = None) -> dict[str, Any]:
     """Keep a person's correction and check the sums again. A figure a person typed counts as certain."""
     amounts, details = _corrected(figures, vendor, receipt_date, currency)
     async with app_db.tenant(tenant_id) as conn:
@@ -316,6 +317,8 @@ async def edit(app_db, tenant_id: str, receipt_id: str, figures: dict[str, str],
         if row is None:
             raise LookupError(REMOVED)
         fields, held = json.loads(row["fields"]), json.loads(row["details"])
+        if seen is not None and any(shown != (fields.get(name, {}).get("amount") or held.get(name) or "") for name, shown in seen.items()):
+            raise Stale("These figures were changed since you saw them. Check them again.")
         changed = False
         for kind, amount in amounts.items():
             if amount == fields.get(kind, {}).get("amount"):

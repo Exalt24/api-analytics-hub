@@ -391,7 +391,9 @@ async def unlink_number(body: Number, request: Request, principal: Principal = D
 
 async def _rule(request: Request, principal: Principal, body: Ruling, sql: str, name: str):
     expected = agency_key()
-    if expected is None or not hmac.compare_digest(body.agency_key.encode(), expected.encode()):
+    if expected is None:
+        raise HTTPException(403, "This server has no agency key, so no approval can be recorded here: whoever runs it sets AGENCY_KEY.")
+    if not hmac.compare_digest(body.agency_key.encode(), expected.encode()):
         raise HTTPException(403, "That agency key is not this server's.")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         if await conn.fetchval(sql, name, body.status.value) is None:
