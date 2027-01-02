@@ -49,7 +49,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 320, height: 640 }]) 
     await expect(yes).toBeFocused();
     const wrap = page.getByRole("region", { name: "Followed orders, scrollable" });
     await expect.poll(() => outside(yes, wrap)).toBeLessThanOrEqual(1);
-    await expect.poll(() => outside(page.getByText("Order 1003 is taken off this list and no longer followed."), wrap)).toBeLessThanOrEqual(1);
+    await expect.poll(() => outside(page.getByText("Order 1003 is taken off this list and no longer followed, and the customer's email is erased from it."), wrap)).toBeLessThanOrEqual(1);
   });
 }
 
