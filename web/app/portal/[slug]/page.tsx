@@ -185,7 +185,7 @@ export default async function Page({
               ))}
             </ul>
           ) : typeof q === "string" && q.trim() ? (
-            <FocusHere key={q}>Nothing like {q.trim()}.</FocusHere>
+            <FocusHere key={q} place="#searches">Nothing like {q.trim()}.</FocusHere>
           ) : null}
         </section>
       ) : null}

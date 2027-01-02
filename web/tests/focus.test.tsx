@@ -5,7 +5,10 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
+import { FocusHere } from "@/components/FocusHere";
 import { focusOn } from "@/lib/focus";
 
 const sources = ["app", "components", "lib"].flatMap((dir) =>
@@ -44,5 +47,22 @@ describe("the focus after an action", () => {
     // said where it is called: pressing this one again only asks the question again
     focusOn(document.getElementById("ask"), true);
     expect(document.activeElement?.id).toBe("ask");
+  });
+
+  it("is taken by an answer only on the load that asked for it", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const took = async (hash: string) => {
+      window.location.hash = hash;
+      document.body.innerHTML = "<div></div>";
+      const root = createRoot(document.querySelector("div") as HTMLDivElement);
+      await act(async () => root.render(createElement(FocusHere, { place: "#searches", children: "Nothing like that." })));
+      const taken = document.activeElement?.tagName === "P";
+      await act(async () => root.unmount());
+      return taken;
+    };
+    expect(await took("#searches")).toBe(true);
+    expect(await took("")).toBe(true);
+    // the month form keeps the search in the address and loads the figures: that press is not answered by the old search
+    expect(await took("#figures")).toBe(false);
   });
 });
