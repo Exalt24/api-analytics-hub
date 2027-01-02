@@ -18,6 +18,7 @@ import hmac
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 
 import asyncpg
@@ -31,6 +32,8 @@ from app.inventory import order_store
 from app.inventory import store as inventory_store
 from app.social import service as social_service
 from app.sync.clock import ensure_schedules, mark_due
+from app.api.sms import E164, tidy_number
+from app.smsgate import service as texting
 
 log = logging.getLogger("hub")
 
@@ -82,7 +85,11 @@ async def _keep_shipment(worker_db, app_db, shop: str, webhook_id: str, fulfillm
         try:
             if str(fulfillment.get("status") or "") == "cancelled":
                 await shipping.cancelled(app_db, tenant_id, str(fulfillment.get("id") or ""), shipping.when(fulfillment.get("updated_at")))
-            elif parcels and await tools.load(worker_db, tenant_id, "track17"):
+            elif (parcels or isinstance(fulfillment.get("tracking_numbers"), list)) and await tools.load(worker_db, tenant_id, "track17"):
+                bare = not fulfillment.get("tracking_numbers") and not fulfillment.get("tracking_number")
+                if isinstance(fulfillment.get("tracking_numbers"), list) and fulfillment.get("id") and (parcels or bare):
+                    await shipping.dropped(app_db, tenant_id, str(fulfillment["id"])[:64], [p["shop_fulfillment_id"] for p in parcels],
+                                           shipping.when(fulfillment.get("updated_at")))
                 for order in parcels:
                     order_id, changed = await shipping.save(app_db, tenant_id, order)
                     if changed:
@@ -111,6 +118,13 @@ async def _redact(worker_db, app_db, shop: str, topic: str, body: dict) -> bool:
             await conn.execute("update shopify_delivery set conversion_event = null where connection_id = $1::uuid and conversion_event is not null "
                                "and ($3 or shop_id = any($2::text[]))", connection_id, orders, topic == "shop/redact")
         await shipping.forget(app_db, tenant_id, orders, email, every)
+        phone = tidy_number(str(customer.get("phone") or ""))
+        if topic == "customers/redact" and re.fullmatch(E164, phone):
+            try:
+                async with app_db.tenant(tenant_id) as conn:
+                    await texting.erase(conn, phone)
+            except asyncpg.UndefinedTableError:  # a database without texting holds no texts
+                pass
     return bool(owners)
 
 

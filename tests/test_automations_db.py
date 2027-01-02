@@ -171,6 +171,26 @@ def test_a_shopify_fulfillment_is_registered_told_and_tasked_and_both_webhooks_k
     assert world.call("POST", "/api/shipments", key="viewer", json={"order_id": "5003", "tracking_number": "RR000000005CN"}).status_code == 403
 
 
+def test_a_number_taken_off_a_fulfillment_is_not_followed_and_is_followed_again_when_listed(world, connected):
+    first, second = "RR555555555CN", "RR666666666CN"
+    body = {"id": 7301, "order_id": 5301, "name": "#5301.1", "status": "success", "tracking_number": first, "tracking_numbers": [first, second],
+            "email": "two@example.test", "created_at": "2026-12-20T10:00:00Z", "updated_at": "2026-12-20T10:00:00Z"}
+    assert shopify_delivery(world, "fulfillments/create", body, "w-drop-1").status_code == 200
+    world.until(lambda: shipments(world).get("#5301 box 2", {}).get("task_id"))
+    one = {**body, "tracking_numbers": [first], "updated_at": "2026-12-20T11:00:00Z"}
+    assert shopify_delivery(world, "fulfillments/update", one, "w-drop-2").status_code == 200
+    dropped = shipments(world)["#5301 box 2"]
+    assert dropped["status"] == "stopped" and "taken off the order" in dropped["note"]
+    assert shipments(world)["#5301"]["status"] != "stopped"
+    world.track17.set_status(second, "Delivered", "Delivered_Other")
+    world.track17.push(second)
+    assert shipments(world)["#5301 box 2"]["status"] == "stopped"
+
+    again = {**body, "updated_at": "2026-12-20T12:00:00Z"}
+    assert shopify_delivery(world, "fulfillments/update", again, "w-drop-3").status_code == 200
+    world.until(lambda: shipments(world)["#5301 box 2"]["status"] != "stopped")
+
+
 def test_a_carrier_code_the_column_cannot_hold_is_refused_in_words_and_nothing_is_saved(world):
     body = {"order_id": "5009", "tracking_number": "RR000000005CN", "carrier": 2147483648}
     refused = world.call("POST", "/api/shipments", key="operator", json=body)

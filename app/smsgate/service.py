@@ -35,15 +35,34 @@ def refund_reason(detail: str) -> str:
     """The words a refund is booked with, from the row alone: the same on every try, since the ledger refuses one key sent with other words."""
     if detail == "held_too_long":
         return "it could not be sent in time"
-    if detail in ("opted_out", "asked_to_stop", "agreement_removed", "campaign_not_approved"):
+    if detail in ("opted_out", "asked_to_stop", "agreement_removed", "campaign_not_approved", ERASED):
         return "it was not allowed to be sent any more"
     return (detail or "it was never accepted by a carrier")[:200]
 
 
 #: An automatic answer to STOP or HELP. It goes even to a number that just opted out, which the carriers expect of the confirmation.
 AUTO = "auto:"
+#: What stands where the number of a person who asked to be erased was.
+ERASED = "erased"
+
+
+async def erase(conn, recipient: str) -> dict[str, int]:
+    """Wipe what is held about a person who was texted: the words sent to them and back, and their agreements. A stop stays, so they are not texted again."""
+    await conn.execute("update sms_message set state = 'dead', detail = $2, refund_due = coalesce(charged_minor, 0) > 0 where to_number = $1 and state = 'queued'",
+                       recipient, ERASED)
+    texts = await conn.fetch("update sms_message set body = '(erased)', to_number = $2 where to_number = $1 returning 1", recipient, ERASED)
+    replies = await conn.fetch("delete from sms_inbound where from_number = $1 returning 1", recipient)
+    agreements = await conn.fetch("delete from sms_opt_in where recipient = $1 returning 1", recipient)
+    return {"texts": len(texts), "replies": len(replies), "agreements": len(agreements)}
+
+
 #: The wallet price a tenant is charged by, per segment. A tenant with no price for it is not charged.
 BILLED = "sms_segment"
+
+
+async def _said_lately(conn, tenant: str, inbound: smpp.Inbound, body: str) -> bool:
+    return await conn.fetchval("select exists (select 1 from sms_inbound where tenant_id = $1::uuid and from_number = $2 and to_number = $3 and body = $4 "
+                               "and received_at > now() - interval '10 minutes')", tenant, inbound.source, inbound.destination, body)
 
 
 class Refused(Exception):
@@ -246,8 +265,8 @@ class Gateway:
         for r in rows:
             tenant = str(r["tenant_id"])
             # a STOP, a recorded request or a removed agreement may have arrived after the text was queued
-            why = None
-            if not r["key"].startswith(AUTO):
+            why = ERASED if r["to_number"] == ERASED else None
+            if not why and not r["key"].startswith(AUTO):
                 why = "opted_out" if r["stopped"] else "asked_to_stop" if r["asked"] else None if r["agreed"] else "agreement_removed"
                 # suspended or rejected since it was queued: carriers take no more of that campaign's traffic to US numbers
                 if why is None and r["to_number"].startswith("+1") and not r["approved"]:
@@ -293,10 +312,16 @@ class Gateway:
         if not row["charged_minor"] or self.accounts is None:
             return
         tenant = str(row["tenant_id"])
+        async with self.db.unscoped() as conn:
+            kept = await conn.fetchrow("select segments, coalesce(jsonb_array_length(partial->'parts'), 0) as gone from sms_message where tenant_id = $1 and key = $2",
+                                       row["tenant_id"], row["key"])
+        # only what no carrier took is given back
+        owed = row["charged_minor"] - row["charged_minor"] * min(kept["gone"], kept["segments"]) // max(kept["segments"], 1)
         try:
             async with self.accounts.tenant(tenant) as conn:
-                await wallet.refund_usage(conn, tenant, amount_minor=row["charged_minor"], currency=row["charged_currency"], key="sms-refund:%s" % row["key"],
-                                          actor="texting", reason=refund_reason(detail))
+                if owed > 0:
+                    await wallet.refund_usage(conn, tenant, amount_minor=owed, currency=row["charged_currency"], key="sms-refund:%s" % row["key"],
+                                              actor="texting", reason=refund_reason(detail))
         except Exception as exc:  # noqa: BLE001  it stays owed and the next pass tries it again; the others are not held up by it
             log.warning("a text's charge could not be given back yet", extra={"event": "sms_refund_failed", "error": type(exc).__name__})
             return
@@ -311,8 +336,8 @@ class Gateway:
                 # given up before any carrier took it: the charge is owed back until the refund is made
                 "refund_due = $3 = 'dead' and cardinality($7::text[]) = 0 and coalesce(charged_minor, 0) > 0, "
                 "not_before = now() + make_interval(secs => $9), "
-                # a text still queued keeps what a carrier took of it; any other state is the end of it
-                "partial = case when $3 = 'queued' then coalesce($10::text::jsonb, partial) end where tenant_id = $1::uuid and key = $2",
+                # a text still queued or given up keeps what a carrier took of it; any other state has all of it
+                "partial = case when $3 in ('queued', 'dead') then coalesce($10::text::jsonb, partial) end where tenant_id = $1::uuid and key = $2",
                 tenant, key, state, detail, attempts, provider, part_ids or [], cost_minor, wait, json.dumps(partial) if partial else None)
 
     async def _listen(self, provider) -> None:
@@ -400,9 +425,10 @@ class Gateway:
                 if not stopped_now:
                     # already opted out: one confirmation was enough, and the carrier delivering the same text again is not a second reply
                     reply = None
-                    if await conn.fetchval("select exists (select 1 from sms_inbound where tenant_id = $1::uuid and from_number = $2 and to_number = $3 and body = $4 "
-                                           "and received_at > now() - interval '10 minutes')", tenant, inbound.source, inbound.destination, body):
+                    if await _said_lately(conn, tenant, inbound, body):
                         return
+            elif word in tendlc.HELP_WORDS and await _said_lately(conn, tenant, inbound, body):
+                return  # the same text again is the carrier repeating it: one answer was enough
             row = await conn.fetchval("insert into sms_inbound (tenant_id, from_number, to_number, body) values ($1::uuid, $2, $3, $4) returning id",
                                       tenant, inbound.source, inbound.destination, body)
             if word in tendlc.STOP_WORDS:

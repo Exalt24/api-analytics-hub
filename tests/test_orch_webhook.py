@@ -257,14 +257,15 @@ def test_two_deliveries_of_one_event_at_the_same_moment_run_the_handler_once():
     results.append(receiver.handle("h1", {"X-Hook-Signature": sign(SECRET, raw)}, raw).status)
     release.set()
     first.join(5)
-    assert len(calls) == 1 and sorted(results) == [200, 200]
+    # the copy that arrived while the first was still running is not told it was handled: that run may still fail
+    assert len(calls) == 1 and sorted(results) == [200, 500]
 
 
 def test_an_event_whose_worker_died_is_taken_over_when_its_lease_runs_out():
     clock = {"t": 1000.0}
     ledger = Ledger(clock=lambda: clock["t"])
     assert ledger.claim_event("k", "h", "{}") == "new"
-    assert ledger.claim_event("k", "h", "{}") == "duplicate"
+    assert ledger.claim_event("k", "h", "{}") == "running"
     clock["t"] += 31
     assert ledger.claim_event("k", "h", "{}") == "retry"
 

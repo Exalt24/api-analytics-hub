@@ -634,3 +634,56 @@ def test_a_refund_that_fails_is_made_on_a_later_pass_and_does_not_hold_up_the_ot
     turn(client)
     assert sql("select count(*) from sms_message where key like 'owed-%%' and refund_due") == [(0,)]
     assert sorted(calls) == ["sms-refund:owed-1", "sms-refund:owed-1", "sms-refund:owed-2"]
+
+
+def test_a_help_text_delivered_again_is_answered_once(client, world, smsc):
+    person = "+15550100041"
+    assert agree(client, world, person).status_code == 201
+    turn(client)
+    before = len(smsc.received)
+    for _ in range(2):
+        smsc.send_inbound(person, OURS, "HELP")
+        turn(client)
+        turn(client)
+    assert sql("select count(*) from sms_inbound where from_number = %s", person) == [(1,)]
+    assert [m.destination for m in smsc.received[before:]] == [person]
+
+
+def test_a_person_who_asks_to_be_erased_leaves_only_their_stop(client, world, smsc):
+    person = "+15550100042"
+    assert agree(client, world, person).status_code == 201
+    assert send(client, world, "to-erase", text="Dear Maria, your follow up is Tuesday.", to=person).status_code == 202
+    turn(client)
+    turn(client)
+    smsc.send_inbound(person, OURS, "It is Maria, born in May.")
+    turn(client)
+    smsc.send_inbound(person, OURS, "STOP")
+    turn(client)
+    turn(client)
+    assert call(client, world, "post", "/api/sms/recipients/erase", role="operator", json={"recipient": person}).status_code == 403
+    done = call(client, world, "post", "/api/sms/recipients/erase", json={"recipient": person})
+    assert done.status_code == 200 and done.json()["replies"] == 2 and done.json()["texts"] >= 1 and done.json()["agreements"] == 1
+    assert sql("select count(*) from sms_message where to_number = %s or body like '%%Maria%%'", person) == [(0,)]
+    assert sql("select count(*) from sms_inbound where from_number = %s", person) == [(0,)]
+    assert sql("select count(*) from sms_opt_out where recipient = %s", person) == [(1,)]
+    assert call(client, world, "post", "/api/sms/recipients/erase", json={"recipient": "+15550100043"}).status_code == 404
+    assert state(client, world, "to-erase")["body"] == "(erased)"
+
+
+def test_a_text_given_up_after_one_part_went_is_refunded_for_the_rest_only(client, world, smsc, monkeypatch):
+    from app.billing import wallet
+
+    tenant = world["tenants"]["texts"]
+    given = []
+
+    async def note(conn, tenant_id, **kw):
+        given.append((kw["key"], kw["amount_minor"]))
+
+    monkeypatch.setattr(wallet, "refund_usage", note)
+    sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments, created_at, charged_minor, charged_currency, partial) "
+        "values (%s, 'half-gone', %s, %s, 'hello', 2, now() - interval '13 hours', 6, 'USD', %s::jsonb)", tenant, OURS, "+15550100044",
+        '{"provider": "primary", "sar": 7, "parts": [[1, "a1", 1]]}')
+    turn(client)
+    assert given == [("sms-refund:half-gone", 3)]
+    row = next(m for m in call(client, world, "get", "/api/sms?find=0044").json()["messages"] if m["key"] == "half-gone")
+    assert (row["state"], row["parts_sent"], row["segments"]) == ("dead", 1, 2)

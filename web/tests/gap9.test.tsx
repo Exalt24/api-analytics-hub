@@ -276,7 +276,7 @@ describe("texting", () => {
   it("lets a number be written the way people write it", async () => {
     await mount(<TextingPanel />);
     for (const boxed of host.querySelectorAll<HTMLInputElement>('input[type="tel"], input[type="search"]')) expect(boxed.getAttribute("maxlength"), boxed.name).toBeNull();
-    expect(host.querySelectorAll('input[type="tel"]')).toHaveLength(4);
+    expect(host.querySelectorAll('input[type="tel"]')).toHaveLength(5);
   });
 
   it("reaches the texts and replies older than the newest", async () => {

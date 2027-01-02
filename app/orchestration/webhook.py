@@ -103,6 +103,10 @@ class AsanaWebhookReceiver:
             if claim == "duplicate":
                 self.ledger.audit("receiver", "duplicate_event", key[:16])
                 continue
+            if claim == "running":
+                self.ledger.audit("receiver", "event_still_running", key[:16])
+                retry_later = True
+                continue
             try:
                 self.handler(event)
             except Exception as exc:  # noqa: BLE001 - any handler failure is a failed try, whatever its type

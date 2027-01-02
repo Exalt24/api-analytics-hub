@@ -60,7 +60,7 @@ export type Texting = {
   opt_outs: number;
   /** Who agreed and who stopped, newest first; a stop with no agreement has no campaign. */
   consents: { recipient: string; campaign_id: string | null; time_zone: string | null; agreed_at: string | null; stopped_at: string | null; stopped_by: "reply" | "staff" | null }[];
-  messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string }[];
+  messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string; parts_sent?: number }[];
   inbound: { from_number: string; to_number: string; body: string; received_at: string; asks_to_stop?: boolean }[];
   /** Whether there are more texts or replies than were asked for. */
   older_texts?: boolean;
@@ -499,6 +499,8 @@ export const api = {
       if (!(err instanceof ApiError)) throw err;
       throw new ApiError(err.status, err.message.replace(/^Their number:/, "Number that asked to stop:"), err.fields);
     }),
+  eraseRecipient: (recipient: string) =>
+    request<{ recipient: string; texts: number; replies: number; agreements: number }>("/api/sms/recipients/erase", { method: "POST", body: JSON.stringify({ recipient }) }),
   removeStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs/remove", { method: "POST", body: JSON.stringify({ recipient }) }),
   removeOptIn: (body: { campaign_id: string; recipient: string }) => request<{ recipient: string }>("/api/sms/opt-ins/remove", { method: "POST", body: JSON.stringify(body) }),
   changeBrand: (id: string, body: { type: string; tax_id?: string; seen?: BrandWords }) => request<{ status: string }>(`/api/sms/brands/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),

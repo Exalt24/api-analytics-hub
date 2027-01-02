@@ -37,6 +37,7 @@ _LEFT = ". The hub stopped asking about this parcel after %d days." % ASK_DAYS
 #: A person deleted the number in 17TRACK, so no status can come. Only their press registers it again: it uses quota, and may undo what they meant to do.
 _GONE = "17TRACK no longer holds this number, so no status will arrive. Press Try again to register it again."
 _CANCELLED = "Shopify cancelled this fulfillment, so it is no longer followed."
+_DROPPED = "This tracking number was taken off the order in Shopify, so it is no longer followed."
 #: A task status is about one task: it goes when the order's task is forgotten or replaced. $2 is the new state.
 _TASK_STATUS = "task_status = case when (state ->> 'task_id') is distinct from ($2::jsonb ->> 'task_id') then null else task_status end"
 #: Added to the failure an order is given up on: the clock has stopped, so only a person starts it again.
@@ -195,12 +196,13 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
             if row["removed_at"] is not None and not revived:
                 return order_id, False
             changed = renumbered or (email is not None and email != row["email"]) or (carrier is not None and carrier != row["carrier"])
-            if not changed and not revived and row["status"] not in ("pending", "failed"):
+            # a number listed again after it was taken off is followed again
+            if not changed and not revived and row["status"] not in ("pending", "failed") and not json.loads(row["state"]).get("dropped"):
                 return order_id, False
         await conn.execute(
             "insert into shipment (tenant_id, order_id, tracking_number, carrier, email, value, currency, items, shipped_at, shop_order_id, shop_fulfillment_id, shop_tracking_number, shop_updated_at) "
             "values ($1::uuid, $2, $3, $4, $5, $6::text::numeric, $7, $8::jsonb, $9, $10, $11, $12, $13) "
-            "on conflict (tenant_id, order_id) do update set tracking_number = excluded.tracking_number, state = shipment.state - 'cancelled', "
+            "on conflict (tenant_id, order_id) do update set tracking_number = excluded.tracking_number, state = shipment.state - 'cancelled' - 'dropped', "
             "carrier = coalesce(excluded.carrier, case when shipment.tracking_number = excluded.tracking_number then shipment.carrier end), "
             "email = coalesce(excluded.email, shipment.email), shop_updated_at = coalesce(excluded.shop_updated_at, shipment.shop_updated_at), status = 'pending', note = null, attempts = 0, removed_at = null, updated_at = now(), "
             "tracking_status = case when shipment.tracking_number = excluded.tracking_number then shipment.tracking_status end, "
@@ -444,6 +446,15 @@ async def cancelled(app_db, tenant_id: str, fulfillment_id: str, said: datetime 
         await conn.execute("update shipment set status = 'stopped', note = $2, state = state || jsonb_build_object('cancelled', true), shop_updated_at = coalesce($3, shop_updated_at), "
                            "updated_at = now() where split_part(shop_fulfillment_id, ':', 1) = $1 and removed_at is null and status <> 'delivered' "
                            "and ($3::timestamptz is null or shop_updated_at is null or shop_updated_at <= $3)", fulfillment_id, _CANCELLED, said)
+
+
+async def dropped(app_db, tenant_id: str, fulfillment_id: str, kept: list[str], said: datetime | None) -> None:
+    """A tracking number was taken off a fulfillment: its parcel is not followed or told about any more. `kept` are the ids of the parcels still listed."""
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update shipment set status = 'stopped', note = $2, state = state || '{\"cancelled\": true, \"dropped\": true}'::jsonb, "
+                           "shop_updated_at = coalesce($3, shop_updated_at), updated_at = now() where split_part(shop_fulfillment_id, ':', 1) = $1 "
+                           "and not shop_fulfillment_id = any($4::text[]) and removed_at is null and status <> 'delivered' "
+                           "and ($3::timestamptz is null or shop_updated_at is null or shop_updated_at <= $3)", fulfillment_id, _DROPPED, said, kept)
 
 
 async def ask_again(app_db, worker_db, limit: int = 200) -> int:

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from billing_fixtures import CURRENCY, SECRETS, counts, needs_db, new_tenants, reset_billing_schema, topup_via_provider, with_rig  # noqa: E402
+from billing_fixtures import CURRENCY, DSN, SECRETS, counts, needs_db, psycopg, new_tenants, reset_billing_schema, topup_via_provider, with_rig  # noqa: E402
 
 pytestmark = needs_db
 
@@ -114,6 +114,41 @@ def test_a_response_lost_after_the_provider_ran_is_settled_with_one_charge_and_o
     res, before, settled, again, fake, c = with_rig(go)
     assert before == (1, 1) and (fake.executions, len(fake.charges)) == (1, 1)
     assert settled.status == again.status == "succeeded" and c["spendable"] == 2000 and c["billing_transaction"] == 1
+
+
+def _a_day_later(rig):
+    """The provider has forgotten every key, and the row is older than one lasts."""
+    rig.fake._saved.clear()
+    rig.fake._before.clear()
+    rig.fake.search_lag = False
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("update billing_payment set created_at = now() - interval '2 days'")
+
+
+def test_a_day_old_lost_top_up_is_asked_about_and_never_charged_again(world):
+    async def go(rig):
+        rig.fake.lose_response_after_execution(4)
+        rig.fake.search_lag = True
+        res = await start(rig, world.a)
+        _a_day_later(rig)
+        again = await start(rig, world.a)
+        asked = await payments.refresh_payment(rig.db, rig.provider, world.a, res.payment_id)
+        return res, again, asked, rig.fake, await counts(rig.db, world.a)
+    res, again, asked, fake, c = with_rig(go)
+    assert res.status == "unknown" and again.status == asked.status == "succeeded"
+    assert (fake.executions, len(fake.charges)) == (1, 1) and c["spendable"] == 2000
+
+
+def test_a_day_old_top_up_the_provider_never_had_is_given_up_not_sent(world):
+    async def go(rig):
+        rig.fake.fail_before_execution(*[500] * 20)
+        res = await start(rig, world.a)
+        _a_day_later(rig)
+        again = await start(rig, world.a)
+        return res, again, rig.fake, await counts(rig.db, world.a)
+    res, again, fake, c = with_rig(go)
+    assert res.status == "unknown" and again.status == "failed" and again.failure_code == "abandoned"
+    assert (fake.executions, len(fake.charges)) == (0, 0) and c["spendable"] == 0
 
 
 def test_a_lost_response_that_the_search_can_find_is_resolved_by_finding_it_never_by_creating_again(world):

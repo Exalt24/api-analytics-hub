@@ -442,6 +442,7 @@ export function TextingPanel() {
                 <li key={m.key}>
                   <strong>{m.to_number}</strong> {smsState(m.state)}
                   {smsReason(m.detail, m.state) ? `: ${smsReason(m.detail, m.state)}` : ""}
+                  {m.parts_sent ? `. ${m.parts_sent} of its ${m.segments} parts did go, and the rest was refunded` : ""}
                   <div>{m.body}</div>
                   <div className="muted small">
                     From {m.from_number}, {moment(m.created_at)}
@@ -576,6 +577,32 @@ export function TextingPanel() {
                   </button>
                 </form>
                 <Answer answer={answer} at="stop" />
+                {admin ? (
+                  <details className="ask">
+                    <summary>Erase a person</summary>
+                    <p className="muted small">The texts to them and their replies are wiped and their agreements removed. A stop on record stays. This cannot be brought back.</p>
+                    <form
+                      className="signing-form"
+                      aria-label="Erase a person"
+                      onSubmit={submit("erase", "Erasing", async (form) => {
+                        const answer = await api.eraseRecipient(read(form, "recipient"));
+                        const texts = `${answer.texts} ${answer.texts === 1 ? "text" : "texts"}`;
+                        const replies = `${answer.replies} ${answer.replies === 1 ? "reply" : "replies"}`;
+                        return `${answer.recipient} is erased: ${texts} and ${replies}.`;
+                      })}
+                      noValidate
+                    >
+                      <label className="field">
+                        Number to erase
+                        <input type="tel" name="recipient" autoComplete="off" placeholder="+15551234567" />
+                      </label>
+                      <button type="submit" className="primary">
+                        Yes, erase them
+                      </button>
+                    </form>
+                  </details>
+                ) : null}
+                <Answer answer={answer} at="erase" />
               </>
             ) : null}
           </section>

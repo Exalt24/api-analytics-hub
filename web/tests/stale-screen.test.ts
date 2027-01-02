@@ -74,6 +74,7 @@ const BACKEND: Record<string, string> = {
   recordStop: "records one person's request, which is the same however often it is sent",
   removeStop: ONE,
   removeOptIn: ONE,
+  eraseRecipient: "wipes what is held for the one number typed, which is the same however often it is asked",
   changeBrand: "what the boxes were drawn from is sent along, and the backend refuses when it was changed (tests/test_sms_db.py)",
   changeCampaign: "what the boxes were drawn from is sent along, and the backend refuses when it was changed (tests/test_sms_db.py)",
   removeRegistration: "takes away one named thing, and the backend refuses while something still hangs on it",

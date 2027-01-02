@@ -94,7 +94,8 @@ class Ledger:
 
     # -- events
     def claim_event(self, key: str, hook_id: str, payload: str, lease_seconds: float = 30.0) -> str:
-        """'new' for a first sight, 'retry' for one that failed before (or whose worker died: the lease ran out), 'duplicate' for one already done, dead lettered or being handled right now."""
+        """'new' for a first sight, 'retry' for one that failed before (or whose worker died: the lease ran out), 'running' for one being handled right now (answer so that
+        the sender tries again, since that run may still fail), 'duplicate' for one already done or dead lettered."""
         with self._lock:
             now = self._clock()
             row = self._db.execute("select status, lease_until from events where event_key = ?", (key,)).fetchone()
@@ -105,7 +106,7 @@ class Ledger:
             if row["status"] == "failed" or (row["status"] == "running" and (row["lease_until"] or 0) <= now):
                 self._db.execute("update events set status = 'running', lease_until = ? where event_key = ?", (now + lease_seconds, key))
                 return "retry"
-            return "duplicate"
+            return "running" if row["status"] == "running" else "duplicate"
 
     def finish_event(self, key: str) -> None:
         with self._lock:

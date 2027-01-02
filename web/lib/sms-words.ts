@@ -16,6 +16,7 @@ const REASONS: Record<string, string> = {
   asked_to_stop: "your team recorded that they asked to stop",
   agreement_removed: "their agreement was removed",
   held_too_long: "no provider could take it within 12 hours",
+  erased: "they asked to be erased",
   provider_unreachable: "the texting provider cannot be reached, so it will be tried again",
   quiet_hours: "waiting for the morning where they are",
 };
