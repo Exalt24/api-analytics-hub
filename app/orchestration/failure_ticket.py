@@ -27,7 +27,10 @@ ERROR_LINE = re.compile(r"error|fail|exception|traceback|fatal|assert|denied|tim
 
 _NORMALISERS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?"), "<ts>"),
+    # ids made anew on every run: a GUID (its four character groups are too short for the hex rule), and any long run of letters mixed with digits
+    (re.compile(r"\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b"), "<id>"),
     (re.compile(r"\b[0-9a-fA-F]{7,}\b"), "<hex>"),
+    (re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{20,}(?![A-Za-z0-9])"), "<id>"),
     (re.compile(r"[A-Za-z]:\\[^\s'\"]+|/(?:home|tmp|var|agent|work|runner|_work)[^\s'\"]*"), "<path>"),
     (re.compile(r"\d+"), "<n>"),
     (re.compile(r"\s+"), " "),

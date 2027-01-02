@@ -73,6 +73,19 @@ def test_only_the_error_lines_count_so_extra_chatter_does_not_change_the_fingerp
     assert error_lines("a\nb\nc") == ["a", "b", "c"]
 
 
+@pytest.mark.parametrize("first, second", [
+    ("3f2b9c1a-7d4e-4a1b-9c2d-8a1234567890", "a81c04de-12bf-4c7a-b3e9-5d0f9a2e41c7"),   # a cloud's correlation id
+    ("01HZX3KQ7RM2VCF8T9WNPABCDE", "01HZY8BMQ4SGTDK2RXWVFHJNZA"),                       # a ULID
+    ("req_8sKd93jfLqPz72mXcVbN", "req_Qm4TnB6vYc81LsWdGhJk"),                           # a vendor's request id
+])
+def test_an_id_that_changes_on_every_run_does_not_open_another_ticket(first, second):
+    line = "##[error]The client does not have authorization to write. Correlation ID: %s"
+    a = FailureReport("web-ci", "deploy", "1", "u", line % first)
+    b = FailureReport("web-ci", "deploy", "2", "u", line % second)
+    assert fingerprint(a) == fingerprint(b), (normalise(line % first), normalise(line % second))
+    assert fingerprint(a) != fingerprint(FailureReport("web-ci", "deploy", "3", "u", "##[error]The disk is full. Correlation ID: %s" % first))
+
+
 def test_normalise_removes_what_changes_from_run_to_run():
     assert normalise("2026-12-01T10:11:12.99Z build 4821 sha 1a2b3c4d5e at C:\\agent\\_work\\9\\s") == "<ts> build <n> sha <hex> at <path>"
 

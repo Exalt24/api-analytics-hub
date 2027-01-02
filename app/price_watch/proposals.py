@@ -2,6 +2,7 @@
 
     proposed -> approved | rejected          a person decides (approve, reject)
     approved -> applied | failed             the sync finishes (sync.py)
+    approved -> rejected                     a person takes it back before it is sent, as when the price or the product moved under it
     failed   -> applied | failed             the sync is run again; only the failed shop is tried again
     failed   -> rejected                     a person gives it up, as when the product was deleted in the shop that keeps refusing it
 
@@ -27,7 +28,7 @@ from .report import ReportLine
 
 TRANSITIONS: dict[str, frozenset[str]] = {
     "proposed": frozenset({"approved", "rejected"}),
-    "approved": frozenset({"applied", "failed"}),
+    "approved": frozenset({"applied", "failed", "rejected"}),
     "failed": frozenset({"applied", "failed", "rejected"}),
     "rejected": frozenset(),
     "applied": frozenset(),
