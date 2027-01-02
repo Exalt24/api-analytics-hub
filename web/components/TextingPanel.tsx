@@ -204,6 +204,8 @@ export function TextingPanel() {
 
   // each text's state as last read, so that one that ends while the page is open is said
   const states = useRef(new Map<string, string>());
+  // when the newest reply read so far arrived; null before the first reading of an account
+  const heard = useRef<string | null>(null);
   // true once the lists are on the screen, where a press can be answered beside what was pressed
   const drawn = useRef(false);
   /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. `beside` takes the failure of a press made on the lists. */
@@ -217,7 +219,12 @@ export function TextingPanel() {
       const onItsWay = ["queued", "sending", "sent"];
       const ended = read.messages.filter((m) => onItsWay.includes(states.current.get(m.key) ?? "") && !onItsWay.includes(m.state));
       states.current = new Map(read.messages.map((m) => [m.key, m.state]));
-      if (ended.length > 0) announce(ended.map((m) => `The text to ${m.to_number} is ${smsState(m.state)}.`).join(" "));
+      const since = heard.current;
+      const arrived = since === null ? [] : read.inbound.filter((r) => r.received_at > since);
+      heard.current = read.inbound.reduce((newest, r) => (r.received_at > newest ? r.received_at : newest), since ?? "");
+      const said = ended.map((m) => `The text to ${m.to_number} is ${smsState(m.state)}.`);
+      if (arrived.length > 0) said.push(arrived.length === 1 ? `A new reply from ${arrived[0].from_number}.` : `${arrived.length} new replies.`);
+      if (said.length > 0) announce(said.join(" "));
       setData(read);
       drawn.current = true;
       setSearched(find.current);
@@ -244,6 +251,7 @@ export function TextingPanel() {
     (key: string | null) => {
       setApiKey(key);
       drawn.current = false;
+      heard.current = null;
       setData(null);
       setAnswer(null);
       setUnread(null);
@@ -254,12 +262,19 @@ export function TextingPanel() {
     [load, setAnswer],
   );
   useEffect(() => keyChanged(window.localStorage.getItem("apiKey")), [keyChanged]);
-  // what is queued goes out and is answered while the page is open
+  // what is queued goes out and is answered while the page is open, and a reply can arrive at any time: it is looked for less often then,
+  // and at once when the tab is come back to
   const waitingOnOne = data?.messages.some((m) => m.state === "queued" || m.state === "sending" || m.state === "sent") ?? false;
   useEffect(() => {
-    if (!waitingOnOne) return;
-    const timer = setInterval(() => void load(), 5000);
-    return () => clearInterval(timer);
+    const seen = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const timer = setInterval(waitingOnOne ? () => void load() : seen, waitingOnOne ? 5000 : 30_000);
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", seen);
+    };
   }, [waitingOnOne, load]);
 
   /** One change at a time. `at` is where its answer is said, `form` the form it came from. */
