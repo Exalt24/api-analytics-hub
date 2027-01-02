@@ -308,6 +308,14 @@ class SmppProvider:
         self._progress.pop(message.key, None)
         return Result("accepted", tuple(s.message_id for s in everything))
 
+    def held(self, key: str) -> dict | None:
+        """What is needed to finish a partly accepted text after the process has been started again."""
+        sar, done = self._progress.get(key, (None, []))
+        return {"provider": self.name, "sar": sar, "parts": [[s.part, s.message_id, s.sequence] for s in done]} if done else None
+
+    def restore(self, key: str, held: dict) -> None:
+        self._progress[key] = (held["sar"], [smpp.Submitted(message_id, sequence, part) for part, message_id, sequence in held["parts"]])
+
     def holds(self, key: str) -> bool:
         """True when this link has accepted part of that text already."""
         return bool(self._progress.get(key, (None, []))[1])

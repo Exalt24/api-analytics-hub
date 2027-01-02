@@ -34,7 +34,8 @@ pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable
 
 from app.api.auth import generate_key, hash_key  # noqa: E402
 from app.billing import ledger, wallet  # noqa: E402
-from smsc_stand_in import StandInSmsc  # noqa: E402
+from smsc_stand_in import StandInSmsc
+from app.smsgate import smpp  # noqa: E402
 
 AGENCY = "agency-key-for-tests-0123456789abcdef"
 OURS, THEIRS_PERSON, OTHER_PERSON = "+15550100199", "+15550100001", "+15550100002"
@@ -51,7 +52,7 @@ def world():
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql", "067_sms_stop_campaign.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql", "067_sms_stop_campaign.sql", "077_sms_partial_send.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("texts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -164,6 +165,22 @@ def test_a_throttled_link_keeps_the_text_and_sends_it_on_a_later_turn(client, wo
     turn(client)
     assert len(smsc.received) == before + 1
     assert state(client, world, "slow")["state"] in ("sent", "delivered")
+
+
+def test_a_sender_started_again_finishes_a_partly_accepted_text_and_does_not_repeat_a_part(client, world, smsc):
+    loop, _, app = client
+    before = len(smsc.received)
+    smsc.refuse_parts = {2}
+    assert send(client, world, "long-restart", text="b" * 200).status_code == 202
+    assert state(client, world, "long-restart")["state"] == "queued" and len(smsc.received) == before + 1
+    for provider in app.state.sms.providers:
+        provider._progress.clear()  # what a process that was started again holds
+    loop.run_until_complete(asyncio.sleep(1.2))
+    turn(client)
+    parts = [r.tlvs[smpp.TLV_SAR_SEGMENT_SEQNUM][0] for r in smsc.received[before:]]
+    assert parts == [1, 2], "part 1 once, then part 2"
+    assert len({r.tlvs[smpp.TLV_SAR_MSG_REF_NUM] for r in smsc.received[before:]}) == 1
+    assert state(client, world, "long-restart")["state"] in ("sent", "delivered")
 
 
 def test_stop_is_obeyed_answered_once_and_start_undoes_it(client, world, smsc):

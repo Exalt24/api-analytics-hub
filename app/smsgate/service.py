@@ -6,6 +6,7 @@ outbox, claims what is due, and writes down what happened.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import time
@@ -248,14 +249,20 @@ class Gateway:
                 continue
             message = dispatch.Message("%s:%s" % (tenant, r["key"]), tenant, r["from_number"], r["to_number"], r["body"], attempts=r["attempts"],
                                        detail="" if r["detail"] == "quiet_hours" else r["detail"])
+            if r["partial"]:
+                held = json.loads(r["partial"])
+                for provider in self.providers:
+                    if provider.name == held["provider"] and hasattr(provider, "restore"):
+                        provider.restore(message.key, held)
             self.dispatcher.enqueue(message)
             claimed.append((tenant, r["key"], message, r))
         if not claimed:
             return len(rows), False, 0
         sent = await outside.run("smsc", self.dispatcher.run_once)
         for tenant, key, message, row in claimed:
+            partial = next(filter(None, (p.held(message.key) for p in self.providers if hasattr(p, "held"))), None)
             await self._write(
-                tenant, key, state=message.state, attempts=message.attempts, provider=message.provider, part_ids=list(message.part_ids),
+                tenant, key, partial=partial, state=message.state, attempts=message.attempts, provider=message.provider, part_ids=list(message.part_ids),
                 detail=message.detail, cost_minor=message.cost_minor, wait=max(0.0, message.not_before - self._clock()) if message.state == "queued" else 0.0)
             if message.state == "dead" and not message.part_ids:
                 await self._refund(row, message.detail or "it was never accepted by a carrier")
@@ -270,12 +277,14 @@ class Gateway:
                                       actor="texting", reason=why[:200])
 
     async def _write(self, tenant: str, key: str, *, state: str, detail: str = "", attempts: int = 0, provider: str | None = None,
-                     part_ids: list | None = None, cost_minor: int = 0, wait: float = 0.0) -> None:
+                     part_ids: list | None = None, cost_minor: int = 0, wait: float = 0.0, partial: dict | None = None) -> None:
         async with self.db.unscoped() as conn:
             await conn.execute(
                 "update sms_message set state = $3, detail = $4, attempts = $5, provider = $6, part_ids = $7, cost_minor = $8, "
-                "not_before = now() + make_interval(secs => $9) where tenant_id = $1::uuid and key = $2",
-                tenant, key, state, detail, attempts, provider, part_ids or [], cost_minor, wait)
+                "not_before = now() + make_interval(secs => $9), "
+                # a text still queued keeps what a carrier took of it; any other state is the end of it
+                "partial = case when $3 = 'queued' then coalesce($10::text::jsonb, partial) end where tenant_id = $1::uuid and key = $2",
+                tenant, key, state, detail, attempts, provider, part_ids or [], cost_minor, wait, json.dumps(partial) if partial else None)
 
     async def _listen(self, provider) -> None:
         client = provider.client
