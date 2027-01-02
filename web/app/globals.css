@@ -157,6 +157,19 @@ td { font-variant-numeric: tabular-nums; }
   .table-wrap.queries tbody th { min-width: 7rem; }
 }
 
+/* On a phone each row of a stacked table is a block of its own, every cell under its column's name: an open edit box sat off screen, with the reason for
+   it under the pinned column. The roles on the cells keep it a table to a screen reader. */
+@media (max-width: 640px) {
+  .table-wrap.stack table, .table-wrap.stack tbody, .table-wrap.stack tr, .table-wrap.stack th, .table-wrap.stack td { display: block; white-space: normal; }
+  .table-wrap.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-wrap.stack tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .table-wrap.stack tbody tr:last-child { border-bottom: 0; }
+  .table-wrap.stack th, .table-wrap.stack td { border: 0; padding: 3px 12px; }
+  .table-wrap.stack :is(th, td)[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .table-wrap.stack td:empty { display: none; }
+  .table-wrap.stack:has(details.ask[open]) tr > :first-child { position: static; box-shadow: none; }
+}
+
 .muted { color: var(--muted); }
 .bad { color: var(--bad); }
 .empty { color: var(--muted); font-size: 14px; }

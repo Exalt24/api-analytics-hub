@@ -14,7 +14,7 @@ import { focusOn, holdPlace, intoView } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store, type StoreSignIn } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
-import { plural, shortDay, stopAfter, UNFINISHED_TIME, utcStamp } from "@/lib/messages";
+import { plural, shortDay, stopAfter, UNFINISHED_TIME, moment } from "@/lib/messages";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const ROLES = { viewer: "Viewer: reads and signs", operator: "Operator: also runs syncs and reports", admin: "Admin: also manages access" };
@@ -522,13 +522,13 @@ export function AccessPanel() {
                   <strong>{k.label}</strong> ({ROLE_NAME[k.role]}){k.current ? ", the key you are using" : ""}
                   {k.expired && !k.revoked_at ? <span className="bad"> Expired</span> : null}
                   <div className="muted small">
-                    Made {utcStamp(k.created_at)}.{k.revoked_at ? ` Revoked ${utcStamp(k.revoked_at)}.` : ""}
-                    {k.last_used_at ? ` Last used ${utcStamp(k.last_used_at)}.` : k.last_used_at === null ? " Not used yet." : ""}
+                    Made {moment(k.created_at)}.{k.revoked_at ? ` Revoked ${moment(k.revoked_at)}.` : ""}
+                    {k.last_used_at ? ` Last used ${moment(k.last_used_at)}.` : k.last_used_at === null ? " Not used yet." : ""}
                     {limitsOf(k)}
                   </div>
                   {!k.current && !k.revoked_at ? (
                     <details className="ask">
-                      <summary aria-label={`Revoke the key of ${k.label}, made ${utcStamp(k.created_at)}`}>Revoke</summary>
+                      <summary aria-label={`Revoke the key of ${k.label}, made ${moment(k.created_at)}`}>Revoke</summary>
                       <p>This key stops working. This cannot be undone.</p>
                       <button
                         type="button"
@@ -623,6 +623,26 @@ export function AccessPanel() {
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {data.disconnected && data.disconnected.length > 0 ? (
+              <>
+                <h3 className="sub-heading">Disconnected, with figures kept</h3>
+                <ul className="signing-list" aria-label="Disconnected, with figures kept">
+                  {data.disconnected.map((s) => (
+                    <li key={s.id}>
+                      <strong>{s.name ?? s.account}</strong>
+                      {s.name ? ` (${s.account})` : ""}
+                      <details className="ask">
+                        <summary aria-label={`Delete the figures of ${s.account}`}>Delete its figures</summary>
+                        <p>They leave the dashboard and the exports and cannot be brought back.</p>
+                        <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Yes, delete the figures of ${s.account}`} onClick={() => disconnect({ id: s.id, shop: s.account, name: s.name }, true)}>
+                          Yes, delete them
+                        </button>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+              </>
             ) : null}
             {doing === "Saving the token" || doing === "Disconnecting the store" ? <Waiting what={doing} /> : null}
             {replaced ? <p className="ok-note">{replaced}</p> : null}

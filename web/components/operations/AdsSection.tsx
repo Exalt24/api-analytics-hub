@@ -176,6 +176,9 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
           </p>
           {plan.withheld ? (
             <p className="empty">{plan.withheld}</p>
+          ) : plan.stats.length === 0 && plan.actions.length === 0 ? (
+            // an empty table under "the plan changes nothing" read as every ad doing well, when there was no ad to judge
+            <p className="empty">No ad in this account had results between {plan.since} and {plan.until}. Check that this is the ad account you meant.</p>
           ) : (
             <>
               <WideTable label="Ads ranked, scrollable">

@@ -69,15 +69,15 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
   }
 
   return (
-    <tr data-focus-home>
-      <th scope="row" data-focus-target>{s.order_id}</th>
-      <td>{s.tracking_number}</td>
-      <td>{STATUS[s.status] ?? s.status}</td>
-      <td>{told(s)}</td>
-      <td>{s.task_id ? `${s.task_id}${s.task_status ? ` (${s.task_status})` : ""}` : "None"}</td>
-      <td>{s.note ?? ""}</td>
+    <tr data-focus-home role="row">
+      <th scope="row" role="rowheader" data-focus-target data-label="Order">{s.order_id}</th>
+      <td role="cell" data-label="Tracking number">{s.tracking_number}</td>
+      <td role="cell" data-label="Status">{STATUS[s.status] ?? s.status}</td>
+      <td role="cell" data-label="Customer told">{told(s)}</td>
+      <td role="cell" data-label="Task">{s.task_id ? `${s.task_id}${s.task_status ? ` (${s.task_status})` : ""}` : "None"}</td>
+      <td role="cell" data-label="Note">{s.note ?? ""}</td>
       {canRun ? (
-        <td>
+        <td role="cell" data-label="Change">
           {s.status === "failed" ? (
             <button
               type="button"
@@ -181,7 +181,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
       {data ? <Finder label="Find an order" older={data.older} sought={sought} note="Older delivered orders are not listed; find one by its order or tracking number." look={look} /> : null}
       {data && data.shipments.length === 0 ? <p className="empty">{sought ? "No order or tracking number like that." : "No order is followed yet."}</p> : null}
       {data && data.shipments.length > 0 ? (
-        <WideTable label="Followed orders, scrollable">
+        <WideTable label="Followed orders, scrollable" wrap="table-wrap stack">
           <table aria-label="Followed orders">
             <thead>
               <tr>

@@ -11,7 +11,7 @@ import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api
 import { emptier } from "@/lib/boxes";
 import { newKey } from "@/lib/send-key";
 import { namedDocument, signingDates } from "@/lib/esign";
-import { utcStamp } from "@/lib/messages";
+import { moment } from "@/lib/messages";
 import { useFailure } from "@/lib/failure";
 import { focusOn, held, intoView } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
@@ -378,8 +378,8 @@ export function SigningPanel() {
                 <li key={row.id}>
                   <strong>{what}</strong> ({STATUS[row.status]})
                   <div className="muted small">
-                    {row.signer_name}, {row.signer_email}. {signingDates(row)}
-                    {row.status === "pending" && row.opened_at !== undefined ? (row.opened_at ? ` Opened ${utcStamp(row.opened_at)}.` : " Not opened yet.") : ""}
+                    {row.signer_name}, {row.signer_email}. {signingDates(row, moment)}
+                    {row.status === "pending" && row.opened_at !== undefined ? (row.opened_at ? ` Opened ${moment(row.opened_at)}.` : " Not opened yet.") : ""}
                     {row.signed_with ? ` Signed with the key ${row.signed_with}.` : ""}
                   </div>
                   {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} what={what} /> : null}

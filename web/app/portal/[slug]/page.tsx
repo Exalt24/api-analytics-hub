@@ -6,7 +6,8 @@ import { TrendChart } from "@/components/TrendChart";
 import { DOWNLOADS_OFF, LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
 import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSearch, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
-import { SIGN_STATUS_TEXT, listSigningRequests, namedDocument, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
+import { SIGN_STATUS_TEXT, listSigningRequests, namedDocument, signInNext, type SigningSummary } from "@/lib/esign";
+import { SigningDates } from "@/components/LocalTime";
 import { monthDays, shiftDay } from "@/lib/kpis";
 import { dayWords } from "@/lib/history";
 import { displayAmount, monthName, namedDollar } from "@/lib/report/format";
@@ -37,7 +38,7 @@ function Documents({ requests, all }: { requests: readonly SigningSummary[]; all
       {requests.map((r) => (
         <li key={r.id}>
           {/* a name two documents share, in either list, is numbered, so that two links are not the same words */}
-          <a href={`/sign/${r.id}`}>{namedDocument(r, all)}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small">{signingDates(r)}</span>
+          <a href={`/sign/${r.id}`}>{namedDocument(r, all)}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small"><SigningDates request={r} /></span>
         </li>
       ))}
     </ul>

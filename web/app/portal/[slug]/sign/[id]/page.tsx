@@ -17,11 +17,10 @@ import {
   signDoneText,
   signErrorField,
   signErrorText,
-  signingOutcome,
   type Preview,
 } from "@/lib/esign";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
-import { utcStamp } from "@/lib/messages";
+import { LocalTime, SigningOutcome } from "@/components/LocalTime";
 import { getDb } from "@/lib/server/db";
 import { PdfPages } from "@/components/PdfPages";
 
@@ -155,7 +154,7 @@ export default async function Page({
         <div>
           <h1>{title}</h1>
           <p className="sub">
-            {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {SIGN_STATUS_TEXT[req.status]}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
+            {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {SIGN_STATUS_TEXT[req.status]}. {req.status === "pending" ? <>Expires <LocalTime iso={req.expires_at} />.</> : <SigningOutcome request={{ ...req, signed_at: req.signature?.signed_at }} />}
           </p>
         </div>
       </header>
@@ -183,7 +182,7 @@ export default async function Page({
       {req.status === "withdrawn" ? <p>The sender withdrew this request. There is nothing to sign.</p> : null}
       {req.signature ? (
         <p>
-          Signed by {req.signature.signer_name_typed} at {utcStamp(req.signature.signed_at)}. Signature hash: <code>{req.signature.signature_hash}</code>
+          Signed by {req.signature.signer_name_typed} at <LocalTime iso={req.signature.signed_at} />. Signature hash: <code>{req.signature.signature_hash}</code>
         </p>
       ) : null}
       {req.signature ? (

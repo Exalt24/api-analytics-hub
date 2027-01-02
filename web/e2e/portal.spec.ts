@@ -140,6 +140,7 @@ test.describe("the client portal on the built app", () => {
     expect(certificate.suggestedFilename()).toBe(`certificate-${PENDING}.txt`);
     expect(readFileSync(await certificate.path(), "utf8")).toBe("SIGNATURE CERTIFICATE\n");
     await page.goto(PORTAL);
-    await expect(page.getByText("Sent 2026-11-20 08:00 UTC. Signed 2026-11-21 09:30 UTC.")).toBeVisible();
+    // the reader's own clock, whatever zone the browser running this is in
+  await expect(page.getByText(/Sent Nov (19|20|21), 2026, .+\. Signed Nov (20|21|22), 2026, .+\./)).toBeVisible();
   });
 });

@@ -142,12 +142,12 @@ export function signErrorField(code: unknown): "name" | "consent" | null {
 type Dated = Pick<SigningSummary, "status" | "expires_at" | "signed_at" | "declined_at" | "withdrawn_at" | "decline_reason">;
 
 /** What became of a request and when: "Due ...", "Signed ...", "Declined ...". Empty when the date is not known. */
-export function signingOutcome(r: Dated): string {
-  if (r.status === "pending") return `Due ${utcStamp(r.expires_at)}.`;
-  if (r.status === "expired") return `Expired ${utcStamp(r.expires_at)}.`;
+export function signingOutcome(r: Dated, stamp: (iso: string) => string = utcStamp): string {
+  if (r.status === "pending") return `Due ${stamp(r.expires_at)}.`;
+  if (r.status === "expired") return `Expired ${stamp(r.expires_at)}.`;
   const [word, at] = r.status === "signed" ? ["Signed", r.signed_at] : r.status === "declined" ? ["Declined", r.declined_at] : ["Withdrawn", r.withdrawn_at];
   const why = r.status === "declined" && r.decline_reason ? ` Reason given: ${r.decline_reason}` : "";
-  return at ? `${word} ${utcStamp(at)}.${why}` : why.trim();
+  return at ? `${word} ${stamp(at)}.${why}` : why.trim();
 }
 
 /** A name two documents share is numbered by the order they were sent in, so that a document keeps its number once it is signed. */
@@ -158,8 +158,8 @@ export function namedDocument(r: Pick<SigningSummary, "id" | "document_name">, a
 }
 
 /** When a request was sent and what became of it, for a list. */
-export function signingDates(r: Dated & Pick<SigningSummary, "created_at">): string {
-  return [`Sent ${utcStamp(r.created_at)}.`, signingOutcome(r)].filter(Boolean).join(" ");
+export function signingDates(r: Dated & Pick<SigningSummary, "created_at">, stamp: (iso: string) => string = utcStamp): string {
+  return [`Sent ${stamp(r.created_at)}.`, signingOutcome(r, stamp)].filter(Boolean).join(" ");
 }
 
 /** Where the sign-in form may send a person afterwards: one of this portal's own sign pages, or nowhere. */

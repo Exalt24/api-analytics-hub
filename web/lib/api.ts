@@ -150,7 +150,7 @@ export type AccessKey = { id: string; label: string; role: "viewer" | "operator"
 export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?: string };
 
 /** What an admin sees of the account's access (app/api/access.py). */
-export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[] };
+export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[]; disconnected?: Disconnected[] };
 /** A connected account on any platform but Shopify, whose stores are listed on their own. */
 export type PlatformAccount = { id: string; platform: string; account: string; name: string | null; notice?: string | null };
 /** What one platform asks for, as the server's registry says it (app/api/platforms.py). */
@@ -158,6 +158,8 @@ export type PlatformField = { key: string; label: string; secret: boolean; hint:
 export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null };
 /** `sign_in`: how the connection signs in to the store, in a few words (app/connectors/shopify_access.py). */
 export type Store = { id: string; shop: string; name: string | null; sign_in?: string | null };
+/** A store or account that was disconnected and whose saved figures are still held. */
+export type Disconnected = { id: string; platform: string; account: string; name: string | null };
 export type DisconnectedStore = { figures_kept: boolean; draft_lines_removed?: number; draft_orders_cancelled?: number };
 /** One of the three ways into a Shopify store: an access token, a Dev Dashboard app's client ID and secret, or those with a refresh token. */
 export type StoreSignIn = { access_token?: string; client_id?: string; client_secret?: string; refresh_token?: string };

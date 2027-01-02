@@ -11,7 +11,7 @@ import { useFailure } from "@/lib/failure";
 import { held, showOlder } from "@/lib/focus";
 import { ApiError, api, errorText, type Texting } from "@/lib/api";
 import { emptier, linesFor, markBox, takeNewer } from "@/lib/boxes";
-import { plural, utcStamp } from "@/lib/messages";
+import { moment, plural } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { smsReason, smsState } from "@/lib/sms-words";
 
@@ -443,7 +443,7 @@ export function TextingPanel() {
                   {smsReason(m.detail, m.state) ? `: ${smsReason(m.detail, m.state)}` : ""}
                   <div>{m.body}</div>
                   <div className="muted small">
-                    From {m.from_number}, {utcStamp(m.created_at)}
+                    From {m.from_number}, {moment(m.created_at)}
                   </div>
                 </li>
               ))}
@@ -458,10 +458,10 @@ export function TextingPanel() {
                     return (
                       <li key={`${m.received_at}-${i}`}>
                         <strong>{m.from_number}</strong> {m.body}
-                        <div className="muted small">{utcStamp(m.received_at)}</div>
+                        <div className="muted small">{moment(m.received_at)}</div>
                         {m.asks_to_stop ? <p className="notice small">This reply may be asking you to stop.</p> : null}
                         {m.asks_to_stop && maySend
-                          ? confirm("Record a stop", `Record a stop for ${m.from_number}, reply of ${utcStamp(m.received_at)}`, "Nothing more is sent to this number.", "Yes, record it", () =>
+                          ? confirm("Record a stop", `Record a stop for ${m.from_number}, reply of ${moment(m.received_at)}`, "Nothing more is sent to this number.", "Yes, record it", () =>
                               change(at, "Recording the request", null, async () => (await api.recordStop(m.from_number), `The request of ${m.from_number} is recorded. Nothing more is sent to them.`)),
                             )
                           : null}
@@ -499,9 +499,9 @@ export function TextingPanel() {
                 return (
                   <li key={at}>
                     <strong>{c.recipient}</strong>{" "}
-                    {c.stopped_at ? `stopped ${utcStamp(c.stopped_at)}: ${c.stopped_by === "staff" ? "recorded by your team" : "they replied STOP"}` : "agreed"}
+                    {c.stopped_at ? `stopped ${moment(c.stopped_at)}: ${c.stopped_by === "staff" ? "recorded by your team" : "they replied STOP"}` : "agreed"}
                     <div className="muted small">
-                      {c.campaign_id ? `${c.campaign_id}, agreed ${utcStamp(c.agreed_at ?? "")}${c.time_zone ? `, ${c.time_zone}` : ", no time zone"}` : "No agreement on record."}
+                      {c.campaign_id ? `${c.campaign_id}, agreed ${moment(c.agreed_at ?? "")}${c.time_zone ? `, ${c.time_zone}` : ", no time zone"}` : "No agreement on record."}
                     </div>
                     {maySend && c.stopped_by === "staff"
                       ? confirm("Undo the stop", `Undo the stop for ${c.recipient}`, "For a stop recorded by mistake.", "Yes, undo it", () =>

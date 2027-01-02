@@ -134,6 +134,9 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
         others = await conn.fetch(
             "select id, platform, external_account, display_name from platform_connection where platform <> 'shopify' and status <> 'revoked' order by platform, external_account")
+        # disconnecting keeps a row only for what was saved from it, and that stays deletable for as long as it is kept
+        gone = await conn.fetch(
+            "select id, platform, external_account, display_name from platform_connection where status = 'revoked' order by platform, external_account")
     said = await stored.notices(request.app.state.worker_db, principal.tenant_id)
     ways = await stored.sign_ins(request.app.state.worker_db, principal.tenant_id)
     return {
@@ -141,6 +144,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
                     "sign_in": shopify_access.SHORT.get(ways.get(str(r["id"])))} for r in stores],
         "connections": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"],
                          "notice": said.get(str(r["id"]))} for r in others],
+        "disconnected": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"]} for r in gone],
         "portal_url": _portal(slug),
         "can_connect_store": _cipher() is not None,
         "can_add_client": agency_key() is not None,
@@ -247,14 +251,14 @@ async def _replan(request: Request, tenant_id: str) -> None:
             pass  # no plan was ever made
 
 
-async def _store(conn, connection_id: str, *, any_platform: bool = False):
+async def _store(conn, connection_id: str, *, any_platform: bool = False, disconnected: bool = False):
     """The caller's own connected store (or any connection), or 404: row level security shows another account's to no one."""
     try:
         wanted = str(uuid.UUID(connection_id))
     except ValueError:
         raise _refuse(404, NO_STORE) from None
     row = await conn.fetchrow(
-        "select id from platform_connection where id = $1::uuid and ($2 or platform = 'shopify') and status <> 'revoked' for update", wanted, any_platform)
+        "select id from platform_connection where id = $1::uuid and ($2 or platform = 'shopify') and ($3 or status <> 'revoked') for update", wanted, any_platform, disconnected)
     if row is None:
         raise _refuse(404, NO_STORE)
     return wanted
@@ -289,7 +293,8 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
 
     Saved figures are kept unless `remove_figures` asks for them to go, for an account connected by mistake."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        found = await _store(conn, connection_id, any_platform=True)
+        # one disconnected earlier is found again only to delete what was kept of it
+        found = await _store(conn, connection_id, any_platform=True, disconnected=remove_figures)
         planned = await _planned(conn)
         if planned:
             await order_store.adopt_unowned(conn, str(found))

@@ -47,10 +47,13 @@ function inBox(kind: string, value: string | number | undefined, currency: strin
   return String(value);
 }
 
-function Held({ item, name, change }: { item: DisputeItem; name: string; change: Change }) {
+function Held({ item, name }: { item: DisputeItem; name: string }) {
+  // copying changes nothing on the server, so it does not wait its turn behind a read of the disputes
+  const change = useChange(async () => undefined);
   const held = Object.entries(item.facts);
   if (held.length === 0) return null;
   return (
+    <>
     <ul className="small" aria-label={`Facts held for order ${name}`}>
       {held.map(([key, value]) => (
         <li key={key}>
@@ -76,6 +79,8 @@ function Held({ item, name, change }: { item: DisputeItem; name: string; change:
         </li>
       ))}
     </ul>
+    <Said change={change} />
+    </>
   );
 }
 
@@ -152,7 +157,7 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       )}
       {item.missing.includes("tracking") ? <div className="small">A tracking number is given under Shipments above: follow order {name} with it.</div> : null}
       {item.have.length ? <div className="muted small">Held: {item.have.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
-      <Held item={item} name={name} change={change} />
+      <Held item={item} name={name} />
       {canRun ? (
         <details className="ask">
           <summary aria-label={`Add or change facts for order ${name}`}>Add or change facts</summary>
