@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import pg from "pg";
 import { NoPlanError, compareLines, displayName, readPlan, summarise, type PlanLine } from "@/lib/inventory/data";
-import { addPromotion, buildPoCsv, buildSheetsPaste, loadPlan, poFilename, removePromotion, runPoExport } from "@/lib/inventory/export";
+import { addPromotion, buildPoCsv, buildPoXlsx, buildSheetsPaste, loadPlan, poFilename, removePromotion, runPoExport } from "@/lib/inventory/export";
 import { LABEL_TEXT, SHORTAGE_TEXT, basisText, coverText, matchesFilter, trendText } from "@/lib/inventory/format";
 import { poRequestSchema, promoFormSchema, promoRequestSchema } from "@/lib/inventory/input";
 import { buildPurchaseOrders, orderable, poRows } from "@/lib/inventory/po";
@@ -371,5 +371,19 @@ run("the promotions entered", () => {
     expect(toView(plan).promos).toEqual(plan.promos);
     expect(plan.promos).toContainEqual({ id: expect.any(String), name: "Studio Tee", sku: "TEE-1", startsOn: "2026-12-01", endsOn: "2026-12-07", factor: 1.5, note: null });
     expect((await read(TENANT_B)).promos).toEqual([]);
+  });
+});
+
+describe("a saved order as an Excel file", () => {
+  it("keeps the order number as text and the amounts as numbers", async () => {
+    const { default: ExcelJS } = await import("exceljs");
+    const bytes = await buildPoXlsx([
+      ["supplier", "expected", "sku", "description", "quantity", "unit_cost", "line_total", "currency", "order_number"],
+      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", "60", "4.50", "270.00", "USD", "PO-3B4CEC54"],
+    ]);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(bytes as unknown as ArrayBuffer);
+    const row = book.worksheets[0].getRow(2);
+    expect([row.getCell(5).value, row.getCell(6).value, row.getCell(9).value]).toEqual([60, 4.5, "PO-3B4CEC54"]);
   });
 });

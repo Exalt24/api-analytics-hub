@@ -57,7 +57,7 @@ def world():
     admin = generate_key()
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "009_report_runs.sql", "016_esign.sql",
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "009_report_runs.sql", "016_esign.sql", "036_report_schedule.sql",
                      "020_inventory_planning.sql", "021_purchase_orders.sql",
                      "033_ordered_since_plan.sql", "053_key_limits.sql", "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql", "066_variant_listed_on.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
@@ -130,3 +130,13 @@ def test_a_last_day_in_the_past_and_a_bad_month_are_refused(call):
     past = call("post", "/api/access/keys", json={"label": "x", "stops_on": "2020-01-01"})
     assert past.status_code == 422 and past.json()["detail"] == "That last day has already passed."
     assert call("post", "/api/access/keys", json={"label": "x", "reports_from": "2026-13"}).status_code == 422
+
+
+def test_a_key_without_downloads_cannot_have_the_deck_mailed_somewhere(call):
+    """It saved any address, and the daily sender mailed the client's deck to it."""
+    screen = call("post", "/api/access/keys", json={"label": "lobby screen", "role": "operator", "downloads": False}).json()["key"]
+    body = {"email": "screen@example.com", "day_of_month": 3, "enabled": True}
+    for path, payload in (("/api/reports/schedule", body), ("/api/reports/schedule/test", None)):
+        refused = call("post", path, screen, **({"json": payload} if payload else {}))
+        assert refused.status_code == 403 and refused.json()["detail"] == "Downloads are off for this key.", refused.text
+    assert call("post", "/api/reports/schedule", json=body).status_code == 200

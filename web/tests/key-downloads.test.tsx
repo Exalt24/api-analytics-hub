@@ -123,6 +123,13 @@ describe("a key without downloads", () => {
     expect(host.textContent).toContain("Downloads are off for this key.");
   });
 
+  it("is offered no deck of the monthly email and no form to send one somewhere", async () => {
+    server.mailSchedule.mockResolvedValue({ available: true, mail_set: true, schedule: { email: "team@example.com", day_of_month: 3, enabled: true }, last_sent: "2026-11", stores: [], decks: [] });
+    await mount(<ReportsPanel />);
+    expect(host.textContent).toContain("Monthly email");
+    expect(buttons().filter((name) => /deck|Save email|Send a test/.test(name))).toEqual([]);
+  });
+
   it("is offered no document download and no certificate", async () => {
     await mount(<SigningPanel />);
     expect(buttons()).not.toContain("Download document");

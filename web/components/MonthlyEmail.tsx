@@ -24,7 +24,7 @@ export function nextSend(day: number, lastSent: string | null, now: Date): strin
 }
 
 /** The account's monthly report email: who gets last month's deck, and from which day. The server's daily job sends it. */
-export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer: boolean }) {
+export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: string | null; writer: boolean; downloads?: boolean }) {
   // held with the key it was read for, so that one account's address is never shown to another
   const [read, setRead] = useState(null as { key: string; state: MailScheduleState } | null);
   const [error, setError] = useState("");
@@ -284,7 +284,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
           </select>
         </label>
       ) : null}
-      {writer || lastSent
+      {downloads && (writer || lastSent)
         ? months.flatMap((month) =>
           storesOf(month).map((store) => {
             const which = `${month === stale ? "corrected " : ""}${monthName(month)}`;

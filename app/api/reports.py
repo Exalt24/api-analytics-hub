@@ -319,8 +319,19 @@ async def _read_since(db, tenant_id: str, month: str, stores: list[dict]) -> boo
     return True
 
 
+def _may_mail_decks(principal: Principal) -> None:
+    """The monthly email sends the client's deck to whatever address is saved, so saving or testing it takes what downloading that deck takes."""
+    month = month_before(date.today())
+    access_rules.require(principal, access_rules.DOWNLOAD_REPORT, month=month)
+    if _compares_past_the_key(principal, month):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="This key sees reports from %s on, and the deck that is mailed now compares that month with %s, so it cannot change or test the monthly email."
+                            % (month_name(month), month_name("%04d-%02d" % previous_month(*parse_month(month)))))
+
+
 @router.post("/api/reports/schedule")
 async def put_schedule(body: ScheduleChange, request: Request, principal: Principal = Depends(requires("write:report"))):
+    _may_mail_decks(principal)
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
             if "seen" in body.model_fields_set:
@@ -348,6 +359,7 @@ TEST_EVERY_SECONDS = 60.0
 @router.post("/api/reports/schedule/test")
 async def test_schedule(request: Request, principal: Principal = Depends(requires("write:report"))):
     """One short message to the saved address, so a mistyped address or a mail fault is found now and not on the day the report is due."""
+    _may_mail_decks(principal)
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         email = await conn.fetchval("select email from report_schedule")
         account = await conn.fetchval("select name from tenant")
