@@ -1,8 +1,8 @@
-"""Receipts read by Amazon Textract, checked to the cent, kept, and filed into Dropbox when it is connected.
+"""Receipts read by Amazon Textract, checked to the cent, kept with their files, and filed into Dropbox when it is connected.
 
 A receipt arrives as an upload (POST /api/receipts) or as a file dropped in the watched Dropbox folder, which Dropbox's webhook and the clock both read. The same
-file is one row however it arrives (its SHA-256), also when it arrives twice at once. A receipt whose figures do not add up is marked for a person, who confirms
-it, corrects it or removes it. A file the folder holds that cannot be taken is listed with why. One Dropbox did not take, or made no link for, is kept until it
+file is one row however it arrives (its SHA-256), also when it arrives twice at once. A receipt whose figures do not add up, or whose payee, date and total are
+those of one already listed (a second photo of it), is marked for a person, who confirms it, corrects it or removes it. A file the folder holds that cannot be taken is listed with why. One Dropbox did not take, or made no link for, is kept until it
 has: the clock tries it again.
 """
 from __future__ import annotations
@@ -51,6 +51,11 @@ class Busy(RuntimeError):
     """Another request is still reading this file."""
 
 
+#: how the note about a second photo begins, which is how a later correction finds it to take it away
+TWICE = "It looks like a receipt already listed"
+_SELECT = "select receipt.*, exists(select 1 from receipt_file f where f.receipt_id = receipt.id) as has_file from receipt "
+
+
 #: said for a receipt that is not there: on a screen, that is one someone removed
 REMOVED = "That receipt was already removed."
 
@@ -68,7 +73,24 @@ def _row(row) -> dict[str, Any]:
     return {"id": str(row["id"]), "name": row["name"], "source": row["source"], "fields": fields, "problems": json.loads(row["problems"]),
             "status": row["status"], "filed_path": row["filed_path"], "filed_link": row["filed_link"], "filing_problem": row["filing_problem"],
             "vendor": details.get("vendor"), "receipt_date": details.get("receipt_date"), "currency": details.get("currency"), "readable": bool(fields),
-            "created_at": row["created_at"].isoformat()}
+            "has_file": row["has_file"], "created_at": row["created_at"].isoformat()}
+
+
+async def _twice(conn, tenant_id: str, receipt_id: str, details: dict, fields: dict) -> str | None:
+    """The note for a receipt whose payee, date and total are those of another one listed, or None."""
+    vendor, day, total = details.get("vendor"), details.get("receipt_date"), (fields.get("TOTAL") or {}).get("amount")
+    if not (vendor and day and total):
+        return None
+    # held until the row is written, so that two photos read at once do not each miss the other
+    await conn.execute("select pg_advisory_xact_lock(hashtextextended('receipt-twice:' || $1, 0))", tenant_id)
+    other = await conn.fetchval("select name from receipt where id <> $1::uuid and removed_at is null and lower(details ->> 'vendor') = lower($2) and details ->> 'receipt_date' = $3 "
+                                "and (fields -> 'TOTAL' ->> 'amount')::numeric = $4 order by created_at limit 1", receipt_id, vendor, day, Decimal(total))
+    return None if other is None else "%s (%s): the same payee, date and total. Confirm it if it is another one, or remove it." % (TWICE, other)
+
+
+async def _keep_file(conn, tenant_id: str, receipt_id: str, data: bytes) -> None:
+    await conn.execute("insert into receipt_file (receipt_id, tenant_id, content) select id, $2::uuid, $3 from receipt where id = $1::uuid and removed_at is null "
+                       "on conflict (receipt_id) do nothing", receipt_id, tenant_id, data)
 
 
 def _owed(dropbox, filed: str | None, link: str | None) -> bool:
@@ -188,6 +210,9 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
     beat = holds.keep(_renewal(app_db, tenant_id, receipt_id))
     try:
         if held["removed_at"] is None:
+            # one read before files were kept takes this copy of it
+            async with app_db.tenant(tenant_id) as conn:
+                await _keep_file(conn, tenant_id, receipt_id, data)
             if held["filed_path"] is None:
                 await _file(app_db, worker_db, tenant_id, receipt_id, sha, held["name"], data)
             return {**await _get(app_db, tenant_id, receipt_id), "already_read": True}
@@ -207,10 +232,14 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
         kept = {kind: {"amount": str(amount), "confidence": round(confidence, 1)} for kind, (amount, confidence) in fields.items()}
         dropbox = await tools.load(worker_db, tenant_id, "dropbox")
         async with app_db.tenant(tenant_id) as conn:
+            twice = await _twice(conn, tenant_id, receipt_id, details, kept)
+            if twice:
+                problems = [*problems, twice]
             await conn.execute(
                 "update receipt set name = $2, source = $3, fields = $4::jsonb, problems = $5::jsonb, status = $6, details = $7::jsonb, removed_at = null, confirmed_at = null, filing_problem = null, "
                 "created_at = now() where id = $1::uuid",
                 receipt_id, name[:200], source, json.dumps(kept), json.dumps(problems), "needs_review" if problems else "ok", json.dumps(details))
+            await _keep_file(conn, tenant_id, receipt_id, data)
             if dropbox is not None and _owed(dropbox, held["filed_path"], held["filed_link"]):
                 # in the same step as the row is shown: it is never listed as done with nothing holding the file for Dropbox
                 await conn.execute("insert into receipt_unfiled (receipt_id, tenant_id, content, path, tries) values ($1::uuid, $2::uuid, $3, '', 0) "
@@ -227,7 +256,7 @@ async def read(app_db, worker_db, tenant_id: str, name: str, data: bytes, source
 
 async def _get(app_db, tenant_id: str, receipt_id: str) -> dict[str, Any]:
     async with app_db.tenant(tenant_id) as conn:
-        return _row(await conn.fetchrow("select * from receipt where id = $1::uuid", receipt_id))
+        return _row(await conn.fetchrow(_SELECT + "where id = $1::uuid", receipt_id))
 
 
 _NEWEST = "(select id from receipt where removed_at is null order by created_at desc limit 100)"
@@ -244,17 +273,17 @@ async def listed(app_db, tenant_id: str, find: str = "") -> list[dict[str, Any]]
     async with app_db.tenant(tenant_id) as conn:
         if find:
             return [_row(r) for r in await conn.fetch(
-                "select * from receipt where removed_at is null and (position(lower($1) in lower(name)) > 0 or position(lower($1) in lower(coalesce(details ->> 'vendor', ''))) > 0) "
+                _SELECT + "where removed_at is null and (position(lower($1) in lower(name)) > 0 or position(lower($1) in lower(coalesce(details ->> 'vendor', ''))) > 0) "
                 "order by created_at desc limit 100", find)]
         # one still to be checked stays listed however old it is: this list is the only way to it
         return [_row(r) for r in await conn.fetch(
-            "select * from receipt where removed_at is null and (status = 'needs_review' or id in " + _NEWEST + ") order by created_at desc")]
+            _SELECT + "where removed_at is null and (status = 'needs_review' or id in " + _NEWEST + ") order by created_at desc")]
 
 
 async def everything(app_db, tenant_id: str) -> list[dict[str, Any]]:
     """Every receipt held, for the books: the list on the screen shows only the newest."""
     async with app_db.tenant(tenant_id) as conn:
-        return [_row(r) for r in await conn.fetch("select * from receipt where removed_at is null order by details ->> 'receipt_date' nulls last, created_at")]      # no cap: a cut list loses the newest
+        return [_row(r) for r in await conn.fetch(_SELECT + "where removed_at is null order by details ->> 'receipt_date' nulls last, created_at")]      # no cap: a cut list loses the newest
 
 
 async def confirm(app_db, tenant_id: str, receipt_id: str, seen: dict[str, str] | None = None) -> bool:
@@ -319,7 +348,7 @@ async def edit(app_db, tenant_id: str, receipt_id: str, figures: dict[str, str],
         fields, held = json.loads(row["fields"]), json.loads(row["details"])
         if seen is not None and any(shown != (fields.get(name, {}).get("amount") or held.get(name) or "") for name, shown in seen.items()):
             raise Stale("These figures were changed since you saw them. Check them again.")
-        changed = False
+        changed, before = False, (held.get("vendor"), held.get("receipt_date"))
         for kind, amount in amounts.items():
             if amount == fields.get(kind, {}).get("amount"):
                 continue
@@ -332,7 +361,13 @@ async def edit(app_db, tenant_id: str, receipt_id: str, figures: dict[str, str],
         problems, status = json.loads(row["problems"]), row["status"]
         if changed:
             problems = reconcile({kind: (Decimal(v["amount"]), v["confidence"]) for kind, v in fields.items()})
-            status = "needs_review" if problems else "ok"
+        if changed or before != (held.get("vendor"), held.get("receipt_date")):
+            others = [p for p in problems if not p.startswith(TWICE)]
+            twice = await _twice(conn, tenant_id, receipt_id, held, fields)
+            if twice:
+                others.append(twice)
+            if changed or others != problems:
+                problems, status = others, "needs_review" if others else "ok"
         await conn.execute("update receipt set fields = $2::jsonb, details = $3::jsonb, problems = $4::jsonb, status = $5, "
                            "confirmed_at = case when $5 = 'confirmed' then confirmed_at end where id = $1::uuid",
                            receipt_id, json.dumps(fields), json.dumps({k: v for k, v in held.items() if v}), json.dumps(problems), status)
@@ -345,6 +380,15 @@ async def remove(app_db, tenant_id: str, receipt_id: str) -> None:
         if not await conn.fetchval("update receipt set removed_at = now() where id = $1::uuid and removed_at is null returning 1", receipt_id):
             raise LookupError(REMOVED)
         await conn.execute("delete from receipt_unfiled where receipt_id = $1::uuid", receipt_id)
+        await conn.execute("delete from receipt_file where receipt_id = $1::uuid", receipt_id)
+
+
+async def file(app_db, tenant_id: str, receipt_id: str) -> tuple[str, bytes]:
+    async with app_db.tenant(tenant_id) as conn:
+        row = await conn.fetchrow("select r.name, f.content from receipt r join receipt_file f on f.receipt_id = r.id where r.id = $1::uuid and r.removed_at is null", receipt_id)
+    if row is None:
+        raise LookupError("That file is not kept here. Upload the receipt again to keep it.")
+    return row["name"], bytes(row["content"])
 
 
 async def skipped(app_db, tenant_id: str) -> list[dict[str, Any]]:

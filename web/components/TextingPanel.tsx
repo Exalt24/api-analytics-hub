@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeptSelect } from "@/components/KeptSelect";
 import { KeyGate } from "@/components/KeyGate";
-import { newKey } from "@/lib/send-key";
+import { useLateWrites } from "@/lib/late";
+import { answered, keyFor } from "@/lib/send-key";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
@@ -192,8 +193,6 @@ export function TextingPanel() {
   const [unread, setUnread] = useFailure();
   const [count, setCount] = useState("");
   const account = useAccount(apiKey, checkKey, data);
-  // the key of the text still waiting for an answer, and the text it was made for
-  const pending = useRef({ text: "", key: "" });
   const latest = useRef(0);
   // what Find holds, and how many texts and replies were asked for beyond the first answer
   const find = useRef("");
@@ -235,6 +234,8 @@ export function TextingPanel() {
       setUnread(errorText(err, UNREACHED), again);
     }
   }, [setUnread]);
+
+  useLateWrites(load);
 
   // what became of the last press, shown beside what was pressed
   const { answer, setAnswer, press } = usePress(load, apiKey);
@@ -283,10 +284,10 @@ export function TextingPanel() {
     change("send", "Queueing the text", form, async () => {
       const empty = emptier(form);
       const asked = { from_number: read(form, "from"), to_number: read(form, "to"), text: read(form, "text") };
-      const text = JSON.stringify(asked);
-      if (pending.current.text !== text) pending.current = { text, key: newKey() };
-      const answer = await api.sendText({ ...asked, key: pending.current.key });
-      pending.current = { text: "", key: "" };
+      // one key for one text until it is answered, wherever the page has been since
+      const text = JSON.stringify([apiKey, asked]);
+      const answer = await api.sendText({ ...asked, key: keyFor(text) });
+      answered(text);
       const before = answer.already ? taken(answer.state) : null;
       // a text that did not arrive stays in its boxes to be sent again
       if (!before?.retry) {

@@ -6,7 +6,7 @@ import { emptier } from "@/lib/boxes";
 import { isoDay } from "@/lib/receipt-date";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { csvCell } from "@/lib/report/csv";
-import { saveText } from "@/lib/report/download";
+import { saveBlob, saveText } from "@/lib/report/download";
 import { plural } from "@/lib/messages";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 import { draft, editDraft } from "@/lib/drafts";
@@ -90,7 +90,7 @@ function receiptName(r: ReceiptRow, all: ReceiptRow[]): string {
   return `${r.name} (${same.indexOf(r) + 1} of ${same.length}${told ? `, ${told}` : ""})`;
 }
 
-function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: string; canRun: boolean; change: Change; reload: () => Promise<unknown> }) {
+function Receipt({ r, name, canRun, files, change, reload }: { r: ReceiptRow; name: string; canRun: boolean; files: boolean; change: Change; reload: () => Promise<unknown> }) {
   function correct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
@@ -151,6 +151,18 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
           ) : null}
         </div>
       ) : null}
+      {r.has_file && files && !r.filed_link ? (
+        <div>
+          <button
+            type="button"
+            className="linkish"
+            aria-label={`Download the file: ${name}`}
+            onClick={() => void change.run("Getting the file", async () => (saveBlob(await api.receiptFile(r.id), r.name), `${name} is downloaded.`))}
+          >
+            Download the file
+          </button>
+        </div>
+      ) : null}
       {r.filing_problem ? (
         <div className="bad small">
           {r.filed_path ? "" : "Not filed: "}
@@ -192,7 +204,7 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
           </details>
           <details className="ask">
             <summary aria-label={`Remove ${name}`}>Remove</summary>
-            <p>It is taken off this list. A copy already filed in Dropbox stays there.</p>
+            <p>It is taken off this list and its file is no longer kept here. A copy already filed in Dropbox stays there.</p>
             <button type="button" className="linkish" aria-label={`Yes, remove it: ${name}`} onClick={() => void change.run("Removing", async () => (await api.removeReceipt(r.id), `${name} is removed.`))}>
               Yes, remove it
             </button>
@@ -289,7 +301,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
       {data && data.receipts.length === 0 ? <p className="empty">{sought ? "No receipt like that." : "No receipt has been read yet."}</p> : null}
       <ul className="signing-list" aria-label="Receipts read">
         {data?.receipts.map((r) => (
-          <Receipt key={r.id} r={r} name={receiptName(r, data.receipts)} canRun={canRun} change={change} reload={reload} />
+          <Receipt key={r.id} r={r} name={receiptName(r, data.receipts)} canRun={canRun} files={files} change={change} reload={reload} />
         ))}
       </ul>
       {skipped.length > 0 ? (

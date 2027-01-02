@@ -16,6 +16,7 @@ import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
 import { plural, shortDay, stopAfter, UNFINISHED_TIME, moment } from "@/lib/messages";
 import { draft, dropDraft, redraft } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const ROLES = { viewer: "Viewer: reads and signs", operator: "Operator: also runs syncs and reports", admin: "Admin: also manages access" };
@@ -244,6 +245,7 @@ export function AccessPanel() {
       if (mine === latest.current) setLoading(false);
     }
   }, [setError]);
+  useLateWrites(load);
 
   const keyChanged = useCallback(
     (key: string | null) => {

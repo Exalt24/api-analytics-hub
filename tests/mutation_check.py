@@ -112,6 +112,8 @@ TARGETS = {
     "pw_report": ROOT / "app" / "price_watch" / "report.py",
     "pw_props": ROOT / "app" / "price_watch" / "proposals.py",
     "pw_sync": ROOT / "app" / "price_watch" / "sync.py",
+    "receipts": ROOT / "app" / "automations" / "receipts.py",
+    "receipts_api": ROOT / "app" / "api" / "automations.py",
     "pw_cli": ROOT / "scripts" / "price_watch.py",
     "pw_adapters": ROOT / "app" / "price_watch" / "adapters.py",
     "m011": ROOT / "migrations" / "011_price_watch.sql",
@@ -1889,6 +1891,27 @@ MUTATIONS = [
         'approved price changes would never reach the shop',
     ),
     (
+        'receipts',
+        'a second photo of one receipt is counted again',
+        '                problems = [*problems, twice]',
+        '                problems = list(problems)',
+        'the same expense would be in the books twice',
+    ),
+    (
+        'receipts',
+        'a removed receipt keeps its file',
+        'await conn.execute("delete from receipt_file where receipt_id = $1::uuid", receipt_id)',
+        'pass',
+        'a removed receipt must not go on being held',
+    ),
+    (
+        'receipts_api',
+        'a key with downloads off opens a receipt file',
+        '    access_rules.require(principal, access_rules.DOWNLOAD_FILE)\n    try:\n        name, data = await receipts.file',
+        '    try:\n        name, data = await receipts.file',
+        'a key given no downloads must get no file',
+    ),
+    (
         'pw_sync',
         'an unapproved proposal can be synced',
         '        if state not in ("approved", "failed"):',
@@ -2654,6 +2677,7 @@ SCOPED_SUITE.update({key: "tests/test_price_watch_report.py tests/test_price_wat
 SCOPED_SUITE["pw_props"] = "tests/test_price_watch_db.py tests/test_price_watch_sync_db.py"
 SCOPED_SUITE["pw_sync"] = "tests/test_price_watch_sync_db.py tests/test_price_watch_loop.py"
 SCOPED_SUITE["pw_cli"] = "tests/test_price_watch_loop.py"
+SCOPED_SUITE.update({key: "tests/test_gap59_db.py" for key in ("receipts", "receipts_api")})
 SCOPED_SUITE["pw_adapters"] = "tests/test_price_watch_adapters.py tests/test_price_watch_sync_db.py"
 SCOPED_SUITE["m011"] = "tests/test_price_watch_db.py tests/test_price_watch_sync_db.py"
 

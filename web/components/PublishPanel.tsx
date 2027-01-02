@@ -15,6 +15,7 @@ import { shortWords, UNFINISHED_TIME } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { newKey } from "@/lib/send-key";
 import { draft, editDraft, useKept } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
@@ -315,6 +316,7 @@ export function PublishPanel() {
       setUnread(errorText(err, UNREACHED), again);
     }
   }, [setUnread]);
+  useLateWrites(load);
 
   // what became of the last press, shown beside what was pressed
   const { answer, setAnswer, press } = usePress(load, apiKey);

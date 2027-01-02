@@ -14,6 +14,7 @@
 
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { keyRefused } from "@/lib/key-refused";
+import { once } from "@/lib/writes";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 
@@ -204,6 +205,8 @@ export type ReceiptRow = {
   status: "ok" | "needs_review" | "confirmed";
   filed_path: string | null;
   filed_link: string | null;
+  /** The picture or PDF is held here and can be downloaded. */
+  has_file?: boolean;
   filing_problem: string | null;
   vendor: string | null;
   receipt_date: string | null;
@@ -399,7 +402,12 @@ export function unanswered(err: unknown): boolean {
   return !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
 }
 
-async function request<T>(path: string, init?: RequestInit, read: (res: Response) => Promise<T> = (res) => res.json() as Promise<T>): Promise<T> {
+function request<T>(path: string, init?: RequestInit, read: (res: Response) => Promise<T> = (res) => res.json() as Promise<T>): Promise<T> {
+  const method = init?.method ?? "GET";
+  return method === "GET" ? ask(path, init, read) : once(token(), method, path, init?.body, () => ask(path, init, read));
+}
+
+async function ask<T>(path: string, init: RequestInit | undefined, read: (res: Response) => Promise<T>): Promise<T> {
   try {
     return await withTimeLimit((signal) => send<T>(path, signal, read, init));
   } catch (err) {
@@ -567,6 +575,7 @@ export const api = {
   unhideComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/unhide`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   addReceipt: (name: string, content_base64: string) => request<ReceiptRow & { already_read?: boolean }>("/api/receipts", { method: "POST", body: JSON.stringify({ name, content_base64 }) }),
   readInbox: () => request<{ read: number; unreadable?: number; already_read?: number; skipped: number; problem?: string }>("/api/receipts/inbox", { method: "POST" }),
+  receiptFile: (id: string) => request<Blob>(`/api/receipts/${id}/file`, undefined, (res) => res.blob()),
   exportReceipts: () => request<{ receipts: ReceiptRow[] }>("/api/receipts/export"),
   confirmReceipt: (id: string, seen: Record<string, string>) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST", body: JSON.stringify({ seen }) }),
   ads: () => request<AdsState>("/api/ads"),

@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { MISSED } from "@/components/Answer";
 import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
+import { useLateWrites } from "@/lib/late";
 import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks, markBox } from "@/lib/boxes";
 import { useFailure } from "@/lib/failure";
@@ -89,6 +90,7 @@ export function useLoaded<T>(read: () => Promise<T>) {
   useEffect(() => {
     void reload();
   }, [reload]);
+  useLateWrites(reload);
   const report = useContext(Board);
   const id = useId();
   const unread = data === null;

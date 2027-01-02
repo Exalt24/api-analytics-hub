@@ -16,6 +16,7 @@ import { useFailure } from "@/lib/failure";
 import { focusOn, held, intoView } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
 import { draft, dropDraft, redraft } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 /** The backend's bounds (app/esign/service.py), met here before a large file is read and sent. */
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
@@ -131,6 +132,7 @@ export function SigningPanel() {
       if (mine === latest.current) setLoading(false);
     }
   }, [setError]);
+  useLateWrites(load);
 
   const keyChanged = useCallback(
     (key: string | null) => {

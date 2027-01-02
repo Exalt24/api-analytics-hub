@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import holds
 from app import access_rules
 from app.api.auth import Principal, requires
+from app.api.esign import attachment_header
 from app.api.refused import Refused, named
 from app.automations import ads, comments, disputes, receipts, shipping, tools
 from app.automations.words import passing, why
@@ -269,6 +270,16 @@ class ReceiptEdit(Body):
     receipt_date: str | None = Field(default=None, max_length=40)
     currency: str | None = Field(default=None, max_length=10)
     seen: dict[str, str] | None = Field(default=None, max_length=8)  # what the screen showed, so a correction made elsewhere is not overwritten
+
+
+@router.get("/api/receipts/{receipt_id}/file")
+async def receipt_file(receipt_id: str, request: Request, principal: Principal = Depends(requires("read:work"))):
+    access_rules.require(principal, access_rules.DOWNLOAD_FILE)
+    try:
+        name, data = await receipts.file(request.app.state.db, principal.tenant_id, _uuid(receipt_id, "receipt"))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from None
+    return Response(content=data, media_type="application/octet-stream", headers={"Content-Disposition": attachment_header(name)})
 
 
 @router.post("/api/receipts/{receipt_id}/edit")

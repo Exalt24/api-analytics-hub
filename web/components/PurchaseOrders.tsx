@@ -12,6 +12,7 @@ import { plural, UNFINISHED_DATE } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
 import { focusOn, holdPlace, intoView } from "@/lib/focus";
 import { draft, dropDraft, redraft, useKept } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 /** What a change came to: done, refused by the server, or unanswered, in which case nobody here knows whether it happened. */
 type Outcome = "ok" | "refused" | "stale" | "lost";
@@ -73,6 +74,7 @@ export function PurchaseOrders({ apiKey, ready, writer, reloadToken, setError, s
       setError("Could not reach the server. Try again.", true);
     }
   }, [apiKey, setError, take]);
+  useLateWrites(load);
 
   useEffect(() => {
     void load();

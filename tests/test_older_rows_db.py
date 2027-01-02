@@ -43,7 +43,7 @@ def read():
         conn.execute("drop schema if exists public cascade; create schema public")
         for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "038_shopify_deliveries.sql", "070_conversion_retry.sql", "042_shipments.sql", "069_shipment_news.sql",
                      "043_receipts.sql", "055_shipment_follow.sql",
-                     "057_receipt_details.sql"):
+                     "057_receipt_details.sql", "084_receipt_file.sql"):
             conn.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         conn.execute("select set_config('app.tenant_id', %s, false)", (TENANT,))
         conn.execute("insert into tenant (id, slug, name) values (%s, 'older', 'older')", (TENANT,))

@@ -27,6 +27,7 @@ import { saveFile } from "@/lib/report/download";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { recalculated } from "@/lib/inventory/notice";
 import { useKept } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 function storedKey(): string | undefined {
   try {
@@ -305,6 +306,10 @@ export function InventoryPanel() {
     },
     [setError],
   );
+  useLateWrites(() => {
+    setOrdersToken((n) => n + 1);
+    void load(current.current);
+  });
 
   useEffect(() => {
     const k = storedKey();
@@ -421,6 +426,7 @@ export function InventoryPanel() {
     setError(undefined);
     say(undefined);
     setRecalculating(true);
+    announce("Recalculating the plan.");
     try {
       const result = await withTimeLimit(() => recalculatePlanAction({ apiKey: key }));
       if (key !== current.current) return;
