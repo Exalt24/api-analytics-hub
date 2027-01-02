@@ -125,6 +125,20 @@ describe("a signing request whose answer was lost", () => {
   });
 });
 
+describe("a file with a very long name", () => {
+  it("is sent with its end kept whole, never starting on half a character", async () => {
+    calls.signing.mockResolvedValue({ requests: [] });
+    calls.createSigning.mockRejectedValue(new TypeError("Failed to fetch"));
+    await mount(<SigningPanel />);
+    const end = "a".repeat(195) + ".pdf";
+    const file = new File(["text"], "old \u{1F600}" + end);
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode("text").buffer });
+    Object.defineProperty(host.querySelector('input[name="file"]') as HTMLInputElement, "files", { value: [file], configurable: true });
+    await send((host.querySelector('input[name="file"]') as HTMLInputElement).form as HTMLFormElement, { name: "Ana Cruz", email: "ana@example.com" });
+    expect(calls.createSigning.mock.calls[0][0].document_name).toBe(end);
+  });
+});
+
 describe("the form for a lost client key", () => {
   it("says what is wrong on itself and marks no box of the form above", async () => {
     calls.access.mockResolvedValue({ keys: [], stores: [], can_connect_store: true, can_add_client: true, connections: null, portal_url: null, signups: null });

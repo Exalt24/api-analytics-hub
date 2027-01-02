@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
+import { KeptSelect } from "@/components/KeptSelect";
 import { KeyGate } from "@/components/KeyGate";
-import { newKey } from "@/lib/send-key";
+import { useLateWrites } from "@/lib/late";
+import { answered, keyFor } from "@/lib/send-key";
+import { TryAgain } from "@/components/TryAgain";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
@@ -11,9 +14,10 @@ import { useFailure } from "@/lib/failure";
 import { held, showOlder } from "@/lib/focus";
 import { ApiError, api, errorText, type Texting } from "@/lib/api";
 import { emptier, linesFor, markBox, takeNewer } from "@/lib/boxes";
-import { plural, utcStamp } from "@/lib/messages";
+import { moment, plural } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { smsReason, smsState } from "@/lib/sms-words";
+import { draft, editDraft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 /** As many as the server's first answer holds; one press asks for this many more. */
@@ -75,16 +79,21 @@ const campaignBoxes = (c: Campaign) => ({ use: c.use_case, marketing: c.marketin
  */
 function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: () => Promise<Brand | undefined> }) {
   const [drawn, setDrawn] = useState(() => brandBoxes(brand));
+  const [warned, setWarned] = useState("");
   const words = (boxes: typeof drawn) => ({ type: boxes.type, tax_id: boxes.tax || null });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const sent = { type: read(form, "type"), tax: read(form, "tax") };
+    // approval is lost by this change and only the agency can give it back: it is said, and saved on the second press
+    const asking = JSON.stringify(sent);
+    if (brand.status === "verified" && (sent.type !== drawn.type || sent.tax !== drawn.tax) && warned !== asking) return setWarned(asking);
     save(form, async () => {
-      const sent = { type: read(form, "type"), tax: read(form, "tax") };
       try {
         const answer = await api.changeBrand(brand.brand_id, { type: sent.type, ...(sent.tax ? { tax_id: sent.tax } : {}), seen: words(drawn) });
         setDrawn(sent);
+        setWarned("");
         return `Brand ${brand.brand_id} is saved and ${answer.status}.`;
       } catch (err) {
         const now = err instanceof ApiError && err.status === 409 ? await latest() : undefined;
@@ -95,7 +104,7 @@ function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: 
   }
 
   return (
-    <form className="signing-form" aria-label={`Edit brand ${brand.brand_id}`} onSubmit={submit} noValidate>
+    <form ref={editDraft(`brand-${brand.brand_id}`)} className="signing-form" aria-label={`Edit brand ${brand.brand_id}`} onSubmit={submit} noValidate>
       <label className="field">
         Brand type
         <select name="type" defaultValue={drawn.type}>
@@ -110,8 +119,13 @@ function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: 
         Tax id
         <input type="text" name="tax" autoComplete="off" maxLength={32} defaultValue={drawn.tax} />
       </label>
+      {warned ? (
+        <p className="bad small" role="alert">
+          Saving this change sets the brand back to pending: its campaigns send no texts to US numbers until the agency records it as verified again. Press Save anyway to go on.
+        </p>
+      ) : null}
       <button type="submit" className="primary">
-        Save brand
+        {warned ? "Save anyway" : "Save brand"}
       </button>
     </form>
   );
@@ -120,16 +134,21 @@ function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: 
 /** As BrandForm, for one campaign. */
 function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Save; latest: () => Promise<Campaign | undefined> }) {
   const [drawn, setDrawn] = useState(() => campaignBoxes(campaign));
+  const [warned, setWarned] = useState("");
   const words = (boxes: typeof drawn) => ({ use_case: boxes.use, marketing: boxes.marketing, opt_out_reply: boxes.stop, help_reply: boxes.help });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const sent = { use: read(form, "use"), marketing: new FormData(form).get("marketing") === "on", stop: read(form, "stop"), help: read(form, "help") };
+    // approval is lost by this change and only the agency can give it back: it is said, and saved on the second press
+    const asking = JSON.stringify(sent);
+    if (campaign.status === "approved" && (sent.use !== drawn.use || sent.marketing !== drawn.marketing) && warned !== asking) return setWarned(asking);
     save(form, async () => {
-      const sent = { use: read(form, "use"), marketing: new FormData(form).get("marketing") === "on", stop: read(form, "stop"), help: read(form, "help") };
       try {
         const answer = await api.changeCampaign(campaign.campaign_id, { ...words(sent), seen: words(drawn) });
         setDrawn(sent);
+        setWarned("");
         return `Campaign ${campaign.campaign_id} is saved and ${answer.status}.`;
       } catch (err) {
         const now = err instanceof ApiError && err.status === 409 ? await latest() : undefined;
@@ -140,7 +159,7 @@ function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Sa
   }
 
   return (
-    <form className="signing-form" aria-label={`Edit campaign ${campaign.campaign_id}`} onSubmit={submit} noValidate>
+    <form ref={editDraft(`campaign-${campaign.campaign_id}`)} className="signing-form" aria-label={`Edit campaign ${campaign.campaign_id}`} onSubmit={submit} noValidate>
       <label className="field">
         What it is for
         <input type="text" name="use" autoComplete="off" maxLength={120} defaultValue={drawn.use} />
@@ -156,8 +175,13 @@ function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Sa
         Answer to HELP
         <textarea className="grows" name="help" rows={linesFor(drawn.help)} maxLength={320} defaultValue={drawn.help} />
       </label>
+      {warned ? (
+        <p className="bad small" role="alert">
+          Saving this change sets the campaign back to pending: its numbers send no texts to US numbers until the agency records the approval again. Press Save anyway to go on.
+        </p>
+      ) : null}
       <button type="submit" className="primary">
-        Save campaign
+        {warned ? "Save anyway" : "Save campaign"}
       </button>
     </form>
   );
@@ -170,8 +194,6 @@ export function TextingPanel() {
   const [unread, setUnread] = useFailure();
   const [count, setCount] = useState("");
   const account = useAccount(apiKey, checkKey, data);
-  // the key of the text still waiting for an answer, and the text it was made for
-  const pending = useRef({ text: "", key: "" });
   const latest = useRef(0);
   // what Find holds, and how many texts and replies were asked for beyond the first answer
   const find = useRef("");
@@ -183,6 +205,8 @@ export function TextingPanel() {
 
   // each text's state as last read, so that one that ends while the page is open is said
   const states = useRef(new Map<string, string>());
+  // when the newest reply read so far arrived; null before the first reading of an account
+  const heard = useRef<string | null>(null);
   // true once the lists are on the screen, where a press can be answered beside what was pressed
   const drawn = useRef(false);
   /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. `beside` takes the failure of a press made on the lists. */
@@ -196,7 +220,12 @@ export function TextingPanel() {
       const onItsWay = ["queued", "sending", "sent"];
       const ended = read.messages.filter((m) => onItsWay.includes(states.current.get(m.key) ?? "") && !onItsWay.includes(m.state));
       states.current = new Map(read.messages.map((m) => [m.key, m.state]));
-      if (ended.length > 0) announce(ended.map((m) => `The text to ${m.to_number} is ${smsState(m.state)}.`).join(" "));
+      const since = heard.current;
+      const arrived = since === null ? [] : read.inbound.filter((r) => r.received_at > since);
+      heard.current = read.inbound.reduce((newest, r) => (r.received_at > newest ? r.received_at : newest), since ?? "");
+      const said = ended.map((m) => `The text to ${m.to_number} is ${smsState(m.state)}.`);
+      if (arrived.length > 0) said.push(arrived.length === 1 ? `A new reply from ${arrived[0].from_number}.` : `${arrived.length} new replies.`);
+      if (said.length > 0) announce(said.join(" "));
       setData(read);
       drawn.current = true;
       setSearched(find.current);
@@ -214,13 +243,16 @@ export function TextingPanel() {
     }
   }, [setUnread]);
 
+  useLateWrites(load);
+
   // what became of the last press, shown beside what was pressed
-  const { answer, setAnswer, press } = usePress(load);
+  const { answer, setAnswer, press } = usePress(load, apiKey);
 
   const keyChanged = useCallback(
     (key: string | null) => {
       setApiKey(key);
       drawn.current = false;
+      heard.current = null;
       setData(null);
       setAnswer(null);
       setUnread(null);
@@ -231,12 +263,19 @@ export function TextingPanel() {
     [load, setAnswer],
   );
   useEffect(() => keyChanged(window.localStorage.getItem("apiKey")), [keyChanged]);
-  // what is queued goes out and is answered while the page is open
+  // what is queued goes out and is answered while the page is open, and a reply can arrive at any time: it is looked for less often then,
+  // and at once when the tab is come back to
   const waitingOnOne = data?.messages.some((m) => m.state === "queued" || m.state === "sending" || m.state === "sent") ?? false;
   useEffect(() => {
-    if (!waitingOnOne) return;
-    const timer = setInterval(() => void load(), 5000);
-    return () => clearInterval(timer);
+    const seen = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const timer = setInterval(waitingOnOne ? () => void load() : seen, waitingOnOne ? 5000 : 30_000);
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", seen);
+    };
   }, [waitingOnOne, load]);
 
   /** One change at a time. `at` is where its answer is said, `form` the form it came from. */
@@ -261,10 +300,10 @@ export function TextingPanel() {
     change("send", "Queueing the text", form, async () => {
       const empty = emptier(form);
       const asked = { from_number: read(form, "from"), to_number: read(form, "to"), text: read(form, "text") };
-      const text = JSON.stringify(asked);
-      if (pending.current.text !== text) pending.current = { text, key: newKey() };
-      const answer = await api.sendText({ ...asked, key: pending.current.key });
-      pending.current = { text: "", key: "" };
+      // one key for one text until it is answered, wherever the page has been since
+      const text = JSON.stringify([apiKey, asked]);
+      const answer = await api.sendText({ ...asked, key: keyFor(text) });
+      answered(text);
       const before = answer.already ? taken(answer.state) : null;
       // a text that did not arrive stays in its boxes to be sent again
       if (!before?.retry) {
@@ -343,7 +382,7 @@ export function TextingPanel() {
     return (
       <details className="ask">
         <summary aria-label={`Record as ${goal}: ${id}`}>Record as {goal}</summary>
-        <form className="signing-form" aria-label={`Record ${id} as ${goal}`} onSubmit={submit(`${what}:${id}`, "Recording", async (form) => (await api.ruleRegistration(what, id, goal, read(form, "agency")), `${id} is recorded as ${goal}.`))} noValidate>
+        <form data-forgets="its one box is a password" className="signing-form" aria-label={`Record ${id} as ${goal}`} onSubmit={submit(`${what}:${id}`, "Recording", async (form) => (await api.ruleRegistration(what, id, goal, read(form, "agency")), `${id} is recorded as ${goal}.`))} noValidate>
           <label className="field">
             Agency key
             <input type="password" name="agency" autoComplete="off" maxLength={200} />
@@ -381,13 +420,7 @@ export function TextingPanel() {
         <div className="error">
           <span role="alert">{unread}</span>
           {data ? null : (
-            <button
-              type="button"
-              className="linkish"
-              onClick={() => void load(true)}
-            >
-              Try again
-            </button>
+            <TryAgain press={() => load(true)} />
           )}
         </div>
       ) : null}
@@ -401,14 +434,10 @@ export function TextingPanel() {
               <h2 id="send-heading">Send a text</h2>
               {data.numbers.length === 0 ? first("Link a sending number") : null}
               {data.numbers.length > 0 ? (
-                <form className="signing-form" onSubmit={send} noValidate>
+                <form ref={draft("text")} className="signing-form" onSubmit={send} noValidate>
                   <label className="field">
                     From
-                    <select name="from">
-                      {data.numbers.map((n) => (
-                        <option key={n.number}>{n.number}</option>
-                      ))}
-                    </select>
+                    <KeptSelect name="from" choices={data.numbers.map((n) => ({ value: n.number, label: n.number }))} />
                   </label>
                   <label className="field">
                     To
@@ -441,9 +470,10 @@ export function TextingPanel() {
                 <li key={m.key}>
                   <strong>{m.to_number}</strong> {smsState(m.state)}
                   {smsReason(m.detail, m.state) ? `: ${smsReason(m.detail, m.state)}` : ""}
+                  {m.parts_sent ? `. ${m.parts_sent} of its ${m.segments} parts did go, and the rest was refunded` : ""}
                   <div>{m.body}</div>
                   <div className="muted small">
-                    From {m.from_number}, {utcStamp(m.created_at)}
+                    From {m.from_number}, {moment(m.created_at)}
                   </div>
                 </li>
               ))}
@@ -458,10 +488,10 @@ export function TextingPanel() {
                     return (
                       <li key={`${m.received_at}-${i}`}>
                         <strong>{m.from_number}</strong> {m.body}
-                        <div className="muted small">{utcStamp(m.received_at)}</div>
+                        <div className="muted small">{moment(m.received_at)}</div>
                         {m.asks_to_stop ? <p className="notice small">This reply may be asking you to stop.</p> : null}
                         {m.asks_to_stop && maySend
-                          ? confirm("Record a stop", `Record a stop for ${m.from_number}, reply of ${utcStamp(m.received_at)}`, "Nothing more is sent to this number.", "Yes, record it", () =>
+                          ? confirm("Record a stop", `Record a stop for ${m.from_number}, reply of ${moment(m.received_at)}`, "Nothing more is sent to this number.", "Yes, record it", () =>
                               change(at, "Recording the request", null, async () => (await api.recordStop(m.from_number), `The request of ${m.from_number} is recorded. Nothing more is sent to them.`)),
                             )
                           : null}
@@ -480,7 +510,7 @@ export function TextingPanel() {
             <p className="muted small">
               {data.opt_ins} recorded, {data.opt_outs} stopped. A reply of STOP is obeyed by itself; common ways of asking to stop are marked under Replies received, so read the others too.
             </p>
-            <form className="signing-form" aria-label="Find a number" onSubmit={search} noValidate>
+            <form data-forgets="a search" className="signing-form" aria-label="Find a number" onSubmit={search} noValidate>
               <label className="field">
                 Find a number
                 <input type="search" name="find" autoComplete="off" />
@@ -499,9 +529,9 @@ export function TextingPanel() {
                 return (
                   <li key={at}>
                     <strong>{c.recipient}</strong>{" "}
-                    {c.stopped_at ? `stopped ${utcStamp(c.stopped_at)}: ${c.stopped_by === "staff" ? "recorded by your team" : "they replied STOP"}` : "agreed"}
+                    {c.stopped_at ? `stopped ${moment(c.stopped_at)}: ${c.stopped_by === "staff" ? "recorded by your team" : "they replied STOP"}` : "agreed"}
                     <div className="muted small">
-                      {c.campaign_id ? `${c.campaign_id}, agreed ${utcStamp(c.agreed_at ?? "")}${c.time_zone ? `, ${c.time_zone}` : ", no time zone"}` : "No agreement on record."}
+                      {c.campaign_id ? `${c.campaign_id}, agreed ${moment(c.agreed_at ?? "")}${c.time_zone ? `, ${c.time_zone}` : ", no time zone"}` : "No agreement on record."}
                     </div>
                     {maySend && c.stopped_by === "staff"
                       ? confirm("Undo the stop", `Undo the stop for ${c.recipient}`, "For a stop recorded by mistake.", "Yes, undo it", () =>
@@ -523,7 +553,7 @@ export function TextingPanel() {
               <>
                 {data.campaigns.length === 0 ? first("Add a campaign") : null}
                 {data.campaigns.length > 0 ? (
-                  <form
+                  <form ref={draft("agreement")}
                     className="signing-form"
                     aria-label="Record an agreement"
                     onSubmit={submit("optin", "Recording the agreement", async (form) => {
@@ -537,11 +567,7 @@ export function TextingPanel() {
                   >
                     <label className="field">
                       Campaign
-                      <select name="campaign">
-                        {data.campaigns.map((c) => (
-                          <option key={c.campaign_id}>{c.campaign_id}</option>
-                        ))}
-                      </select>
+                      <KeptSelect name="campaign" choices={data.campaigns.map((c) => ({ value: c.campaign_id, label: c.campaign_id }))} />
                     </label>
                     <label className="field">
                       Their number
@@ -557,7 +583,7 @@ export function TextingPanel() {
                   </form>
                 ) : null}
                 <Answer answer={answer} at="optin" />
-                <form
+                <form ref={draft("stop-request")}
                   className="signing-form"
                   aria-label="Record a request to stop"
                   onSubmit={submit("stop", "Recording the request", async (form) => {
@@ -575,6 +601,33 @@ export function TextingPanel() {
                   </button>
                 </form>
                 <Answer answer={answer} at="stop" />
+                {admin ? (
+                  <details className="ask">
+                    <summary>Erase a person</summary>
+                    <p className="muted small">The texts to them and their replies are wiped and their agreements removed. A stop on record stays. This cannot be brought back.</p>
+                    <form
+                      data-forgets="an erasure is typed again on purpose"
+                      className="signing-form"
+                      aria-label="Erase a person"
+                      onSubmit={submit("erase", "Erasing", async (form) => {
+                        const answer = await api.eraseRecipient(read(form, "recipient"));
+                        const texts = `${answer.texts} ${answer.texts === 1 ? "text" : "texts"}`;
+                        const replies = `${answer.replies} ${answer.replies === 1 ? "reply" : "replies"}`;
+                        return `${answer.recipient} is erased: ${texts} and ${replies}.`;
+                      })}
+                      noValidate
+                    >
+                      <label className="field">
+                        Number to erase
+                        <input type="tel" name="recipient" autoComplete="off" placeholder="+15551234567" />
+                      </label>
+                      <button type="submit" className="primary">
+                        Yes, erase them
+                      </button>
+                    </form>
+                  </details>
+                ) : null}
+                <Answer answer={answer} at="erase" />
               </>
             ) : null}
           </section>
@@ -648,7 +701,7 @@ export function TextingPanel() {
             </ul>
             {admin ? (
               <>
-                <form
+                <form ref={draft("brand")}
                   className="signing-form"
                   aria-label="Add a brand"
                   onSubmit={submit("brand", "Adding the brand", async (form) => {
@@ -683,7 +736,7 @@ export function TextingPanel() {
                 <Answer answer={answer} at="brand" />
                 {data.brands.length === 0 ? <p className="muted">Add a brand first, then a campaign.</p> : null}
                 {data.brands.length > 0 ? (
-                  <form
+                  <form ref={draft("campaign")}
                     className="signing-form"
                     aria-label="Add a campaign"
                     onSubmit={submit("campaign", "Adding the campaign", async (form) => {
@@ -705,11 +758,7 @@ export function TextingPanel() {
                     </label>
                     <label className="field">
                       Under brand
-                      <select name="brand">
-                        {data.brands.map((b) => (
-                          <option key={b.brand_id}>{b.brand_id}</option>
-                        ))}
-                      </select>
+                      <KeptSelect name="brand" choices={data.brands.map((b) => ({ value: b.brand_id, label: b.brand_id }))} />
                     </label>
                     <label className="field">
                       What it is for
@@ -734,7 +783,7 @@ export function TextingPanel() {
                 <Answer answer={answer} at="campaign" />
                 {data.campaigns.length === 0 ? <p className="muted">Add a campaign first, then link its number.</p> : null}
                 {data.campaigns.length > 0 ? (
-                  <form
+                  <form ref={draft("number-link")}
                     className="signing-form"
                     aria-label="Link a number"
                     onSubmit={submit("number", "Linking the number", async (form) => {
@@ -750,11 +799,7 @@ export function TextingPanel() {
                     </label>
                     <label className="field">
                       For campaign
-                      <select name="campaign">
-                        {data.campaigns.map((c) => (
-                          <option key={c.campaign_id}>{c.campaign_id}</option>
-                        ))}
-                      </select>
+                      <KeptSelect name="campaign" choices={data.campaigns.map((c) => ({ value: c.campaign_id, label: c.campaign_id }))} />
                     </label>
                     <button type="submit" className="primary">
                       Link number

@@ -29,6 +29,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Sequence
 
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -107,6 +108,8 @@ class WorkbookInputs:
     notes: Sequence[str] = field(default_factory=tuple)
     #: The hub's variant id of each row of `variants`, when the rows came from the store (so a check can pair each row with the same variant's inputs).
     variant_ids: Sequence[str] = field(default_factory=tuple)
+    #: Revenue is every stored month added together, so a key limited to reports from one month is handed none of it.
+    revenue_hidden: bool = False
 
     def validate(self) -> None:
         if not 0.5 <= self.service_level < 1:
@@ -124,6 +127,15 @@ class WorkbookInputs:
 
 
 # ------------------------------------------------------------------------------------------------------- the formulas
+
+def _put(cell, value: Any) -> None:
+    """A store's own words in a cell: the file format refuses control characters, and text that starts with = is text here, never a formula."""
+    if isinstance(value, str):
+        value = ILLEGAL_CHARACTERS_RE.sub("", value)
+    cell.value = value
+    if isinstance(value, str) and value.startswith("="):
+        cell.data_type = "s"
+
 
 def _ref(key: str, row: int) -> str:
     """An absolute-column reference to a Plan cell, as written in a formula on the same sheet."""
@@ -238,12 +250,14 @@ def _inputs_sheet(wb: Workbook, data: WorkbookInputs) -> int:
     for n, s in enumerate(data.suppliers):
         r = SUPPLIER_FIRST_ROW + n
         for col, value in enumerate((s.name, s.lead_time_days, s.lead_time_sd_days, s.moq, s.pack_size), start=1):
-            cell = ws.cell(row=r, column=col, value=value)
+            cell = ws.cell(row=r, column=col)
+            _put(cell, value)
             cell.fill = INPUT_FILL
     last = SUPPLIER_FIRST_ROW + max(len(data.suppliers), 1) - 1
     note_row = last + 2
     for n, text in enumerate(data.notes):
-        ws.cell(row=note_row + n, column=1, value=text).font = NOTE_FONT
+        _put(ws.cell(row=note_row + n, column=1), text)
+        ws.cell(row=note_row + n, column=1).font = NOTE_FONT
     ws.column_dimensions["A"].width = 26
     for col in "BCDE":
         ws.column_dimensions[col].width = 18
@@ -261,7 +275,7 @@ def _plan_sheet(wb: Workbook, data: WorkbookInputs, last_supplier_row: int) -> i
         values = {"sku": v.sku, "name": v.name, "supplier": v.supplier, "abc": v.abc, "label": v.label, "revenue": v.revenue, "velocity": v.velocity, "sd": v.sd,
                   "onhand": v.onhand, "inbound": v.inbound, "arrives": v.arrives, "moq_own": v.moq_own, "pack_own": v.pack_own}
         for key in VALUE_KEYS:
-            ws["%s%d" % (COL[key], r)] = values[key]
+            _put(ws["%s%d" % (COL[key], r)], values[key])
         for key, formula in plan_formulas(r, last_supplier_row).items():
             ws["%s%d" % (COL[key], r)] = formula
         ws["%s%d" % (COL["arrives"], r)].number_format = "yyyy-mm-dd"
@@ -448,8 +462,24 @@ def build_workbook(data: WorkbookInputs) -> bytes:
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
     buf = io.BytesIO()
+    if data.revenue_hidden:
+        withhold_revenue(wb)
     wb.save(buf)
     return buf.getvalue()
+
+
+HIDDEN = "Not shown for this key"
+
+
+def withhold_revenue(wb: Workbook) -> None:
+    """Write HIDDEN over every cell under a Revenue or Sales share heading: on Plan, and on the sheets that add it up."""
+    for sheet, header_row in (("Plan", 1), ("Classes", 3), ("Pivot", PIVOT_FIRST_ROW - 1)):
+        ws = wb[sheet]
+        for column in [c.column for c in ws[header_row] if c.value in ("Revenue", "Sales share")]:
+            for row in range(header_row + 1, ws.max_row + 1):
+                cell = ws.cell(row=row, column=column)
+                if cell.value is not None:
+                    cell.value = HIDDEN
 
 
 def filename(as_of: date) -> str:

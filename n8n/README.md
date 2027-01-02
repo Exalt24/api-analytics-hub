@@ -61,10 +61,10 @@ Two more workflows live here, built by `build_job_workflow.py` from the tested J
 | Variable | Meaning |
 |---|---|
 | `HUB_BASE_URL`, `HUB_API_KEY` | the hub and an operator key (the key decides the tenant) |
-| `JOB_VENDORS_JSON` | the pulls: `[{"vendor": "theirstack", "cfg": {"baseUrl": "https://api.theirstack.com", "apiKey": "...", "titles": ["Data Engineer"], "windowDays": 1}}, ...]`; each vendor's own `cfg` keys are at the top of its function in `jobs/pull.js` |
+| `JOB_VENDORS_JSON` | the pulls: `[{"vendor": "theirstack", "cfg": {"baseUrl": "https://api.theirstack.com", "apiKey": "...", "titles": ["Data Engineer"], "windowDays": 1}}, ...]`; each vendor's own `cfg` keys are at the top of its function in `jobs/pull.js`. `since` defaults to `windowDays` before the run. Bright Data is polled every `pollMs` (5000) up to `maxPolls` (44) times; a collection that takes longer is delivered instead by setting its `endpoint` to this workflow's `jobs-push/brightdata` webhook address |
 | `GREPSR_MAP_JSON` | for the delivery webhook: `{"title": "position", "company_name": "org"}`, the customer's own column names |
 | `APPLY_REPORT_URL` | optional: where the apply workflow reports its outcome |
 | `WEBHOOK_URL` | n8n's public address, so the hub can call the Wait node's resume URL |
 
-The Code nodes need n8n's task runner (on by default) and `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. A vendor that fails (a wrong key, a refusal) goes down its own error path; the other vendors still ingest, and the execution ends as an error that names it.
+The Code nodes need n8n's task runner (on by default) and `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. The vendors are pulled at the same time. One that fails (a wrong key, a refusal, a wait of more than 30 seconds asked for, no answer in four minutes) goes down its own error path; the other vendors still ingest, and the execution ends as an error that names it. A batch of more than 5000 jobs is sent in parts.
 

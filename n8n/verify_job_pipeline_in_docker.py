@@ -178,7 +178,7 @@ def verify(image: str, summary: list[str]) -> int:
     try:
         with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
             cur.execute("drop schema if exists public cascade; create schema public")
-            for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql"):
+            for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql", "082_removed_stores_and_turns.sql", "085_run_callbacks.sql"):
                 cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
             tenant = str(uuid.uuid4())
             cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
@@ -305,6 +305,19 @@ def verify(image: str, summary: list[str]) -> int:
         checks.ok(bool(landed) and landed[0][0] == 3 and landed[0][2] == 5 and landed[0][3] == "webhook", "the pushed batch landed with its collection id as the batch id: 3 new, the rest already known")
         checks.ok(sql(DSN, "select count(*) from job_posting")[0][0] == before_jobs + 3, "three rows were added")
 
+        # a plain list to the other webhook, and two deliveries with no batch header sent at once
+        def grepsr(body, headers=None):
+            return httpx.post("http://127.0.0.1:%d/webhook/jobs-push/grepsr" % cport, json=body, headers=headers or {}, timeout=10)
+
+        def record(n):
+            return {"title": "Delivered Engineer %d" % n, "company_name": "Pushco", "location": "Remote", "url": "https://jobs.lever.co/pushco/5a3b6c7d-1111-4222-8333-%012d" % (700 + n)}
+
+        grepsr([record(1)], {"x-batch-id": "plain-list"})
+        for body in ({"items": [record(2)]}, {"items": [record(3)]}):
+            grepsr(body)
+        stored = poll(lambda: sql(DSN, "select count(*) from job_ingest_run where vendor = 'grepsr' and trigger = 'webhook'")[0][0] >= 3 and True, 40)
+        checks.ok(bool(stored), "a plain JSON list is stored, and two deliveries without a batch header are both stored")
+
         # ------------------------------------------------ 5. apply with a review
         def start_apply(path: str):
             # the webhook can answer 404 for a moment after n8n starts; a 404 is retried, anything else is the answer
@@ -339,10 +352,22 @@ def verify(image: str, summary: list[str]) -> int:
         summary += ["  second apply (/gh/jobs/1, every answer stored): hub state %s" % (done_b[0][0] if done_b else None)]
         reported2 = poll(lambda: [p for p in sink.posts if p.get("outcome") == "submitted"][1:] or None, 90)
         checks.ok(bool(reported2), "a run that needed no review passed straight through the Wait node and was reported submitted")
-        c = start_apply("/gh/jobs/2")  # the question is now remembered, so this one also needs no review
+        # another posting with the same form: the same address would only be answered with the first run. A question about the employer is offered, not sent
+        c = start_apply("/gh/jobs/2?posting=another")
+        held = poll(lambda: sql(DSN, "select id::text from application_run where state = 'waiting_review' order by created_at desc limit 1") or None, 60)
+        offer = httpx.get(hub + "/api/jobs/review?run_id=%s" % held[0][0], headers=auth, timeout=10).json()["tasks"][0] if held else {}
+        checks.ok(offer.get("proposed_value") == "I like pipelines other people depend on.", "the next form's same question waits, with the earlier answer proposed")
+        if offer:
+            httpx.post(hub + "/api/jobs/review/%s/answer" % offer["id"], headers=auth, json={"answer": offer["proposed_value"]}, timeout=10)
         later = poll(lambda: len([p for p in sink.posts if p.get("outcome") == "submitted"]) >= 3, 90)
-        checks.ok(bool(later), "the same question on the next form filled itself from the person's earlier answer")
+        checks.ok(bool(later), "once the proposed answer was approved the third run was submitted")
         checks.ok(c.status_code == 200, "the third apply was accepted")
+
+        # the same request again, after it was submitted: nothing will call a Wait node for it, so the workflow reads the run at once
+        before = len([p for p in sink.posts if p.get("outcome") == "submitted"])
+        d = start_apply("/gh/jobs/2")
+        repeat = poll(lambda: len([p for p in sink.posts if p.get("outcome") == "submitted"]) > before, 90)
+        checks.ok(d.status_code == 200 and bool(repeat), "a request for an application already submitted is reported at once and does not wait")
         summary.append("  outcomes reported by the workflow: %s" % [p.get("outcome") for p in sink.posts])
 
         summary.append("")

@@ -30,7 +30,7 @@ THE FIVE ANSWERS (handle_http): 200 processed, duplicate, ignored, held or dead;
 unroutable, so the provider retries. A held event is a 200: it is stored and will be applied, and a retry would only repeat the wait. A dead event is a 200 too: it
 is stored with its reason, will never apply by trying again, and waits for a person (dead_letters, requeue_dead).
 
-DISPUTES (charge.dispute.created and closed) are applied by disputes.py. EVERY ATTEMPT leaves one append-only row in billing_webhook_audit (_record).
+DISPUTES (charge.dispute.created, updated, funds_withdrawn and closed) are applied by disputes.py. EVERY ATTEMPT leaves one append-only row in billing_webhook_audit (_record).
 """
 from __future__ import annotations
 
@@ -53,8 +53,10 @@ log = logging.getLogger("billing.webhooks")
 
 #: the event types this module acts on. Any other verified event is stored as ignored.
 HANDLED = ("payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "charge.dispute.created", "charge.dispute.closed",
+           "charge.dispute.updated", "charge.dispute.funds_withdrawn",
            "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted",
-           "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed") + payout_events.TYPES
+           "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
+           "payment_intent.canceled", "refund.failed", "refund.updated", "charge.refund.updated") + payout_events.TYPES
 
 #: a held event that has been tried this many times is dead-lettered: it stays stored, is never retried by itself, and `requeue_dead` puts it back
 MAX_ATTEMPTS = 5
@@ -104,7 +106,7 @@ async def find_tenant(router: Database, event_type: str, obj: Mapping[str, Any],
             rows = await conn.fetch("select tenant_id from billing_payment where provider_payment_id = $1", obj.get("payment_intent")) if obj.get("payment_intent") else []
             if not rows and _uuid_or_none((obj.get("metadata") or {}).get("payment_id")):
                 rows = await conn.fetch("select tenant_id from billing_payment where id = $1::uuid", _uuid_or_none(obj["metadata"]["payment_id"]))
-        elif event_type.startswith("charge."):
+        elif event_type.startswith(("charge.", "refund.")):
             rows = await conn.fetch("select tenant_id from billing_payment where provider_payment_id = $1", obj.get("payment_intent")) if obj.get("payment_intent") else []
         elif event_type.startswith("invoice."):
             sub_id = (((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription")) or obj.get("subscription")
@@ -150,10 +152,19 @@ async def _dispatch(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str
         return ("processed", "recorded the failure, credited nothing") if result == "failed" else ("ignored", "the payment had already succeeded or failed")
     if et == "charge.refunded":
         return await payments.apply_refund(conn, tenant_id, obj, at=at)
+    if et in ("refund.failed", "refund.updated", "charge.refund.updated"):
+        if obj.get("status") not in ("failed", "canceled"):
+            return "ignored", "the refund is %s" % (obj.get("status") or "unchanged")
+        return await payments.apply_refund_failed(conn, tenant_id, obj, at=at)
+    if et == "payment_intent.canceled":
+        result = await payments.settle_failed(conn, tenant_id, {**obj, "last_payment_error": obj.get("last_payment_error") or {"code": "canceled", "message": "The payment was cancelled."}})
+        return ("processed", "recorded the cancellation, credited nothing") if result == "failed" else ("ignored", "the payment had already succeeded or failed")
     if et == "charge.dispute.created":
         return await disputes.apply_created(conn, tenant_id, obj, at=at)
     if et == "charge.dispute.closed":
         return await disputes.apply_closed(conn, tenant_id, obj, at=at)
+    if et in ("charge.dispute.updated", "charge.dispute.funds_withdrawn"):
+        return await disputes.apply_changed(conn, tenant_id, obj, at=at)
     if et == "invoice.paid":
         return await subscriptions.on_invoice_paid(conn, tenant_id, obj, created, at=at)
     if et == "invoice.payment_failed":
@@ -215,7 +226,7 @@ async def process(db: Database, tenant_id: str, event: Mapping[str, Any]) -> Rec
             event = json.loads(seen["payload"]) if isinstance(seen["payload"], str) else dict(seen["payload"])
         status, detail = await _apply(conn, tenant_id, event)
         status, detail = await _record(conn, tenant_id, event, status, detail)
-        if status == "processed" and event["type"] in ("payment_intent.succeeded", "invoice.paid", "charge.dispute.created", "checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        if status == "processed" and event["type"] in ("payment_intent.succeeded", "invoice.paid", "charge.dispute.created", "charge.refunded", "checkout.session.completed", "checkout.session.async_payment_succeeded"):
             await _reprocess_held(conn, tenant_id, skip=event["id"], count_attempt=False)
         return Received(status, event["id"], event["type"], tenant_id, detail)
 

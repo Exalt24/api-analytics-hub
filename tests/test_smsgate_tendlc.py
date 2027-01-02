@@ -84,6 +84,13 @@ def test_a_stop_holds_for_every_number_of_the_campaign_and_for_one_tenant_only()
     assert check(reg, frm=FROM_B).allowed
 
 
+def test_a_stop_kept_against_one_number_only_still_holds_for_every_number_of_its_campaign():
+    reg = world()
+    reg.link_number("t1", "c1", FROM_B)
+    reg.opt_outs.add(("t1", FROM, TO))  # a stop recorded before the campaign was kept with it
+    assert check(reg, frm=FROM_B).reason == "opted_out"
+
+
 def test_a_stop_to_one_campaign_leaves_another_campaign_of_the_brand_alone():
     reg = world()
     reg.add_campaign(Campaign("t1", "c2", "b1", "billing", False, "Stopped.", "Help.", status=Status.APPROVED))

@@ -358,3 +358,72 @@ def test_an_arrival_whose_task_comment_failed_is_not_sent_to_the_customer_again(
     world.cu.faults.clear()
     assert world.flow.on_tracking_event(ev) == "delivered"
     assert len([r for r in world.kl.requests if b"Order Delivered" in r.body]) == 1  # the push sent again finishes the task and mails nothing
+
+
+def test_a_shop_without_clickup_is_still_tracked_and_its_customer_still_told(world):
+    flow = ShipFlow(world.flow.track, world.flow.klaviyo, None, state=world.flow.state)
+    done = flow.order_shipped(order())
+    assert done.registered and done.klaviyo_sent and done.task_id is None and not done.task_created
+    again = flow.order_shipped(order(number="RR999999999CN"))  # a corrected number has no task to rename
+    assert again.registered and again.task_id is None
+    push = {"event": "TRACKING_UPDATED", "tag": "A1001", "number": "RR999999999CN"}
+    assert flow.on_tracking_event({**push, "status": "Exception", "sub_status": "Exception_Other"}) == "problem"
+    assert flow.on_tracking_event({**push, "status": "Delivered", "sub_status": "Delivered_Other"}) == "delivered"
+    assert flow.on_tracking_event({**push, "event": "TRACKING_STOPPED", "status": None, "sub_status": None}) == "stale"
+
+
+def _answers_lost(monkeypatch, klaviyo):
+    """Klaviyo takes the request and the answer never comes back."""
+    real, losing = klaviyo._handle, [True]
+    monkeypatch.setattr(klaviyo, "_handle", lambda seen: (lambda got: (*got[:3], got[3] or losing[0]))(real(seen)))
+    return losing
+
+
+def test_a_number_corrected_after_a_lost_answer_is_told_as_a_new_event(world, monkeypatch):
+    losing = _answers_lost(monkeypatch, world.kl)
+    with pytest.raises(OrchestrationError):
+        world.flow.order_shipped(order(number="RR111111111CN"))
+    losing[0] = False
+    result = world.flow.order_shipped(order(number="RR222222222CN"))
+    assert result.klaviyo_sent
+    assert [(e["unique_id"], e["properties"]["tracking_number"]) for e in world.shipped_events()] == [
+        ("shipped:A1001", "RR111111111CN"), ("shipped:A1001:1", "RR222222222CN")]
+
+
+def test_the_same_number_tried_again_after_a_lost_answer_is_the_same_event(world, monkeypatch):
+    losing = _answers_lost(monkeypatch, world.kl)
+    with pytest.raises(OrchestrationError):
+        world.flow.order_shipped(order())
+    losing[0] = False
+    assert world.flow.order_shipped(order()).klaviyo_sent
+    assert [e["unique_id"] for e in world.shipped_events()] == ["shipped:A1001"]
+
+
+def test_an_arrival_told_under_a_lost_answer_does_not_swallow_the_corrected_number(world, monkeypatch):
+    losing = _answers_lost(monkeypatch, world.kl)
+    st = {"email": "sarah@example.com"}
+    with pytest.raises(OrchestrationError):
+        world.flow._tell_delivered("A1001", "RR111111111CN", st)
+    losing[0] = False
+    world.flow._tell_delivered("A1001", "RR222222222CN", st)
+    assert [e["unique_id"] for e in world.shipped_events("Order Delivered")] == ["delivered:A1001", "delivered:A1001:1"]
+
+
+@pytest.mark.parametrize("status, sub", [("Exception", "Exception_Returned"), ("Delivered", "Delivered_Other")])
+def test_a_push_that_failed_half_way_writes_its_comment_once(world, monkeypatch, status, sub):
+    world.flow.order_shipped(order())
+    push = {"event": "TRACKING_UPDATED", "number": "RR123456789CN", "tag": "A1001", "status": status, "sub_status": sub}
+    real, failed = world.flow.clickup.update_task, []
+
+    def down_once(*args, **kw):
+        if not failed:
+            failed.append(True)
+            raise RuntimeError("ClickUp answered 503")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(world.flow.clickup, "update_task", down_once)
+    with pytest.raises(RuntimeError):
+        world.flow.on_tracking_event(push)
+    world.flow.on_tracking_event(push)
+    (task,) = world.tasks()
+    assert len(world.cu.comments[task["id"]]) == 1

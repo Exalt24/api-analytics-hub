@@ -2,6 +2,7 @@
 the embeddings. Every case drops and recreates the `public` schema of ANALYTICS_TEST_DSN, so aim it at a scratch database."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
@@ -20,6 +21,7 @@ from app.jobs.embed import JobIndex, make_embeddings  # noqa: E402
 from app.jobs.fake_openai import FakeOpenAI  # noqa: E402
 from app.jobs.pipeline import JobPipeline  # noqa: E402
 from jobs_fixtures import DSN, QDRANT_URL, REDIS_URL, add_tenant, job, make_bucket, needs, reset_schema, run  # noqa: E402
+from app.jobs import store  # noqa: E402
 
 pytestmark = needs("postgres", "redis", "qdrant", "s3")
 
@@ -295,3 +297,110 @@ def test_eight_vendors_reporting_overlapping_jobs_at_the_same_moment_never_deadl
     reporters = {i: sum(1 for _, picks in plans if i in picks) for i in want}
     by_title = {s["title"]: s for s in stored}
     assert all(by_title["Data Engineer %d" % i]["seen_count"] == n and len(by_title["Data Engineer %d" % i]["vendors"]) == n for i, n in reporters.items())
+
+
+def test_a_batch_whose_write_failed_is_stored_by_the_retry(r, monkeypatch):
+    """The jobs were marked as seen before their rows were written, so n8n's retry answered "25 duplicates" and stored none."""
+    from app.jobs import store
+
+    real = store.upsert_jobs
+
+    async def cut(*a, **k):
+        raise ConnectionError("the database connection was lost")
+
+    async def go(db, pipe):
+        monkeypatch.setattr(store, "upsert_jobs", cut)
+        with pytest.raises(ConnectionError):
+            await pipe.ingest_batch(r.a, "theirstack", "x1", {}, [job(1), job(2)])
+        monkeypatch.setattr(store, "upsert_jobs", real)
+        res = await pipe.ingest_batch(r.a, "theirstack", "x1", {}, [job(1), job(2)])
+        later = await pipe.ingest_batch(r.a, "theirstack", "x2", {}, [job(1), job(2), job(2)])
+        return res, later, len(await rows(db, r.a))
+
+    res, later, stored = with_pipe(r, go)
+    assert (res.new_jobs, res.duplicates, stored) == (2, 0, 2)
+    assert (later.new_jobs, later.duplicates) == (0, 3)
+
+
+def test_one_record_the_database_cannot_hold_costs_only_itself(r):
+    odd_pay = {**job(2), "salary_min": 800000012000000, "salary_max": 800000012000000}
+    bad_date = {**job(3), "posted_at": "last Tuesday"}
+    bad_text = {**job(4), "description": "a\x00b"}
+
+    async def go(db, pipe):
+        res = await pipe.ingest_batch(r.a, "theirstack", "x1", {}, [job(1), odd_pay, bad_date, bad_text])
+        again = await pipe.ingest_batch(r.a, "theirstack", "x2", {}, [job(1), bad_date])
+        return res, again, await rows(db, r.a)
+
+    res, again, stored = with_pipe(r, go)
+    assert (res.new_jobs, res.invalid, res.received) == (2, 2, 4)
+    assert sorted(x["salary_min"] is None for x in stored) == [False, True] or all(x["salary_min"] is None for x in stored)
+    assert (again.duplicates, again.invalid) == (1, 1)  # a record never stored is not marked as seen
+
+
+def test_a_batch_the_archive_refused_is_tried_again_under_the_same_id_not_answered_as_done(r):
+    class Down:
+        def put_batch(self, *_):
+            raise ArchiveError("the storage answered 503")
+
+    good, r.archive = r.archive, Down()
+
+    async def refused(db, pipe):
+        with pytest.raises(ArchiveError):
+            await pipe.ingest_batch(r.a, "theirstack", "again", {}, [job(1)])
+
+    with_pipe(r, refused)
+    r.archive = good
+
+    async def retried(db, pipe):
+        return await pipe.ingest_batch(r.a, "theirstack", "again", {}, [job(1)]), await rows(db, r.a)
+
+    res, stored = with_pipe(r, retried)
+    assert (res.replayed, res.status, res.new_jobs, len(stored)) == (False, "ok", 1, 1)
+
+
+def test_a_batch_delivered_again_while_it_is_being_stored_waits_and_counts_nothing_twice(r):
+    async def go(db, pipe):
+        args = (r.a, "theirstack", "twice", {}, [job(i) for i in range(3)])
+        both = await asyncio.gather(pipe.ingest_batch(*args), pipe.ingest_batch(*args))
+        return both, await rows(db, r.a), await rows(db, r.a, "select * from job_ingest_run")
+
+    both, stored, runs = with_pipe(r, go)
+    assert sorted(x.replayed for x in both) == [False, True] and [x.new_jobs for x in both] == [3, 3]
+    assert (runs[0]["new_jobs"], runs[0]["duplicates"]) == (3, 0) and all(s["seen_count"] == 1 for s in stored)
+
+
+def test_a_batch_sent_again_keeps_what_its_first_try_added(r):
+    jobs = [job(i) for i in range(3)]
+
+    async def go(db, pipe):
+        add = r.index.add
+        r.index.add = lambda *a: (_ for _ in ()).throw(RuntimeError("the embedding service is down"))
+        first = await pipe.ingest_batch(r.a, "theirstack", "again", {}, jobs)
+        r.index.add = add
+        second = await pipe.ingest_batch(r.a, "theirstack", "again", {}, jobs)
+        return first, second, await rows(db, r.a, "select * from job_ingest_run")
+
+    first, second, runs = with_pipe(r, go)
+    assert (first.status, first.new_jobs) == ("partial", 3)
+    assert (second.status, second.new_jobs, second.duplicates, second.embedded) == ("ok", 3, 0, 3)
+    assert (runs[0]["new_jobs"], runs[0]["duplicates"], runs[0]["embedded"]) == (3, 0, 3)
+
+
+def test_a_try_that_died_after_its_rows_were_written_still_counts_them(r, monkeypatch):
+    jobs = [job(i) for i in range(2)]
+
+    async def go(db, pipe):
+        real = store.finish_run
+
+        async def dies(*a, **k):
+            raise ConnectionError("the API restarted")
+
+        monkeypatch.setattr(store, "finish_run", dies)
+        with pytest.raises(ConnectionError):
+            await pipe.ingest_batch(r.a, "apify", "restart", {}, jobs)
+        monkeypatch.setattr(store, "finish_run", real)
+        return await pipe.ingest_batch(r.a, "apify", "restart", {}, jobs)
+
+    res = with_pipe(r, go)
+    assert (res.new_jobs, res.duplicates) == (2, 0)

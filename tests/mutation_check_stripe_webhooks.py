@@ -52,8 +52,7 @@ MUTATIONS = [
      'if seen["status"] != "held":', "if False:",
      ["replayed_event_id", "ten_concurrent"], "Stripe retries and the same dispute would hold the credit again"),
     ("second event object for one dispute applied again", DISPUTES,
-     '    if await conn.fetchval("select 1 from billing_dispute where tenant_id = $1::uuid and provider_dispute_id = $2 for update", tenant_id, dispute_id):\n        return "ignored", "dispute %s is already recorded" % dispute_id\n',
-     "",
+     '    if recorded is not None:\n', '    if False:\n',
      ["replayed_event_id"], "Stripe can send two event objects for one dispute"),
     ("dispute applied before its payment was credited", DISPUTES,
      '    if pay["purpose"] == "topup" and amount > pay["credited_minor"]:\n        return "held", "the dispute is for %d and only %d of the payment is credited so far" % (amount, pay["credited_minor"])\n',
@@ -62,7 +61,7 @@ MUTATIONS = [
     ("refund applied before its payment", PAYMENTS,
      (('if row is None or row["status"] != "succeeded":\n        return "held", "the refund arrived before', 'if row is None:\n        return "held", "the refund arrived before'),
       ('    if total > row["credited_minor"]:\n        return "held", "refunded total', '    if False:\n        return "held", "refunded total'),
-      ('    if not outcome.ok:\n        await notify(conn, tenant_id, "refund_held"', '    if False:\n        await notify(conn, tenant_id, "refund_held"')),
+      ('    if not outcome.ok:\n        said = ', '    if False:\n        said = ')),
      None,
      ["refund_that_beats_its_payment"], "a refund that arrives first would reverse credit that is not there yet"),
     ("fault between claim and apply is absorbed", WEBHOOKS,
@@ -76,11 +75,13 @@ MUTATIONS = [
      ["dispute_holds_the_credit"], "the customer would lose credit for a dispute we won"),
     ("losing gives the credit back", DISPUTES, 'other = Line("wallet", -held) if outcome == "won" else Line("provider_clearing", -held)', 'other = Line("wallet", -held)',
      ["lost_dispute"], "the money Stripe took would be returned to the customer"),
-    ("warning inquiry moves money", DISPUTES, 'moves_funds = not status.startswith("warning") and pay["purpose"] == "topup"', 'moves_funds = pay["purpose"] == "topup"',
+    ("warning inquiry moves money", DISPUTES, 'if not status.startswith("warning") and pay["purpose"] == "topup":', 'if pay["purpose"] == "topup":',
      ["warning_inquiry"], "an inquiry moves no funds at Stripe"),
+    ("an inquiry that became a chargeback takes nothing", DISPUTES, 'if row["outcome"] is not None or not row["status"].startswith("warning") or status.startswith("warning"):', "if True:",
+     ["becomes_a_chargeback"], "the customer would keep credit the provider took back"),
     ("closed before created is ignored", DISPUTES, 'return "held", "dispute %s closed before its opening was recorded" % dispute_id', 'return "ignored", "dispute %s closed before its opening was recorded" % dispute_id',
      ["closed_that_beats_its_created"], "the closing would be lost for good"),
-    ("held events not retried when a dispute opens", WEBHOOKS, '"invoice.paid", "charge.dispute.created", "checkout.session.completed"', '"invoice.paid", "checkout.session.completed"',
+    ("held events not retried when a dispute opens", WEBHOOKS, '"invoice.paid", "charge.dispute.created", "charge.refunded", "checkout.session.completed"', '"invoice.paid", "charge.refunded", "checkout.session.completed"',
      ["closed_that_beats_its_created"], "a closing that waited would wait for ever"),
     ("closed twice applied twice", DISPUTES, 'if row["outcome"] is not None:\n        return "ignored"', 'if False:\n        return "ignored"',
      ["second_closed_event_object"], "a repeated closing would release or write off the same credit twice"),
@@ -220,4 +221,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import mutation_tree
+    sys.exit(mutation_tree.run(main, __file__))

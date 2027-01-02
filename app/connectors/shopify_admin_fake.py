@@ -153,4 +153,8 @@ class FakeShopifyAdmin(FakeHTTP):
 
     def _dispute(self, d: dict[str, Any]) -> dict[str, Any]:
         return {"id": d["id"], "status": d["status"], "type": d["type"], "initiatedAt": "2026-11-20T00:00:00Z", "evidenceDueBy": d.get("evidenceDueBy"), "finalizedOn": d["finalizedOn"],
-                "amount": self._money(d["amount"]), "reasonDetails": {"reason": d.get("reason", "FRAUDULENT"), "networkReasonCode": "10.4"}, "order": {"id": d["order_id"], "name": self._order_name(d["order_id"])} if d["order_id"] else None}
+                "amount": self._money(d["amount"]), "reasonDetails": {"reason": d.get("reason", "FRAUDULENT"), "networkReasonCode": "10.4"}, "order": self._disputed(d["order_id"]) if d["order_id"] else None}
+
+    def _disputed(self, order_id: str) -> dict[str, Any]:
+        found = next((o for c in self.customers for o in c["orders"] if o["id"] == order_id), None)
+        return {"id": order_id, "name": found and found["name"], "totalPriceSet": {"shopMoney": self._money(found["total"])} if found else None}

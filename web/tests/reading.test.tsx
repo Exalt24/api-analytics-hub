@@ -146,7 +146,7 @@ describe("a month the stored figures begin in", () => {
     await mount(<Dashboard />);
     await put(monthBox(), "2026-10");
     expect(text()).toContain("Each change compares 2 to 30 October with 2 to 30 September. The stored figures begin on 2 September 2026.");
-    expect(text()).toContain("No change on 2 to 30 September");
+    expect(text()).toContain("2 to 30 October: 29, no change on 2 to 30 September");
     await put(monthBox(), "2026-09");
     expect(text()).toContain("September 2026 holds 2 to 30 September only: the stored figures begin on 2 September 2026.");
   });
@@ -159,6 +159,15 @@ describe("the first screen and a store that serves less far back", () => {
     await mount(<Dashboard />);
     const link = [...host.querySelectorAll("a")].find((a) => a.textContent === "Connect a store");
     expect(link?.getAttribute("href")).toBe("/access");
+  });
+
+  it("does not tell a viewer with no figures to run a sync", async () => {
+    server.me.mockResolvedValue({ role: "viewer", account: "Alpha Outfitters", slug: "alpha" });
+    actions.accountAction.mockResolvedValue({ state: "ok", role: "viewer" });
+    server.kpis.mockResolvedValue({ ...kpis([]), history_from: null });
+    await mount(<Dashboard />);
+    expect(text()).toContain("Ask your agency when the figures will be there, or widen the range.");
+    expect(text()).not.toContain("Run a sync, or widen the range.");
   });
 
   it("says that earlier days were left as they were", async () => {
@@ -274,6 +283,28 @@ describe("a draft order", () => {
     await press("Save quantities");
     expect(box("Quantity of SOCK to order").getAttribute("aria-invalid")).toBe("true");
     expect(actions.editOrderAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the refusal back once the quantity is typed as it was", async () => {
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [DRAFT] });
+    await show();
+    await put(box("Quantity of SOCK to order"), "250");
+    await press("Place order");
+    await put(box("Quantity of SOCK to order"), "204");
+    expect(text()).not.toContain("Save the quantities first");
+  });
+
+  it("checks the receipt again at Yes, with what the box holds by then", async () => {
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [{ ...DRAFT, status: "ordered", canReceive: true } as unknown as OrderView] });
+    await show();
+    await put(box("Received for SOCK"), "2");
+    await press("Record receipt");
+    await put(box("Received for SOCK"), "900");
+    const yes = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Yes")) as HTMLButtonElement;
+    await act(async () => yes.click());
+    await settle();
+    expect(actions.receiveOrderAction).not.toHaveBeenCalled();
+    expect(text()).toContain("so 900 is too many");
   });
 
   it("saves on Enter, and gives no file of a quantity that was not saved", async () => {

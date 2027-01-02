@@ -230,12 +230,14 @@ export function sortDays(rows: readonly DayRow[], sort: DaySort): DayRow[] {
  * in more than one currency the day rows cannot, so each money figure then has a column for each currency, named as on Reports.
  */
 export function daysCsv(rows: readonly DayRow[], today?: string, points: readonly KpiPoint[] = [], readTo: string | null = null): string {
-  const held = heldCurrencies(points);
+  // money a platform reports in its own currency is no column here, so it does not set the layout
+  const shown = new Set(METRICS.filter((m) => m.kind === "money").map((m) => m.key));
+  const held = heldCurrencies(points.filter((p) => shown.has(p.metric_key)));
   if (held.length > 1) return daysCsvByCurrency(rows, held, points, today, readTo);
   // the last column says which day is not over or not read in full, so that its figures are not read as a fall
   const lines = [["day", ...METRICS.map((m) => m.key), "currency", "note"].join(",")];
   for (const row of rows) {
-    const currency = Object.values(row.values).find((p) => p.currency)?.currency ?? "";
+    const currency = METRICS.map((m) => row.values[m.key]?.currency).find(Boolean) ?? "";
     const cells = METRICS.map((m) => {
       const p = row.values[m.key];
       if (!p) return "";
@@ -267,6 +269,12 @@ function daysCsvByCurrency(rows: readonly DayRow[], currencies: readonly string[
     lines.push([csvCell(row.day), ...cells, dayNote(row.day, today, readTo)].join(","));
   }
   return lines.join("\r\n") + "\r\n";
+}
+
+/** The days a downloaded file is named for: the window or month asked, and where its figures start when that is later than asked. */
+export function fileSpan(month: string | null, days: number, partFrom: number, shortFrom: string | null): string {
+  if (month) return partFrom > 1 ? `${month}-from-${month}-${String(partFrom).padStart(2, "0")}` : month;
+  return shortFrom ? `${days}-days-from-${shortFrom}` : `${days}-days`;
 }
 
 /** A date as the API writes it, moved by a number of days. */
@@ -344,8 +352,7 @@ export function monthBefore(month: string): string {
 export function changeText(current: number | null | undefined, previous: number | null | undefined, earlier: number | string, figure?: { days: string; text: string }): string | undefined {
   if (current === null || current === undefined || previous === null || previous === undefined) return undefined;
   const period = typeof earlier === "number" ? `the ${earlier} days before` : earlier;
-  const of = figure ? ` for ${figure.days} (${figure.text})` : "";
-  if (previous === 0) return current === 0 ? `No change on ${period}${of}` : `None in ${period}`;
-  if (current === previous) return `No change on ${period}${of}`;
-  return `${current > previous ? "Up" : "Down"} ${percentMoved(current - previous, previous)} on ${period}${of}`;
+  const moved = current === previous ? `No change on ${period}` : previous === 0 ? `None in ${period}` : `${current > previous ? "Up" : "Down"} ${percentMoved(current - previous, previous)} on ${period}`;
+  // the figure comes with its days in front of it: after the words "the 7 days before" it reads as the earlier total
+  return figure ? `${figure.days[0].toUpperCase()}${figure.days.slice(1)}: ${figure.text}, ${moved[0].toLowerCase()}${moved.slice(1)}` : moved;
 }

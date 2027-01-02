@@ -19,6 +19,7 @@ import asyncpg
 import httpx
 
 from app import outside
+from app.pasted import pasted
 from app.automations.words import META_ADS_TOKEN, META_PAGE_TOKEN, passing, why
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
@@ -159,8 +160,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          lambda v: "Klaviyo",
          lambda c, v: c.check_key()),
     Tool("clickup", "ClickUp", "keeps one task per shipped order",
-         (_field("token", "API token"), _field("list_id", "List id", "the list the tasks go in", secret=False),
-          _field("team_id", "Workspace id", "with a public address set on this server, the hub registers its own webhook", secret=False, optional=True),
+         (_field("token", "API token"), _field("list_id", "List id", "the list the tasks go in: right-click it, Copy link, and take the number after /li/", secret=False),
+          _field("team_id", "Workspace id", "the number after app.clickup.com/ in the address; with a public address set on this server, the hub registers its own webhook", secret=False, optional=True),
           _field("webhook_secret", "Webhook secret", "only if you made the webhook yourself", optional=True)),
          lambda v: ClickUpClient(v["token"], **_addresses("clickup")),
          lambda v: "list %s" % v["list_id"],
@@ -190,7 +191,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          (_field("access_token", "Access token",
                  "a system user token with ads_management (Business settings, System users, Generate token), which can be set never to expire. A user token "
                  "lasts hours, or about 60 days once extended"),
-          _field("ad_account_id", "Ad account id", "with or without the act_ prefix", secret=False)),
+          _field("ad_account_id", "Ad account id", "the number after act= in the Ads Manager address, with or without the act_ prefix", secret=False)),
          lambda v: MetaAdsWriter(v["access_token"], **_addresses("meta_ads")),
          lambda v: "act_%s" % v["ad_account_id"],
          lambda c, v: _first(c.iter_campaigns(v["ad_account_id"])),
@@ -198,7 +199,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
     Tool("meta_page", "Meta page comments", "sorts the comments on a Page and answers the ones you allow",
          (_field("page_token", "Page access token",
                  "the Page access token made from a long-lived user token, which does not expire. One made from a user token that lasts hours ends with it"),
-          _field("page_id", "Page id", secret=False), _field("app_secret", "App secret", "signs the webhooks"),
+          _field("page_id", "Page id", "on the Page, under About, then Page transparency", secret=False), _field("app_secret", "App secret", "signs the webhooks"),
           _field("verify_token", "Verify token", "the one you type into the webhook settings")),
          lambda v: MetaPageClient(v["page_token"], v["page_id"], **_addresses("meta_page")),
          lambda v: "page %s" % v["page_id"],
@@ -220,7 +221,7 @@ class Unanswered(RuntimeError):
 
 class NotConnected(RuntimeError):
     def __init__(self, tool: str):
-        super().__init__("%s is not connected." % TOOLS[tool].label)
+        super().__init__("%s is not connected. An admin connects it under Connected tools on the Operations page." % TOOLS[tool].label)
         self.tool = tool
 
 
@@ -229,7 +230,7 @@ def clean(tool: Tool, typed: dict[str, str]) -> dict[str, str]:
     unknown = sorted(set(typed) - set(known))
     if unknown:
         raise BadFields("%s has no field named %s." % (tool.label, ", ".join(unknown)))
-    values = {key: str(typed.get(key, "")).strip() for key in known}
+    values = {key: pasted(typed.get(key, "")) for key in known}
     missing = [f for f in tool.fields if not values[f.key] and not f.optional]
     if missing:
         raise BadFields("Give %s." % ", ".join(f.label for f in missing), *(f.key for f in missing))
@@ -349,6 +350,9 @@ def hook_path(tool: Tool, token: str) -> str | None:
     return "/api/webhooks/%s/%s" % (tool.hook, token) if tool.hook else None
 
 
+#: Boxes a connect again keeps when they are left empty: the form opens empty, and the workspace or the setting would go without a word.
+_KEPT_WHEN_EMPTY = {"clickup": ("team_id",), "dropbox": ("share_links",)}
+
 #: One connect of one tool of one account at a time, so two people pressing Connect get one row and one webhook.
 _connecting: dict[tuple[str, str], asyncio.Lock] = {}
 
@@ -356,6 +360,11 @@ _connecting: dict[tuple[str, str], asyncio.Lock] = {}
 async def connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str, str]) -> dict[str, Any]:
     """Check the fields, try them once, and keep them. Raises BadFields, Unanswered, CryptoError or an OrchestrationError; nothing is kept then."""
     async with _connecting.setdefault((tenant_id, name), asyncio.Lock()):
+        held = await load(worker_db, tenant_id, name)
+        if held:
+            # the form of a connect again opens empty: a plain setting the tool cannot do without is not asked for twice
+            plain = [f.key for f in TOOLS[name].fields if not f.secret and not f.optional]
+            typed = {**typed, **{key: held.values[key] for key in plain if held.values.get(key) and not str(typed.get(key, "")).strip()}}
         values = clean(TOOLS[name], typed)
         CredentialCipher()  # a server that cannot keep a credential says so before a code is spent
         traded = name == "dropbox" and "code" in values
@@ -375,12 +384,17 @@ async def _connect(app_db, worker_db, tenant_id: str, name: str, values: dict[st
         earlier = await conn.fetchrow("select id, hook_token, account from tool_connection where tool = $1", name)
     row_id = str(earlier["id"]) if earlier else str(uuid.uuid4())
     token = earlier["hook_token"] if earlier else secrets.token_urlsafe(24)
-    if name == "clickup" and earlier and public_url() and not values.get("webhook_secret"):
-        # connecting again (a new API token, another list) keeps the webhook ClickUp already has for this address, so it never ends up with two
-        held = await load(worker_db, tenant_id, name)
-        address = public_url() + hook_path(tool, token)
-        if held and held.values.get("webhook_url") == address and held.values.get("team_id") == values.get("team_id"):
-            values["webhook_secret"], values["webhook_url"] = held.values["webhook_secret"], address
+    held = await load(worker_db, tenant_id, name) if earlier else None
+    if held:
+        for key in _KEPT_WHEN_EMPTY.get(name, ()):
+            if not values.get(key) and held.values.get(key):
+                values[key] = held.values[key]
+    if name == "clickup" and held and not values.get("webhook_secret") and held.values.get("webhook_secret") and held.values.get("team_id") == values.get("team_id"):
+        # connecting again (a new API token, another list) keeps the webhook ClickUp already has for this address, so it never ends up with two;
+        # one a person made themselves has no address of ours beside it, and is kept as it is
+        made_at = held.values.get("webhook_url")
+        if not made_at or not public_url() or made_at == public_url() + hook_path(tool, token):
+            values.update({key: held.values[key] for key in ("webhook_secret", "webhook_url") if held.values.get(key)})
     client = tool.build(values)
     problem = None
     try:

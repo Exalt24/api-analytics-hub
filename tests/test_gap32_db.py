@@ -330,6 +330,9 @@ def test_a_nul_in_any_body_is_refused_in_words_and_never_answers_500(world):
                 url = url[:url.index("{")] + str(uuid.uuid4()) + url[url.index("}") + 1:]
             answer = world.call(method.upper(), url, json={"label": NUL, "anything": [{"deep": NUL}]})
             tried.append(path)
+            if path == "/api/events":    # the collector checks its own body, event by event, so a shop page can read the answer (test_events_api_db.py)
+                assert answer.status_code == 400 and "write_key" in answer.text, (path, answer.status_code, answer.text)
+                continue
             assert answer.status_code == 422 and "cannot be saved" in answer.text, (path, answer.status_code, answer.text)
     assert len(tried) > 30, tried
 
@@ -502,7 +505,8 @@ def test_a_platforms_own_refusal_marks_the_box_it_is_about(monkeypatch, error, w
     ("track17", {"key": "wrong-key-000000"}, "key"),
 ])
 def test_a_refused_tool_form_says_which_box(world, tool, fields, first):
-    answer = world.call("POST", "/api/tools/%s" % tool, json={"fields": fields})
+    # a first connection: connected again, a plain setting already held is not asked for
+    answer = world.call("POST", "/api/tools/%s" % tool, key="other", json={"fields": fields})
     assert answer.status_code == 422, answer.text
     assert answer.json()["fields"][:1] == [first], answer.text
 

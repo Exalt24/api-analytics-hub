@@ -4,7 +4,8 @@
 //   - Nothing is stored and nothing is sent before consent. Events tracked while consent is pending are held in memory (50 at most), sent on grant and dropped on deny.
 //   - A visitor is a random id kept after consent, never a fingerprint. The page path is sent without its query string or fragment.
 //   - Campaign values (utm_source, utm_medium, utm_campaign and the ad click ids gclid, fbclid, ttclid, msclkid) are read from the landing URL once and carried on later events of the visit.
-//   - Events are queued in storage, so a closed tab does not lose them, and sent in batches of 50 as text/plain JSON (a simple cross origin request: no preflight, and sendBeacon can send it).
+//   - Events are queued in storage, so a closed tab does not lose them, and sent in batches of 50 at most (fewer when they are long) as text/plain JSON (a simple cross origin request: no preflight, and sendBeacon can send it).
+//   - A beacon sent as the page hides removes nothing: the browser says it took one even offline. The next send repeats the ids and the server stores each once.
 //   - A lost answer is retried with backoff and jitter; the event id makes the retry safe because the server stores each id once. A 4xx other than 429 is a "never": the batch is dropped.
 //   - A property whose key looks like personal data is dropped before it is queued, and the same rule runs again on the server.
 //   - The library never throws into the host page: a bad call returns false.
@@ -50,6 +51,8 @@ const PROP_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 const PII_WORDS = ["email", "phone", "password", "passwd", "passcode", "card", "cvv", "ssn", "iban", "address", "firstname", "lastname", "fullname", "birthdate", "dob", "token", "secret"];
 const CLICK_IDS = ["gclid", "fbclid", "ttclid", "msclkid"];
 const BATCH = 50;
+// under the hub's 64 KB, which is also all a browser lets keepalive requests carry at once, with room left for the page's own
+const BATCH_BYTES = 48_000;
 const HELD_MAX = 50;
 const K_ANON = "he_aid";
 const K_USER = "he_uid";
@@ -66,16 +69,41 @@ function memoryStorage()              {
   return { getItem: (k) => (m.has(k) ? (m.get(k)          ) : null), setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
 }
 
+// a full or blocked store throws, and that must not reach the shop's page: what it will not hold stays in memory
+function safeStorage(real             )              {
+  const spare = memoryStorage();
+  const tried =    (f         )           => {
+    try {
+      return f();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    getItem: (k) => spare.getItem(k) ?? tried(() => real.getItem(k)),
+    setItem: (k, v) => {
+      spare.setItem(k, v);
+      tried(() => (real.setItem(k, v), spare.removeItem(k)));
+    },
+    removeItem: (k) => (spare.removeItem(k), void tried(() => real.removeItem(k))),
+  };
+}
+
 function defaultHex(bytes        )         {
   const a = new Uint8Array(bytes);
   globalThis.crypto.getRandomValues(a);
   return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// whole characters only: half an emoji (a text cut through one) or a NUL cannot be saved by the hub
+function whole(v        , n        )         {
+  return v.slice(0, n).replace(/[\0\p{Surrogate}]/gu, "");
+}
+
 function clip(v                           , n        )                     {
   if (!v) return undefined;
   const t = v.trim();
-  return t ? t.slice(0, n) : undefined;
+  return t ? whole(t, n) : undefined;
 }
 
 export function readTouch(search        , referrer        , ownHost        )        {
@@ -98,7 +126,7 @@ export function readTouch(search        , referrer        , ownHost        )    
   if (!Object.keys(touch).length && referrer) {
     try {
       const host = new URL(referrer).hostname;
-      if (host && host !== ownHost) touch.referrer_host = host.slice(0, 253);
+      if (host && host !== ownHost) touch.referrer_host = whole(host, 253);
     } catch {
       // a referrer that is not a URL is no touch
     }
@@ -107,8 +135,8 @@ export function readTouch(search        , referrer        , ownHost        )    
 }
 
 export function createClient(options         ) {
-  const local = options.storage ?? memoryStorage();
-  const session = options.sessionStorage ?? memoryStorage();
+  const local = safeStorage(options.storage ?? memoryStorage());
+  const session = safeStorage(options.sessionStorage ?? memoryStorage());
   const now = options.now ?? (() => Date.now());
   const hex = options.randomHex ?? defaultHex;
   const rand01 = options.rand01 ?? Math.random;
@@ -130,7 +158,8 @@ export function createClient(options         ) {
   function loadQueue()       {
     try {
       const raw = local.getItem(K_QUEUE);
-      queue = raw ? (JSON.parse(raw)                 ) : [];
+      const held = raw ? (JSON.parse(raw)           ) : [];
+      queue = Array.isArray(held) ? (held                 ) : [];
     } catch {
       queue = [];
     }
@@ -185,7 +214,7 @@ export function createClient(options         ) {
         continue;
       }
       if (v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) out[k] = v;
-      else if (typeof v === "string") out[k] = v.slice(0, 200);
+      else if (typeof v === "string") out[k] = whole(v, 200);
       else dropped++;
     }
     return Object.keys(out).length ? out : undefined;
@@ -205,7 +234,10 @@ export function createClient(options         ) {
     return e;
   }
 
+  // Every tab of the site shares the stored queue, so it is read again before each change: a copy loaded earlier would be written over another tab's
+  // events. An id sent twice is kept once by the hub.
   function enqueue(h                       )       {
+    loadQueue();
     queue.push(build(h));
     saveQueue();
     if (queue.length >= flushAt) void flush();
@@ -232,7 +264,7 @@ export function createClient(options         ) {
       lastTs = Math.max(now(), lastTs + 1);
       const h                        = { name, ts: new Date(lastTs).toISOString(), touch: currentTouch() };
       const path = options.location?.pathname;
-      if (path) h.page_path = path.split("?")[0].split("#")[0].slice(0, 512);
+      if (path) h.page_path = whole(path.split("?")[0].split("#")[0], 512);
       if (clean) h.props = clean;
       if (money) {
         if (!Number.isInteger(money.valueMinor) || money.valueMinor < 0 || !/^[A-Z]{3}$/.test(money.currency)) return false;
@@ -270,7 +302,7 @@ export function createClient(options         ) {
 
   function identify(userId        )          {
     if (consent !== "granted" || typeof userId !== "string" || !userId.trim() || userId.length > 128) return false;
-    local.setItem(K_USER, userId.trim());
+    local.setItem(K_USER, whole(userId.trim(), 128));
     return track("identify");
   }
 
@@ -283,11 +315,31 @@ export function createClient(options         ) {
     return JSON.stringify({ write_key: options.writeKey, sent_at: new Date(now()).toISOString(), batch });
   }
 
+  /** The next batch: 50 at most, and fewer when they are long. */
+  function next(from = 0)                {
+    let bytes = 0;
+    let n = 0;
+    while (from + n < queue.length && n < BATCH) {
+      bytes += new TextEncoder().encode(JSON.stringify(queue[from + n])).length + 1;
+      if (n && bytes > BATCH_BYTES) break;
+      n++;
+    }
+    return queue.slice(from, from + n);
+  }
+
+  // by id and not by count: while a send was out, the front of the queue may have left another way (the page was hidden, the cap trimmed it)
+  function done(batch               )       {
+    const gone = new Set(batch.map((e) => e.event_id));
+    loadQueue();
+    queue = queue.filter((e) => !gone.has(e.event_id));
+  }
+
   // One send loop at a time. A call made while one is running waits for it and then sends what was queued meanwhile, so `await flush()` means "everything queued so far has been answered".
   // After a failure it does not start another at once: the backoff timer owns the retry.
   function flush()                {
     if (consent !== "granted") return Promise.resolve();
     if (current) return current.then(() => (queue.length && failures === 0 ? flush() : undefined));
+    loadQueue();
     if (!queue.length) return Promise.resolve();
     current = run().finally(() => {
       current = null;
@@ -297,7 +349,7 @@ export function createClient(options         ) {
 
   async function run()                {
     while (queue.length) {
-      const batch = queue.slice(0, BATCH);
+      const batch = next();
       let status = 0;
       try {
         status = (await send(options.endpoint, payload(batch))).status;
@@ -306,7 +358,7 @@ export function createClient(options         ) {
       }
       if ((status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 429)) {
         if (status >= 400) dropped += batch.length;
-        queue = queue.slice(batch.length);
+        done(batch);
         saveQueue();
         failures = 0;
         continue;
@@ -317,13 +369,15 @@ export function createClient(options         ) {
     }
   }
 
-  // for pagehide: sendBeacon cannot be awaited, so a batch is removed only when the browser says it took it
+  // for pagehide: a beacon the browser takes is only queued, and offline it never arrives. Nothing is removed here: the next flush sends the same
+  // ids again and the hub keeps one copy of each
   function flushOnHide()       {
     if (consent !== "granted" || !options.sendBeacon) return;
-    while (queue.length) {
-      const batch = queue.slice(0, BATCH);
-      if (!options.sendBeacon(options.endpoint, payload(batch))) return;
-      queue = queue.slice(batch.length);
+    loadQueue();
+    for (let from = 0; from < queue.length; ) {
+      const batch = next(from);
+      if (!options.sendBeacon(options.endpoint, payload(batch))) break;
+      from += batch.length;
     }
     saveQueue();
   }
@@ -336,9 +390,17 @@ export function createClient(options         ) {
 
 // The one call a site makes: wires the real browser objects and the two events that mean the page is going away.
 export function init(options         , win      = globalThis)         {
+  // with site data blocked, reading the property itself throws
+  const read = (store                   )                          => {
+    try {
+      return store();
+    } catch {
+      return undefined;
+    }
+  };
   const client = createClient({
-    storage: win.localStorage,
-    sessionStorage: win.sessionStorage,
+    storage: read(() => win.localStorage),
+    sessionStorage: read(() => win.sessionStorage),
     location: win.location,
     referrer: win.document?.referrer,
     sendBeacon: win.navigator?.sendBeacon ? (u        , d        ) => win.navigator.sendBeacon(u, d) : undefined,
@@ -347,6 +409,7 @@ export function init(options         , win      = globalThis)         {
   win.addEventListener?.("pagehide", () => client.flushOnHide());
   win.document?.addEventListener?.("visibilitychange", () => {
     if (win.document.visibilityState === "hidden") client.flushOnHide();
+    else void client.flush();
   });
   return client;
 }

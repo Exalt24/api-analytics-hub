@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { KEY_A } from "../tests/fixtures";
 import { readCsv } from "../tests/readback";
+import { keepPortalCookies } from "./webkit-cookies";
 
 const PORTAL = "http://alpha.localhost:3101";
 const PENDING = "11111111-1111-4111-8111-111111111111";
@@ -28,6 +29,7 @@ async function signIn(page: Page, key = KEY_A): Promise<void> {
 }
 
 test.describe("the client portal on the built app", () => {
+  test.beforeEach(async ({ context, browserName }) => keepPortalCookies(context, browserName, PORTAL));
   test.afterEach(async ({ page }, testInfo) => {
     await page.screenshot({ path: testInfo.outputPath("final.png"), fullPage: true });
   });
@@ -91,7 +93,7 @@ test.describe("the client portal on the built app", () => {
     }
   });
 
-  test("a refused signature is said under the name box, which is marked in red, on a phone", async ({ page }) => {
+  test("a refused signature is said right above the name box, which is marked in red, on a phone and on a desktop", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
     await page.goto(PORTAL);
     await signIn(page);
@@ -107,12 +109,21 @@ test.describe("the client portal on the built app", () => {
     await page.getByRole("button", { name: "Sign", exact: true }).click();
     const said = page.getByRole("alert").filter({ hasText: "The typed name is not the signer's name." });
     await expect(said).toBeInViewport();
-    const [under, above] = [(await said.boundingBox())!, (await box.boundingBox())!];
-    expect(under.y).toBeGreaterThanOrEqual(above.y + above.height);
-    expect(under.y - (above.y + above.height)).toBeLessThan(30);
+    const [sentence, field] = [(await said.boundingBox())!, (await box.boundingBox())!];
+    expect(field.y).toBeGreaterThanOrEqual(sentence.y + sentence.height);
+    // the label sits between the sentence and its box
+    expect(field.y - (sentence.y + sentence.height)).toBeLessThan(60);
     await expect(box).toHaveAttribute("aria-invalid", "true");
     await box.blur();
     expect(await box.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe(plain);
+    // a desktop window left the sentence below it when it was drawn under the box
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${PORTAL}/sign/${OPEN}`);
+    await box.fill("Somebody Else");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Sign", exact: true }).click();
+    await expect(said).toBeInViewport({ ratio: 1 });
+    await expect(box).toBeInViewport({ ratio: 1 });
   });
 
   test("the signer keeps the document and the certificate", async ({ page }) => {
@@ -129,6 +140,7 @@ test.describe("the client portal on the built app", () => {
     expect(certificate.suggestedFilename()).toBe(`certificate-${PENDING}.txt`);
     expect(readFileSync(await certificate.path(), "utf8")).toBe("SIGNATURE CERTIFICATE\n");
     await page.goto(PORTAL);
-    await expect(page.getByText("Sent 2026-11-20 08:00 UTC. Signed 2026-11-21 09:30 UTC.")).toBeVisible();
+    // the reader's own clock, whatever zone the browser running this is in
+  await expect(page.getByText(/Sent Nov (19|20|21), 2026, .+\. Signed Nov (20|21|22), 2026, .+\./)).toBeVisible();
   });
 });

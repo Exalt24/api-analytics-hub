@@ -23,6 +23,7 @@ from typing import Callable
 
 from app.connectors.base import ConnectorError
 from app.support.google_reviews import GoogleReviewsClient, Review
+from app.words import APOSTROPHES
 
 from .drafting import Business, Drafter
 from .guard import reply_problems
@@ -58,7 +59,7 @@ def _matches(pattern: str, text: str) -> bool:
 
 def triage(stars: int, comment: str) -> tuple[str, tuple[str, ...]]:
     """('escalated' | 'neutral' | 'positive', the reasons). Reasons name a category, never the review's words."""
-    text = comment.casefold().replace("’", "'")
+    text = comment.translate(APOSTROPHES).casefold()
     escalate = ["%s wording" % label for label, pattern in ESCALATE.items() if _matches(pattern, text)]
     if stars <= 2:
         escalate.insert(0, "%d star review" % stars)

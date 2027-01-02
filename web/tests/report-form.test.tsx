@@ -351,3 +351,33 @@ describe("a file added while the month is missing or mistyped", () => {
     }
   });
 });
+
+describe("an export pressed while a file is uploading", () => {
+  it("is answered, and nothing is exported", async () => {
+    await mount();
+    await fire("drop", [csv()]);
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    expect(call).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("That press was not taken");
+  });
+});
+
+describe("a press on the form while it is busy", () => {
+  it("is answered at the file box while a file uploads", async () => {
+    await mount();
+    await fire("drop", [csv()]);
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="file"]')!.click());
+    expect(host.textContent).toContain("a file cannot be chosen yet");
+  });
+
+  it("is answered at the summary switch while a report is made", async () => {
+    call.mockImplementation(() => new Promise<ExportActionResult>(() => undefined));
+    await mount();
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    expect(host.textContent).not.toContain("That press was not taken");
+    await act(async () => host.querySelector<HTMLElement>("#includeSummary")!.click());
+    expect(host.textContent).toContain("That press was not taken");
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+});

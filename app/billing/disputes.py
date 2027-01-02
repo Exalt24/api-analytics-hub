@@ -11,6 +11,9 @@ THE MONEY, in the order it happens:
   won       the funds come back: debit `disputes`, credit wallet, for exactly what was held.
   lost      the funds are gone: debit `disputes`, credit provider_clearing, for exactly what was held, like a refund.
 
+An inquiry can become a chargeback on the same dispute: Stripe then moves its status off `warning_*` (`charge.dispute.updated`, `charge.dispute.funds_withdrawn`)
+and takes the funds, so the credit is held at that moment, as it is when a `lost` closing is the first word of it.
+
 THE ORDER OF EVENTS is not guaranteed. A `closed` that beats its `created` is HELD (it cannot name a dispute we have not recorded) and applied by
 webhooks.reprocess_held when the `created` lands. A second `created` for a dispute we already hold, or a second `closed`, changes nothing: the money is keyed on
 the dispute id (provider_ref `dp_...:hold`, `:won`, `:lost`, unique per kind in the database) as well as on the event id.
@@ -41,6 +44,35 @@ async def _accounts(conn: asyncpg.Connection, tenant_id: str, currency: str) -> 
     return accounts, available
 
 
+async def _hold(conn: asyncpg.Connection, tenant_id: str, dispute_id: str, amount: int, currency: str, at: datetime | None) -> tuple[int, int]:
+    """Takes what the wallet still holds, up to the disputed amount, out of reach: (held, shortfall)."""
+    accounts, available = await _accounts(conn, tenant_id, currency)
+    held = min(amount, available)
+    if held > 0:
+        ref = "%s:hold" % dispute_id
+        await ledger.post(conn, tenant_id, kind="dispute_hold", currency=currency, accounts=accounts, key=ref,
+                          req_hash=ledger.request_hash("dispute_hold", provider_ref=ref, amount_minor=held, currency=currency),
+                          actor="payment provider", reason="dispute %s opened" % dispute_id, provider_ref=ref, at=at,
+                          lines=[Line("wallet", held), Line("disputes", -held)])
+    return held, amount - held
+
+
+async def _escalate(conn: asyncpg.Connection, tenant_id: str, row: Mapping[str, Any], status: str, at: datetime | None) -> tuple[int, int] | None:
+    """An open inquiry that is now a chargeback: the funds are gone from our balance, so the credit is held. None when there is nothing of that to do."""
+    if row["outcome"] is not None or not row["status"].startswith("warning") or status.startswith("warning"):
+        return None
+    dispute_id, amount, currency = row["provider_dispute_id"], int(row["amount_minor"]), row["currency"].strip()
+    held = shortfall = 0
+    if await conn.fetchval("select purpose from billing_payment where tenant_id = $1::uuid and id = $2::uuid", tenant_id, str(row["payment_id"])) == "topup":
+        held, shortfall = await _hold(conn, tenant_id, dispute_id, amount, currency, at)
+    await conn.execute("update billing_dispute set status = $3, held_minor = $4, shortfall_minor = $5 where tenant_id = $1::uuid and provider_dispute_id = $2",
+                       tenant_id, dispute_id, status, held, shortfall)
+    await payments.notify(conn, tenant_id, "dispute_opened", "%s:funds" % dispute_id,
+                          "The inquiry %s became a chargeback of %d %s; %d held from the wallet%s." % (
+                              dispute_id, amount, currency, held, (", %d already spent" % shortfall) if shortfall else ""))
+    return held, shortfall
+
+
 def _fields(dispute: Mapping[str, Any]) -> tuple[str, int, str, str]:
     """(dispute id, amount, currency, status), checked once. A body that is missing one is malformed: KeyError, TypeError or ValueError, which the receiver dead-letters."""
     dispute_id, amount, status = dispute["id"], dispute["amount"], dispute["status"]
@@ -64,20 +96,15 @@ async def apply_created(conn: asyncpg.Connection, tenant_id: str, dispute: Mappi
         return "held", "the dispute is in %s and the payment in %s" % (currency, pay["currency"].strip())
     if pay["purpose"] == "topup" and amount > pay["credited_minor"]:
         return "held", "the dispute is for %d and only %d of the payment is credited so far" % (amount, pay["credited_minor"])
-    if await conn.fetchval("select 1 from billing_dispute where tenant_id = $1::uuid and provider_dispute_id = $2 for update", tenant_id, dispute_id):
-        return "ignored", "dispute %s is already recorded" % dispute_id
+    recorded = await conn.fetchrow("select * from billing_dispute where tenant_id = $1::uuid and provider_dispute_id = $2 for update", tenant_id, dispute_id)
+    if recorded is not None:
+        moved = await _escalate(conn, tenant_id, recorded, status, at)
+        if moved is None:
+            return "ignored", "dispute %s is already recorded" % dispute_id
+        return "processed", "%s is now a chargeback: held %d" % (dispute_id, moved[0])
     held = shortfall = 0
-    moves_funds = not status.startswith("warning") and pay["purpose"] == "topup"
-    if moves_funds:
-        accounts, available = await _accounts(conn, tenant_id, currency)
-        held = min(amount, available)
-        shortfall = amount - held
-        if held > 0:
-            ref = "%s:hold" % dispute_id
-            await ledger.post(conn, tenant_id, kind="dispute_hold", currency=currency, accounts=accounts, key=ref,
-                              req_hash=ledger.request_hash("dispute_hold", provider_ref=ref, amount_minor=held, currency=currency),
-                              actor="payment provider", reason="dispute %s opened" % dispute_id, provider_ref=ref, at=at,
-                              lines=[Line("wallet", held), Line("disputes", -held)])
+    if not status.startswith("warning") and pay["purpose"] == "topup":
+        held, shortfall = await _hold(conn, tenant_id, dispute_id, amount, currency, at)
     await conn.execute(
         """insert into billing_dispute (tenant_id, provider_dispute_id, payment_id, provider_payment_id, amount_minor, currency, reason, status, held_minor, shortfall_minor)
            values ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10)""",
@@ -86,6 +113,21 @@ async def apply_created(conn: asyncpg.Connection, tenant_id: str, dispute: Mappi
                           "A dispute of %d %s was opened on payment %s (%s); %d held from the wallet%s." % (
                               amount, currency, intent_id, status, held, (", %d already spent" % shortfall) if shortfall else ""))
     return "processed", "opened %s: held %d of %d %s%s" % (dispute_id, held, amount, currency, (" (shortfall %d)" % shortfall) if shortfall else "")
+
+
+async def apply_changed(conn: asyncpg.Connection, tenant_id: str, dispute: Mapping[str, Any], at: datetime | None = None) -> tuple[str, str]:
+    """A charge.dispute.updated or funds_withdrawn event: only an inquiry becoming a chargeback moves money. Returns (status, detail)."""
+    dispute_id, _, _, status = _fields(dispute)
+    if status.startswith("warning") or status in _OUTCOME:
+        return "ignored", "dispute %s is %s" % (dispute_id, status)
+    row = await conn.fetchrow("select * from billing_dispute where tenant_id = $1::uuid and provider_dispute_id = $2 for update", tenant_id, dispute_id)
+    if row is None:
+        # its opening may still say it is only an inquiry, so this waits for that
+        return "held", "dispute %s changed before its opening was recorded" % dispute_id
+    moved = await _escalate(conn, tenant_id, row, status, at)
+    if moved is None:
+        return "ignored", "dispute %s is already a chargeback or closed" % dispute_id
+    return "processed", "%s is now a chargeback: held %d" % (dispute_id, moved[0])
 
 
 async def apply_closed(conn: asyncpg.Connection, tenant_id: str, dispute: Mapping[str, Any], at: datetime | None = None) -> tuple[str, str]:
@@ -100,6 +142,10 @@ async def apply_closed(conn: asyncpg.Connection, tenant_id: str, dispute: Mappin
         return "ignored", "dispute %s is already closed as %s" % (dispute_id, row["outcome"])
     held = int(row["held_minor"])
     outcome = _OUTCOME[status]
+    if outcome == "lost":
+        moved = await _escalate(conn, tenant_id, row, "needs_response", at)
+        if moved is not None:
+            held = moved[0]
     if held > 0 and outcome in ("won", "lost"):
         accounts, _ = await _accounts(conn, tenant_id, currency)
         ref = "%s:%s" % (dispute_id, outcome)

@@ -129,6 +129,32 @@ def test_the_default_is_a_dry_run_that_sends_nothing_and_changes_nothing():
     assert row["state"] == "approved" and row["catalogue_price"] == 4995 and len(trail) == 2
 
 
+def test_giving_up_a_change_one_shop_took_keeps_the_catalogue_on_what_the_shop_sells_at():
+    async def go(rig):
+        pid = await rig.approve("KTB-750")
+        rig.zoho.script((200, {"access_token": "t", "expires_in": 3600}), 404)
+        out = await rig.sync(pid)
+        async with rig.db.tenant(str(rig.tenant)) as conn:
+            given_up = await proposals.reject(conn, str(rig.tenant), pid, "dana@example.com", "gone from Zoho")
+        row, _ = await rig.row(pid)
+        return out, given_up, row
+    out, given_up, row = scenario(go)
+    assert out.sides == {"shopify": "applied", "zoho": "failed"}
+    assert row["state"] == "rejected" and row["catalogue_price"] == 4795
+    assert "Shopify already sells at" in proposals.left_behind(given_up)
+
+
+def test_giving_up_a_change_no_shop_took_leaves_the_price_and_says_nothing():
+    async def go(rig):
+        pid = await rig.pid("KTB-750")
+        async with rig.db.tenant(str(rig.tenant)) as conn:
+            given_up = await proposals.reject(conn, str(rig.tenant), pid, "dana@example.com", "no")
+        row, _ = await rig.row(pid)
+        return given_up, row
+    given_up, row = scenario(go)
+    assert row["catalogue_price"] == 4995 and proposals.left_behind(given_up) == ""
+
+
 # ---- unapproved, rejected, stale ---------------------------------------------------------------------------------------------------
 
 def test_a_proposal_nobody_approved_is_refused_in_a_dry_run_and_for_real():

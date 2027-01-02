@@ -53,7 +53,7 @@ def reset_schema(extra: tuple[str, ...] = ()) -> None:
 
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql", *extra):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql", "082_removed_stores_and_turns.sql", "085_run_callbacks.sql", *extra):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
 
 

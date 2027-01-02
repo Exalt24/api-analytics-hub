@@ -7,6 +7,9 @@ known the values really arrive at the server, with the resume file.
 """
 from __future__ import annotations
 
+import re
+import uuid
+import urllib.parse
 import os
 import pathlib
 
@@ -171,6 +174,32 @@ def test_a_page_that_answers_with_an_error_banner_is_failed_never_submitted_in_t
     with FakeATS() as ats:
         out = drive(ats.url + "/gh/jobs/3", kb_with(resume_file=resume), submit=True)
     assert out.state == "failed" and "Something went wrong" in out.detail and ats.submissions == []
+    assert formfill.MAYBE_SENT not in out.detail, "a page that says why it refused did not take it"
+
+
+def test_a_submit_that_gets_no_answer_says_the_application_may_have_gone(resume, monkeypatch):
+    async def silent(page, *before):
+        return False
+
+    monkeypatch.setattr(formfill, "_success", silent)
+    with FakeATS() as ats:
+        out = drive(ats.url + "/lever/jobs/1", kb_with(resume_file=resume), submit=True)
+    assert out.state == "failed" and formfill.MAYBE_SENT in out.detail and len(ats.submissions) == 1
+
+
+def page_form(on_submit: str, intro: str = "") -> str:
+    return "data:text/html," + urllib.parse.quote(
+        intro + "<form><label>Full name <input name=name required></label><label>Email <input name=email type=email required></label>"
+        "<p class=error style='display:none'>Please enter a valid email address</p><p role=alert>Applications close on Friday.</p>"
+        "<button type=submit>Submit application</button></form><script>document.forms[0].onsubmit = (e) => { e.preventDefault(); %s }</script>" % on_submit)
+
+
+def test_only_an_error_that_appears_after_the_press_is_read_as_a_refusal():
+    # a hidden message and a notice that stood before the press say nothing about this submit: the application may have gone
+    silent = drive(page_form(""), kb_with(), submit=True)
+    assert silent.state == "failed" and formfill.MAYBE_SENT in silent.detail and "valid email" not in silent.detail and "Friday" not in silent.detail, silent
+    refused = drive(page_form("document.querySelector('.error').style.display = 'block'"), kb_with(), submit=True)
+    assert "Please enter a valid email address" in refused.detail and formfill.MAYBE_SENT not in refused.detail, refused
 
 
 def test_a_lever_style_form_with_one_full_name_field_and_a_yes_no_radio_group_is_filled_and_submitted(resume):
@@ -234,3 +263,55 @@ def test_stagehand_finds_the_fields_the_dom_walk_cannot_and_the_form_is_filled_t
     assert out.state == "submitted", out
     assert all(m.field.via == "stagehand" for m in out.filled) and len(out.filled) == 3
     assert subs[0]["fields"]["values"] == ["Sam", "Rivera", "sam.rivera@example.test"]
+
+
+def test_no_is_never_read_inside_now():
+    options = ["Yes, I will now or in the future require sponsorship", "No, I will not require sponsorship"]
+    asked = F("Will you require visa sponsorship?", "#s", kind="select", options=options)
+    assert formfill.match_field(asked, {"sponsorship": "No"}).value == options[1]
+    assert formfill.match_field(asked, {"sponsorship": "Yes"}).value == options[0]
+    worded = F("Will you require visa sponsorship?", "#s", kind="select", options=[options[0], "I do not require sponsorship"])
+    assert formfill.match_field(worded, {"sponsorship": "No"}).confidence == 0.60, "an option this cannot read is a person's"
+    denies = F("Right to work", "#w", kind="select", options=["Not a United States citizen", "Permanent resident"])
+    assert formfill.match_field(denies, {"work_authorization": "United States citizen"}).confidence == 0.60
+
+
+def test_two_long_questions_that_start_alike_never_share_an_answer():
+    states = "Will you now or in the future require sponsorship for employment visa status to work in the United States?"
+    canada = states.replace("the United States", "Canada")
+    assert formfill.slug(states) != formfill.slug(canada)
+    assert re.fullmatch(r"[a-z][a-z0-9_.]{0,79}", formfill.answer_key(canada, str(uuid.uuid4()))), "the table's own rule for a key"
+
+
+def test_why_this_employer_is_offered_to_the_next_one_and_never_sent_by_itself():
+    label = "Why do you want to work here?"
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    kb = {"answer." + formfill.slug(label): "Because of Stripe.", formfill.answer_key(label, first): "Because of Stripe."}
+    asked = F(label, "#q", kind="textarea", required=True)
+    assert formfill.match_field(asked, formfill.facts_for(kb, first)).confidence == 0.99
+    offered = formfill.match_field(asked, formfill.facts_for(kb, second))
+    assert offered.value == "Because of Stripe." and offered.confidence < formfill.THRESHOLD
+
+
+def test_a_thank_you_line_that_was_there_before_the_press_is_not_a_success():
+    promise = "<p>Once your application has been received, we reply within two weeks.</p>"
+    refused = drive(page_form("document.querySelector('.error').style.display = 'block'", promise), kb_with(), submit=True)
+    assert refused.state == "failed" and "valid email" in refused.detail, refused
+    taken = drive(page_form("document.body.insertAdjacentHTML('beforeend', '<p>Thank you for applying.</p>')", promise), kb_with(), submit=True)
+    assert taken.state == "submitted", taken
+
+
+def test_a_persons_yes_ticks_a_required_box_and_their_no_leaves_it(resume):
+    with FakeATS() as ats:
+        first = drive(ats.url + "/gh/jobs/5", kb_with(resume_file=resume), submit=True)
+        key = "answer." + formfill.slug(first.reviews[0].field_label)
+        declined = drive(ats.url + "/gh/jobs/5", kb_with(resume_file=resume, **{key: "no"}), submit=True)
+        assert declined.state == "waiting_review" and ats.submissions == [] and "unticked" in declined.reviews[0].reason
+        agreed = drive(ats.url + "/gh/jobs/5", kb_with(resume_file=resume, **{key: "I agree"}), submit=True)
+        assert agreed.state == "submitted" and len(ats.submissions) == 1, agreed
+
+
+def test_a_refusal_typed_with_a_phones_apostrophe_is_still_a_refusal():
+    box = formfill.Field("Do you agree to the terms?", "#t", kind="checkbox", required=True)
+    got = formfill.match_field(box, {"answer." + formfill.slug(box.label): "I don\u2019t agree"})
+    assert got.value is None and "your answer is no" in got.reason, got

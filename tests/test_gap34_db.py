@@ -376,6 +376,9 @@ def test_half_of_a_character_pair_in_any_body_is_refused_in_words_and_never_answ
             url = re.sub(r"\{\w+\}", str(uuid.uuid4()), path)
             answer = world.call(method.upper(), url, content=body, headers={"Content-Type": "application/json"})
             tried.append(path)
+            if path == "/api/events":    # the collector checks its own body, event by event, so a shop page can read the answer (test_events_api_db.py)
+                assert answer.status_code == 400 and "write_key" in answer.text, (path, answer.status_code, answer.text)
+                continue
             assert answer.status_code == 422 and "cannot be saved" in answer.text, (path, answer.status_code, answer.text)
     assert len(tried) > 30, tried
 
@@ -494,3 +497,12 @@ def test_a_number_where_an_order_carries_a_list_is_read_as_no_list(value):
     assert sale.attributes({"line_items": value, "note_attributes": value}) == {}
     assert sale.attributes({"line_items": [{"properties": value}]}) == {}
     assert shipping.from_fulfillment({"order_id": 1, "tracking_number": "RR1CN", "line_items": value})["items"] == []
+
+
+def test_each_tracking_number_of_a_fulfillment_is_a_parcel_of_its_own():
+    from app.automations import shipping
+
+    body = {"id": 77, "order_id": 9, "name": "#1001.1", "tracking_number": "RR1CN", "tracking_numbers": ["RR1CN", "RR2CN", "RR2CN"], "line_items": []}
+    assert [(p["order_id"], p["tracking_number"], p["shop_fulfillment_id"]) for p in shipping.boxes(body)] == [("#1001", "RR1CN", "77"), ("#1001 box 2", "RR2CN", "77:2")]
+    assert shipping.boxes({**body, "tracking_numbers": "RR2CN"}) == [shipping.from_fulfillment(body)]
+    assert shipping.boxes({**body, "tracking_number": None, "tracking_numbers": []}) == []

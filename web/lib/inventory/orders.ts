@@ -56,6 +56,9 @@ export type OrderLineView = {
   /** The product has since left the shop. */
   gone?: boolean;
   unitCost: string | null;
+  /** The product's minimum order and pack size as they stand now: a draft that breaks one is warned about, not refused. */
+  moq?: number;
+  packSize?: number;
 };
 
 export type OrderView = {
@@ -149,7 +152,7 @@ export async function readOrders(trx: TenantTx, today: string, statuses?: readon
     .selectFrom("inventory_purchase_order_line as l")
     .selectAll("l")
     .leftJoin("inventory_variant as v", "v.id", "l.variant_id")
-    .select("v.gone_at as goneAt")
+    .select(["v.gone_at as goneAt", "v.moq as moq", "v.pack_size as packSize"])
     .where(
       "l.order_id",
       "in",
@@ -170,6 +173,8 @@ export async function readOrders(trx: TenantTx, today: string, statuses?: readon
       open: Math.max(l.quantity_ordered - l.quantity_received, 0),
       overReceived: l.over_received,
       gone: Boolean(l.goneAt),
+      moq: l.moq ?? 1,
+      packSize: l.packSize ?? 1,
       unitCost: l.unit_cost_minor === null ? null : displayAmount(BigInt(l.unit_cost_minor), "minor_currency", l.currency === null ? currency : l.currency.trim()),
     }));
     const costed = own.filter((l) => l.unit_cost_minor !== null);

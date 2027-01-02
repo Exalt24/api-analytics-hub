@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
@@ -28,7 +29,7 @@ from app.inventory.sync import read_store, save_stores
 router = APIRouter()
 
 _STATUS_OF: dict[type[orders.OrderError], int] = {
-    orders.IllegalMove: 409, orders.NotAllowedInStatus: 409, orders.OverReceipt: 409, orders.NothingToOrder: 409, orders.ExpectedTooEarly: 422, orders.BadQuantity: 422, orders.NotFound: 404,
+    orders.IllegalMove: 409, orders.NotAllowedInStatus: 409, orders.OverReceipt: 409, orders.AlreadyRecorded: 409, orders.NothingToOrder: 409, orders.ExpectedTooEarly: 422, orders.BadQuantity: 422, orders.NotFound: 404,
 }
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -75,6 +76,8 @@ class ExpectedBody(Strict):
 class ReceiptLine(Strict):
     line_id: int
     quantity: int
+    #: how many the line showed as received when the caller read it: with it, the same request sent twice is refused the second time
+    received: int | None = None
 
 
 class ReceiptBody(Strict):
@@ -147,7 +150,8 @@ async def receive(order_id: str, body: ReceiptBody, request: Request, principal:
     """Record units received on one or more lines, all or none. More than ordered is refused (409) unless `allow_over` is true, and then the line is flagged."""
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
-            await order_store.receive(conn, _order_id(order_id), [(l.line_id, l.quantity) for l in body.lines], _who(principal), allow_over=body.allow_over, on=body.on)
+            await order_store.receive(conn, _order_id(order_id), [(l.line_id, l.quantity) for l in body.lines], _who(principal), allow_over=body.allow_over, on=body.on,
+                                      seen={l.line_id: l.received for l in body.lines if l.received is not None})
             return await order_store.get_order(conn, order_id, as_of=_today())
     except orders.OrderError as exc:
         raise refuse(exc) from None
@@ -275,6 +279,10 @@ class SupplierBody(Strict):
     pack_size: int | None = Field(default=None, ge=1, le=1_000_000)
     unit_cost_minor: int | None = Field(default=None, ge=0, le=10**12)
     currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
+    #: the lead time the form was filled with by "Change": one raised on another screen since then is not put back
+    seen_lead_time_days: int | None = Field(default=None, ge=0, le=365)
+    #: the products the form showed on this supplier: one moved or taken off since, and still ticked, is not quietly put back
+    seen_products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
     #: what a person took away from the supplier's record as the form showed it: products unticked, and figures whose box was emptied
     remove_products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
     clear: list[Literal["moq", "pack_size", "unit_cost"]] = Field(default_factory=list, max_length=3)
@@ -292,6 +300,21 @@ async def save_supplier(body: SupplierBody, request: Request, principal: Princip
         raise HTTPException(status_code=422, detail="Choose the products the minimum order, pack size and cost are for.")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         name = await store.supplier_named(conn, name) or name
+        if body.seen_lead_time_days is not None:
+            held = await conn.fetchval("select lead_time_days from inventory_supplier where name = $1 for update", name)
+            if held is not None and held not in (body.seen_lead_time_days, body.lead_time_days):
+                raise HTTPException(status_code=409, detail=f"The lead time for {name} was changed since this form was filled, to {held} days, "
+                                    "so nothing was saved. Press Change to see it.")
+        back = set(body.products) & set(body.seen_products)
+        if back:
+            moved = await conn.fetchrow(
+                "select v.product_title, v.variant_title, s.name as now from inventory_variant v left join inventory_supplier s on s.id = v.supplier_id "
+                "where v.id = any($1::uuid[]) and lower(coalesce(s.name, '')) <> lower($2) order by v.product_title, v.variant_title limit 1 for update of v",
+                [str(p) for p in back], name)
+            if moved is not None:
+                product = " ".join(filter(None, (moved["product_title"], moved["variant_title"])))
+                what = "moved to %s" % moved["now"] if moved["now"] else "taken off %s" % name
+                raise HTTPException(status_code=409, detail=f"{product} was {what} since this form was filled, so nothing was saved. Press Change to see it.")
         supplier_id = await store.upsert_supplier(conn, principal.tenant_id, name=name, lead_time_days=body.lead_time_days)
         named = await store.assign_many(conn, supplier_id, [str(p) for p in body.products], moq=body.moq, pack_size=body.pack_size,
                                         unit_cost_minor=body.unit_cost_minor, currency=body.currency) if body.products else 0
@@ -359,6 +382,8 @@ async def plan_workbook(request: Request, as_of: date | None = None, service_lev
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    if access_rules.first_day(principal):
+        data = replace(data, revenue_hidden=True)
     try:
         content = workbook.build_workbook(data)
     except ValueError as exc:

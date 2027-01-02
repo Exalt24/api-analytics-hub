@@ -67,17 +67,26 @@ function detectAts(url, html) {
 
 const first = (...vals) => { for (const v of vals) if (v !== undefined && v !== null && v !== '') return v; return null; };
 const text = (v) => ((v === null || v === undefined) ? null : (String(v).replace(/\s+/g, ' ').trim() || null));
+// One amount out of a salary field: "$120K", "1.5M", "60.000,50" and "60 000" are read as written; two amounts in one text, or none, are no amount.
 const num = (v) => {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(String(v).replace(/[^0-9.\-]/g, ''));
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const joined = String(v).replace(/(\d)[ \u00a0\u202f](?=\d{3}(\D|$))/g, (all, digit) => digit);
+  const found = joined.match(/-?\d(?:[\d.,]*\d)?(?:\s*[km](?![a-z]))?/gi);
+  if (!found || found.length !== 1) return null;
+  const [, digits, unit] = found[0].match(/^(-?[\d.,]*?\d)\s*([km])?$/i);
+  let plain = digits.replace(/,/g, '');
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(digits)) plain = digits.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d+,\d{1,2}$/.test(digits)) plain = digits.replace(',', '.');
+  const n = Number(plain) * (unit ? (unit.toLowerCase() === 'k' ? 1e3 : 1e6) : 1);
   return Number.isFinite(n) ? n : null;
 };
 const iso = (v) => { if (!v) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 // An address is split with a pattern, never with `new URL`: n8n's Code node runs in a sandbox where URL is not defined, a try/catch around it made that a silent null,
 // and the dedupe keys of the same job from two vendors stopped matching only inside n8n (found by the n8n run, 32 keys for 30 jobs).
 const splitUrl = (v) => {
-  const m = typeof v === 'string' ? v.trim().match(/^(?:https?:)?\/\/([^\/?#:]+)(?::\d+)?([^?#]*)/i) : null;
-  return m ? { host: m[1].replace(/^www\./i, '').toLowerCase(), path: m[2] || '' } : null;
+  const m = typeof v === 'string' ? v.trim().match(/^(?:https?:)?\/\/([^\/?#:]+)(?::\d+)?([^?#]*)(?:\?([^#]*))?(?:#(.*))?/i) : null;
+  return m ? { host: m[1].replace(/^www\./i, '').toLowerCase(), path: m[2] || '', query: m[3] || '', fragment: m[4] || '' } : null;
 };
 const domainOf = (v) => {
   if (!v) return null;
@@ -85,13 +94,54 @@ const domainOf = (v) => {
   return u ? u.host : null;
 };
 const BOARDS = /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter|monster|dice|wellfound|simplyhired|jooble|adzuna|careerbuilder|talent|jobstreet|seek|bayt|naukri|google)\.[a-z.]+$/i;
-// host and path of an address, lower case, no www, no trailing slash, no query or fragment; null for a job board, which does not identify the employer's own posting
+// The query parameters that name a posting (ADP's jobId, Ashby's ashby_jid); every other one is tracking, which differs from vendor to vendor
+const ID_PARAM = /^(id|jid|pid|rid|cid|ccid|jk|oid|ashby_jid|gh_jid|lever_id|(career_)?(job|req|requisition|posting|vacancy|position|opening|jobreq|job_req)([-_]?(id|no|num|number|ref|code))?)$/i;
+// Also a name that speaks of the posting and carries a number (UKG's ShowJob, UltiPro's opportunityId), unless it says where the visitor came from
+const NAMES_POSTING = /job|opportunity|vacancy|position|posting|requisition|opening/i;
+const TRACKING = /utm|source|src|ref|board|site|campaign|medium|channel|alert|search|type|category|page|list|count/i;
+const namesPosting = (name, value) => ID_PARAM.test(name) || (NAMES_POSTING.test(name) && !TRACKING.test(name) && /\d/.test(value));
+const idParams = (query) => query.split('&').map((p) => p.split('=')).filter((p) => p.length === 2 && p[1] && namesPosting(p[0], p[1]))
+  .map((p) => p[0].toLowerCase() + '=' + p[1]).sort().join('&');
+const GENERIC = /^(careers?|jobs?|join|join-us|openings?|open-positions|current-openings|vacanc(y|ies)|opportunities|work-with-us|about|about-us|company|apply|hiring|[a-z]{2}([-_][a-z]{2})?)$/i;
+// host and path of an address, lower case, no www, no trailing slash, with the parameters and the "#/" route that name the posting. null for a job
+// board, which does not identify the employer's own posting, and for a bare careers page, which every opening of the company would share.
 const ownAddress = (v) => {
   const u = splitUrl(v);
   if (!u || BOARDS.test(u.host)) return null;
-  return u.host + u.path.replace(/\/+$/, '').toLowerCase();
+  const route = /^(!|\/|(job|position|opening|vacancy)[-_=\/]?\w)/i.test(u.fragment) ? u.fragment.split('?')[0].replace(/\/+$/, '').replace(/^!?\/?$/, '') : '';
+  const ids = [idParams(u.query), idParams(u.fragment.split('?')[1] || '')].filter(Boolean).join('&');
+  if (!ids && !route && u.path.split('/').filter(Boolean).every((s) => GENERIC.test(s))) return null;
+  return u.host + u.path.replace(/\/+$/, '').toLowerCase() + (route ? '#' + route : '') + (ids ? '?' + ids : '');
 };
 const stripHtml =(s) => text(typeof s === 'string' ? s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&') : s);
+
+// Bracketed words that only say how or where the work is done. Any other bracketed words tell two openings apart: (Backend) and (Frontend).
+const NOISE = new Set(('remote hybrid onsite on site fully 100 m f d w x h div all genders urgent hiring now new full part time fulltime parttime ' +
+  'contract permanent wfh work from home anywhere worldwide global us usa uk eu emea apac').split(' '));
+const norm = (s) => (s || '').toLowerCase()
+  .replace(/\(([^()]*)\)|\[([^\[\]]*)\]/g, (all, a, b) => {
+    const inner = a || b || '';
+    const noise = !/[^\x00-\x7f]/.test(inner) && inner.split(/[^a-z0-9]+/).every((w) => !w || NOISE.has(w));
+    return noise ? ' ' : ' ' + inner + ' ';
+  })
+  .replace(/[^\p{L}\p{M}\p{N}+#]+/gu, ' ').trim();
+
+// A short fingerprint of a text, for batch ids: not a secret and not a signature.
+const digest = (text) => {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (b >>> 0).toString(16).padStart(8, '0') + (a >>> 0).toString(16).padStart(8, '0');
+};
+
+// The hub takes at most this many jobs in one batch (app/api/jobs.py), so a larger one goes in parts: the raw answer is kept with the first.
+const BATCH_LIMIT = 5000;
+const inParts = (vendor, batchId, raw, jobs, invalid, received) => {
+  const of = Math.max(1, Math.ceil(jobs.length / BATCH_LIMIT));
+  return Array.from({ length: of }, (_, i) => ({ vendor, batch_id: i ? batchId + '-part' + (i + 1) : batchId, raw: i ? { part: i + 1, of, raw_is_in: batchId } : raw,
+    jobs: jobs.slice(i * BATCH_LIMIT, (i + 1) * BATCH_LIMIT), invalid: i ? 0 : invalid, received: i ? 0 : received }));
+};
 
 // The shape every vendor is mapped onto. `dedupe_key` is the part the hub hashes: the ATS's own id when there is one (so the same
 // job from two vendors lands on one key), otherwise a stable company, a title with the noise taken out, and a place.
@@ -102,7 +152,6 @@ function canonical(vendor, id, f) {
   const company = text(f.company_name);
   const companyDomain = f.company_domain ? domainOf(f.company_domain) : null;
   const location = text(f.location);
-  const norm = (s) => (s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
   // the company NAME, not the domain: every vendor sends a name, but only some send a site, and a key that used the site when it was there would split one job in two
   const who = norm(company).replace(/ (inc|llc|ltd|limited|corp|corporation|co|gmbh|plc|the)$/g, '').trim() || companyDomain || '';
   const applyUrl = first(f.apply_url, f.url);
@@ -264,5 +313,5 @@ function normalizeBatch(vendor, body, opts) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { detectAts, normalizeBatch, MAPPERS, ENVELOPES, ATS_URL_RULES, mapDelivered };
+  module.exports = { detectAts, normalizeBatch, MAPPERS, ENVELOPES, ATS_URL_RULES, mapDelivered, digest, inParts };
 }

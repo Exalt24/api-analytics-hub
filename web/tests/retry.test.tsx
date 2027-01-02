@@ -16,16 +16,18 @@ import { DeliveriesPanel } from "@/components/DeliveriesPanel";
 import { InventoryPanel } from "@/components/InventoryPanel";
 import { MonthlyEmail } from "@/components/MonthlyEmail";
 import { FirstReads, useFound, useLoaded } from "@/components/operations/shared";
+import { PlatformSection } from "@/components/PlatformSection";
 import { PublishPanel } from "@/components/PublishPanel";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SigningPanel } from "@/components/SigningPanel";
+import { StockSetup } from "@/components/StockSetup";
 import { TextingPanel } from "@/components/TextingPanel";
 import { ApiError } from "@/lib/api";
 
 const server = vi.hoisted(() => ({
   me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), signing: vi.fn(), texting: vi.fn(), social: vi.fn(), access: vi.fn(), platforms: vi.fn(),
-  mailSchedule: vi.fn(), searchQueries: vi.fn(), storeDeliveries: vi.fn(),
+  mailSchedule: vi.fn(), searchQueries: vi.fn(), storeDeliveries: vi.fn(), stockSetup: vi.fn(),
 }));
 const actions = vi.hoisted(() => ({ loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), accountAction: vi.fn(), recalculatePlanAction: vi.fn() }));
 vi.mock("@/lib/api", async (original) => {
@@ -58,6 +60,7 @@ beforeEach(() => {
   server.platforms.mockResolvedValue({ platforms: [] });
   server.searchQueries.mockResolvedValue({ days: 30, top: [], like: null });
   server.storeDeliveries.mockResolvedValue({ deliveries: [] });
+  server.stockSetup.mockResolvedValue({ suppliers: [], products: [] });
   actions.accountAction.mockResolvedValue({ state: "ok", role: "admin" });
   actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [] });
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("no server here")));
@@ -144,6 +147,7 @@ const COVERED = [
   "components/AccessPanel.tsx",
   "components/InventoryPanel.tsx",
   "components/MonthlyEmail.tsx",
+  "components/PlatformSection.tsx",
   "components/PublishPanel.tsx",
   "components/PurchaseOrders.tsx",
   "components/SigningPanel.tsx",
@@ -208,11 +212,23 @@ describe("a Try again that fails again", () => {
     await pressAndFailAgain("Try again", read, UNREAD);
   });
 
+  it("the platform list on Access", async () => {
+    const read = failing(server.platforms);
+    await mount(<PlatformSection connections={[]} canKeep onChanged={async () => undefined} />);
+    await pressAndFailAgain("Try again to load the platforms", read, "The server could not answer (error 503). Try again in a moment.");
+  });
+
   it("monthly email", async () => {
     const read = failing(server.mailSchedule);
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
     expect(said()).toBe("The monthly email could not be loaded.");
     await pressAndFailAgain("Try again to load the monthly email", read, "The monthly email could not be loaded.");
+  });
+
+  it("the suppliers on Inventory", async () => {
+    const read = failing(server.stockSetup);
+    await mount(<StockSetup changed={() => undefined} />);
+    await pressAndFailAgain("Try again to load the suppliers", read, "The server could not answer (error 503). Try again in a moment.");
   });
 
   it("the stock plan", async () => {
@@ -243,7 +259,8 @@ describe("a Try again that fails again", () => {
       (readdirSync(top, { recursive: true }) as string[])
         .filter((name) => name.endsWith(".tsx"))
         .map((name) => join(top, name).replace(/\\/g, "/"))
-        .filter((path) => />\s*Try again\s*<\/button>/.test(readFileSync(path, "utf-8"))),
+        // a file draws one itself or uses the shared button, which is not a screen of its own
+        .filter((path) => path !== "components/TryAgain.tsx" && />\s*Try again\s*<\/button>|<TryAgain /.test(readFileSync(path, "utf-8"))),
     );
     expect(drawn.sort()).toEqual([...COVERED, ...EXEMPT].sort());
   });

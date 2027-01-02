@@ -73,3 +73,7 @@ class InvoiceStateError(InvoiceError):
 
 class InvoicePaymentPending(InvoiceError):
     """A payment for this invoice is already in flight (a bank debit takes days), so it cannot be paid again or voided until that payment ends."""
+
+
+class RefundUnconfirmed(BillingError):
+    """The provider was asked for a refund and did not answer: the money may or may not have gone back."""

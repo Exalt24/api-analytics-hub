@@ -319,6 +319,20 @@ describe("the real ReportForm on the context", () => {
     expect(host.textContent).toContain("Use a month like 2026-10");
   });
 
+  it("says nothing about a year half typed, after an export too, and checks it on leaving the box", async () => {
+    await mountForm();
+    await submit();
+    const box = host.querySelector<HTMLInputElement>("#month") as HTMLInputElement;
+    act(() => box.focus());
+    await act(async () => setValue(box, "0002-12"));
+    expect(host.textContent).not.toContain("Use a month like");
+    await act(async () => box.blur());
+    expect(host.textContent).toContain("Use a month like 2026-10");
+    await act(async () => box.focus());
+    await act(async () => setValue(box, "2026-03"));
+    expect(host.textContent).not.toContain("Use a month like");
+  });
+
   it("a month filled in only in part is told to be finished, and the box is described by the reason", async () => {
     const { call } = await mountForm();
     const box = host.querySelector<HTMLInputElement>("#month") as HTMLInputElement;

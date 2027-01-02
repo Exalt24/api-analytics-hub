@@ -411,3 +411,22 @@ def test_the_xero_approval_asks_for_what_the_reconciliation_check_reads():
     address = registry.get("xero").link[1]
     asked = unquote(address.split("scope=")[1]).split()
     assert asked == ["offline_access", "accounting.invoices.read", "accounting.settings.read", "accounting.banktransactions.read", "accounting.payments.read"]
+
+
+def test_a_half_written_token_file_from_a_stopped_run_is_cleared_by_the_next_write(tmp_path):
+    import asyncio
+
+    from app.connectors import env_access
+
+    path = tmp_path / "token.json"
+    path.write_text("{}", encoding="utf-8")
+    left, other = tmp_path / "token.jsonab12cd34.new", tmp_path / "token.json.kept.new"
+    left.write_text("half", encoding="utf-8")
+    other.write_text("not ours", encoding="utf-8")
+
+    async def go():
+        async with env_access._held(path) as held:
+            await held.write({"refresh_token": "made-up"})
+
+    asyncio.run(go())
+    assert not left.exists() and other.exists() and "made-up" in path.read_text(encoding="utf-8")

@@ -1,8 +1,11 @@
 "use client";
 
+import { announce } from "@/lib/announce";
 import { KpiCard } from "@/components/KpiCard";
+import { WideTable } from "@/components/WideTable";
 import { formatCount, formatMoney, type KpiPoint, type MetricInfo } from "@/lib/api";
-import { METRICS } from "@/lib/kpis";
+import { dayNote, METRICS } from "@/lib/kpis";
+import { plainAmount } from "@/lib/report/format";
 import { saveText } from "@/lib/report/download";
 
 const CORE = new Set<string>(METRICS.map((m) => m.key).concat("customers"));
@@ -61,16 +64,27 @@ const cell = (column: Column, day: string): number | null => {
 
 const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;
 
-export function otherCsv(columns: readonly Column[], days: readonly string[]): string {
-  const head = ["day", ...columns.map((c) => quoted(c.currency && !c.label.endsWith(`(${c.currency})`) ? `${c.label} ${c.currency}` : c.label))].join(",");
-  const rows = days.map((day) => [day, ...columns.map((c) => {
-    const value = cell(c, day);
-    return value === null ? "" : quoted(shownValue(value, c.info.unit, c.currency));
-  })].join(","));
-  return [head, ...rows].join("\n") + "\n";
+/** A figure as a spreadsheet adds it up: no currency sign, no thousands separator, no unit word. */
+function plainValue(value: number, unit: MetricInfo["unit"], currency: string | null): string {
+  if (unit === "minor_currency") return plainAmount(BigInt(Math.round(value)), unit, currency);
+  if (unit === "seconds") return (value / 3600).toFixed(2);
+  if (unit === "ratio" || unit === "milli_count") return String(value / 1000);
+  return String(value);
 }
 
-export function OtherFigures({ points, catalog, fileName, download = true }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string; download?: boolean }) {
+export function otherCsv(columns: readonly Column[], days: readonly string[], today?: string, readTo: string | null = null): string {
+  const name = (c: Column) => `${c.label}${c.currency && !c.label.endsWith(`(${c.currency})`) ? ` ${c.currency}` : ""}${c.info.unit === "seconds" ? " (hours)" : ""}`;
+  // a note column only when some day is not over or not read in full
+  const noted = days.some((day) => dayNote(day, today, readTo));
+  const head = ["day", ...columns.map((c) => quoted(name(c))), ...(noted ? ["note"] : [])].join(",");
+  const rows = days.map((day) => [day, ...columns.map((c) => {
+    const value = cell(c, day);
+    return value === null ? "" : plainValue(value, c.info.unit, c.currency);
+  }), ...(noted ? [dayNote(day, today, readTo)] : [])].join(","));
+  return "\uFEFF" + [head, ...rows].join("\n") + "\n";
+}
+
+export function OtherFigures({ points, catalog, fileName, download = true, today, readTo = null }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string; download?: boolean; today?: string; readTo?: string | null }) {
   const columns = columnsOf(points, catalog);
   const days = [...new Set(points.map((p) => p.observed_on))].sort().reverse();
   return (
@@ -91,12 +105,15 @@ export function OtherFigures({ points, catalog, fileName, download = true }: { p
       </div>
       {download ? (
         <p className="table-tools">
-          <button type="button" className="linkish" onClick={() => saveText(otherCsv(columns, days), fileName, "text/csv; charset=utf-8")}>
+          <button type="button" className="linkish" onClick={() => {
+              saveText(otherCsv(columns, days, today, readTo), fileName, "text/csv; charset=utf-8");
+              announce(`Saved ${fileName}`);
+            }}>
             Download platform CSV
           </button>
         </p>
       ) : null}
-      <div className="table-wrap days" tabIndex={0} role="region" aria-label="Platform figures by day, scrollable">
+      <WideTable label="Platform figures by day, scrollable" wrap="table-wrap days">
         <table>
           <thead>
             <tr>
@@ -109,7 +126,10 @@ export function OtherFigures({ points, catalog, fileName, download = true }: { p
           <tbody>
             {days.map((day) => (
               <tr key={day}>
-                <th scope="row">{day}</th>
+                <th scope="row">
+                  {day}
+                  {dayNote(day, today, readTo) ? <span className="muted so-far"> {day === today ? "today, so far" : "not read in full"}</span> : null}
+                </th>
                 {columns.map((c) => {
                   const value = cell(c, day);
                   return value === null ? (
@@ -124,7 +144,7 @@ export function OtherFigures({ points, catalog, fileName, download = true }: { p
             ))}
           </tbody>
         </table>
-      </div>
+      </WideTable>
     </section>
   );
 }

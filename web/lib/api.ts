@@ -14,6 +14,7 @@
 
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { keyRefused } from "@/lib/key-refused";
+import { once } from "@/lib/writes";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 
@@ -46,9 +47,10 @@ export type Social = {
 export type SocialPost = {
   id: string; account_id: string; text: string; title: string; image_url: string; link: string; publish_at: string; state: string; result: string;
   url?: string | null; detail: string; network: string; account: string;
+  posted_again?: boolean;
 };
 
-export type NewPost = { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string; key?: string };
+export type NewPost = { account_id: string; text: string; title: string; image_url: string; link: string; publish_at?: string; key?: string; replaces?: string };
 
 /** Texting as the server holds it (app/api/sms.py). */
 export type Texting = {
@@ -60,7 +62,7 @@ export type Texting = {
   opt_outs: number;
   /** Who agreed and who stopped, newest first; a stop with no agreement has no campaign. */
   consents: { recipient: string; campaign_id: string | null; time_zone: string | null; agreed_at: string | null; stopped_at: string | null; stopped_by: "reply" | "staff" | null }[];
-  messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string }[];
+  messages: { key: string; from_number: string; to_number: string; body: string; segments: number; state: string; detail: string; created_at: string; parts_sent?: number }[];
   inbound: { from_number: string; to_number: string; body: string; received_at: string; asks_to_stop?: boolean }[];
   /** Whether there are more texts or replies than were asked for. */
   older_texts?: boolean;
@@ -147,17 +149,19 @@ export type SigningRow = {
 
 export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null; expired?: boolean; last_used_at?: string | null };
 /** What a new key may be limited to (app/access_rules.py). Left out, it has no limit. */
-export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?: string };
+export type KeyLimits = { stops_on?: string; time_zone?: string; downloads?: boolean; reports_from?: string };
 
 /** What an admin sees of the account's access (app/api/access.py). */
-export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[] };
+export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[]; disconnected?: Disconnected[] };
 /** A connected account on any platform but Shopify, whose stores are listed on their own. */
 export type PlatformAccount = { id: string; platform: string; account: string; name: string | null; notice?: string | null };
 /** What one platform asks for, as the server's registry says it (app/api/platforms.py). */
-export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean };
-export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null };
+export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean; note?: string | null };
+export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null; movable?: boolean };
 /** `sign_in`: how the connection signs in to the store, in a few words (app/connectors/shopify_access.py). */
 export type Store = { id: string; shop: string; name: string | null; sign_in?: string | null };
+/** A store or account that was disconnected and whose saved figures are still held. */
+export type Disconnected = { id: string; platform: string; account: string; name: string | null };
 export type DisconnectedStore = { figures_kept: boolean; draft_lines_removed?: number; draft_orders_cancelled?: number };
 /** One of the three ways into a Shopify store: an access token, a Dev Dashboard app's client ID and secret, or those with a refresh token. */
 export type StoreSignIn = { access_token?: string; client_id?: string; client_secret?: string; refresh_token?: string };
@@ -190,6 +194,7 @@ export type ShipmentRow = {
   updated_at: string;
 };
 /** `was`: the number the screen showed when a followed order is edited. */
+export type Carrier = { code: number; name: string; country: string };
 export type NewShipment = { order_id: string; tracking_number: string; email?: string; carrier?: number; was?: string };
 export type ReceiptRow = {
   id: string;
@@ -200,6 +205,8 @@ export type ReceiptRow = {
   status: "ok" | "needs_review" | "confirmed";
   filed_path: string | null;
   filed_link: string | null;
+  /** The picture or PDF is held here and can be downloaded. */
+  has_file?: boolean;
   filing_problem: string | null;
   vendor: string | null;
   receipt_date: string | null;
@@ -209,7 +216,7 @@ export type ReceiptRow = {
   created_at: string;
 };
 /** Only what was changed; an empty text takes the value away. */
-export type ReceiptEdit = { figures: Record<string, string>; vendor?: string; receipt_date?: string; currency?: string };
+export type ReceiptEdit = { figures: Record<string, string>; vendor?: string; receipt_date?: string; currency?: string; seen?: Record<string, string> };
 /** A file in the watched folder that was not taken. */
 export type SkippedFile = { id: string; name: string; reason: string; at: string };
 export type AdPolicy = { min_spend: number; dead_spend: number; budget_ceiling: number };
@@ -227,6 +234,8 @@ export type AdPlan = {
   trigger: "person" | "clock";
   created_at: string;
   applied_at: string | null;
+  /** Why the figures are left out for this key; absent when they are shown. */
+  withheld?: string;
 };
 export type AdWrite = { kind: string; object_id: string; before: string; after: string; outcome: string; detail: string; at: string };
 /** `campaigns` are as they are now. `currency` is the ad account's money; both are left out when there is nothing to say. */
@@ -322,7 +331,7 @@ export function typable(key: string): boolean {
 export function errorText(err: unknown, otherwise: string): string {
   if (!(err instanceof ApiError)) return otherwise;
   // COPY-OK: the dashboard already calls it an API key
-  if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
+  if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again. If it is still refused, it may have expired or been turned off: ask your admin for a new one.`;
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
   // already a whole sentence: wrapping it would double the brackets and full stops, and tell an admin to find a higher role
   if (/[.?!]$/.test(err.message)) return err.message;
@@ -338,6 +347,14 @@ export function errorText(err: unknown, otherwise: string): string {
 
 /** One entry of the list FastAPI answers a 422 with, when a body or query does not fit its model (the server's own refusals are a sentence). */
 type Invalid = { type?: string; loc?: unknown[]; msg?: string; ctx?: Record<string, unknown> };
+
+/** A number with its own box: a refusal names that box, since "Their number" is the consent form's. */
+const boxCalled =
+  (name: string) =>
+  (err: unknown): never => {
+    if (!(err instanceof ApiError)) throw err;
+    throw new ApiError(err.status, err.message.replace(/^Their number:/, `${name}:`), err.fields);
+  };
 
 /** What the boxes on screen call the fields of the server's models (app/api/sms.py and the rest). */
 const FIELD_NAMES: Record<string, string> = {
@@ -385,7 +402,12 @@ export function unanswered(err: unknown): boolean {
   return !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
 }
 
-async function request<T>(path: string, init?: RequestInit, read: (res: Response) => Promise<T> = (res) => res.json() as Promise<T>): Promise<T> {
+function request<T>(path: string, init?: RequestInit, read: (res: Response) => Promise<T> = (res) => res.json() as Promise<T>): Promise<T> {
+  const method = init?.method ?? "GET";
+  return method === "GET" ? ask(path, init, read) : once(token(), method, path, init?.body, () => ask(path, init, read));
+}
+
+async function ask<T>(path: string, init: RequestInit | undefined, read: (res: Response) => Promise<T>): Promise<T> {
   try {
     return await withTimeLimit((signal) => send<T>(path, signal, read, init));
   } catch (err) {
@@ -445,7 +467,7 @@ function givenName(res: Response, otherwise: string): string {
 
 export type StockProduct = { id: string; product_title: string; variant_title: string; sku: string | null; supplier: string | null; moq?: number | null; pack_size?: number | null; unit_cost_minor?: number | null; currency?: string | null };
 export type StockSetupView = { suppliers: { name: string; lead_time_days: number }[]; products: StockProduct[] };
-export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string; remove_products?: string[]; clear?: ("moq" | "pack_size" | "unit_cost")[] };
+export type SupplierBody = { name: string; lead_time_days: number; products: string[]; moq?: number; pack_size?: number; unit_cost_minor?: number; currency?: string; remove_products?: string[]; clear?: ("moq" | "pack_size" | "unit_cost")[]; seen_lead_time_days?: number; seen_products?: string[] };
 
 export const api = {
   stockSetup: () => request<StockSetupView>("/api/inventory/suppliers"),
@@ -484,12 +506,17 @@ export const api = {
   connectSocial: (body: { network: string; fields: Record<string, string> }) => request<{ account: string }>("/api/social/accounts", { method: "POST", body: JSON.stringify(body) }),
   removeSocial: (id: string) => request<{ removed: boolean }>(`/api/social/accounts/${encodeURIComponent(id)}/remove`, { method: "POST" }),
   queuePost: (body: NewPost) => request<{ id: string; already?: boolean; state?: SocialPost["state"] }>("/api/social/posts", { method: "POST", body: JSON.stringify(body) }),
-  cancelPost: (id: string) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  cancelPost: (id: string, seen?: NewPost) => request<{ state: string }>(`/api/social/posts/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ seen }) }),
   texting: (find?: string, texts?: number, replies?: number) => {
     const asked = new URLSearchParams({ ...(find ? { find } : {}), ...(texts ? { texts: String(texts) } : {}), ...(replies ? { replies: String(replies) } : {}) }).toString();
     return request<Texting>(asked ? `/api/sms?${asked}` : "/api/sms");
   },
-  recordStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }),
+  recordStop: (recipient: string) =>
+    request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }).catch(boxCalled("Number that asked to stop")),
+  eraseRecipient: (recipient: string) =>
+    request<{ recipient: string; texts: number; replies: number; agreements: number }>("/api/sms/recipients/erase", { method: "POST", body: JSON.stringify({ recipient }) }).catch(
+      boxCalled("Number to erase"),
+    ),
   removeStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs/remove", { method: "POST", body: JSON.stringify({ recipient }) }),
   removeOptIn: (body: { campaign_id: string; recipient: string }) => request<{ recipient: string }>("/api/sms/opt-ins/remove", { method: "POST", body: JSON.stringify(body) }),
   changeBrand: (id: string, body: { type: string; tax_id?: string; seen?: BrandWords }) => request<{ status: string }>(`/api/sms/brands/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
@@ -510,8 +537,8 @@ export const api = {
   platforms: () => request<{ platforms: Platform[] }>("/api/platforms"),
   connectPlatform: (platform: string, credentials: Record<string, string>, name: string) =>
     request<{ account: string; notice?: string | null }>(`/api/platforms/${platform}/connections`, { method: "POST", body: JSON.stringify({ credentials, ...(name ? { name } : {}) }) }),
-  replaceCredentials: (id: string, credentials: Record<string, string>) =>
-    request<{ id: string; notice?: string | null }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials }) }),
+  replaceCredentials: (id: string, credentials: Record<string, string>, sameStore?: boolean) =>
+    request<{ id: string; notice?: string | null }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials, ...(sameStore ? { same_store: true } : {}) }) }),
   // `kept`: what the server says about the kind of sign in it saved
   connectStore: (shop: string, signIn: StoreSignIn, name: string) =>
     request<{ shop: string; kept?: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, ...signIn, ...(name ? { name } : {}) }) }),
@@ -537,6 +564,7 @@ export const api = {
   connectTool: (tool: string, fields: Record<string, string>) => request<{ account: string }>(`/api/tools/${tool}`, { method: "POST", body: JSON.stringify({ fields }) }),
   disconnectTool: (tool: string) => request<{ disconnected: string }>(`/api/tools/${tool}/disconnect`, { method: "POST" }),
   shipments: (find?: string) => request<{ shipments: ShipmentRow[]; older?: boolean }>(find ? `/api/shipments?find=${encodeURIComponent(find)}` : "/api/shipments"),
+  carriers: (find: string) => request<{ carriers: Carrier[]; total: number }>(`/api/shipments/carriers?find=${encodeURIComponent(find)}`),
   addShipment: (body: NewShipment) => request<{ order_id?: string; status: string; note?: string | null }>("/api/shipments", { method: "POST", body: JSON.stringify(body) }),
   removeShipment: (order_id: string) => request<{ removed: string }>("/api/shipments/remove", { method: "POST", body: JSON.stringify({ order_id }) }),
   receipts: (find?: string) => request<{ receipts: ReceiptRow[]; skipped: SkippedFile[]; older?: boolean }>(find ? `/api/receipts?find=${encodeURIComponent(find)}` : "/api/receipts"),
@@ -546,11 +574,12 @@ export const api = {
   reopenComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/reopen`, { method: "POST" }),
   unhideComment: (id: string) => request<CommentOutcome>(`/api/comments/${encodeURIComponent(id)}/unhide`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   addReceipt: (name: string, content_base64: string) => request<ReceiptRow & { already_read?: boolean }>("/api/receipts", { method: "POST", body: JSON.stringify({ name, content_base64 }) }),
-  readInbox: () => request<{ read: number; already_read?: number; skipped: number; problem?: string }>("/api/receipts/inbox", { method: "POST" }),
+  readInbox: () => request<{ read: number; unreadable?: number; already_read?: number; skipped: number; problem?: string }>("/api/receipts/inbox", { method: "POST" }),
+  receiptFile: (id: string) => request<Blob>(`/api/receipts/${id}/file`, undefined, (res) => res.blob()),
   exportReceipts: () => request<{ receipts: ReceiptRow[] }>("/api/receipts/export"),
   confirmReceipt: (id: string, seen: Record<string, string>) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST", body: JSON.stringify({ seen }) }),
   ads: () => request<AdsState>("/api/ads"),
-  newAdPlan: (policy: AdPolicy, days: number, daily: boolean) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily }) }),
+  newAdPlan: (policy: AdPolicy, days: number, daily: boolean, was?: Record<string, number | boolean>) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily, was }) }),
   applyAdPlan: (id: string) => request<AdResult>(`/api/ads/plans/${id}/apply`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   createCampaign: (name: string, objective: string, spend_cap: number) =>
     request<{ campaign_id: string; created: boolean }>("/api/ads/campaigns", { method: "POST", body: JSON.stringify({ name, objective, spend_cap, confirm: true }) }),
@@ -565,8 +594,8 @@ export const api = {
     request<{ status?: string; detail?: string }>(`/api/comments/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify({ action, text, confirm: true }) }),
   disputes: () => request<DisputeDesk>("/api/disputes"),
   readDisputes: (connection_id: string) => request<{ read: number; problem: string | null }>("/api/disputes/refresh", { method: "POST", body: JSON.stringify({ connection_id }) }),
-  saveDisputeFacts: (connection_id: string, dispute_id: string, facts: Record<string, string | number>) =>
-    request<{ saved: boolean }>("/api/disputes/facts", { method: "POST", body: JSON.stringify({ connection_id, dispute_id, facts }) }),
+  saveDisputeFacts: (connection_id: string, dispute_id: string, facts: Record<string, string | number>, was?: Record<string, string | number>) =>
+    request<{ saved: boolean }>("/api/disputes/facts", { method: "POST", body: JSON.stringify({ connection_id, dispute_id, facts, was }) }),
 };
 
 /**

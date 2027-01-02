@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { createUploadUrlAction } from "@/app/reports/actions";
+import { useOnePress } from "@/components/OnePress";
 import { ExportResult } from "@/components/ExportResult";
 import { useReports } from "@/components/ReportsProvider";
 import { announce } from "@/lib/announce";
@@ -43,9 +44,12 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
   const form = useForm<ExportForm>({
     resolver: zodResolver(exportFormSchema),
     defaultValues: { format: state.format, month: state.month, includeSummary: state.includeSummary },
+    // checked on leaving a box or on Export: a year typed digit by digit is not refused at its first digit
+    reValidateMode: "onBlur",
   });
   const { control, handleSubmit, setValue, getValues, formState } = form;
   const [uploading, setUploading] = useState(false);
+  const one = useOnePress(busy || uploading);
   const [sent, setSent] = useState("");
   const [uploadProblem, setUploadProblem] = useState("");
   // The file of a failed upload, so it can be sent again without choosing it again.
@@ -85,14 +89,14 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
   useEffect(() => {
     const revalidate = { shouldValidate: formState.isSubmitted };
     if (getValues("format") !== state.format) setValue("format", state.format, revalidate);
-    if (getValues("month") !== state.month) setValue("month", state.month, revalidate);
+    if (getValues("month") !== state.month) setValue("month", state.month, { shouldValidate: formState.isSubmitted && document.activeElement?.id !== "month" });
     if (getValues("includeSummary") !== state.includeSummary) setValue("includeSummary", state.includeSummary, revalidate);
     if (getValues("attachment")?.objectKey !== state.attachment?.objectKey) setValue("attachment", state.attachment, revalidate);
   }, [state.format, state.month, state.includeSummary, state.attachment, getValues, setValue, formState.isSubmitted]);
 
   async function onSubmit(): Promise<void> {
-    // the button stays focusable while busy, so a press then is turned away here
-    if (uploading) return;
+    // the button stays focusable while busy, so a press then is turned away here, and said
+    if (one.turnedAway("export")) return;
     // said on the Month box before anything is asked of the server
     if (state.month && MONTH.test(state.month) && !mayReadMonth(reportsFrom, state.month)) {
       form.setError("month", { type: "manual", message: LATER_MONTH });
@@ -137,7 +141,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
       // One time limit for both steps: asking for the upload address, then sending the file to it.
       const outcome = await withTimeLimit(async (signal) => {
         const signed = await createUploadUrlAction(request, controller.signal);
-        if (!signed.ok) return { error: signed.message };
+        if (!signed.ok) return { error: signed.code === "not_configured" ? `${signed.message} Reports are made without a source file.` : signed.message, never: signed.code === "not_configured" };
         if (controller.signal.aborted) return { error: "" };
         signal.addEventListener("abort", () => controller.abort(), { once: true });
         const arrived = await putFile(signed.url, file, type, controller.signal, (done, total) => setSent(sentText(done, total)));
@@ -146,7 +150,8 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
       if (upload.current !== controller || controller.signal.aborted) return;
       if (!outcome.objectKey) {
         setUploadProblem(withFix(outcome.error ?? "The upload failed. Try again."));
-        setUnsent(picked);
+        // nothing to retry on a server that takes no files
+        setUnsent(outcome.never ? undefined : picked);
         return;
       }
       setAttachment({ objectKey: outcome.objectKey, filename: file.name });
@@ -235,7 +240,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
         <CardDescription>Pick a format and a month. The file downloads when it is ready.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={(e) => void held(() => handleSubmit(onSubmit, unfinishedMonthBox)(e))} className="flex flex-col gap-5" noValidate aria-busy={busy}>
+        <form data-forgets="a month and a format picked again in two presses" onSubmit={(e) => void held(() => handleSubmit(onSubmit, unfinishedMonthBox)(e))} className="flex flex-col gap-5" noValidate aria-busy={busy}>
           <div className="flex flex-col gap-2">
             <Label htmlFor="format">Format</Label>
             <Controller
@@ -311,7 +316,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
                   id="includeSummary"
                   checked={state.includeSummary}
                   onCheckedChange={(v) => {
-                    if (busy) return;
+                    if (busy && one.turnedAway("summary")) return;
                     field.onChange(v);
                     setIncludeSummary(v);
                   }}
@@ -341,8 +346,10 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
               data-focus-target
               aria-disabled={busy || uploading || undefined}
               onClick={(e) => {
-                // the file chooser is not opened while a file is on its way or a report is being made
-                if (busy || uploading) e.preventDefault();
+                // the file chooser is not opened while a file is on its way or a report is being made, and that is said
+                if (free.current) return;
+                e.preventDefault();
+                setUploadProblem("Still busy, so a file cannot be chosen yet. Choose it when this finishes.");
               }}
               onChange={(e) => {
                 const files = [...(e.target.files ?? [])];
@@ -389,6 +396,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
             {busy ? <Waiting what="Making the file" onStop={stopExport} /> : null}
           </div>
         </form>
+        {one.note}
       </CardContent>
     </Card>
   );

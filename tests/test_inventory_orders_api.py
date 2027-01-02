@@ -183,6 +183,11 @@ def test_a_receipt_moves_the_order_and_more_than_ordered_needs_to_be_accepted(cl
     assert call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": [{"line_id": line, "quantity": 0}]}).status_code == 422
     assert call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": []}).status_code == 422
     assert call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": [{"line_id": line + 9999, "quantity": 1}]}).status_code == 404
+    # with what the caller saw on the line, the same request sent twice is counted once
+    seen, url = {"lines": [{"line_id": line, "quantity": 5, "received": 25}]}, "/api/inventory/orders/%s/receipts" % order["id"]
+    assert call(client, "post", url, key, json=seen).status_code == 200
+    again = call(client, "post", url, key, json=seen)
+    assert again.status_code == 409 and "30 are received now" in again.json()["detail"], again.text
     done = call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": [{"line_id": line, "quantity": 38}], "allow_over": True})
     d = done.json()
     assert done.status_code == 200 and d["status"] == "received" and d["lines"][0]["over_received"] is True and d["lines"][0]["quantity_open"] == 0 and d["can_receive"] is False
@@ -283,3 +288,23 @@ def test_cancelling_a_placed_order_works_the_plan_out_again_so_it_stops_counting
     for o in placed:
         assert call(client, "post", "/api/inventory/orders/%s/status" % o["id"], seeded.keys["a_operator"], json={"to": "cancelled"}).status_code == 200
     assert admin_rows(counted, (seeded.a,))[0][0] != "orders"
+
+
+def test_a_key_limited_to_later_months_gets_the_workbook_without_any_revenue(client, seeded):
+    """Revenue is every stored month added together: the page withheld it from such a key while the download handed it over."""
+    from openpyxl import load_workbook
+    admin_rows("".join((ROOT / "migrations" / name).read_text(encoding="utf-8") for name in ("053_key_limits.sql", "081_api_key_zone.sql")), ())  # the columns that limit a key
+    tenant = admin_rows("select tenant_id from api_key where label = 'api-test-viewer' limit 1")[0][0]
+    raw = generate_key()
+    admin_rows("insert into api_key (tenant_id, key_hash, label, role, reports_from) values (%s, %s, 'later months', 'viewer', '2027-01')", (tenant, hash_key(raw)))
+    r = call(client, "get", "/api/inventory/workbook", raw)
+    assert r.status_code == 200, r.text
+    wb = load_workbook(io.BytesIO(r.content))
+    for sheet, header_row in (("Plan", 1), ("Classes", 3), ("Pivot", 4)):
+        ws = wb[sheet]
+        columns = [c.column for c in ws[header_row] if c.value in ("Revenue", "Sales share")]
+        assert columns, sheet
+        cells = {ws.cell(row=n, column=c).value for c in columns for n in range(header_row + 1, ws.max_row + 1)}
+        assert cells - {None} == {"Not shown for this key"}, (sheet, cells)
+    full = load_workbook(io.BytesIO(call(client, "get", "/api/inventory/workbook", seeded.keys["a_viewer"]).content))
+    assert "Not shown for this key" not in {c.value for row in full["Plan"].iter_rows() for c in row}

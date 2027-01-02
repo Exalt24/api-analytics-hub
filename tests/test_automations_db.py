@@ -97,6 +97,19 @@ def test_only_an_admin_connects_a_tool_and_a_stored_credential_is_never_given_ba
     said("tools", sorted(t["tool"] for t in listed if t["connected"]))
 
 
+def test_connecting_again_with_the_optional_boxes_empty_keeps_what_was_saved(world, connected):
+    """The form opens empty: a new token typed alone used to drop the workspace and the webhook secret, and every ClickUp delivery was then refused."""
+    made = set(world.clickup.webhooks)
+    fields = {key: value for key, value in TOOL_FIELDS["clickup"].items() if key != "team_id"}
+    answer = world.call("POST", "/api/tools/clickup", json={"fields": fields})
+    assert answer.status_code == 201 and answer.json()["problem"] is None, answer.text
+    assert set(world.clickup.webhooks) == made, "no second webhook"
+    assert world.clickup.deliver(next(iter(made)), "taskStatusUpdated", [], task_id="none") == 200, "the stored secret still checks ClickUp's deliveries"
+    # nor is a plain setting the tool cannot do without asked for again: the new token alone is enough
+    answer = world.call("POST", "/api/tools/clickup", json={"fields": {"token": TOOL_FIELDS["clickup"]["token"]}})
+    assert answer.status_code == 201 and answer.json()["problem"] is None, answer.text
+
+
 def test_a_webhook_clickup_refuses_leaves_the_connection_and_says_so(world, connected, monkeypatch):
     """Connected a second time, the webhook ClickUp already has is kept. In another workspace ClickUp refuses one: the connection stays and says why."""
     def connect(fields):
@@ -156,6 +169,26 @@ def test_a_shopify_fulfillment_is_registered_told_and_tasked_and_both_webhooks_k
     assert typed.status_code == 200 and typed.json()["status"] == "tracking", typed.text
     assert world.call("POST", "/api/shipments", key="operator", json={"order_id": "5002", "tracking_number": "RR000000005CN"}).json()["status"] == "unchanged"
     assert world.call("POST", "/api/shipments", key="viewer", json={"order_id": "5003", "tracking_number": "RR000000005CN"}).status_code == 403
+
+
+def test_a_number_taken_off_a_fulfillment_is_not_followed_and_is_followed_again_when_listed(world, connected):
+    first, second = "RR555555555CN", "RR666666666CN"
+    body = {"id": 7301, "order_id": 5301, "name": "#5301.1", "status": "success", "tracking_number": first, "tracking_numbers": [first, second],
+            "email": "two@example.test", "created_at": "2026-12-20T10:00:00Z", "updated_at": "2026-12-20T10:00:00Z"}
+    assert shopify_delivery(world, "fulfillments/create", body, "w-drop-1").status_code == 200
+    world.until(lambda: shipments(world).get("#5301 box 2", {}).get("task_id"))
+    one = {**body, "tracking_numbers": [first], "updated_at": "2026-12-20T11:00:00Z"}
+    assert shopify_delivery(world, "fulfillments/update", one, "w-drop-2").status_code == 200
+    dropped = shipments(world)["#5301 box 2"]
+    assert dropped["status"] == "stopped" and "taken off the order" in dropped["note"]
+    assert shipments(world)["#5301"]["status"] != "stopped"
+    world.track17.set_status(second, "Delivered", "Delivered_Other")
+    world.track17.push(second)
+    assert shipments(world)["#5301 box 2"]["status"] == "stopped"
+
+    again = {**body, "updated_at": "2026-12-20T12:00:00Z"}
+    assert shopify_delivery(world, "fulfillments/update", again, "w-drop-3").status_code == 200
+    world.until(lambda: shipments(world)["#5301 box 2"]["status"] != "stopped")
 
 
 def test_a_carrier_code_the_column_cannot_hold_is_refused_in_words_and_nothing_is_saved(world):
@@ -219,6 +252,12 @@ def test_a_receipt_uploaded_or_dropped_in_the_folder_is_read_checked_and_filed(w
     assert row["status"] == "ok" and row["filed_path"].startswith("/receipts/filed/") and row["filed_link"]
     assert world.call("POST", "/api/receipts", key="operator", json=upload).json()["already_read"]
     said("uploaded", row)
+    # a correction typed on a screen that still shows another total is refused, and nothing changes
+    old = world.call("POST", "/api/receipts/%s/edit" % row["id"], key="operator", json={"figures": {"TAX": "7.00"}, "seen": {"TOTAL": "99.00"}})
+    assert old.status_code == 409 and "changed since you saw them" in old.json()["detail"], old.text
+    seen = {**{kind: figure["amount"] for kind, figure in row["fields"].items()}, "vendor": row["vendor"] or ""}
+    same = world.call("POST", "/api/receipts/%s/edit" % row["id"], key="operator", json={"figures": {"TAX": "6.00"}, "seen": seen})
+    assert same.status_code == 200 and same.json()["fields"]["TAX"]["amount"] == row["fields"]["TAX"]["amount"], same.text
 
     off = b"\x89PNG-does-not-add-up"
     world.textract.load(off, [textract_fake.field(k, v) for k, v in (("SUBTOTAL", "80.00"), ("TAX", "6.00"), ("TOTAL", "90.00"))])
@@ -232,6 +271,9 @@ def test_a_receipt_uploaded_or_dropped_in_the_folder_is_read_checked_and_filed(w
     assert httpx.post(world.base + connected["dropbox"], content=body, headers={"X-Dropbox-Signature": "0" * 64}, timeout=30).status_code == 403
     assert world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="other").status_code == 404
     assert world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="operator").status_code == 200
+    assert world.call("POST", "/api/receipts/%s/remove" % lunch["id"], key="operator").status_code == 200
+    gone = world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="operator")
+    assert gone.status_code == 404 and gone.json()["detail"] == "That receipt was already removed.", gone.text
     assert world.call("GET", "/api/receipts", key="other").json()["receipts"] == []
 
 
@@ -254,6 +296,11 @@ def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(worl
     kinds = {a["kind"]: a["object_id"] for a in plan["actions"]}
     assert kinds.get("PAUSE_AD") == loser, plan
     said("plan", plan["actions"])
+    # a screen still showing other limits, or the daily tick off, may not put them back
+    older = {"policy": {**policy, "budget_ceiling": 50000}, "daily": True, "was": {**policy, "budget_ceiling": 50000, "daily": True}}
+    for stale in (older, {"policy": policy, "daily": False, "was": {**policy, "daily": False}}):
+        refused = world.call("POST", "/api/ads/plans", key="operator", json=stale)
+        assert refused.status_code == 409 and "limits were changed since you saw them" in refused.text, refused.text
 
     assert world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], json={}).json()["dry_run"] is True and world.ads.ads[loser]["status"] == "ACTIVE"
     assert world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], key="operator", json={"confirm": True}).status_code == 403
@@ -267,6 +314,9 @@ def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(worl
     # switched back on by hand, the same ad is paused again by a new plan: what an earlier plan wrote does not stand for this one
     world.ads.ads[loser]["status"] = "ACTIVE"
     second = world.call("POST", "/api/ads/plans", key="operator", json={"policy": policy, "daily": True}).json()
+    # a page still showing the first plan is told it changed, so it reads the newer one
+    old = world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], json={"confirm": True})
+    assert old.status_code == 409 and "out of date" in old.json()["detail"], old.text
     assert world.call("POST", "/api/ads/plans/%s/apply" % second["id"], json={"confirm": True}).status_code == 200
     assert world.ads.ads[loser]["status"] == "PAUSED"
 
@@ -313,7 +363,7 @@ def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world
     assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json=ask).json()["dry_run"] is True and not world.page.replies_by_page(price)
     done = world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True})
     assert done.status_code == 200 and len(world.page.replies_by_page(price)) == 1, done.text
-    assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True}).status_code == 422
+    assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True}).status_code == 409
     assert world.call("POST", "/api/comments/%s/resolve" % spam, key="operator", json={"action": "hide", "confirm": True}).status_code == 200
     assert world.page.comments[spam]["is_hidden"]
     said("answered", done.json())
@@ -507,6 +557,13 @@ def test_every_receipt_is_exported_and_a_repeat_or_a_folder_in_the_folder_read_i
     exported = world.call("GET", "/api/receipts/export").json()["receipts"]
     assert "a.png" in {r["name"] for r in exported}
     assert world.call("GET", "/api/receipts/export", key="other").json()["receipts"] == []
+    held = len(exported)
+    world.rows("insert into receipt (tenant_id, sha256, name, source, status) select tenant_id, 'bulk-' || n, 'bulk-' || n || '.png', 'upload', 'needs_review' "
+               "from receipt, generate_series(1, 10001) n where name = 'a.png'")
+    try:
+        assert len(world.call("GET", "/api/receipts/export").json()["receipts"]) == held + 10001, "the books get every receipt, however many there are"
+    finally:
+        world.rows("delete from receipt where sha256 like 'bulk-%%'")
 
 
 def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks(world, connected):
@@ -527,7 +584,21 @@ def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks
     # a date and a count are notes about the documents, which are still to be attached
     assert after["missing"] == item["missing"] and after["noted"] == ["order_confirmation", "customer_messages"], after
     said("after the typed facts", after["noted"])
+    for wrong, why in (({"customer_ip": "999.1.1.1"}, "IP address"), ({"delivered_at": "2026-11-01"}, "before the order date"),
+                       ({"refunded_total": 999999900}, "more than the whole order")):
+        refused = world.call("POST", "/api/disputes/facts", key="operator", json={**facts, "facts": wrong})
+        assert refused.status_code != 200 and why in refused.text, (wrong, refused.text)
+    fine = {**facts, "facts": {"customer_ip": "2001:db8::7", "delivered_at": "2026-12-03", "refunded_total": 100}}
+    assert world.call("POST", "/api/disputes/facts", key="operator", json=fine).status_code == 200
     assert world.call("GET", "/api/disputes", key="other").json()["queue"] == []
+    # a screen opened before a colleague saved says what its box showed, and is refused rather than writing over them
+    stale = {**facts, "facts": {"customer_ip": "192.0.2.9", "cvv_result": "M"}, "was": {"customer_ip": "", "cvv_result": ""}}
+    refused = world.call("POST", "/api/disputes/facts", key="operator", json=stale)
+    assert refused.status_code == 409 and "Customer IP address was changed since you saw it" in refused.text, refused.text
+    assert world.call("GET", "/api/disputes").json()["queue"][0]["typed"]["customer_ip"] == "2001:db8::7"
+    seen = {**stale, "was": {"customer_ip": "2001:db8::7", "cvv_result": ""}}
+    assert world.call("POST", "/api/disputes/facts", key="operator", json=seen).status_code == 200
+    assert world.call("POST", "/api/disputes/facts", key="operator", json={**stale, "was": {}}).status_code == 200, "what is already held is no change"
 
     world.shopify.add_dispute(order, amount="20.00", type="INQUIRY", evidence_due_by=due)
     world.rows("update shopify_dispute_read set tried_at = now() - interval '7 hours'")
@@ -878,3 +949,30 @@ def test_a_claimed_reply_waits_its_time_before_it_counts_as_cut_off(world, conne
     assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
     assert queued(world)[asked]["reason"] == "an earlier reply attempt has no visible result" and not world.page.replies_by_page(asked)
     world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})
+
+
+def test_a_key_limited_to_later_months_is_not_shown_an_ad_plan_that_reads_earlier_days(world, connected):
+    first_next_year = "%d-01" % (datetime.now(timezone.utc).year + 1)
+    made = world.call("POST", "/api/access/keys", json={"label": "later months", "role": "viewer", "reports_from": first_next_year})
+    assert made.status_code == 201, made.text
+    world.keys["later"] = made.json()["key"]
+    policy = {"min_spend": 5000, "dead_spend": 3000, "budget_ceiling": 20000}
+    assert world.call("POST", "/api/ads/plans", json={"policy": policy, "daily": False}).status_code == 201
+    shown = world.call("GET", "/api/ads").json()["plan"]
+    held = world.call("GET", "/api/ads", key="later").json()["plan"]
+    assert "withheld" not in shown and held["id"] == shown["id"]
+    assert (held["stats"], held["actions"], held["notes"]) == ([], [], []) and "does not see" in held["withheld"]
+
+def test_a_held_comment_can_be_left_with_no_page_connected(world):
+    """Leaving changes nothing on the Page, and was refused for want of a connection."""
+    world.rows("insert into page_comment (tenant_id, comment_id, message, reason) values (%s, 'w-nopage', 'how much?', 'no rule covers it')", world.other)
+    try:
+        refused = world.call("POST", "/api/comments/w-nopage/resolve", key="other", json={"action": "hide", "confirm": True})
+        assert refused.status_code >= 400 and "not connected" in refused.json()["detail"]
+        left = world.call("POST", "/api/comments/w-nopage/resolve", key="other", json={"action": "leave"})
+        assert left.status_code == 200 and left.json()["done"] is True, left.text
+        assert world.rows("select status, closed_by from page_comment where comment_id = 'w-nopage'") == [("closed", "leave")]
+        assert "w-nopage" not in [c["comment_id"] for c in world.call("GET", "/api/comments", key="other").json()["queue"]]
+    finally:
+        world.rows("delete from page_comment where comment_id = 'w-nopage'")
+        world.rows("delete from page_comment_action where key = 'LEAVE:w-nopage'")

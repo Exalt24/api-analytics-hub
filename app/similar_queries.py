@@ -73,10 +73,10 @@ async def similar(conn: asyncpg.Connection, text: str, limit: int = 10, *, itera
     """
     if not 1 <= limit <= 200:
         raise ValueError("limit must be between 1 and 200")
-    if iterative:
-        # the cast loads the pgvector library first: hnsw.* settings do not exist until it is loaded in the session
-        await conn.execute("select '[1]'::text::vector(1)")
-        await conn.execute("select set_config('hnsw.iterative_scan', 'strict_order', true)")
+    # the cast loads the pgvector library first: hnsw.* settings do not exist until it is loaded in the session
+    await conn.execute("select '[1]'::text::vector(1)")
+    # set both ways: pgvector 1.0 turns it on by itself, and the test of what goes wrong without it needs it off
+    await conn.execute("select set_config('hnsw.iterative_scan', $1, true)", "strict_order" if iterative else "off")
     rows = await conn.fetch(
         "select query_text, 1 - (embedding <=> $1::text::vector) as similarity "
         "from query_embedding order by embedding <=> $1::text::vector limit $2",

@@ -7,7 +7,9 @@ import { cleanKey } from "@/lib/clean-key";
 import { api, ApiError, typable } from "@/lib/api";
 import { forgetClients, keptClients, rememberClient, type KeptClient } from "@/lib/clients";
 import { focusOn } from "@/lib/focus";
+import { stopAfter } from "@/lib/messages";
 import { Waiting } from "@/components/Waiting";
+import { forgetDrafts } from "@/lib/drafts";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -141,19 +143,18 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     setHasKey(Boolean(window.localStorage.getItem("apiKey")));
   }, []);
 
+  function refuse(words: string) {
+    // the same words as are already shown change nothing on the page, and so would not be heard again
+    if (words === problem) announce(words);
+    setProblem(words);
+    focusOn(input.current);
+  }
+
   function save(key: string) {
     // chat and email leave characters behind that cannot be seen
     const trimmed = cleanKey(key);
-    if (trimmed.length < KEY_MIN) {
-      setProblem(`That key is too short. Paste all of it, at least ${KEY_MIN} characters.`);
-      focusOn(input.current);
-      return;
-    }
-    if (!typable(trimmed)) {
-      setProblem("That key was not accepted. Paste the whole key again.");
-      focusOn(input.current);
-      return;
-    }
+    if (trimmed.length < KEY_MIN) return refuse(`That key is too short. Paste all of it, at least ${KEY_MIN} characters.`);
+    if (!typable(trimmed)) return refuse("That key was not accepted. Paste the whole key again.");
     setProblem("");
     drop();
     const current = window.localStorage.getItem("apiKey");
@@ -203,6 +204,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     window.localStorage.removeItem("apiKey");
     // signing out leaves no key behind, the kept ones included
     forgetClients();
+    forgetDrafts();
     setClients([]);
     setAdding(false);
     setHasKey(false);
@@ -220,7 +222,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
           <span ref={signedInLine} tabIndex={-1} className={account.state === "refused" ? "bad" : "muted"}>
             {KEY_LINE[account.state]}
           </span>
-          {account.state === "ok" && account.name ? <span className="muted">Account: {account.name}.</span> : null}
+          {account.state === "ok" && account.name ? <span className="muted">Account: {account.name}{stopAfter(account.name)}</span> : null}
           {account.state === "ok" ? <span className="muted">Your role: {account.role}.</span> : null}
           {clients.length > 1 || (clients.length === 1 && clients[0].key !== current && (account.state === "refused" || account.state === "unchecked")) ? (
             <label className="keybar-client">
@@ -245,6 +247,8 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
             className="linkish"
             onClick={() => {
               pressed.current = true;
+              // the empty box that opens carries nothing of the last key that was refused
+              setProblem("");
               setAdding(true);
             }}
           >
@@ -275,7 +279,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
         <li>Press Use key.</li>
         <li>{next}</li>
       </ol>
-      <form className="keygate-row" onSubmit={submit} noValidate>
+      <form data-forgets="a key is never written down" className="keygate-row" onSubmit={submit} noValidate>
         <input
           ref={input}
           type="password"

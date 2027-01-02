@@ -14,7 +14,9 @@ import { focusOn, holdPlace, intoView } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type KeyLimits, type Store, type StoreSignIn } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
-import { plural, shortDay, UNFINISHED_TIME, utcStamp } from "@/lib/messages";
+import { plural, shortDay, stopAfter, UNFINISHED_TIME, moment } from "@/lib/messages";
+import { draft, dropDraft, redraft } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const ROLES = { viewer: "Viewer: reads and signs", operator: "Operator: also runs syncs and reports", admin: "Admin: also manages access" };
@@ -56,7 +58,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 }
 
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
-type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean };
+type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean; role?: string };
 type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "app_id" | "app_secret" | "app_refresh" | "client" | "slug" | "agency" | "lost_slug" | "lost_agency" | `replace-${string}`;
 type Problem = { field: Field; text: string; time?: number };
 type Part = "keys" | "store" | "client" | "stores";
@@ -243,6 +245,7 @@ export function AccessPanel() {
       if (mine === latest.current) setLoading(false);
     }
   }, [setError]);
+  useLateWrites(load);
 
   const keyChanged = useCallback(
     (key: string | null) => {
@@ -299,13 +302,16 @@ export function AccessPanel() {
     setDoing(what);
     setError(null);
     setProblem(null);
+    dropDraft(where?.form);
     try {
       await run(here);
+      if (where?.form?.isConnected) redraft(where.form);
       if (here() && !(await readAgain()) && here()) {
         setPlace({ at: where?.at ?? null, retry: true });
         setError("Done, but the list could not be read again. Press Try again.");
       }
     } catch (err) {
+      redraft(where?.form);
       if (!here()) return;
       if (unanswered(err)) {
         await readAgain();
@@ -352,7 +358,8 @@ export function AccessPanel() {
     const reportsFrom = String(filled.get("reports_from") ?? "").trim();
     if (reportsFrom && !/^\d{4}-(0[1-9]|1[0-2])$/.test(reportsFrom)) return refuse(form, "reports_from", "Write the month as year and month, like 2026-03.");
     const limits: KeyLimits = {
-      ...(stopsOn ? { stops_on: stopsOn } : {}),
+      // the day ends where the person choosing it is, not in UTC
+      ...(stopsOn ? { stops_on: stopsOn, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}),
       ...(reportsFrom ? { reports_from: reportsFrom } : {}),
       ...(filled.get("no_downloads") ? { downloads: false } : {}),
     };
@@ -361,7 +368,7 @@ export function AccessPanel() {
       const before = new Set(data?.keys.map((k) => k.id));
       const answer = Object.keys(limits).length ? await api.createKey(label, role, limits) : await api.createKey(label, role);
       if (!here()) return;
-      setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before });
+      setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before, role: ROLE_NAME[role as AccessKey["role"]] });
       empty();
       announce(`Key made for ${answer.label}. Copy it now.`);
     }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.", {
@@ -389,9 +396,11 @@ export function AccessPanel() {
       const answer = await api.connectStore(shop, given.signIn, name);
       if (!here()) return;
       empty();
-      setConnected([`${answer.shop} is connected.`, answer.kept].filter(Boolean).join(" "));
+      const said = [`${answer.shop} is connected.`, answer.kept].filter(Boolean).join(" ");
+      setConnected(said);
       setGone("");
-      announce(`${answer.shop} is connected.`);
+      // all of it: what the sign in is good for is the part a person has to act on
+      announce(said);
     }, "No answer came back, so the store may be connected. Check the connections on the dashboard before trying again.", {
       at: "store",
       form,
@@ -419,8 +428,10 @@ export function AccessPanel() {
       if (!here()) return;
       empty();
       shut(form);
-      announce(`The token of ${store.shop} is replaced.`);
-      setReplaced([`The token of ${store.shop} is replaced.`, answer.kept, "Press Sync now on the dashboard."].filter(Boolean).join(" "));
+      // all of it is said: that the token was not tried, and what to press, is what a person has to act on
+      const said = [`The token of ${store.shop} is replaced.`, answer.kept, "Press Sync now on the dashboard."].filter(Boolean).join(" ");
+      announce(said);
+      setReplaced(said);
     }, "No answer came back, so the token may have been saved. Press Sync now on the dashboard to see.", {
       at: "store",
       form,
@@ -429,7 +440,7 @@ export function AccessPanel() {
   }
 
   function disconnect(store: Store, remove = false) {
-    void change("Disconnecting the store", async (here) => {
+    void change(remove ? "Deleting the saved figures" : "Disconnecting the store", async (here) => {
       const answer = await (remove ? api.removeStore : api.disconnectStore)(store.id);
       if (!here()) return;
       setConnected("");
@@ -518,13 +529,13 @@ export function AccessPanel() {
                   <strong>{k.label}</strong> ({ROLE_NAME[k.role]}){k.current ? ", the key you are using" : ""}
                   {k.expired && !k.revoked_at ? <span className="bad"> Expired</span> : null}
                   <div className="muted small">
-                    Made {utcStamp(k.created_at)}.{k.revoked_at ? ` Revoked ${utcStamp(k.revoked_at)}.` : ""}
-                    {k.last_used_at ? ` Last used ${utcStamp(k.last_used_at)}.` : k.last_used_at === null ? " Not used yet." : ""}
+                    Made {moment(k.created_at)}.{k.revoked_at ? ` Revoked ${moment(k.revoked_at)}.` : ""}
+                    {k.last_used_at ? ` Last used ${moment(k.last_used_at)}.` : k.last_used_at === null ? " Not used yet." : ""}
                     {limitsOf(k)}
                   </div>
                   {!k.current && !k.revoked_at ? (
                     <details className="ask">
-                      <summary aria-label={`Revoke the key of ${k.label}, made ${utcStamp(k.created_at)}`}>Revoke</summary>
+                      <summary aria-label={`Revoke the key of ${k.label}, made ${moment(k.created_at)}`}>Revoke</summary>
                       <p>This key stops working. This cannot be undone.</p>
                       <button
                         type="button"
@@ -545,13 +556,13 @@ export function AccessPanel() {
                 </li>
               ))}
             </ul>
-            <form className="signing-form" onSubmit={makeKey} noValidate>
+            <form ref={draft("key")} className="signing-form" onSubmit={makeKey} noValidate>
               <Box name="label" text="Who the key is for" problem={problem}>
                 {(marks) => <input type="text" name="label" autoComplete="off" maxLength={80} {...marks} />}
               </Box>
               <label className="field">
                 Role
-                <select name="role" defaultValue="viewer">
+                <select name="role" defaultValue="viewer" data-fresh>
                   {Object.entries(ROLES).map(([value, text]) => (
                     <option key={value} value={value}>
                       {text}
@@ -563,7 +574,7 @@ export function AccessPanel() {
                 {(marks) => <input type="date" name="stops_on" {...marks} />}
               </Box>
               <Box name="reports_from" text="Reports from month (optional)" problem={problem}>
-                {(marks) => <input type="text" name="reports_from" placeholder="2026-03" inputMode="numeric" autoComplete="off" maxLength={7} {...marks} />}
+                {(marks) => <input type="text" name="reports_from" placeholder="2026-03" inputMode="numeric" autoComplete="off" maxLength={10} {...marks} />}
               </Box>
               <label className="check">
                 <input type="checkbox" name="no_downloads" /> No file downloads
@@ -577,7 +588,7 @@ export function AccessPanel() {
             {said("keys")}
             {made && !data.keys.some((k) => k.revoked_at && k.label === made.who && !made.before?.has(k.id)) ? (
               <div ref={madeBox} className="ok-note">
-                <span>Key for {made.who}. Copy it now, it is shown once.</span>
+                <span>Key for {made.who}.{made.role ? ` Its role is ${made.role}.` : ""} Copy it now, it is shown once.</span>
                 <Copyable text={made.key} label="Copy the new key" />
               </div>
             ) : null}
@@ -595,7 +606,7 @@ export function AccessPanel() {
                     {data.can_connect_store ? (
                       <details className="ask">
                         <summary aria-label={`Replace token of ${s.shop}`}>Replace token</summary>
-                        <form className="signing-form" aria-label={`New token of ${s.shop}`} onSubmit={(e) => replaceToken(e, s)} noValidate>
+                        <form ref={draft(`token-${s.id}`)} className="signing-form" aria-label={`New token of ${s.shop}`} onSubmit={(e) => replaceToken(e, s)} noValidate>
                           <SignInBoxes names={oldStore(s.id)} token="New access token" problem={problem} />
                           <button type="submit" className="primary" aria-label={`Save token: ${s.shop}`} aria-disabled={busy || undefined}>
                             Save token
@@ -612,7 +623,7 @@ export function AccessPanel() {
                         Yes, disconnect it
                       </button>
                       <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>
-                      <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Disconnect ${s.shop} and delete its figures`} onClick={() => disconnect(s, true)}>
+                      <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Disconnect and delete its figures: ${s.shop}`} onClick={() => disconnect(s, true)}>
                         Disconnect and delete its figures
                       </button>
                     </details>
@@ -620,7 +631,27 @@ export function AccessPanel() {
                 ))}
               </ul>
             ) : null}
-            {doing === "Saving the token" || doing === "Disconnecting the store" ? <Waiting what={doing} /> : null}
+            {data.disconnected && data.disconnected.length > 0 ? (
+              <>
+                <h3 className="sub-heading">Disconnected, with figures kept</h3>
+                <ul className="signing-list" aria-label="Disconnected, with figures kept">
+                  {data.disconnected.map((s) => (
+                    <li key={s.id}>
+                      <strong>{s.name ?? s.account}</strong>
+                      {s.name ? ` (${s.account})` : ""}
+                      <details className="ask">
+                        <summary aria-label={`Delete its figures: ${s.account}`}>Delete its figures</summary>
+                        <p>They leave the dashboard and the exports and cannot be brought back.</p>
+                        <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Yes, delete them: the figures of ${s.account}`} onClick={() => disconnect({ id: s.id, shop: s.account, name: s.name }, true)}>
+                          Yes, delete them
+                        </button>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {doing === "Saving the token" || doing === "Disconnecting the store" || doing === "Deleting the saved figures" ? <Waiting what={doing} /> : null}
             {replaced ? <p className="ok-note">{replaced}</p> : null}
             {/* under the list the row left, where the screen still is: on a phone the foot of the form is a screen away */}
             {gone ? (
@@ -631,7 +662,7 @@ export function AccessPanel() {
             {said("stores")}
             {data.can_connect_store ? (
               <>
-                <form className="signing-form" onSubmit={connect} noValidate>
+                <form ref={draft("store")} className="signing-form" onSubmit={connect} noValidate>
                   <Box name="shop" text="Store address" problem={problem}>
                     {(marks) => <input type="text" name="shop" autoComplete="off" placeholder="example.myshopify.com" maxLength={200} {...marks} />}
                   </Box>
@@ -661,7 +692,7 @@ export function AccessPanel() {
             <h2 id="client-heading">Add a client</h2>
             {data.can_add_client ? (
               <>
-                <form className="signing-form" onSubmit={addClient} noValidate>
+                <form ref={draft("client")} className="signing-form" onSubmit={addClient} noValidate>
                   <Box name="client" text={"Client's name"} problem={problem}>
                     {(marks) => <input type="text" name="client" autoComplete="off" maxLength={120} {...marks} />}
                   </Box>
@@ -679,14 +710,14 @@ export function AccessPanel() {
                 {said("client")}
                 {client ? (
                   <div ref={clientBox} className="ok-note">
-                    <span>{client.again ? `A new admin key for ${client.who}.` : `${client.who} is added.`} Copy its admin key now, it is shown once.</span>
+                    <span>{client.again ? `A new admin key for ${client.who}${stopAfter(client.who)}` : `${client.who} is added.`} Copy its admin key now, it is shown once.</span>
                     <Copyable text={client.key} label="Copy the client's admin key" />
                     {client.portal ? <Copyable text={client.portal} label="Copy the client's portal address" /> : null}
                   </div>
                 ) : null}
                 <details className="ask">
                   <summary>A client&apos;s admin key is lost</summary>
-                  <form className="signing-form" aria-label="Make a new admin key for a client" onSubmit={newClientKey} noValidate>
+                  <form ref={draft("lost-key")} className="signing-form" aria-label="Make a new admin key for a client" onSubmit={newClientKey} noValidate>
                     <Box name="lost_slug" text="Short name" problem={problem}>
                       {(marks) => <input type="text" name="lost_slug" autoComplete="off" maxLength={63} {...marks} />}
                     </Box>

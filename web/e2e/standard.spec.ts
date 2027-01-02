@@ -106,7 +106,7 @@ test.describe("The dashboard, to the standard", () => {
     await page.goto("/");
     await signIn(page);
     await expect(page.getByText("Account: Alpha Outfitters.")).toBeVisible();
-    await expect(page.locator(".card").filter({ has: page.getByText("Orders", { exact: true }) })).toContainText("Up 50% on the 7 days before");
+    await expect(page.locator(".card").filter({ has: page.getByText("Orders", { exact: true }) })).toContainText("The last 7 full days: 21, up 50% on the 7 days before");
     await expect(page.getByRole("img", { name: "Orders by day. Most: 3 on 2026-11-09." })).toBeVisible();
     await expect(page.locator(".trend-bar.partial").first()).toBeAttached();
     await expect(firstDay(page)).toContainText("today, so far");
@@ -400,6 +400,8 @@ test.describe("The dashboard, to the standard", () => {
     await backend(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
+    // WebKit's Tab passes links by, so its first stop is the key box, which is drawn after the page loads
+    await page.waitForLoadState("networkidle");
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus-visible")).toHaveCSS("outline-style", "solid");
     await signIn(page, KEY_A_OPERATOR);

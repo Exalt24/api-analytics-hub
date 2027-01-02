@@ -56,7 +56,7 @@ def model_writer(disabled: bool) -> ReportInsightWriter | None:
 
 async def run(args: argparse.Namespace) -> int:
     year, month = args.month
-    out = args.out or "monthly_report_%04d-%02d.pptx" % (year, month)
+    out = args.out or "monthly_report_%04d-%02d%s.pptx" % (year, month, "_" + args.connection[:8] if args.connection else "")
     try:
         db = Database(max_size=2)
     except RuntimeError as exc:  # DATABASE_URL is not set
@@ -94,7 +94,8 @@ async def run(args: argparse.Namespace) -> int:
 def deliver_to_drive(path: str, args: argparse.Namespace) -> int:
     """The Drive delivery step: upload the finished deck under its stable name. Returns the exit code."""
     year, month = args.month
-    name = args.drive_name or drive.deck_name("%04d-%02d" % (year, month), args.tenant[:8])
+    # one client with two stores has two decks: naming both by the client alone let the second replace the first
+    name = args.drive_name or drive.deck_name("%04d-%02d" % (year, month), "-".join(part[:8] for part in (args.tenant, args.connection) if part))
     try:
         env = {**os.environ, "GOOGLE_DRIVE_FOLDER_ID": args.drive_folder or os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "")}
         client, folder = drive.from_env(env)
@@ -118,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--search-connection", help="search property (Search Console) connection uuid; with more than one and none named, the oldest is used and the report says so")
     p.add_argument("--out", help="deck path, default monthly_report_<month>.pptx")
     p.add_argument("--drive-folder", help="Google Drive folder id to deliver the finished deck to (default: GOOGLE_DRIVE_FOLDER_ID)")
-    p.add_argument("--drive-name", help="the file name in Drive (default: monthly-report-<tenant prefix>-<month>.pptx, stable so a rerun replaces it)")
+    p.add_argument("--drive-name", help="the file name in Drive (default: monthly-report-<tenant prefix>[-<store prefix>]-<month>.pptx, stable so a rerun replaces it)")
     p.add_argument("--no-model", action="store_true", help="use the template even when a key is set")
     p.add_argument("--dump", action="store_true", help="print the saved deck back as text")
     p.add_argument("--data-note", default="", help="a line printed on the title slide")

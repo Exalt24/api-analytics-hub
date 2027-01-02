@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { MISSED } from "@/components/Answer";
 import { KeyGate } from "@/components/KeyGate";
 import { CopyButton } from "@/components/CopyButton";
 import { Waiting } from "@/components/Waiting";
@@ -10,14 +11,18 @@ import { ApiError, api, errorText, unanswered, type SigningRow } from "@/lib/api
 import { emptier } from "@/lib/boxes";
 import { newKey } from "@/lib/send-key";
 import { namedDocument, signingDates } from "@/lib/esign";
-import { utcStamp } from "@/lib/messages";
+import { moment } from "@/lib/messages";
 import { useFailure } from "@/lib/failure";
 import { focusOn, held, intoView } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
+import { draft, dropDraft, redraft } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 /** The backend's bounds (app/esign/service.py), met here before a large file is read and sent. */
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const NAME_MAX = 200;
+/** The end of a long file name, never starting on half a character: the hub cannot save that. */
+const endOf = (name: string): string => name.slice(-NAME_MAX).replace(/^\p{Surrogate}/u, "");
 const EMAIL_MAX = 254;
 const DAYS_MAX = 365;
 
@@ -75,6 +80,7 @@ export function SigningPanel() {
   const [error, setError] = useFailure();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [missed, setMissed] = useState(false);
   const [problem, setProblem] = useState(null as Problem | null);
   const [made, setMade] = useState(null as SigningRow | null);
   // why the form's last press did not work, said under the form
@@ -82,11 +88,18 @@ export function SigningPanel() {
   // what became of the last press on a row, said on that row
   const [note, setNote] = useState(null as { id: string; text: string; bad: boolean } | null);
   const [withdrawing, setWithdrawing] = useState("");
+  const [missedRow, setMissedRow] = useState("");
   const account = useAccount(apiKey, checkKey, rows);
   // the newest request: an answer to an older one, or to a key since signed out, is dropped
   const latest = useRef(0);
   const refusals = useRef(0);
   const form = useRef(null as HTMLFormElement | null);
+  // the names of files chosen before the page was left: a file cannot be kept, so it is asked for again
+  const [lost, setLost] = useState([] as string[]);
+  const keptForm = useCallback((element: HTMLFormElement | null) => {
+    form.current = element;
+    return draft("signing", setLost)(element);
+  }, []);
   // counts the changes of key: an answer asked for with an earlier one is dropped
   const session = useRef(0);
   // the downloads on their way, so that a second press asks for nothing and the row says it is waiting
@@ -119,6 +132,7 @@ export function SigningPanel() {
       if (mine === latest.current) setLoading(false);
     }
   }, [setError]);
+  useLateWrites(load);
 
   const keyChanged = useCallback(
     (key: string | null) => {
@@ -152,9 +166,19 @@ export function SigningPanel() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const target = form.current;
-    if (busy || !target) return;
+    if (!target) return;
     const data = new FormData(target);
     const file = (target.elements.namedItem("file") as HTMLInputElement).files?.[0];
+    if (busy) {
+      // the same press twice is one press; another document is answered, so that nobody takes it for sent
+      const again = JSON.stringify([file?.name, file?.size, file?.lastModified, String(data.get("name") ?? "").trim(), String(data.get("email") ?? "").trim(), Number(data.get("days"))]);
+      if (withdrawing || (pending.current.text && again !== pending.current.text)) {
+        setMissed(true);
+        announce(MISSED);
+      }
+      return;
+    }
+    setMissed(false);
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
     const days = Number(data.get("days"));
@@ -169,6 +193,8 @@ export function SigningPanel() {
     setUnsent(null);
     setMade(null);
     setBusy(true);
+    setLost([]);
+    dropDraft(target);
     const mine = session.current;
     // read before anything is sent: a file saved again since it was chosen cannot be read, and no request was made then
     let document_b64: string;
@@ -177,6 +203,7 @@ export function SigningPanel() {
     } catch {
       setBusy(false);
       (target.elements.namedItem("file") as HTMLInputElement).value = "";
+      redraft(target);
       return refuse({ field: "file", text: "That file changed or could not be read. Choose it again." });
     }
     if (mine !== session.current) return;
@@ -184,15 +211,17 @@ export function SigningPanel() {
     try {
       const what = JSON.stringify([file.name, file.size, file.lastModified, name, email, days]);
       if (pending.current.text !== what) pending.current = { text: what, key: newKey() };
-      const row = await api.createSigning({ document_b64, document_name: file.name.slice(-NAME_MAX), signer_name: name, signer_email: email, expires_in_hours: days * 24, key: pending.current.key });
+      const row = await api.createSigning({ document_b64, document_name: endOf(file.name), signer_name: name, signer_email: email, expires_in_hours: days * 24, key: pending.current.key });
       pending.current = { text: "", key: "" };
       if (mine !== session.current) return;
       setMade(row);
       empty();
-      announce(`Request made for ${row.signer_name}. Send them the link.`);
+      if (target.isConnected) redraft(target);
+      announce(`Request made for ${row.signer_name}. ${row.client_link ? "Send them the link." : "No link yet: client portals are not set up on this server."}`);
       await load();
     } catch (err) {
       if (mine !== session.current) return;
+      redraft(target);
       if (unanswered(err)) {
         // the request may exist: the list is read again before anyone presses a second time
         const answer = await api.signing().catch(() => null);
@@ -231,25 +260,41 @@ export function SigningPanel() {
     });
 
   async function withdraw(row: SigningRow) {
-    if (busy) return;
+    if (busy) {
+      // the same button twice is one press; another request's is answered beside it, so that it is not taken for withdrawn
+      if (withdrawing !== row.id) {
+        setMissedRow(row.id);
+        announce(MISSED);
+      }
+      return;
+    }
+    setMissedRow("");
     setNote(null);
     setBusy(true);
     setWithdrawing(row.id);
     const mine = session.current;
+    const said = `The request for ${row.signer_name} is withdrawn.`;
     try {
       await api.withdrawSigning(row.id);
       if (mine !== session.current) return;
-      const said = `The request for ${row.signer_name} is withdrawn.`;
       announce(said);
       setNote({ id: row.id, text: said, bad: false });
       setMade(null);
       await load();
     } catch (err) {
       if (mine !== session.current) return;
-      setNote({ id: row.id, text: errorText(err, UNREACHED), bad: true });
-      // the signer may have answered in the meantime: the list is read again, and the reason stays on screen
+      // the signer may have answered in the meantime, or only the reply was lost: the list is read before anything is said
       const answer = await api.signing().catch(() => null);
-      if (answer && mine === session.current) setRows(answer.requests);
+      if (mine !== session.current) return;
+      if (answer) setRows(answer.requests);
+      if (answer?.requests.some((r) => r.id === row.id && r.status === "withdrawn")) {
+        announce(said);
+        setNote({ id: row.id, text: said, bad: false });
+        setMade(null);
+        return;
+      }
+      const lost = answer ? "No answer came back, and the request is still waiting. Try again." : "No answer came back, so the request may have been withdrawn. Reload the page to see.";
+      setNote({ id: row.id, text: unanswered(err) ? lost : errorText(err, UNREACHED), bad: true });
     } finally {
       if (mine === session.current) {
         setBusy(false);
@@ -294,11 +339,12 @@ export function SigningPanel() {
       {apiKey && mayWrite(account) && !isViewer(account) ? (
         <section data-focus-home aria-labelledby="send-heading">
           <h2 id="send-heading">Send a document</h2>
-          <form ref={form} className="signing-form" onSubmit={(e) => void held(() => submit(e))} noValidate>
+          <form ref={keptForm} className="signing-form" onSubmit={(e) => void held(() => submit(e))} noValidate>
             <label className="field">
               Document, up to 5 MB
-              <input type="file" name="file" {...marked("file")} />
+              <input type="file" name="file" onChange={() => setLost([])} {...marked("file")} />
             </label>
+            {lost.length > 0 ? <p className="muted small">Choose the document again: {lost[0]}. A file is not kept when you leave the page.</p> : null}
             <label className="field">
               Signer&apos;s name
               <input type="text" name="name" autoComplete="off" maxLength={NAME_MAX} readOnly={busy} {...marked("name")} />
@@ -320,8 +366,9 @@ export function SigningPanel() {
               {problem.text}
             </p>
           ) : null}
-          <p className="muted small">The hub sends no email. Copy the link and send it to the signer.</p>
+          <p className="muted small">The hub sends no email.{made && !made.client_link ? "" : " Copy the link and send it to the signer."}</p>
           {busy && !withdrawing ? <Waiting what="Making the request" /> : null}
+        {missed ? <p className="bad small">{MISSED}</p> : null}
           {unsent ? (
             <div className="error" role="alert">
               {unsent}
@@ -357,8 +404,8 @@ export function SigningPanel() {
                 <li key={row.id}>
                   <strong>{what}</strong> ({STATUS[row.status]})
                   <div className="muted small">
-                    {row.signer_name}, {row.signer_email}. {signingDates(row)}
-                    {row.status === "pending" && row.opened_at !== undefined ? (row.opened_at ? ` Opened ${utcStamp(row.opened_at)}.` : " Not opened yet.") : ""}
+                    {row.signer_name}, {row.signer_email}. {signingDates(row, moment)}
+                    {row.status === "pending" && row.opened_at !== undefined ? (row.opened_at ? ` Opened ${moment(row.opened_at)}.` : " Not opened yet.") : ""}
                     {row.signed_with ? ` Signed with the key ${row.signed_with}.` : ""}
                   </div>
                   {row.status === "pending" && row.client_link ? <ClientLink link={row.client_link} who={row.signer_name} what={what} /> : null}
@@ -393,6 +440,7 @@ export function SigningPanel() {
                   ) : null}
                   {withdrawing === row.id ? <Waiting what="Withdrawing the request" /> : null}
                   {note?.id === row.id ? <RowNote key={note.text} note={note} /> : null}
+              {missedRow === row.id ? <p className="bad small">{MISSED}</p> : null}
                 </li>
                 );
               })}

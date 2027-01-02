@@ -19,6 +19,9 @@ from app.orchestration.meta_ad_rank import AdDay, Policy, build_plan
 from app.orchestration.textract import reconcile
 
 #: (order, tracking number, status, carrier status, days since shipped, value)
+#: Digits, as Meta's ids are: a press on the sample campaign then says Meta is not connected, not that there is no such campaign.
+DEMO_CAMPAIGN = "120200000000000001"
+
 SHIPMENTS = (
     ("1001", "DEMO-TRACK-0001", "delivered", "Delivered", 9, "84.00"),
     ("1002", "DEMO-TRACK-0002", "tracking", "InTransit", 3, "126.50"),
@@ -52,7 +55,7 @@ def ad_days(until: date) -> list[AdDay]:
     out = []
     for ad_id, spend, purchases, value, impressions in shapes:
         for back in range(7):
-            out.append(AdDay(ad_id=ad_id, adset_id="set-" + ad_id, campaign_id="demo-campaign", day=until - timedelta(days=back),
+            out.append(AdDay(ad_id=ad_id, adset_id="set-" + ad_id, campaign_id=DEMO_CAMPAIGN, day=until - timedelta(days=back),
                              spend=spend, impressions=impressions, purchases=purchases, value=value, currency="USD"))
     return out
 
@@ -98,7 +101,7 @@ async def seed_features(conn, tenant_id: str, connection_id: str, today: date) -
             "values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, 'person')",
             tenant_id, until - timedelta(days=6), until, plan.currency, json.dumps(dataclasses.asdict(policy)), json.dumps(stats),
             json.dumps([dataclasses.asdict(a) for a in plan.actions]), json.dumps(plan.notes),
-            json.dumps([{"id": "demo-campaign", "name": "Sample campaign", "status": "ACTIVE", "effective_status": "ACTIVE", "spend_cap": None}]))
+            json.dumps([{"id": DEMO_CAMPAIGN, "name": "Sample campaign", "status": "ACTIVE", "effective_status": "ACTIVE", "spend_cap": None}]))
 
     for comment_id, message, why, action, reply in COMMENTS:
         await conn.execute(

@@ -14,6 +14,8 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
+from concurrent.futures import ThreadPoolExecutor
+import time
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -314,3 +316,19 @@ def test_searches_before_a_keys_first_month_are_not_shown_to_it(world):
     world.keys["this month"] = made.json()["key"]
     held = world.call("GET", "/api/search", key="this month").json()
     assert held["top"] == [], held
+
+
+def test_one_campaign_asked_for_twice_while_meta_is_slow_is_made_once(world, monkeypatch):
+    answered = world.ads._handle
+
+    def slowly(seen):
+        if seen.method == "POST" and seen.path.endswith("/campaigns"):
+            time.sleep(2)
+        return answered(seen)
+
+    monkeypatch.setattr(world.ads, "_handle", slowly)
+    body = {"name": "Twice asked", "objective": "OUTCOME_SALES", "spend_cap": 500000, "confirm": True}
+    with ThreadPoolExecutor(max_workers=2) as both:
+        answers = [a.json() for a in both.map(lambda _: world.call("POST", "/api/ads/campaigns", json=body), range(2))]
+    assert sorted(a["created"] for a in answers) == [False, True] and answers[0]["campaign_id"] == answers[1]["campaign_id"], answers
+    assert [c["name"] for c in world.ads.campaigns.values()].count("Twice asked") == 1

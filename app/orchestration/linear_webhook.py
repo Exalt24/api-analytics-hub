@@ -79,6 +79,9 @@ class LinearWebhookReceiver:
         if claim == "duplicate":
             self.ledger.audit("receiver", "duplicate_delivery", key[:24])
             return Reply(200)
+        if claim == "running":
+            self.ledger.audit("receiver", "delivery_still_running", key[:24])
+            return Reply(503)
         try:
             self.handler(event)
         except Exception as exc:  # noqa: BLE001 - any handler failure is a failed try, whatever its type

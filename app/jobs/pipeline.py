@@ -17,12 +17,14 @@ Object storage down: the batch is refused before anything is written, because a 
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 import asyncpg
 
+from app import holds
 from app import outside
 from app.db import Database
 
@@ -59,7 +61,7 @@ DEADLOCK_TRIES = 4
 
 
 class JobPipeline:
-    async def _store(self, tenant_id: str, vendor: str, fresh: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, list[Any]]:
+    async def _store(self, tenant_id: str, run_id: str, vendor: str, fresh: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, list[Any], list[dict[str, Any]]]:
         """The upserts for one batch in ONE transaction, in a fixed order, retried when Postgres picks this transaction to break a deadlock.
 
         Two batches that report some of the same jobs, handled at the same moment (n8n sends the vendors in parallel), would otherwise take the row locks of the
@@ -70,19 +72,27 @@ class JobPipeline:
         ordered = sorted(fresh, key=lambda j: fingerprint(j["dedupe_key"]))
         for attempt in range(DEADLOCK_TRIES):
             inserted_rows: list[dict[str, Any]] = []
+            refused: list[dict[str, Any]] = []
             repeats = 0
             try:
                 async with self._db.tenant(tenant_id) as conn:
                     for j in ordered:
-                        job_id, inserted = (await store.upsert_jobs(conn, tenant_id, vendor, [j]))[0]
+                        try:
+                            async with conn.transaction():  # a savepoint: a record the database cannot hold is left out, its neighbours are not
+                                job_id, inserted = (await store.upsert_jobs(conn, tenant_id, vendor, [j]))[0]
+                        except (ValueError, TypeError, asyncpg.exceptions.DataError, asyncpg.exceptions.IntegrityConstraintViolationError) as exc:
+                            log.warning("a job could not be stored: %s", str(exc)[:200], extra={"event": "jobs_record_refused", "vendor": vendor})
+                            refused.append(j)
+                            continue
                         if inserted:
                             inserted_rows.append({**j, "id": job_id})
                         else:
                             repeats += 1
+                    await store.count_new(conn, run_id, len(inserted_rows))
                     # a batch retried after an embedding failure: rows of this vendor stored but not yet embedded
                     pending = await conn.fetch("select id::text as id, title, company_name, location, remote, technologies, description, ats from job_posting "
                                                "where embedded_at is null and first_vendor = $1 limit 500", vendor)
-                return inserted_rows, repeats, pending
+                return inserted_rows, repeats, pending, refused
             except asyncpg.exceptions.DeadlockDetectedError:
                 if attempt + 1 == DEADLOCK_TRIES:
                     raise
@@ -102,18 +112,24 @@ class JobPipeline:
 
     async def ingest_batch(self, tenant_id: str, vendor: str, batch_id: str, raw: Any, jobs: list[dict[str, Any]], *, trigger: str = "schedule",
                            invalid_in_normaliser: int = 0) -> IngestResult:
+        # a delivery sent again while the first is still being stored waits for it, and is answered from the finished run
+        async with holds.named_turn(self._db, tenant_id, "ingest:%s:%s" % (vendor, batch_id)):
+            return await self._ingest(tenant_id, vendor, batch_id, raw, jobs, trigger=trigger, invalid_in_normaliser=invalid_in_normaliser)
+
+    async def _ingest(self, tenant_id: str, vendor: str, batch_id: str, raw: Any, jobs: list[dict[str, Any]], *, trigger: str,
+                      invalid_in_normaliser: int) -> IngestResult:
         res = IngestResult(batch_id=batch_id, vendor=vendor)
         async with self._db.tenant(tenant_id) as conn:
             run_id, created = await store.record_run(conn, tenant_id, vendor, batch_id, trigger)
         if not created:
             async with self._db.tenant(tenant_id) as conn:
                 prior = await store.run_summary(conn, vendor, batch_id)
-            if prior and prior["finished_at"] is not None and prior["status"] != "partial":
+            if prior and prior["finished_at"] is not None and prior["status"] not in ("partial", "failed"):
                 res.replayed = True
                 for k in ("received", "invalid", "new_jobs", "duplicates", "embedded", "archive_key", "status"):
                     setattr(res, k, prior[k])
                 return res
-            # an unfinished or partial earlier try: carry on, every step below is idempotent
+            # an unfinished, partial or failed earlier try: carry on, every step below is idempotent
 
         res.received = len(jobs) + invalid_in_normaliser
         good = [j for j in jobs if _readable(j)]
@@ -123,8 +139,8 @@ class JobPipeline:
             res.archive_key = await outside.run("archive", self._archive.put_batch, tenant_id, vendor, batch_id, raw)
         except ArchiveError as exc:
             async with self._db.tenant(tenant_id) as conn:
-                await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, new_jobs=0, duplicates=0, embedded=0,
-                                       archive_key=None, status="failed", error_detail=str(exc)[:500])
+                await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, embedded=0, archive_key=None, status="failed",
+                                       error_detail=str(exc)[:500])
             raise
 
         # The window member is the fingerprint AND the vendor: the same vendor repeating a job inside the window is skipped, but a second vendor
@@ -133,14 +149,28 @@ class JobPipeline:
         seen = [False] * len(good)
         if self._dedupe is not None and good:
             try:
-                seen = await outside.run("dedupe", self._dedupe.seen_many, tenant_id, members)
+                # asked only: a job marked before its row is committed is skipped by the retry of a write that failed
+                known = await outside.run("dedupe", functools.partial(self._dedupe.seen_many, tenant_id, members, mark=False))
+                earlier: set[str] = set()
+                for at, member in enumerate(members):
+                    seen[at] = known[at] or member in earlier
+                    earlier.add(member)
             except DedupeUnavailable as exc:
                 res.notes.append("dedupe_unavailable")
                 log.warning("dedupe window unavailable, the database dedupes alone: %s", str(exc)[:200], extra={"event": "jobs_dedupe_unavailable"})
 
         fresh = [j for j, s in zip(good, seen) if not s]
         res.duplicates = len(good) - len(fresh)
-        inserted_rows, repeats, pending = await self._store(tenant_id, vendor, fresh)
+        inserted_rows, repeats, pending, refused = await self._store(tenant_id, run_id, vendor, fresh)
+        res.invalid += len(refused)
+        if self._dedupe is not None and good:
+            stored = [m for j, m in zip(good, members) if j not in refused]
+            try:
+                await outside.run("dedupe", self._dedupe.seen_many, tenant_id, stored)
+            except DedupeUnavailable as exc:
+                if "dedupe_unavailable" not in res.notes:
+                    res.notes.append("dedupe_unavailable")
+                log.warning("the jobs stored could not be marked as seen: %s", str(exc)[:200], extra={"event": "jobs_dedupe_unavailable"})
         res.new_jobs = len(inserted_rows)
         res.duplicates += repeats
         have = {r["id"] for r in inserted_rows}
@@ -165,7 +195,7 @@ class JobPipeline:
                 log.warning("embedding failed, rows stored without vectors: %s", str(exc)[:200], extra={"event": "jobs_embed_failed"})
 
         async with self._db.tenant(tenant_id) as conn:
-            await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, new_jobs=res.new_jobs, duplicates=res.duplicates,
-                                   embedded=res.embedded, archive_key=res.archive_key, status=res.status,
-                                   error_detail=", ".join(res.notes) or None)
+            total = await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, embedded=res.embedded, archive_key=res.archive_key,
+                                           status=res.status, error_detail=", ".join(res.notes) or None)
+        res.new_jobs, res.duplicates, res.embedded = total["new_jobs"], total["duplicates"], total["embedded"]
         return res

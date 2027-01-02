@@ -59,6 +59,8 @@ class NewKey(Strict):
     role: str = Field(default="viewer", pattern="^(viewer|operator|admin)$")
     #: Limits on this key (app/access_rules.py). Left out, the key has none.
     stops_on: date | None = None
+    #: Where `stops_on` was chosen, as an IANA name: the key works to the end of that day there. Left out, the day is UTC's.
+    time_zone: str | None = Field(default=None, max_length=64)
     downloads: bool = True
     reports_from: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
 
@@ -129,11 +131,14 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         slug = await conn.fetchval("select slug from tenant")
         rows = await conn.fetch(
-            "select id, label, role, created_at, revoked_at, stops_on, downloads, reports_from, last_used_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
+            "select id, label, role, created_at, revoked_at, stops_on, stops_zone, downloads, reports_from, last_used_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
         stores = await conn.fetch(
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
         others = await conn.fetch(
             "select id, platform, external_account, display_name from platform_connection where platform <> 'shopify' and status <> 'revoked' order by platform, external_account")
+        # disconnecting keeps a row only for what was saved from it, and that stays deletable for as long as it is kept
+        gone = await conn.fetch(
+            "select id, platform, external_account, display_name from platform_connection where status = 'revoked' order by platform, external_account")
     said = await stored.notices(request.app.state.worker_db, principal.tenant_id)
     ways = await stored.sign_ins(request.app.state.worker_db, principal.tenant_id)
     return {
@@ -141,6 +146,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
                     "sign_in": shopify_access.SHORT.get(ways.get(str(r["id"])))} for r in stores],
         "connections": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"],
                          "notice": said.get(str(r["id"]))} for r in others],
+        "disconnected": [{"id": str(r["id"]), "platform": r["platform"], "account": r["external_account"], "name": r["display_name"]} for r in gone],
         "portal_url": _portal(slug),
         "can_connect_store": _cipher() is not None,
         "can_add_client": agency_key() is not None,
@@ -148,7 +154,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
                   "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None, "current": str(r["id"]) == principal.key_id,
                   "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"], "last_used_at": r["last_used_at"].isoformat() if r["last_used_at"] else None,
                   # by the same clock that refuses the key at sign in (app/access_rules.py)
-                  "expired": bool(r["stops_on"] and r["stops_on"] < datetime.now(timezone.utc).date())} for r in rows],
+                  "expired": bool(r["stops_on"] and r["stops_on"] < access_rules.today_in(r["stops_zone"]))} for r in rows],
     }
 
 
@@ -157,15 +163,19 @@ async def create_key(body: NewKey, request: Request, principal: Principal = Depe
     label = body.label.strip()
     if not label:
         raise _refuse(422, "Say who the key is for.")
-    if body.stops_on and body.stops_on < datetime.now(timezone.utc).date():
+    zone = access_rules.known_zone(body.time_zone)
+    if principal.stops_on and body.stops_on and body.stops_on.isoformat() == principal.stops_on:
+        zone = principal.stops_zone  # the same last day as the maker's ends at the same moment, never later
+    if body.stops_on and body.stops_on < access_rules.today_in(zone):
         raise _refuse(422, "That last day has already passed.")
     too_wide = access_rules.wider(principal, body.stops_on, body.downloads, body.reports_from)
     if too_wide:
         raise _refuse(422, too_wide)
     raw = generate_key()
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        key_id = await conn.fetchval("insert into api_key (tenant_id, key_hash, label, role, stops_on, downloads, reports_from) values ($1::uuid, $2, $3, $4, $5, $6, $7) returning id",
-                                     principal.tenant_id, hash_key(raw), label, body.role, body.stops_on, body.downloads, body.reports_from)
+        key_id = await conn.fetchval("insert into api_key (tenant_id, key_hash, label, role, stops_on, downloads, reports_from, stops_zone) "
+                                     "values ($1::uuid, $2, $3, $4, $5, $6, $7, $8) returning id",
+                                     principal.tenant_id, hash_key(raw), label, body.role, body.stops_on, body.downloads, body.reports_from, zone if body.stops_on else None)
     return {"id": str(key_id), "label": label, "role": body.role, "key": raw}
 
 
@@ -231,7 +241,12 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
             planned = await _planned(conn)
         if planned:
             await _replan(request, principal.tenant_id)
-    return {"id": connection_id, "shop": shop, "kind": way, "kept": shopify_access.KEPT[way]}
+    return {"id": connection_id, "shop": shop, "kind": way, "kept": _kept(way)}
+
+
+def _kept(way: str) -> str:
+    """What is said of the credential just saved. A token on its own is not tried, and a mistyped one would otherwise read as connected."""
+    return shopify_access.KEPT[way] + (" It was saved without being tried, so the next sync is its first use." if way == "token" else "")
 
 
 async def _planned(conn) -> bool:
@@ -247,14 +262,14 @@ async def _replan(request: Request, tenant_id: str) -> None:
             pass  # no plan was ever made
 
 
-async def _store(conn, connection_id: str, *, any_platform: bool = False):
+async def _store(conn, connection_id: str, *, any_platform: bool = False, disconnected: bool = False):
     """The caller's own connected store (or any connection), or 404: row level security shows another account's to no one."""
     try:
         wanted = str(uuid.UUID(connection_id))
     except ValueError:
         raise _refuse(404, NO_STORE) from None
     row = await conn.fetchrow(
-        "select id from platform_connection where id = $1::uuid and ($2 or platform = 'shopify') and status <> 'revoked' for update", wanted, any_platform)
+        "select id from platform_connection where id = $1::uuid and ($2 or platform = 'shopify') and ($3 or status <> 'revoked') for update", wanted, any_platform, disconnected)
     if row is None:
         raise _refuse(404, NO_STORE)
     return wanted
@@ -279,7 +294,7 @@ async def replace_token(connection_id: str, body: NewToken, request: Request, pr
                            found, stored.seal(cipher, principal.tenant_id, found, "shopify", values))
     async with request.app.state.worker_db.unscoped() as conn:
         await restart(conn, found, principal.tenant_id)
-    return {"id": found, "kind": way, "kept": shopify_access.KEPT[way]}
+    return {"id": found, "kind": way, "kept": _kept(way)}
 
 
 @router.post("/api/access/connections/{connection_id}/disconnect")
@@ -288,7 +303,8 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
 
     Saved figures are kept unless `remove_figures` asks for them to go, for an account connected by mistake."""
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        found = await _store(conn, connection_id, any_platform=True)
+        # one disconnected earlier is found again only to delete what was kept of it
+        found = await _store(conn, connection_id, any_platform=True, disconnected=remove_figures)
         planned = await _planned(conn)
         if planned:
             await order_store.adopt_unowned(conn, str(found))
@@ -299,6 +315,16 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:
             await order_store.keep_line_store(conn, str(found))
+            # Shopify can ask later for its customers to be erased, and with the connection gone nothing else says this account held the shop
+            try:
+                async with conn.transaction():
+                    await conn.execute(
+                        "insert into shopify_removed (tenant_id, shop, order_ids) select c.tenant_id, lower(c.external_account), "
+                        "coalesce((select array_agg(distinct d.shop_id) from shopify_delivery d where d.connection_id = c.id and d.shop_id is not null), '{}') "
+                        "from platform_connection c where c.id = $1::uuid and c.platform = 'shopify' on conflict (tenant_id, shop) do update set removed_at = now(), "
+                        "order_ids = array(select distinct unnest(shopify_removed.order_ids || excluded.order_ids))", found)
+            except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+                pass
             await conn.execute("select set_config('inventory.removing_store', 'on', true)")
             await conn.execute("delete from platform_connection where id = $1::uuid", found)
     # the plan is worked out again, so nothing is still ordered for a store that has gone

@@ -20,7 +20,7 @@ from billing_fixtures import CURRENCY, SECRETS, counts, needs_db, new_tenants, r
 
 pytestmark = needs_db
 
-from app.billing import payments, reports, signature, subscriptions, webhooks  # noqa: E402
+from app.billing import payments, reports, signature, subscriptions, wallet, webhooks  # noqa: E402
 from app.billing.errors import WebhookRejected, WebhookUnroutable  # noqa: E402
 from app.billing.fake_provider import FAKE_WEBHOOK_SECRET_NEW, Events  # noqa: E402
 
@@ -459,3 +459,33 @@ def test_the_newer_api_shape_where_the_invoice_names_its_subscription_under_pare
         ev["data"]["object"]["parent"] = {"subscription_details": {"subscription": "sub_a"}}
         return await deliver(rig, ev)
     assert with_rig(go).tenant_id == world.a
+
+
+def test_a_refund_the_wallet_cannot_cover_is_told_to_staff_once_however_often_it_is_tried_again(world):
+    async def go(rig):
+        res, _ = await topup_via_provider(rig, world.a, 2000, "pay-spent")
+        async with rig.db.tenant(world.a) as conn:
+            await wallet.adjust(conn, world.a, amount_minor=-2000, currency="AUD", key="spent", actor="admin", reason="used up")
+        held = await deliver(rig, rig.events.charge_refunded(res.provider_payment_id, 2000, 2000, "aud"))
+        for i in range(3):
+            await topup_via_provider(rig, world.a, 100, "small-%d" % i)
+        async with rig.db.tenant(world.a) as conn:
+            told = await conn.fetchval("select count(*) from billing_notification where kind = 'refund_held'")
+        await topup_via_provider(rig, world.a, 5000, "enough")
+        return held, told, await events_stored(rig, world.a)
+    held, told, stored = with_rig(go)
+    assert (held.status, told) == ("held", 1)
+    assert "held" not in [s for _, s in stored], "it is still applied once the wallet covers it"
+
+
+def test_an_event_about_another_subscription_of_the_same_customer_changes_nothing(world):
+    async def go(rig):
+        await subscribe(rig, world.a, sub="sub_new")
+        t = NOW
+        gone = await deliver(rig, rig.events.subscription("customer.subscription.deleted", "sub_old", "cus_a", "canceled", created=t))
+        after_deleted = await sub_row(rig, world.a)
+        update = await deliver(rig, rig.events.subscription("customer.subscription.updated", "sub_old", "cus_a", "past_due", created=t + 5))
+        return gone, after_deleted, update, await sub_row(rig, world.a)
+    gone, after_deleted, update, row = with_rig(go)
+    assert gone.status == "ignored" and after_deleted["status"] == "active"
+    assert update.status == "ignored" and row["status"] == "active"

@@ -43,12 +43,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return response;
   };
   const caller = { userAgent: request.headers.get("user-agent"), forwardedFor: request.headers.get("x-forwarded-for") };
-  // signed out, or the key no longer opens this portal: nothing was recorded, and that is said where the person signs in again, which leads back here
-  if (!allowed && !unchecked) return seeOther(`/?error=${form.get("intent") === "decline" ? "4" : "3"}&next=${encodeURIComponent(`/sign/${id}`)}`);
-
   const declining = form.get("intent") === "decline";
   const reason = String(form.get("reason") ?? "").trim().slice(0, REASON_MAX);
   const draft = { name: String(form.get("typed_name") ?? ""), agreed: form.get("consent") === "on", ...(declining ? { reason } : {}) };
+  // signed out, or the key no longer opens this portal: nothing was recorded, and that is said where the person signs in again, which leads back here with what was typed
+  if (!allowed && !unchecked) {
+    const response = seeOther(`/?error=${declining ? "4" : "3"}&next=${encodeURIComponent(`/sign/${id}`)}`);
+    response.headers.append("Set-Cookie", signDraftCookie(id, { ...draft, unsent: true }));
+    return response;
+  }
   const refused = (status: number, message: string) => {
     const error = signErrorCode(status, message);
     return back({ error }, { ...draft, ...(error === "unreachable" ? { unsent: true } : {}) });

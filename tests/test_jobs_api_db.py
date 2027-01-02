@@ -223,3 +223,93 @@ def test_a_tailored_resume_and_letter_are_made_stored_and_listed_through_the_rou
     assert call(env, "get", "/api/jobs/%s/documents" % jid, env["keys"]["b_operator"]).json() == {"documents": []}
     assert call(env, "post", "/api/jobs/%s/tailor" % jid, a, json={"profile": {"name": "x"}}).status_code == 422
     assert call(env, "post", "/api/jobs/not-a-uuid/tailor", a, json={"profile": profile}).status_code == 404
+
+
+def test_the_same_apply_request_twice_is_one_application(env):
+    k = env["keys"]["a_operator"]
+    body = {"apply_url": env["ats"].url + "/gh/jobs/1?twice=1"}
+    before = len(env["ats"].submissions)
+    first = call(env, "post", "/api/jobs/apply", k, json=body).json()
+    second = call(env, "post", "/api/jobs/apply", k, json=body).json()
+    assert second["run_id"] == first["run_id"] and second["already"]
+    state = poll(env, k, first["run_id"], {"submitted", "waiting_review", "failed"})
+    third = call(env, "post", "/api/jobs/apply", k, json=body).json()
+    assert (third["run_id"], third["state"]) == (first["run_id"], state)
+    assert len(env["ats"].submissions) - before <= 1
+
+
+def test_a_first_fill_that_stopped_after_the_form_may_have_gone_says_so(env, monkeypatch):
+    k = env["keys"]["a_operator"]
+
+    async def stops(*a, progress=None, **kw):
+        progress["filling"] = True
+        raise TimeoutError("Locator.click: Timeout 30000ms exceeded")
+
+    monkeypatch.setattr(hitl, "run_application", stops)
+    run_id = call(env, "post", "/api/jobs/apply", k, json={"apply_url": env["ats"].url + "/gh/jobs/1?slow=1"}).json()["run_id"]
+    assert poll(env, k, run_id, {"failed"}) == "failed"
+    assert "may have been submitted" in call(env, "get", "/api/jobs/runs/%s" % run_id, k).json()["detail"]
+
+
+def test_queueing_a_run_again_is_refused_unless_it_waits_with_every_question_answered(env):
+    k = env["keys"]["b_operator"]
+    run_id = call(env, "post", "/api/jobs/apply", k, json={"apply_url": env["ats"].url + "/gh/jobs/2?open=1"}).json()["run_id"]
+    assert poll(env, k, run_id, {"waiting_review"}) == "waiting_review"
+    assert call(env, "post", "/api/jobs/runs/%s/resume" % run_id, k).status_code == 409
+    assert call(env, "post", "/api/jobs/runs/%s/resume" % run_id, env["keys"]["a_viewer"]).status_code == 403
+
+
+def test_a_second_caller_of_a_waiting_run_is_woken_with_the_first(env):
+    """Its address was thrown away, so the second workflow waited for ever."""
+    from test_jobs_hitl_db import Callback
+
+    k = env["keys"]["b_operator"]  # this tenant has answered nothing yet, so its form stops on a question
+    one, two = Callback(), Callback()
+    try:
+        url = env["ats"].url + "/gh/jobs/2?both=1"
+        run_id = call(env, "post", "/api/jobs/apply", k, json={"apply_url": url, "resume_url": one.url}).json()["run_id"]
+        assert poll(env, k, run_id, {"waiting_review"}) == "waiting_review"
+        for _twice in range(2):
+            again = call(env, "post", "/api/jobs/apply", k, json={"apply_url": url, "resume_url": two.url}).json()
+            assert (again["run_id"], again["state"], again["already"]) == (run_id, "waiting_review", True)
+        assert call(env, "post", "/api/jobs/runs/%s/manual" % run_id, k, json={"reason": "fill it by hand"}).status_code == 200
+        assert [p["state"] for p in one.posts] == ["manual"] and [p["state"] for p in two.posts] == ["manual"]
+    finally:
+        one.close()
+        two.close()
+
+
+def _left_run(env, url, state, detail=None, minutes_old=0):
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        return str(conn.execute("insert into application_run (tenant_id, apply_url, state, detail, updated_at) values (%s, %s, %s, %s, now() - make_interval(mins => %s)) returning id",
+                                (env["a"], url, state, detail, minutes_old)).fetchone()[0])
+
+
+def test_an_application_that_may_have_gone_is_not_sent_again_unless_the_caller_says_to(env):
+    k = env["keys"]["a_operator"]
+    url = env["ats"].url + "/gh/jobs/1?unanswered=1"
+    old = _left_run(env, url, "failed", "the page did not reach a success state, so it may have been submitted: check before applying again")
+    before = len(env["ats"].submissions)
+    answered = call(env, "post", "/api/jobs/apply", k, json={"apply_url": url, "resume_url": "http://n8n.test/wait"}).json()
+    assert (answered["run_id"], answered["state"], answered["already"]) == (old, "failed", True) and "may have been submitted" in answered["detail"]
+    again = call(env, "post", "/api/jobs/apply", k, json={"apply_url": url, "again": True}).json()
+    assert again["run_id"] != old and again["state"] == "queued"
+    poll(env, k, again["run_id"], {"submitted", "waiting_review", "failed"})
+    assert len(env["ats"].submissions) - before <= 1
+
+
+def test_a_run_a_stopped_server_left_filling_is_not_applied_a_second_time(env):
+    k = env["keys"]["a_operator"]
+    url = env["ats"].url + "/gh/jobs/1?left=1"
+    old = _left_run(env, url, "filling", minutes_old=31)
+    before = len(env["ats"].submissions)
+    answered = call(env, "post", "/api/jobs/apply", k, json={"apply_url": url}).json()
+    assert (answered["run_id"], answered["state"]) == (old, "failed") and "may have been submitted" in answered["detail"]
+    assert len(env["ats"].submissions) == before
+
+
+def test_a_run_that_failed_before_anything_was_pressed_is_tried_again(env):
+    k = env["keys"]["a_operator"]
+    url = env["ats"].url + "/gh/jobs/2?early=1"
+    old = _left_run(env, url, "failed", "the page could not be opened")
+    assert call(env, "post", "/api/jobs/apply", k, json={"apply_url": url}).json()["run_id"] != old

@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Account } from "@/lib/account";
+import { isViewer, type Account } from "@/lib/account";
 import { createPresetStore, listPresets, syncStore, watchPulls, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
 import { focusOn, held, uncover } from "@/lib/focus";
+import { useKept } from "@/lib/drafts";
 
 const FORMAT_LABELS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
 /** Past this many, a box to find one by name appears. */
@@ -33,7 +34,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
   // whether the server has answered here at all, and whether it failed to the last time: until it has, an empty list says nothing of other devices
   const [heard, setHeard] = useState(false);
   const [failing, setFailing] = useState(false);
-  const [name, setName] = useState("");
+  const [name, setName] = useKept("preset-name", "");
   const [find, setFind] = useState("");
   const [problem, setProblem] = useState("");
   // counts the refusals, so that the same sentence said again is a new line and is read out again
@@ -123,6 +124,8 @@ export function PresetsPanel({ account }: { account?: Account }) {
   async function onDelete(preset: Preset): Promise<void> {
     if (!store) return;
     setDone("");
+    // a refusal about this name is over once the preset that held the name is gone
+    setProblem("");
     toRemoved.current = true;
     await store.mutate.deletePreset({ id: preset.id });
     setRemoved(preset);
@@ -157,6 +160,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
         : heard
           ? "Everything is synced."
           : "Looking for saved presets.";
+  const reads = account !== undefined && isViewer(account);
   const shown = find.trim() ? presets.filter((p) => p.name.toLowerCase().includes(find.trim().toLowerCase())) : presets;
 
   return (
@@ -175,7 +179,10 @@ export function PresetsPanel({ account }: { account?: Account }) {
           <p className="text-muted-foreground text-sm">Add your key above to see your presets.</p>
         ) : (
           <>
-            <form onSubmit={(e) => void held(() => onSave(e))} className="flex flex-col gap-2" noValidate>
+            {reads ? (
+              <p className="text-muted-foreground text-sm">A viewer key can use presets. Saving and deleting need an operator or admin key.</p>
+            ) : (
+            <form data-kept="state" onSubmit={(e) => void held(() => onSave(e))} className="flex flex-col gap-2" noValidate>
               <Label htmlFor="preset-name">Preset name</Label>
               <div className="flex gap-2">
                 <Input id="preset-name" value={name} maxLength={60} aria-invalid={problem ? true : undefined} aria-describedby={problem ? "preset-refused preset-limit" : "preset-limit"} onChange={(e) => setName(e.target.value)} />
@@ -194,6 +201,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
               ) : undefined}
               <p className="text-muted-foreground text-sm">Saves {settingsText(state)}.</p>
             </form>
+            )}
             {presets.length > FIND_PAST ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="preset-find">Find a preset</Label>
@@ -202,9 +210,9 @@ export function PresetsPanel({ account }: { account?: Account }) {
             ) : null}
             <ul className="flex flex-col gap-2" aria-label="Saved presets">
               {/* COPY-OK: two short sentences, what is missing and what to do */}
-              {presets.length === 0 && heard ? <li className="text-muted-foreground text-sm">No presets yet. Name this choice and save it.</li> : undefined}
-              {presets.length === 0 && !heard && (failing || !online) ? <li className="text-muted-foreground text-sm">No presets are kept on this device. Any saved on others appear once it can sync.</li> : undefined}
-              {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground text-sm">No preset has that name.</li> : undefined}
+              {presets.length === 0 && heard ? <li className="text-muted-foreground list-none text-sm">No presets yet.{reads ? "" : " Name this choice and save it."}</li> : undefined}
+              {presets.length === 0 && !heard && (failing || !online) ? <li className="text-muted-foreground list-none text-sm">No presets are kept on this device. Any saved on others appear once it can sync.</li> : undefined}
+              {presets.length > 0 && shown.length === 0 ? <li className="text-muted-foreground list-none text-sm">No preset has that name.</li> : undefined}
               {shown.map((p) => (
                 <li
                   key={p.id}
@@ -234,9 +242,11 @@ export function PresetsPanel({ account }: { account?: Account }) {
                     >
                       Use
                     </Button>
-                    <Button type="button" variant="outline" size="sm" aria-label={`Delete ${p.name}`} onClick={() => void onDelete(p)}>
-                      Delete
-                    </Button>
+                    {reads ? null : (
+                      <Button type="button" variant="outline" size="sm" aria-label={`Delete ${p.name}`} onClick={() => void onDelete(p)}>
+                        Delete
+                      </Button>
+                    )}
                   </span>
                 </li>
               ))}

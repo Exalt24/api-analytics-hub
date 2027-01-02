@@ -16,6 +16,7 @@
 // Exit status: 0 when every mutant was caught, 1 when one survived, 2 on a bad argument or a broken mutant.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { putBack } from "./put_back.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -182,8 +183,9 @@ const MUTANTS = [
   { name: "sync.future_cookie_trusted", tests: [T.sync], edits: [e("lib/replicache/server.ts", "req.cookie === null || req.cookie > current ? 0 : req.cookie", "req.cookie === null ? 0 : req.cookie")] },
   { name: "sync.delete_not_sent", tests: [T.sync], edits: [e("lib/replicache/server.ts", '        if (!full) patch.push({ op: "del", key });\n', "")] },
   { name: "sync.first_pull_without_clear", tests: [T.sync], edits: [e("lib/replicache/server.ts", '= full ? [{ op: "clear" }] : [];', "= [];")] },
-  { name: "sync.pull_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "const body = await withTenant(db, tenant, async (trx) => {", "const body = await db.transaction().execute(async (trx) => {")] },
-  { name: "sync.push_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "await withTenant(db, tenant, (trx) => push(trx, tenant, parsed.data));", "await db.transaction().execute((trx) => push(trx, tenant, parsed.data));")] },
+  { name: "sync.pull_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "const body = await withTenant(db, who.tenantId, async (trx) => {", "const body = await db.transaction().execute(async (trx) => {")] },
+  { name: "sync.push_not_tenant_scoped", tests: [T.sync], edits: [e("lib/replicache/server.ts", "await withTenant(db, who.tenantId, (trx) => push(trx, who.tenantId, parsed.data, who.role !== \"viewer\"));", "await db.transaction().execute((trx) => push(trx, who.tenantId, parsed.data, who.role !== \"viewer\"));")] },
+  { name: "sync.viewer_may_write", tests: [T.sync], edits: [e("lib/replicache/server.ts", "if (writes) await applyMutation(", "await applyMutation(")] },
   { name: "sync.client_accepts_any_preset", tests: [T.sync], edits: [e("lib/replicache/client.ts", "    const p = presetSchema.parse(args);\n", "    const p = args;\n")] },
 
   // ---- the compiler and the linter
@@ -278,9 +280,9 @@ const MUTANTS = [
   { name: "retry.sync_log_hidden_while_read", tests: ["tests/retry.test.tsx"], edits: [e("app/page.tsx", "{signedIn && runsUnread ? (", "{signedIn && runsUnread && !waiting ? (")] },
   { name: "retry.side_lists_said_as_loaded", tests: ["tests/retry.test.tsx"], edits: [e("app/page.tsx", "`No stored data for ${period}.`}${missed}`);", "`No stored data for ${period}.`}`);")] },
   { name: "retry.signing_button_thrown_away", tests: ["tests/retry.test.tsx"], edits: [e("components/SigningPanel.tsx", "if (!again) setError(null);", "setError(null);")] },
-  { name: "retry.texting_button_thrown_away", tests: ["tests/retry.test.tsx"], edits: [e("components/TextingPanel.tsx", "onClick={() => void load(true)}", "onClick={() => { setUnread(null); void load(); }}")] },
-  { name: "retry.publish_silent", tests: ["tests/retry.test.tsx"], edits: [e("components/PublishPanel.tsx", "onClick={() => void load(true)}", "onClick={() => void load()}")] },
-  { name: "retry.operations_button_thrown_away", tests: ["tests/retry.test.tsx"], edits: [e("components/operations/shared.tsx", "const retry = () => void reload(true);", "const retry = () => { setError(null); void reload(); };")] },
+  { name: "retry.texting_button_thrown_away", tests: ["tests/retry.test.tsx"], edits: [e("components/TextingPanel.tsx", "press={() => load(true)}", "press={() => { setUnread(null); return load(); }}")] },
+  { name: "retry.publish_silent", tests: ["tests/retry.test.tsx"], edits: [e("components/PublishPanel.tsx", "press={() => load(true)}", "press={() => load()}")] },
+  { name: "retry.operations_button_thrown_away", tests: ["tests/retry.test.tsx"], edits: [e("components/operations/shared.tsx", "const retry = () => reload(true);", "const retry = () => { setError(null); return reload(); };")] },
   { name: "retry.found_list_silent", tests: ["tests/retry.test.tsx"], edits: [e("components/operations/shared.tsx", "void list.reload(true);", "void list.reload();")] },
   { name: "retry.access_button_thrown_away", tests: ["tests/retry.test.tsx"], edits: [e("components/AccessPanel.tsx", "if (!again) {", "{")] },
   { name: "retry.email_line_thrown_away", tests: ["tests/retry.test.tsx"], edits: [e("components/MonthlyEmail.tsx", 'setUnread((was) => (was === apiKey ? was : ""));', 'setUnread("");')] },
@@ -311,7 +313,27 @@ const MUTANTS = [
   { name: "after_a_press.two_presses_watch_at_once", tests: ["tests/after-a-press.test.tsx"], edits: [e("lib/focus.ts", "  watching?.disconnect();", "")] },
   { name: "after_a_press.search_box_not_held", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/TextingPanel.tsx", "    void held(async () => {", "    void (async (work) => work())(async () => {")] },
   { name: "after_a_press.new_key_left_below", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/AccessPanel.tsx", "if (box?.contains(on)) intoView(box);", "if (box?.contains(on)) void box;")] },
-  { name: "after_a_press.notice_scrolls_the_page", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/InventoryPanel.tsx", "    focusOn(noticeBox.current, false, true);" , "    focusOn(noticeBox.current);")] },
+    { name: "gone_on.focus_taken_from_the_box", tests: ["tests/gap60-live.test.tsx"], edits: [e("lib/focus.ts", "if (elsewhere && on instanceof HTMLElement", "if (false && on instanceof HTMLElement")] },
+    { name: "gone_on.typing_not_noticed", tests: ["tests/gap60-live.test.tsx"], edits: [e("lib/focus.ts", 'window.addEventListener("input", gone, true);', "")] },
+    { name: "gone_on.tab_not_noticed", tests: ["tests/gap60-live.test.tsx"], edits: [e("lib/focus.ts", 'if (event.key === "Tab") elsewhere = true;', "")] },
+    { name: "gone_on.enter_is_not_a_press", tests: ["tests/gap60-live.test.tsx"], edits: [e("lib/focus.ts", "wandered = elsewhere = false;\n      if", "wandered = false;\n      if")] },
+    { name: "gone_on.tab_out_of_the_answers_ignored", tests: ["tests/inventory-panel.test.tsx"], edits: [e("components/InventoryPanel.tsx", "    askedNow();\n", "")] },
+    { name: "downloads.failure_said_as_maybe_done", tests: ["tests/gap61-keyboard.test.tsx"], edits: [e("components/operations/shared.tsx", "if (unanswered(err) && !reads) {", "if (unanswered(err)) {")] },
+    { name: "recalculate.said_after_its_answer", tests: ["tests/inventory-panel.test.tsx"], edits: [e("components/InventoryPanel.tsx", "      unsaid();\n      if (key !== current.current) return;", "      if (key !== current.current) return;")] },
+    { name: "presets.two_under_one_name", tests: ["tests/replicache-sync.test.ts"], edits: [e("lib/replicache/server.ts", "taken.has(p.name.toLowerCase()); n++", "false; n++")] },
+    { name: "wording.leave_called_sending", tests: ["tests/gap8-a.test.tsx"], edits: [e("components/operations/CommentsSection.tsx", 'action === "leave" ? "Taking it off the list" : ', "")] },
+    { name: "wording.delete_called_disconnect", tests: ["tests/round46.test.tsx"], edits: [e("components/AccessPanel.tsx", 'remove ? "Deleting the saved figures" : "Disconnecting the store"', '"Disconnecting the store"')] },
+    { name: "retry.says_nothing_while_out", tests: ["tests/gap62-keyboard.test.tsx"], edits: [e("components/TryAgain.tsx", '{asking ? <Waiting what="Loading" /> : null}', "")] },
+    { name: "retry.monthly_says_nothing_while_out", tests: ["tests/gap62-keyboard.test.tsx"], edits: [e("components/MonthlyEmail.tsx", "setAsking(true), setAttempt", "setAsking(false), setAttempt")] },
+    { name: "ads.daily_tick_not_followed", tests: ["tests/gap8-a.test.tsx"], edits: [e("components/operations/AdsSection.tsx", ", daily: Boolean(data?.daily)", "")] },
+    { name: "ads.stale_limits_sent_unmarked", tests: ["tests/gap8-a.test.tsx"], edits: [e("components/operations/AdsSection.tsx", 'filled.get("daily") === "on", was);', 'filled.get("daily") === "on");')] },
+    { name: "disputes.stale_fact_sent_unmarked", tests: ["tests/gap8-a.test.tsx"], edits: [e("components/operations/DisputesSection.tsx", 'facts, Object.fromEntries(Object.keys(facts).map((key) => [key, item.typed[key] ?? ""])));', "facts);")] },
+    { name: "replies.not_looked_for_once_texts_are_final", tests: ["tests/gap61-live.test.tsx"], edits: [e("components/TextingPanel.tsx", "waitingOnOne ? 5000 : 30_000", "waitingOnOne ? 5000 : 3_000_000")] },
+    { name: "replies.not_looked_for_on_coming_back", tests: ["tests/gap61-live.test.tsx"], edits: [e("components/TextingPanel.tsx", 'document.addEventListener("visibilitychange", seen);', "")] },
+    { name: "replies.hidden_tab_keeps_reading", tests: ["tests/gap61-live.test.tsx"], edits: [e("components/TextingPanel.tsx", 'if (document.visibilityState === "visible") void load();', "void load();")] },
+    { name: "replies.new_one_not_said", tests: ["tests/gap61-live.test.tsx"], edits: [e("components/TextingPanel.tsx", "if (arrived.length > 0) said.push", "if (false) said.push")] },
+    { name: "refused_save.draft_dropped", tests: ["tests/gap60-live.test.tsx"], edits: [e("components/operations/shared.tsx", "if (!said) {", "if (false) {")] },
+  { name: "after_a_press.notice_scrolls_the_page", tests: ["tests/after-a-press.test.tsx"], edits: [e("components/InventoryPanel.tsx", "jumped.current = focusOn(noticeBox.current, false, true);", "jumped.current = focusOn(noticeBox.current);")] },
   { name: "after_a_press.answer_left_below", tests: ["tests/after-a-press.test.tsx"], edits: [e("lib/focus.ts", "if (under > 0 && answer.parentElement?.contains(held))", "if (false)")] },
   { name: "after_a_press.answer_below_moves_any_page", tests: ["tests/after-a-press.test.tsx"], edits: [e("lib/focus.ts", "if (under > 0 && answer.parentElement?.contains(held))", "if (under > 0)")] },
   { name: "months.late_store_compared", tests: ["tests/reading.test.tsx"], edits: [e("lib/kpis.ts", "if (began?.startsWith(month)) return null;", "")] },
@@ -392,10 +414,14 @@ if (flags.has("--check-targets")) {
 
 // ---- run
 
-const originals = new Map();
+const planted = new Map(); // file: the text before the fault, the text with it, and the edits that made the difference
 function restoreAll() {
-  for (const [file, text] of originals) write(file, text);
-  originals.clear();
+  for (const [file, held] of planted) {
+    const { text, note } = putBack(readRaw(file), held);
+    write(file, text);
+    if (note) console.error(`${file}: ${note}`);
+  }
+  planted.clear();
 }
 process.on("exit", restoreAll);
 for (const sig of ["SIGINT", "SIGTERM"]) {
@@ -434,8 +460,9 @@ for (const m of baseGroups.values()) {
 const results = [];
 for (const m of selected) {
   for (const ed of m.edits) {
-    if (!originals.has(ed.file)) originals.set(ed.file, readRaw(ed.file));
+    const held = planted.get(ed.file) ?? { before: readRaw(ed.file), edits: [] };
     write(ed.file, read(ed.file).replace(ed.find, () => ed.replace));
+    planted.set(ed.file, { before: held.before, after: readRaw(ed.file), edits: [...held.edits, ed] });
   }
   let verdict;
   try {

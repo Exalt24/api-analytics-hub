@@ -25,7 +25,8 @@
 .inv-order { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 14px 16px; }
 .inv-order h3 { margin: 0 0 4px; font-size: 15px; }
 .inv-order ul { margin: 8px 0; padding-left: 18px; font-size: 14px; }
-.inv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* a button keeps its own height beside a box that has said something */
+.inv-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 10px; }
 .inv-actions button {
   padding: 7px 12px; border-radius: var(--radius); border: 1px solid var(--line);
   background: var(--bg); color: var(--fg); font-size: 13px; cursor: pointer;

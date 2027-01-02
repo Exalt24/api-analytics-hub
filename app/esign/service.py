@@ -22,6 +22,7 @@ from typing import Any
 
 import asyncpg
 
+from app.pasted import pasted
 from . import certificate
 from .chain import Event, Problem, canonical, check_record, event_hash, fmt_time, genesis_hash, head_of, pii_hash, sha256_hex, signature_hash
 from .consent import CURRENT_VERSION, consent_text, consent_text_sha256, names_match
@@ -155,7 +156,7 @@ async def create_request(db, tenant_id: str, *, actor: str, document: bytes, doc
         raise InvalidRequest("the document is over %d bytes" % MAX_DOCUMENT_BYTES)
     if not document_name.strip() or len(document_name) > 200:
         raise InvalidRequest("the document name must be 1 to 200 characters")
-    if not signer_name.strip() or len(signer_name) > 200:
+    if not pasted(signer_name) or len(signer_name) > 200:
         raise InvalidRequest("the signer's name must be 1 to 200 characters")
     if not EMAIL_RE.match(signer_email) or len(signer_email) > 254:
         raise InvalidRequest("the signer's email is not an address")

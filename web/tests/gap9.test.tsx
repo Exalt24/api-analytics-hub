@@ -74,7 +74,7 @@ beforeEach(() => {
   calls.ads.mockResolvedValue({ plan: null, daily: false, writes: [] });
   calls.comments.mockResolvedValue({ rules: {}, auto: false, done: [], queue: [] });
   calls.disputes.mockResolvedValue({ queue: [], others: [], stats: { total: 0, win_rate_pct: null, at_stake: {} }, evidence: {}, stores: [] });
-  calls.platforms.mockResolvedValue({ platforms: [{ platform: "ga4", label: "Google Analytics 4", metrics: [], fields: [{ key: "property_id", label: "GA4 property id", secret: false, hint: "", optional: false }] }] });
+  calls.platforms.mockResolvedValue({ platforms: [{ platform: "ga4", label: "Google Analytics 4", metrics: [], fields: [{ key: "property_id", label: "GA4 property id", secret: true, hint: "", optional: false }] }] });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -159,7 +159,7 @@ describe("publish", () => {
     await press(/^Cancel: Open late/);
     expect(calls.cancelPost).not.toHaveBeenCalled();
     await press(/^Yes, cancel it: Open late/);
-    expect(calls.cancelPost).toHaveBeenCalledWith("p1");
+    expect(calls.cancelPost).toHaveBeenCalledWith("p1", expect.anything());
     await settle(); // the focus keeper waits a moment after the page stops changing
     const rows = [...host.querySelectorAll('[aria-label="Waiting posts"] > li')];
     expect(rows[0].textContent).toBe("The post is cancelled.");
@@ -202,12 +202,12 @@ describe("publish", () => {
   });
 
   it("offers a failed post to be corrected and posted again", async () => {
-    calls.social.mockResolvedValue({ ...SOCIAL, posts: [post({ state: "failed", detail: "the image address did not answer" })] });
+    calls.social.mockResolvedValue({ ...SOCIAL, posts: [post({ state: "failed", detail: "the image address did not answer", publish_at: "2026-01-05T10:00:00+00:00" })] });
     calls.queuePost.mockResolvedValue({ id: "p9" });
     await mount(<PublishPanel />);
     const again = form(/^Correct and post again: /);
     await send(again, { image: "https://cdn.example.com/other.jpg" });
-    expect(calls.queuePost).toHaveBeenCalledWith({ account_id: "a1", text: "Open late on Friday", title: "The shop front", image_url: "https://cdn.example.com/other.jpg", link: "https://example.com/friday", key: expect.stringMatching(/^web-/) });
+    expect(calls.queuePost).toHaveBeenCalledWith({ account_id: "a1", text: "Open late on Friday", title: "The shop front", image_url: "https://cdn.example.com/other.jpg", link: "https://example.com/friday", replaces: "p1", key: expect.stringMatching(/^web-/) });
   });
 
   it("does not offer an account that cannot post", async () => {
@@ -276,7 +276,7 @@ describe("texting", () => {
   it("lets a number be written the way people write it", async () => {
     await mount(<TextingPanel />);
     for (const boxed of host.querySelectorAll<HTMLInputElement>('input[type="tel"], input[type="search"]')) expect(boxed.getAttribute("maxlength"), boxed.name).toBeNull();
-    expect(host.querySelectorAll('input[type="tel"]')).toHaveLength(4);
+    expect(host.querySelectorAll('input[type="tel"]')).toHaveLength(5);
   });
 
   it("reaches the texts and replies older than the newest", async () => {

@@ -132,3 +132,47 @@ def test_a_run_a_stopped_server_left_filling_is_ended_and_a_fresh_one_is_left_al
     asyncio.run(go())
     assert held(old)[0] == "failed" and "server stopped" in held(old)[2]
     assert held(fresh)[0] == "filling"
+
+
+class _Done(BaseException):
+    pass
+
+
+def test_the_worker_stays_when_the_queue_goes_away_and_connects_again(monkeypatch):
+    """A restart of RabbitMQ ended the process, and no answered application was ever sent again."""
+    from app.jobs import worker
+
+    asked = []
+
+    class Broker:
+        async def consume_one(self, queue, handler, *, timeout=5.0):
+            asked.append("asked")
+            if asked.count("asked") == 1:
+                raise ConnectionError("CONNECTION_FORCED")
+            raise _Done
+
+        async def drop(self):
+            asked.append("dropped")
+
+        async def close(self):
+            asked.append("closed")
+
+    class Db:
+        def __init__(self, **kwargs):
+            pass
+
+        async def connect(self):
+            pass
+
+        async def close(self):
+            pass
+
+    async def built(db):
+        return type("Runtime", (), {"broker": Broker()})()
+
+    monkeypatch.setattr(worker, "Database", Db)
+    monkeypatch.setattr(worker, "build_jobs_runtime", built)
+    monkeypatch.setattr(worker, "RECONNECT_SECONDS", 0)
+    with pytest.raises(_Done):
+        asyncio.run(worker.main(once=False))
+    assert asked == ["asked", "dropped", "asked", "closed"]

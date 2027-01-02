@@ -167,3 +167,24 @@ def test_fetch_stops_on_a_graphql_error():
     client, _ = _client([{"errors": [{"message": "Access denied"}]}])
     with pytest.raises(r.Unreadable):
         r.fetch_orders("x.myshopify.com", "t", "2026-12-01", client)
+
+
+def test_fetch_waits_out_a_throttled_shopify_and_keeps_what_it_already_read(monkeypatch):
+    slept = []
+    monkeypatch.setattr(r.time, "sleep", slept.append)
+    throttled = {"errors": [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}],
+                 "extensions": {"cost": {"requestedQueryCost": 502, "throttleStatus": {"currentlyAvailable": 2, "restoreRate": 100.0}}}}
+    def page(n, more):
+        return {"data": {"orders": {"pageInfo": {"hasNextPage": more, "endCursor": "c%d" % n}, "nodes": [{"name": "#%d" % n}]}}}
+
+    client, seen = _client([page(1, True), throttled, page(2, False)])
+    assert len(r.fetch_orders("s.myshopify.com", "t", "2026-01-01", client)) == 2
+    assert slept == [5.0] and len(seen) == 3
+
+
+def test_fetch_gives_up_on_a_shopify_that_never_stops_throttling(monkeypatch):
+    monkeypatch.setattr(r.time, "sleep", lambda seconds: None)
+    client, seen = _client([{"errors": [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}]}] * 40)
+    with pytest.raises(r.Unreadable, match="Throttled"):
+        r.fetch_orders("s.myshopify.com", "t", "2026-01-01", client)
+    assert 5 <= len(seen) <= 20

@@ -65,8 +65,14 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(table.getByRole("row")).toHaveCount(6);
   });
 
-  test("downloads one supplier's purchase order draft, reads back the file and copies the other to the clipboard", async ({ page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  test("downloads one supplier's purchase order draft, reads back the file and copies the other to the clipboard", async ({ page, context, browserName }) => {
+    // only Chromium takes these permissions; the other engines keep what is written, to be read back below
+    if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    else
+      await page.addInitScript(() => {
+        let kept = "";
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void (kept = text), readText: async () => kept } });
+      });
     await openInventory(page, KEY_A);
     const card = page.getByTestId("po-Acme Goods");
     await expect(card).toContainText("Lead time 9 days, expected 2026-12-03, $480.00");
@@ -98,10 +104,11 @@ test.describe("Inventory page on the built dashboard", () => {
   test("a refused promotion field is named and focused, and an entered promotion can be removed later", async ({ page }) => {
     await openInventory(page, KEY_A_OPERATOR);
     await page.getByRole("button", { name: "Save promotion" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "From: Use a date like 2026-12-01" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "From: Choose the start date." })).toBeVisible();
     await expect(page.getByLabel("From", { exact: true })).toBeFocused();
     await expect(page.getByLabel("From", { exact: true })).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    // exact: no API runs for this page here, so the suppliers read fails and offers its own, separately named button
+    await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
 
     await page.getByLabel("From", { exact: true }).fill("2030-01-10");
     await page.getByLabel("To", { exact: true }).fill("2030-01-12");
@@ -214,22 +221,21 @@ test.describe("Inventory page on the built dashboard", () => {
     }
     await expect(live).toHaveCount(2);
     // the fixtures' product names are short; a real one is this long
-    await live.locator("tbody th:first-child").evaluateAll((cells) => cells.forEach((c) => (c.textContent = "Heavyweight Pullover Hoodie - Charcoal Grey / Extra Large")));
+    // one element at a time: Firefox crashes the page on evaluateAll over a list filtered by role
+    for (const cell of await live.locator("tbody th:first-child").all()) await cell.evaluate((c, name) => (c.textContent = name), "Heavyweight Pullover Hoodie - Charcoal Grey / Extra Large");
 
-    const measure = () =>
-      live.evaluateAll((cards) =>
-        cards.map((card) => {
-          const table = card.querySelector("table") as HTMLElement;
-          const holder = table.parentElement as HTMLElement;
-          const edge = card.getBoundingClientRect().right;
-          return {
-            tablePastCard: Math.max(0, Math.round(table.getBoundingClientRect().right - edge)),
-            holderPastCard: Math.max(0, Math.round(holder.getBoundingClientRect().right - edge)),
-            hidden: holder.scrollWidth - holder.clientWidth,
-            scrolls: getComputedStyle(holder).overflowX === "auto",
-          };
-        }),
-      );
+    const measureOne = (card: Element) => {
+      const table = card.querySelector("table") as HTMLElement;
+      const holder = table.parentElement as HTMLElement;
+      const edge = card.getBoundingClientRect().right;
+      return {
+        tablePastCard: Math.max(0, Math.round(table.getBoundingClientRect().right - edge)),
+        holderPastCard: Math.max(0, Math.round(holder.getBoundingClientRect().right - edge)),
+        hidden: holder.scrollWidth - holder.clientWidth,
+        scrolls: getComputedStyle(holder).overflowX === "auto",
+      };
+    };
+    const measure = async () => Promise.all((await live.all()).map((card) => card.evaluate(measureOne)));
 
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const card of await measure()) {

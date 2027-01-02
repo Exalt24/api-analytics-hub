@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useRef, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, type FormEvent } from "react";
 import { amountText, api, ApiError, formatMoney, minorUnits, type AdPlan, type AdsState, type AdWrite } from "@/lib/api";
 import { useChangedElsewhere } from "@/lib/changed";
 import { Said, useChange, useLoaded } from "./shared";
+import { moment } from "@/lib/messages";
 import { emptier, takeNewer } from "@/lib/boxes";
+import { WideTable } from "@/components/WideTable";
+import { draft, editDraft } from "@/lib/drafts";
 
 type Stat = AdPlan["stats"][number];
 
@@ -72,7 +75,7 @@ function written(w: AdWrite, state: AdsState, currency: string): string {
               ? `Removed the spend cap of ${object}`
               : `Created campaign ${campaign ?? w.object_id}, paused`;
   if (w.outcome === "APPLIED") return `${what}.`;
-  if (w.outcome === "ALREADY") return `${what}: it was already so.`;
+  if (w.outcome === "ALREADY") return w.kind === "CREATE_CAMPAIGN" ? `Campaign ${campaign ?? w.object_id} was already there.` : `${what}: it was already so.`;
   if (w.outcome === "UNKNOWN") return `May or may not have been done: ${what.charAt(0).toLowerCase()}${what.slice(1)}.${w.detail ? ` ${w.detail}` : ""}`;
   return `Not done: ${what.charAt(0).toLowerCase()}${what.slice(1)}.${w.detail ? ` ${w.detail}` : ""}`;
 }
@@ -86,9 +89,14 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
   const campaigns = data?.campaigns ?? plan?.campaigns ?? [];
   const unit = currency || "USD";
   // what the plan form's amounts start at, written in the account's money
-  const starts = Object.fromEntries(AMOUNTS.map(([key, , start]) => [key, amountText(plan?.policy?.[key] ?? start, currency || null)]));
+  const amounts = Object.fromEntries(AMOUNTS.map(([key, , start]) => [key, amountText(plan?.policy?.[key] ?? start, currency || null)]));
+  const starts: Record<string, string | boolean> = { ...amounts, daily: Boolean(data?.daily) };
   const planForm = useRef<HTMLFormElement>(null);
   const drawn = useRef(starts);
+  const keptPlan = useCallback((form: HTMLFormElement | null) => {
+    planForm.current = form;
+    return editDraft("ad-plan")(form);
+  }, []);
   // the money or the plan read again changes them: a box left as it was takes the new amount, and a typed one keeps what was typed
   useEffect(() => {
     if (planForm.current) takeNewer(planForm.current, drawn.current, starts);
@@ -105,9 +113,12 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
   function make(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
+    // what the boxes were drawn from, so that a screen left open cannot put old limits back unasked
+    const seen = drawn.current;
+    const was = { ...Object.fromEntries(AMOUNTS.map(([key]) => [key, minorUnits(String(seen[key]), currency || null) ?? 0])), daily: seen.daily === true };
     void change.run("Reading the ad account", async () => {
       const [min_spend, dead_spend, budget_ceiling] = AMOUNTS.map(([key]) => amount(filled.get(key), key));
-      const made = await api.newAdPlan({ min_spend, dead_spend, budget_ceiling }, 14, filled.get("daily") === "on");
+      const made = await api.newAdPlan({ min_spend, dead_spend, budget_ceiling }, 14, filled.get("daily") === "on", was);
       return `Plan ready, changes: ${made.actions.length}. Nothing was changed.`;
     });
   }
@@ -149,11 +160,11 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       <h2 id="ads-heading" tabIndex={-1}>Ad plan</h2>
       <p className="muted small">A plan only reads. Applying it changes the ads.</p>
       {canRun && data ? (
-        <form ref={planForm} className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate>
+        <form ref={keptPlan} className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate>
           {AMOUNTS.map(([key, label]) => (
             <label className="field" key={key}>
               {label} ({unit})
-              <input name={key} inputMode="decimal" defaultValue={starts[key]} />
+              <input name={key} inputMode="decimal" defaultValue={amounts[key]} />
             </label>
           ))}
           <label className="check">
@@ -172,52 +183,61 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
             {plan.trigger === "clock" ? ", made by the daily run" : ""}
             {plan.applied_at ? ", applied" : ""}.
           </p>
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Ads ranked, scrollable">
-            <table aria-label="Ads ranked">
-              <thead>
-                <tr>
-                  <th>Ad</th>
-                  <th>Verdict</th>
-                  <th>Spend</th>
-                  <th>Sales</th>
-                  <th>Return</th>
-                  <th>Why</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.stats.map((s) => (
-                  <tr key={s.ad_id}>
-                    <th scope="row">{plan.names?.ads?.[s.ad_id] ?? s.ad_id}</th>
-                    <td>{LABEL[s.label] ?? s.label}</td>
-                    <td>{money(s.spend, plan.currency)}</td>
-                    <td>{s.purchases}</td>
-                    <td>{s.roas_bp === null ? "" : `${times(s.roas_bp)}x`}</td>
-                    <td>{plan.policy ? why(s, plan) : s.reason}</td>
-                  </tr>
+          {plan.withheld ? (
+            <p className="empty">{plan.withheld}</p>
+          ) : plan.stats.length === 0 && plan.actions.length === 0 ? (
+            // an empty table under "the plan changes nothing" read as every ad doing well, when there was no ad to judge
+            <p className="empty">No ad in this account had results between {plan.since} and {plan.until}. Check that this is the ad account you meant.</p>
+          ) : (
+            <>
+              <WideTable label="Ads ranked, scrollable">
+                <table aria-label="Ads ranked">
+                  <thead>
+                    <tr>
+                      <th>Ad</th>
+                      <th>Verdict</th>
+                      <th>Spend</th>
+                      <th>Sales</th>
+                      <th>Return</th>
+                      <th>Why</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plan.stats.map((s) => (
+                      <tr key={s.ad_id}>
+                        <th scope="row">{plan.names?.ads?.[s.ad_id] ?? s.ad_id}</th>
+                        <td>{LABEL[s.label] ?? s.label}</td>
+                        <td>{money(s.spend, plan.currency)}</td>
+                        <td>{s.purchases}</td>
+                        <td>{s.roas_bp === null ? "" : `${times(s.roas_bp)}x`}</td>
+                        <td>{plan.policy ? why(s, plan) : s.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </WideTable>
+              {plan.actions.length === 0 ? <p className="empty">The plan changes nothing.</p> : null}
+              {plan.notes?.filter((n) => n.startsWith("Raised already")).map((n) => (
+                <p className="muted small" key={n}>
+                  {n}
+                </p>
+              ))}
+              <ul aria-label="Planned changes">
+                {plan.actions.map((a) => (
+                  <li key={a.key}>{words(a, plan)}</li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-          {plan.actions.length === 0 ? <p className="empty">The plan changes nothing.</p> : null}
-          {plan.notes?.filter((n) => n.startsWith("Raised already")).map((n) => (
-            <p className="muted small" key={n}>
-              {n}
-            </p>
-          ))}
-          <ul aria-label="Planned changes">
-            {plan.actions.map((a) => (
-              <li key={a.key}>{words(a, plan)}</li>
-            ))}
-          </ul>
-          {plan.actions.length > 0 && canWrite && !plan.applied_at ? (
-            <details className="ask">
-              <summary>Apply this plan</summary>
-              <p>This changes the ad account as listed above.</p>
-              <button type="button" className="linkish" onClick={() => apply(plan.id)}>
-                Yes, apply it
-              </button>
-            </details>
-          ) : null}
+              </ul>
+              {plan.actions.length > 0 && canWrite && !plan.applied_at ? (
+                <details className="ask">
+                  <summary>Apply this plan</summary>
+                  <p>This changes the ad account as listed above.</p>
+                  <button type="button" className="linkish" onClick={() => apply(plan.id)}>
+                    Yes, apply it
+                  </button>
+                </details>
+              ) : null}
+            </>
+          )}
         </>
       ) : null}
       {campaigns.length > 0 ? (
@@ -242,6 +262,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
                     </button>
                   ) : null}
                   <form
+                    ref={editDraft(`cap-${c.id}`)}
                     className="signing-form"
                     aria-label={`Spend cap of ${c.name}`}
                     onSubmit={(e) => {
@@ -263,7 +284,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
                     </button>
                   </form>
                   {c.spend_cap ? (
-                    <button type="button" className="linkish" aria-label={`Remove the spend cap: ${c.name}`} onClick={() => void change.run("Removing the cap", async () => (await api.removeSpendCap(c.id), `The spend cap of ${c.name} is removed.`))}>
+                    <button type="button" className="linkish" aria-label={`Remove the cap: ${c.name}`} onClick={() => void change.run("Removing the cap", async () => (await api.removeSpendCap(c.id), `The spend cap of ${c.name} is removed.`))}>
                       Remove the cap
                     </button>
                   ) : null}
@@ -276,7 +297,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       {canWrite ? (
         <details className="ask">
           <summary>New campaign</summary>
-          <form className="signing-form" aria-label="New campaign" onSubmit={campaign} noValidate>
+          <form ref={draft("ad-campaign")} className="signing-form" aria-label="New campaign" onSubmit={campaign} noValidate>
             <label className="field">
               Name
               <input name="name" autoComplete="off" maxLength={200} />
@@ -297,7 +318,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
           <ul aria-label="Changes made to the account">
             {data.writes.map((w, i) => (
               <li key={i} className="small">
-                {w.at.slice(0, 16).replace("T", " ")} UTC. {written(w, data, currency)}
+                {moment(w.at)}. {written(w, data, currency)}
               </li>
             ))}
           </ul>

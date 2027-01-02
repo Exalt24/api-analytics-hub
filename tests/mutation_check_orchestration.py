@@ -48,6 +48,9 @@ PY = venv_python()
 
 # (name, file, old text, new text, suites, test-name fragments of which at least one must fail, why it matters)
 MUTATIONS = [
+    # -- one failure, one ticket
+    ("a GUID stays in the fingerprint", FLOW, '[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}', '[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{99}', [TICKET], ["changes_on_every_run"], "a correlation id would open a new ticket on every run"),
+    ("a long request id stays in the fingerprint", FLOW, '[A-Za-z0-9]{20,}', '[A-Za-z0-9]{99,}', [TICKET], ["changes_on_every_run"], "a request id would open a new ticket on every run"),
     # -- the request loop and the Asana client
     ("retry wait is a guess, not Retry-After", HTTP, 'wait = parse_retry_after(response.headers.get("Retry-After"), default_wait)', "wait = default_wait", [CLIENT], ["429_waits_exactly"], "a client that retries early is punished by the vendor"),
     ("no default wait when Retry-After is missing", HTTP, "default_wait: float = 1.0", "default_wait: float = 0.0", [CLIENT], ["documented_default"], "an unannounced 429 would be hammered"),
@@ -112,7 +115,7 @@ MUTATIONS = [
     ("Asana reopen does nothing", FLOW, "self.client.update_task(ref, completed=False)", "pass", [TICKET], ["reopened_when"], "a returned failure would sit in a closed task"),
     ("Azure DevOps reopen does nothing", FLOW, "self.client.set_state(int(ref), self.open_state)", "pass", [TICKET], ["reopened_when"], "a returned failure would sit in a closed work item"),
     ("occurrence count not written", FLOW, "counter(ref, count)", "pass", [TICKET], ["occurrence_count"], "the custom field would stay at one"),
-    ("title carries no fingerprint tag", FLOW, 'return "[%s] %s failed in %s [%s]" % (tag_for(fp),', 'return "%s %s failed in %s [%s]" % ("x",', [TICKET], ["lost_answer", "wiped_ledger", "first_failure_creates_one_ticket"], "the ticket could not be found again"),
+    ("title carries no fingerprint tag", FLOW, 'return ("[%s] %s failed in %s [%s]" % (tag_for(fp),', 'return ("%s %s failed in %s [%s]" % ("x",', [TICKET], ["lost_answer", "wiped_ledger", "first_failure_creates_one_ticket"], "the ticket could not be found again"),
     ("timeline reports every task", REPORT, 'str(r.get("result", "")).lower() != "failed"', 'str(r.get("result", "")).lower() != "nothing"', [SCRIPTS], ["only_failed_tasks", "never_files_a_ticket_about_itself"], "passing tasks would become tickets"),
     ("stage not found", REPORT, 'if node.get("type") == "Stage":', 'if node.get("type") == "Phase":', [SCRIPTS], ["only_failed_tasks", "no_stage"], "the ticket would not say which stage failed"),
     ("log head kept, not the tail", REPORT, "fetch_log(int(log_id))[-MAX_LOG_CHARS:]", "fetch_log(int(log_id))[:MAX_LOG_CHARS]", [SCRIPTS], ["only_failed_tasks"], "the error is at the end of a log"),
@@ -218,12 +221,17 @@ MUTATIONS = [
     ("jira closed is read from the status name", JIRA, 'DONE = "done"', 'DONE = "Done"', [JCLIENT, JFLOW], ["new_category_first", "moved_back", "marks_the_ledger", "random_days"], "a finished status has many names, the category has one"),
     ("jira reopen prefers in progress", JIRA, 'REOPEN_CATEGORIES = ("new", "indeterminate")', 'REOPEN_CATEGORIES = ("indeterminate", "new")', [JCLIENT], ["new_category_first"], "a returned failure is not being worked on yet"),
     ("jira reopen moves an open issue", JIRA, "if not self.is_closed(ref):\n            return", "if False:\n            return", [JCLIENT], ["leaves_an_open_issue_alone"], "a person's own status would be overwritten"),
-    ("jira deleted issue is never recreated", JIRA, "recreate_when_gone = True", "recreate_when_gone = False", [JFLOW], ["nobody_reported"], "one deleted issue would fail the flow for ever"),
+    ("a deleted ticket is never recreated", FLOW, "if not gone(exc):", "if True:", [JFLOW, TICKET, LFLOW], ["nobody_reported", "filed_again"], "one deleted ticket would fail the flow for ever"),
+    ("a missing Linear label counts as a deleted issue", LINEAR, r'r"Entity not found: Issue\b"', 'r"Entity not found: Issue"', [LFLOW], ["only_a_missing_issue"], "an issue that exists would be filed again"),
+    ("the password in an address is kept", FLOW, 'r"\\1<redacted>"),\n    (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://)[^', 'r"\\g<0>"),\n    (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://)[^', [TICKET], ["any_of_its_names"], "a database password would reach the ticket"),
+    ("a secret is only known by its bare name", FLOW, r'_NAMED = (r"[\w.-]*(?:token|', r'_NAMED = (r"(?:token|', [TICKET], ["any_of_its_names"], "DB_PASSWORD and GITHUB_TOKEN would be posted"),
+    ("an error's name is read as a secret's", FLOW, r'r"(?<!error)(?<!exception)(?<!warning)")', 'r"")', [TICKET], ["what_went_wrong"], "the ticket would lose the words that say what failed"),
+    ("two jobs read before either writes", LEDGER, 'self._db.execute("begin immediate")', 'self._db.execute("begin")', [TICKET], ["second_job_waits", "chain"], "one job would crash and the audit chain would fork"),
     ("a stale search hands back a deleted ticket", FLOW, "if found is not None and found[0] == gone:", "if False:", [JFLOW], ["does_not_hand_it_back"], "the flow would recurse on a ticket that is gone"),
     ("jira error messages are dropped", HTTP, 'if isinstance(body.get("errorMessages"), list):', "if False:", [JCLIENT], ["jiras_own_words", "names_the_field"], "a refusal would not say why"),
     ("jira signature not checked", JWEB, 'if not signature or not hmac.compare_digest(sign(secret, body).encode("ascii"), signature.encode("utf-8")):', "if False:", [JHOOK], ["wrong_one_is_401", "over_real_http"], "a forged delivery would reach the handler"),
     ("jira accepts any signature method", JWEB, 'if header.startswith(PREFIX) else ""', 'if header.startswith(PREFIX) else header', [JHOOK], ["only_the_sha256_method"], "the sender would pick the check"),
-    ("jira handles a retry twice", JWEB, 'if self.ledger.claim_event(key, hook_id, body.decode("utf-8")) == "duplicate":', 'if self.ledger.claim_event(key, hook_id, body.decode("utf-8")) == "never":', [JHOOK], ["handled_once"], "Jira retries carry the same identifier"),
+    ("jira handles a retry twice", JWEB, 'if claim == "duplicate":', 'if claim == "never":', [JHOOK], ["handled_once"], "Jira retries carry the same identifier"),
     ("jira failed handler is answered 200", JWEB, 'return Reply(500 if status == "failed" else 200)', "return Reply(200)", [JHOOK], ["so_jira_retries"], "Jira retries a 5xx only"),
     ("jira delivery with no id is keyed by nothing", JWEB, 'key = "jira:" + (identifier or hashlib.sha256(body).hexdigest())', 'key = "jira:" + identifier', [JHOOK], ["keyed_by_its_body"], "two different bodies would be one delivery"),
     ("jira deleted issue is not forgotten", JWEB, 'if kind == "jira:issue_deleted":', "if False:", [JFLOW], ["forgets_a_deleted_issue"], "the ledger would keep a ticket that is gone"),
@@ -325,4 +333,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import mutation_tree
+    sys.exit(mutation_tree.run(main, __file__))

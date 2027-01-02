@@ -15,7 +15,7 @@ import { POLL_LIMIT, POLL_MS, SyncButton } from "@/components/SyncButton";
 import { Waiting } from "@/components/Waiting";
 import { WindowPicker } from "@/components/WindowPicker";
 import { mayWrite, useAccount, type Account } from "@/lib/account";
-import { ApiError } from "@/lib/api";
+import { ApiError, type SyncRun } from "@/lib/api";
 import { call } from "@/lib/call";
 import { KEY_REFUSED } from "@/lib/key-refused";
 
@@ -130,6 +130,10 @@ describe("a second key the server refuses", () => {
     expect(window.localStorage.getItem("apiKey")).toBe("aah_good_key_1");
     expect(host.textContent).toContain("That key was not accepted, so you are still signed in to Alpha Outfitters.");
     expect(host.textContent).toContain("Signed in with an API key.");
+    // the box that opens again carries nothing of the key that was refused
+    await press("Add another key");
+    expect(host.textContent).not.toContain("That key was not accepted");
+    expect(host.querySelector('input[aria-label="API key"]')?.getAttribute("aria-invalid")).toBeNull();
   });
 
   /** The page's side of the bar: every key it was given to read with. */
@@ -327,6 +331,18 @@ describe("Sync now", () => {
     runs.mockReset();
   });
 
+  it("waits for a run the log already shows as going, as after a reload, and then says how it went", async () => {
+    sync.mockReset();
+    runs.mockResolvedValue({ runs: [run("failed", { connection_id: "c1" })] });
+    const finished = vi.fn();
+    const going = [run("running", { connection_id: "c1" }) as unknown as SyncRun];
+    await mount(<SyncButton targets={two.slice(0, 1)} days={30} onFinished={finished} running={going} />);
+    expect([said(), button("Syncing...")?.getAttribute("aria-disabled")]).toEqual(["Syncing. The figures update here when it is done.", "true"]);
+    await look();
+    expect(said()).toContain("The sync of north.example failed.");
+    expect([finished.mock.calls.length, sync.mock.calls.length, button("Sync now")?.getAttribute("aria-disabled") ?? null]).toEqual([1, 0, null]);
+  });
+
   it("stays busy while the run goes, then loads the figures and says it is done", async () => {
     sync.mockResolvedValue(queued);
     runs.mockResolvedValueOnce({ runs: [] }).mockResolvedValueOnce({ runs: [run("running")] }).mockResolvedValue({ runs: [run("succeeded")] });
@@ -350,7 +366,7 @@ describe("Sync now", () => {
     await look();
     expect(said()).toContain("Syncing.");
     await look();
-    expect(said()).toBe("The sync of north.example failed. The store could not be reached. Check the store address on the Access page, or try again in a few minutes.");
+    expect(said()).toBe("The sync of north.example failed. The store could not be reached. Try again in a few minutes, or ask an admin to check the store address on the Access page.");
   });
 
   it("syncs every connection when all are chosen, and names the one that failed beside the one that did not", async () => {
@@ -452,6 +468,32 @@ describe("the date range and the waiting line", () => {
     expect(first).toBe("Making the file. Still working");
     expect(live()).toBe(first);
     expect(host.textContent).toContain("7 s.");
+  });
+
+  it.each([
+    ["done", false, "Done."],
+    ["a failure now on the page", true, "Making the file. Still working"],
+  ])("says how long work ended: %s", async (_name, failed, heard) => {
+    vi.useFakeTimers();
+    const region = document.getElementById("announcer");
+    function Work() {
+      const [state, setState] = useState("working");
+      return (
+        <>
+          {state === "working" ? <Waiting what="Making the file" /> : null}
+          {state === "ended" && failed ? <p role="alert">The file could not be made.</p> : null}
+          <button type="button" onClick={() => setState("ended")}>
+            End
+          </button>
+        </>
+      );
+    }
+    await mount(<Work />);
+    await act(async () => vi.advanceTimersByTime(2100));
+    await act(async () => vi.advanceTimersByTime(60));
+    await act(async () => host.querySelector("button")!.click());
+    await act(async () => vi.advanceTimersByTime(60));
+    expect(region?.textContent).toBe(heard);
   });
 });
 

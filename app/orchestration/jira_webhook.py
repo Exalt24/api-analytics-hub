@@ -60,9 +60,13 @@ class JiraWebhookReceiver:
             return Reply(400)
         identifier = (h.get("x-atlassian-webhook-identifier") or "").strip()
         key = "jira:" + (identifier or hashlib.sha256(body).hexdigest())
-        if self.ledger.claim_event(key, hook_id, body.decode("utf-8")) == "duplicate":
+        claim = self.ledger.claim_event(key, hook_id, body.decode("utf-8"))
+        if claim == "duplicate":
             self.ledger.audit("receiver", "duplicate_delivery", key[:40])
             return Reply(200)
+        if claim == "running":
+            self.ledger.audit("receiver", "delivery_still_running", key[:40])
+            return Reply(503)
         try:
             self.handler(event)
         except Exception as exc:  # noqa: BLE001 - any handler failure is a failed try, whatever its type

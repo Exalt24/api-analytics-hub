@@ -95,6 +95,8 @@ describe("the monthly deck", () => {
     server.mailSchedule.mockResolvedValue({ ...schedule, stores: 0, decks: [] });
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
     expect(host.textContent).toContain("none is connected, so a month with no saved sales is not sent until one is.");
+    expect(host.textContent).not.toContain("daily run");
+    expect(host.textContent).not.toContain("Next: ");
   });
 
   it("offers the corrected deck once a month that went out short has been read", async () => {

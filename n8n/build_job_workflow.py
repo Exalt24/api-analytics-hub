@@ -63,7 +63,7 @@ def set_node(f: Flow, name: str, x: int, y: int, fields: list[dict]) -> str:
 
 
 def http(f: Flow, name: str, x: int, y: int, method: str, url: str, headers: list[tuple[str, str]], body: str | None = None, *, retries: int = 0,
-         on_error: str = "continueErrorOutput") -> str:
+         on_error: str = "continueErrorOutput", wait_ms: int = 3000) -> str:
     params: dict = {"method": method, "url": "=" + url, "options": {"timeout": 120000}}
     if headers:
         params["sendHeaders"] = True
@@ -72,7 +72,7 @@ def http(f: Flow, name: str, x: int, y: int, method: str, url: str, headers: lis
         params.update({"sendBody": True, "specifyBody": "json", "jsonBody": "=" + body})
     extra: dict = {"onError": on_error}
     if retries:
-        extra.update({"retryOnFail": True, "maxTries": retries, "waitBetweenTries": 3000})
+        extra.update({"retryOnFail": True, "maxTries": retries, "waitBetweenTries": wait_ms})
     return f.node(name, "n8n-nodes-base.httpRequest", 4.2, x, y, params, **extra)
 
 
@@ -97,18 +97,33 @@ const http = async (o) => {
   return { status: res.statusCode, headers, body: res.body };
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const hour = new Date().toISOString().slice(0, 13).replace(/[-T:]/g, '');
-const out = [];
-for (const item of $input.all()) {
+const now = new Date();
+const hour = now.toISOString().slice(0, 13).replace(/[-T:]/g, '');
+// Every vendor is pulled at the same time and given up on after four minutes, so a slow or throttled one fails by name before n8n's task
+// timeout (300 s) would throw away what the others had already answered.
+const DEADLINE_MS = 240000;
+const within = (promise) => {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer within ' + DEADLINE_MS / 1000 + ' seconds')), DEADLINE_MS); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
+const pulled = await Promise.all($input.all().map(async (item, at) => {
   const { vendor, cfg } = item.json;
   try {
-    const body = await pullVendor(vendor, cfg, http, sleep);
+    // two entries for one vendor are two batches: the id carries the entry's settings, without its keys
+    const { apiKey, apiToken, ...shape } = cfg || {};
+    const since = new Date(now.getTime() - ((cfg && cfg.windowDays) || 1) * 86400000).toISOString().slice(0, 19) + 'Z';
+    const body = await within(pullVendor(vendor, { since, ...cfg }, http, sleep));
+    // asked to deliver: nothing was pulled, so no run is filed here; the webhook ingests what the vendor posts
+    if (vendor === 'brightdata' && cfg && cfg.endpoint) return [];
     const n = normalizeBatch(vendor, body);
-    out.push({ json: { vendor, batch_id: vendor + '-' + hour, raw: body, jobs: n.jobs, invalid: n.invalid + (n.received - n.jobs.length - n.invalid), received: n.received } });
+    return inParts(vendor, vendor + '-' + hour + '-' + digest(JSON.stringify(shape)).slice(0, 8), body, n.jobs, n.invalid + (n.received - n.jobs.length - n.invalid), n.received)
+      .map((json) => ({ json, pairedItem: { item: at } }));
   } catch (e) {
-    out.push({ json: { vendor, error: String(e.message || e) } });
+    return [{ json: { vendor, error: String(e.message || e) }, pairedItem: { item: at } }];
   }
-}
+}));
+const out = pulled.flat();
 return out;
 """
 )
@@ -123,8 +138,9 @@ if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch 
 if (!Array.isArray(payload) && payload && Array.isArray(payload.items)) payload = payload.items;
 const map = input.map || undefined;
 const n = normalizeBatch(vendor, payload, { map });
-const batch = (input.headers && (input.headers['dca-collection-id'] || input.headers['x-batch-id'])) || (vendor + '-push-' + new Date().toISOString().slice(0, 16).replace(/[-T:]/g, ''));
-return [{ json: { vendor, batch_id: String(batch), raw: payload, jobs: n.jobs, invalid: n.invalid, received: n.received } }];
+// with no batch header the id comes from what was delivered: a repeat of the same file is the hub's replay, and a second file is never mistaken for the first
+const batch = (input.headers && (input.headers['dca-collection-id'] || input.headers['x-batch-id'])) || (vendor + '-push-' + digest(JSON.stringify(payload === undefined ? null : payload)));
+return inParts(vendor, String(batch), payload, n.jobs, n.invalid, n.received).map((json) => ({ json }));
 """
 )
 
@@ -193,12 +209,16 @@ def ingest() -> dict:
         f.node("Webhook: %s" % vendor, "n8n-nodes-base.webhook", 2, -420, y, {"httpMethod": "POST", "path": path, "responseMode": "onReceived", "options": {"rawBody": False}},
                webhookId="job-push-%s" % vendor)
         set_node(f, "Delivery: %s" % vendor, -160, y, [
-            assignment("vendor", "string", vendor), assignment("body", "object" if vendor == "grepsr" else "array", "={{ $json.body }}"),
+            assignment("vendor", "string", vendor), assignment("body", "string", "={{ JSON.stringify($json.body) }}"),
             assignment("headers", "object", "={{ $json.headers }}"), assignment("map", "object", "={{ $env.GREPSR_MAP_JSON ? JSON.parse($env.GREPSR_MAP_JSON) : {} }}" if vendor == "grepsr" else "={{ {} }}")])
         f.node("Normalise: %s" % vendor, "n8n-nodes-base.code", 2, 100, y, {"language": "javaScript", "mode": "runOnceForAllItems", "jsCode": PUSH_CODE})
         http(f, "Ingest: %s" % vendor, 360, y, "POST", "{{ ($env.HUB_BASE_URL || '').replace(/\\/+$/, '') }}/api/jobs/ingest/{{ $json.vendor }}",
              [("Authorization", "{{ 'Bearer ' + $env.HUB_API_KEY }}"), ("Content-Type", "application/json")],
-             "{{ JSON.stringify({ batch_id: $json.batch_id, raw: $json.raw, jobs: $json.jobs, invalid: $json.invalid, trigger: 'webhook' }) }}", retries=3)
+             "{{ JSON.stringify({ batch_id: $json.batch_id, raw: $json.raw, jobs: $json.jobs, invalid: $json.invalid, trigger: 'webhook' }) }}", retries=5, wait_ms=5000)
+        # the vendor was told 200 already: a delivery the hub did not store fails the execution, which keeps it to be retried from n8n
+        f.node("Not stored: %s" % vendor, "n8n-nodes-base.stopAndError", 1, 620, y + 100, {
+            "errorMessage": "={{ 'The hub did not store this %s delivery. Retry this execution once the hub answers: ' + JSON.stringify($json.error || $json).slice(0, 200) }}" % vendor})
+        f.link("Ingest: %s" % vendor, "Not stored: %s" % vendor, 1, 2)
         f.link("Webhook: %s" % vendor, "Delivery: %s" % vendor)
         f.link("Delivery: %s" % vendor, "Normalise: %s" % vendor)
         f.link("Normalise: %s" % vendor, "Ingest: %s" % vendor)
@@ -215,6 +235,11 @@ def apply_flow() -> dict:
     auth = ("Authorization", "{{ 'Bearer ' + $env.HUB_API_KEY }}")
     http(f, "Start the run on the hub", -160, 0, "POST", hub + "/api/jobs/apply", [auth, ("Content-Type", "application/json")],
          "{{ JSON.stringify({ apply_url: $json.body.apply_url, job_id: $json.body.job_id || null, resume_url: $execution.resumeUrl }) }}", retries=2)
+    f.node("Already submitted?", "n8n-nodes-base.if", 2.2, 0, 0, {"conditions": {
+        "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 2},
+        "conditions": [{"id": "c-already", "leftValue": "={{ $json.state }}", "rightValue": "submitted", "operator": {"type": "string", "operation": "equals"}},
+                   # a run that already ended without an answer to its submit is read too: nothing will ever wake a wait for it
+                   {"id": "c-ended", "leftValue": "={{ $json.state }}", "rightValue": "failed", "operator": {"type": "string", "operation": "equals"}}], "combinator": "or"}, "options": {}})
     f.node("Wait for the run to finish", "n8n-nodes-base.wait", 1.1, 120, 0, {"resume": "webhook", "httpMethod": "POST", "options": {}}, webhookId="job-apply-resume")
     http(f, "Read the run", 380, 0, "GET", hub + "/api/jobs/runs/{{ $('Start the run on the hub').item.json.run_id }}", [auth])
     f.node("Run submitted?", "n8n-nodes-base.if", 2.2, 640, 0, {"conditions": {
@@ -229,7 +254,9 @@ def apply_flow() -> dict:
     http(f, "Report the outcome", 1420, -20, "POST", "{{ $env.APPLY_REPORT_URL || ($env.HUB_BASE_URL || '') + '/health' }}", [("Content-Type", "application/json")],
          "{{ JSON.stringify({ run_id: $json.run_id, outcome: $json.outcome }) }}", on_error="continueRegularOutput")
     f.link("Webhook: apply", "Start the run on the hub")
-    f.link("Start the run on the hub", "Wait for the run to finish", 0, 2)
+    f.link("Start the run on the hub", "Already submitted?", 0, 2)
+    f.link("Already submitted?", "Read the run", 0, 2)
+    f.link("Already submitted?", "Wait for the run to finish", 1, 2)
     f.link("Wait for the run to finish", "Read the run")
     f.link("Read the run", "Run submitted?")
     f.link("Run submitted?", "Done: submitted", 0, 2)

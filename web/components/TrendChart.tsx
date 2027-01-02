@@ -35,7 +35,7 @@ export function TrendChart({ title, days, values, before, format, today }: Props
         {title}
         {top > 0 ? <span className="muted">, up to {format(top)}</span> : null}
       </figcaption>
-      <svg viewBox={`0 0 ${days.length * SLOT} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={`${title} by day. ${most}`}>
+      <svg viewBox={`0 0 ${(days.length === 1 ? 7 : days.length) * SLOT} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={`${title} by day. ${most}`}>
         {days.map((day, i) => (
           <g key={day}>
             <title>{described(day, i)}</title>
@@ -46,7 +46,7 @@ export function TrendChart({ title, days, values, before, format, today }: Props
       </svg>
       <div className="trend-ends muted">
         <span>{first}</span>
-        <span>{last}</span>
+        {days.length > 1 ? <span>{last}</span> : null}
       </div>
     </figure>
   );

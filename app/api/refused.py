@@ -32,6 +32,14 @@ def named(message: str, fields) -> list[str]:
     return sorted(found, key=found.__getitem__)
 
 
+def in_words(message: str, fields) -> str:
+    """The sentence with a field's internal name (`base_url`) replaced by the label on the form."""
+    for field in fields:
+        if "_" in field.key:
+            message = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(field.key), lambda _: field.label, message)
+    return message
+
+
 def turned_down(message: str, fields, values: Mapping[str, str], *, credential: bool) -> list[str]:
     """The fields behind a refusal in a platform's own words. Those it names, else those whose typed value it quotes back; else, where it refused the
     credential itself, the secrets that were typed. Otherwise none."""

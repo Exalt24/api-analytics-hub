@@ -17,12 +17,12 @@ import {
   signDoneText,
   signErrorField,
   signErrorText,
-  signingOutcome,
   type Preview,
 } from "@/lib/esign";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
-import { utcStamp } from "@/lib/messages";
+import { LocalTime, SigningOutcome } from "@/components/LocalTime";
 import { getDb } from "@/lib/server/db";
+import { PdfPages } from "@/components/PdfPages";
 
 export const metadata: Metadata = { title: "Sign a document" };
 export const dynamic = "force-dynamic";
@@ -38,7 +38,7 @@ async function readPreview(key: string, id: string): Promise<Preview> {
   return { kind: "unavailable" };
 }
 
-function Document({ id, name, preview }: { id: string; name: string; preview: Preview }) {
+function Document({ id, name, preview, open }: { id: string; name: string; preview: Preview; open: boolean }) {
   if (preview.kind === "text")
     return (
       <>
@@ -56,12 +56,11 @@ function Document({ id, name, preview }: { id: string; name: string; preview: Pr
             Open the document in a new tab
           </a>
         </p>
-        <object className="document" data={`/sign/${id}/document?view=1`} type="application/pdf" aria-label={`The pages of ${name}`}>
-          <p className="muted">This screen cannot show the pages here. Open the document with the link above.</p>
-        </object>
+        <PdfPages src={`/sign/${id}/document?view=1`} name={name} />
       </>
     );
-  return <p>{preview.kind === "other" ? "This kind of file cannot be shown on the page. Download it and read it before you sign." : "The document could not be shown just now. Download it and read it before you sign."}</p>;
+  const why = preview.kind === "other" ? "This kind of file cannot be shown on the page." : "The document could not be shown just now.";
+  return <p>{`${why} ${open ? "Download it and read it before you sign." : "Download it to read it."}`}</p>;
 }
 
 /**
@@ -142,8 +141,8 @@ export default async function Page({
   // after a post the person is put where the answer is: the box to correct, or the sentence that says what happened
   const faulty = problem && req.status === "pending" ? signErrorField(error) : null;
   const marked = (field: "name" | "consent") => (faulty === field ? { autoFocus: true, "aria-invalid": true, "aria-describedby": "sign-problem" } : {});
-  // the sentence that refuses a box is under that box: at the top of the page it was above a phone's window
-  const under = (field: "name" | "consent") =>
+  // the sentence that refuses a box is right above it: the page scrolls to the box, and what is under it can be left below the window
+  const refusal = (field: "name" | "consent") =>
     faulty === field ? (
       <p id="sign-problem" className="bad small" role="alert">
         {problem}
@@ -155,7 +154,7 @@ export default async function Page({
         <div>
           <h1>{title}</h1>
           <p className="sub">
-            {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {SIGN_STATUS_TEXT[req.status]}. {req.status === "pending" ? `Expires ${utcStamp(req.expires_at)}.` : signingOutcome({ ...req, signed_at: req.signature?.signed_at })}
+            {req.status === "pending" ? `Sent by ${sender}, who asks you to sign it.` : `Sent by ${sender}.`} For {req.signer_name}. Status: {SIGN_STATUS_TEXT[req.status]}. {req.status === "pending" ? <>Expires <LocalTime iso={req.expires_at} />.</> : <SigningOutcome request={{ ...req, signed_at: req.signature?.signed_at }} />}
           </p>
         </div>
       </header>
@@ -172,8 +171,14 @@ export default async function Page({
           {problem}
         </p>
       ) : null}
+      {req.signature ? (
+        <p>
+          {noFiles ? "Downloads are off for this key, so there is no copy to take here. " : <>Keep your copy: <a href={`/sign/${id}/document`}>the signed document</a>, <a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
+          <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a></>}
+        </p>
+      ) : null}
       <h2>The document</h2>
-      {noFiles ? <p>{DOWNLOADS_OFF}</p> : <Document id={id} name={req.document_name} preview={preview} />}
+      {noFiles ? <p>{DOWNLOADS_OFF}</p> : <Document id={id} name={req.document_name} preview={preview} open={req.status === "pending"} />}
       <p>
         Document fingerprint (SHA-256): <code>{req.document_sha256}</code> ({req.document_bytes} bytes). {noFiles ? null : <a href={`/sign/${id}/document`}>Download the document</a>}
       </p>
@@ -183,40 +188,29 @@ export default async function Page({
       {req.status === "withdrawn" ? <p>The sender withdrew this request. There is nothing to sign.</p> : null}
       {req.signature ? (
         <p>
-          Signed by {req.signature.signer_name_typed} at {utcStamp(req.signature.signed_at)}. Signature hash: <code>{req.signature.signature_hash}</code>
+          Signed by {req.signature.signer_name_typed} at <LocalTime iso={req.signature.signed_at} />. Signature hash: <code>{req.signature.signature_hash}</code>
         </p>
       ) : null}
-      {req.signature ? (
-        <p>
-          {noFiles ? "Downloads are off for this key, so there is no copy to take here. " : <>Keep your copy: <a href={`/sign/${id}/document`}>the signed document</a>, <a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
-          <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a></>}
-        </p>
-      ) : null}
-      {req.status === "pending" ? (
+      {/* a signature or a refusal says the signer could read the document first, so a key that cannot open it is offered neither */}
+      {req.status === "pending" && noFiles ? <p>This key cannot open the document, so it cannot sign or decline it. Ask your agency for a key that can.</p> : null}
+      {req.status === "pending" && !noFiles ? (
         <div className="keygate">
           <form method="post" action={`/sign/${id}/submit`}>
             <input type="hidden" name="consent_version" value={req.consent_version} />
             <input type="hidden" name="document_sha256" value={req.document_sha256} />
-            {/* a signature says the signer could read the document first, so a key that cannot open it is offered none; declining needs no file */}
-            {noFiles ? (
-              <p>This key cannot open the document, so it cannot sign it. Ask your agency for a key that can.</p>
-            ) : (
-              <>
-                <label className="field">
-                  Type your full name
-                  <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
-                </label>
-                {under("name")}
-                <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
-                <label className="check">
-                  <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
-                </label>
-                {under("consent")}
-                <button type="submit" name="intent" value="sign" className="primary">
-                  Sign
-                </button>
-              </>
-            )}
+            {refusal("name")}
+            <label className="field">
+              Type your full name
+              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
+            </label>
+            <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
+            {refusal("consent")}
+            <label className="check">
+              <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
+            </label>
+            <button type="submit" name="intent" value="sign" className="primary">
+              Sign
+            </button>
             {/* declining cannot be taken back, so it is two presses with the consequence between them; this works with scripts off */}
             <details className="ask" open={draft?.reason !== undefined}>
               <summary>Decline</summary>

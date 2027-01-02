@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import outside
 from app.api.auth import Principal, requires
-from app.api.refused import Refused, named, turned_down
+from app.api.refused import Refused, in_words, named, turned_down
 from app.connectors import stored
 from app.connectors.base import AuthExpired, AuthRevoked, ConnectorError
 from app.connectors.registry import UnknownPlatform, registry
@@ -27,6 +27,8 @@ router = APIRouter()
 
 ALREADY = "That account is already connected."
 NO_CONNECTION = "no such connection"
+#: Platforms whose account is named by its address, so that one store or org can be found somewhere new.
+MOVABLE = frozenset({"odoo", "salesforce"})
 
 
 class NewPlatformConnection(BaseModel):
@@ -34,6 +36,8 @@ class NewPlatformConnection(BaseModel):
 
     credentials: dict[str, str] = Field(max_length=12)
     name: str | None = Field(default=None, max_length=120)
+    #: For a new token only: the address typed is where the connected store or org lives now.
+    same_store: bool = False
 
 
 @router.get("/api/platforms")
@@ -42,20 +46,22 @@ async def platforms(principal: Principal = Depends(requires("write:connections")
     out = []
     for platform in registry.platforms():
         spec = registry.get(platform)
+        notes = stored.box_notes(spec)
         out.append({
             "platform": platform,
             "label": spec.label,
             "metrics": sorted(spec.supported_metrics),
-            "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional} for f in spec.credential_fields],
+            "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional, "note": notes.get(f.key)} for f in spec.credential_fields],
             "steps": list(spec.steps),
             "link": None if spec.link is None else {"text": spec.link[0], "url": spec.link[1], "field": spec.link[2]},
+            "movable": platform in MOVABLE,
         })
     return {"platforms": out}
 
 
 def _not_taken(platform: str, exc: Exception, spent: str = "") -> str:
     """A refusal, as who refused, their words and what to do next. `spent` says what the try used up, and then it is the next thing to do."""
-    said = str(exc).rstrip(".")
+    said = in_words(str(exc), registry.get(platform).credential_fields).rstrip(".")
     if not re.match(r"[^.:]{1,40} did not (accept|take)\b", said):  # some refusals already say who refused, and once is enough
         said = "%s did not accept that: %s" % (registry.get(platform).label, said)
     return "%s.%s" % (said, spent or " Check what you typed and try again.")
@@ -74,7 +80,7 @@ async def _checked(platform: str, typed: dict[str, str], known: str | None = Non
     except UnknownPlatform:
         raise HTTPException(404, "no such platform") from None
     except stored.BadCredentials as exc:
-        raise Refused(str(exc), getattr(exc, "fields", None) or named(str(exc), spec.credential_fields)) from None
+        raise Refused(in_words(str(exc), spec.credential_fields), getattr(exc, "fields", None) or named(str(exc), spec.credential_fields)) from None
     try:
         cipher = CredentialCipher()
     except (CryptoError, ValueError):
@@ -99,7 +105,7 @@ async def try_out(platform: str, account: str, values: dict[str, str], *, traded
     try:
         connector = stored.build(platform, account, values)
     except (ValueError, TypeError) as exc:
-        raise Refused(str(exc), named(str(exc), fields)) from None
+        raise Refused(in_words(str(exc), fields), named(str(exc), fields)) from None
     try:
         account = connector.external_account
 
@@ -121,6 +127,9 @@ async def try_out(platform: str, account: str, values: dict[str, str], *, traded
             # a renewal that went through has spent the token that was typed: the new one is kept, and the first sync checks the rest
             if not renewed() and not traded:
                 raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None
+        except UnicodeEncodeError:  # a curly quote or an accented letter in a key: it cannot be sent at all, so the platform was never asked
+            raise Refused("A key holds a character that cannot be part of one, such as a curly quote. Paste it again.",
+                          [key for key, value in values.items() if not value.isascii()]) from None
         except Exception:  # noqa: BLE001  a network or parse failure here is the platform not answering, and nothing is kept
             log.exception("could not check a new connection", extra={"event": "connect_check_failed", "platform": platform})
             if not renewed() and not traded:
@@ -179,16 +188,24 @@ async def replace_credentials(connection_id: str, body: NewPlatformConnection, r
             "select platform, external_account from platform_connection where id = $1::uuid and platform <> 'shopify' and status <> 'revoked'", connection_id)
     if found is None:
         raise HTTPException(404, NO_CONNECTION)
-    account, values, cipher = await _checked(found["platform"], body.credentials, known=found["external_account"])
-    if account != found["external_account"]:
+    held = await stored.settings_held(request.app.state.worker_db, principal.tenant_id, connection_id)
+    typed = {**body.credentials, **{key: value for key, value in held.items() if not str(body.credentials.get(key, "")).strip()}}
+    account, values, cipher = await _checked(found["platform"], typed, known=found["external_account"])
+    moved = account != found["external_account"] and body.same_store and found["platform"] in MOVABLE
+    if account != found["external_account"] and not moved:
         spec = registry.get(found["platform"])
         # the account typed where one was, or else the secrets: they are what belongs elsewhere
         typed = [f.key for f in spec.credential_fields if f.secret and str(body.credentials.get(f.key, "")).strip()]
         if spec.account_field and str(body.credentials.get(spec.account_field, "")).strip():
             typed = [spec.account_field]
-        raise Refused("Those belong to %s. This connection reads %s." % (account, found["external_account"]), typed)
-    async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid and status <> 'revoked'",
-                           connection_id, stored.seal(cipher, principal.tenant_id, connection_id, found["platform"], values))
+        # connecting the new address as a second account would count every day both have read twice
+        way = " If it is the same store at a new address, tick that below and save again." if found["platform"] in MOVABLE else ""
+        raise Refused("Those belong to %s. This connection reads %s.%s" % (account, found["external_account"], way), typed)
+    try:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            await conn.execute("update platform_connection set credentials_enc = $2, status = 'active', external_account = $3 where id = $1::uuid and status <> 'revoked'",
+                               connection_id, stored.seal(cipher, principal.tenant_id, connection_id, found["platform"], values), account)
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, "%s already has its own entry here, so this one cannot take its address. Disconnect that one and delete its figures first." % account) from None
     await _schedule(request, principal.tenant_id, connection_id)
     return {"id": connection_id, "notice": stored.notice(found["platform"], values)}

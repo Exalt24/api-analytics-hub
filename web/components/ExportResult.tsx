@@ -13,9 +13,17 @@ export function ExportResult() {
   useEffect(() => {
     if (stopped) announce("Export stopped. No file was saved.");
   }, [stopped]);
+  const summary = lastExport?.summary;
+  const note = !summary
+    ? ""
+    : summary.source === "ai"
+      ? "Summary written by the model. Every figure matched the data."
+      : `Summary from a plain template.${summary.fallbackReason ? ` ${summary.fallbackReason.charAt(0).toUpperCase()}${summary.fallbackReason.slice(1)}.` : ""}`;
+  // a summary the model did not write is said with the file name: the note sits above the button, where Tab never passes it again
+  const said = lastExport ? `Saved ${lastExport.filename}${summary && summary.source !== "ai" ? `. ${note}` : ""}` : "";
   useEffect(() => {
-    if (lastExport) announce(`Saved ${lastExport.filename}`);
-  }, [lastExport]);
+    if (said) announce(said);
+  }, [lastExport, said]);
   return (
     <>
       {error ? (
@@ -35,13 +43,7 @@ export function ExportResult() {
       {lastExport ? (
         <Alert>
           <AlertTitle>Saved {lastExport.filename}</AlertTitle>
-          {lastExport.summary ? (
-            <AlertDescription>
-              {lastExport.summary.source === "ai"
-                ? "Summary written by the model. Every figure matched the data."
-                : `Summary from a plain template.${lastExport.summary.fallbackReason ? ` ${lastExport.summary.fallbackReason.charAt(0).toUpperCase()}${lastExport.summary.fallbackReason.slice(1)}.` : ""}`}
-            </AlertDescription>
-          ) : undefined}
+          {note ? <AlertDescription>{note}</AlertDescription> : undefined}
         </Alert>
       ) : null}
     </>

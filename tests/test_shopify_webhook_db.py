@@ -519,3 +519,15 @@ def test_meta_not_being_reached_is_said_without_the_name_of_an_error(client, wor
     with pytest.raises(meta.ConversionFailed) as raised:
         client[0].run_until_complete(meta.send_event({"event_id": "purchase.1"}))
     assert str(raised.value) == "Meta could not be reached"
+
+
+def test_a_sale_is_stored_before_the_delivery_is_answered(client, world, monkeypatch):
+    from app.api import shopify_webhook
+
+    async def stopped(*args):
+        return None  # the server stops once it has answered: nothing after the answer runs
+
+    monkeypatch.setattr(shopify_webhook, "_paid", stopped)
+    monkeypatch.setenv("SHOPIFY_WEBHOOK_SECRET", SECRET)
+    assert deliver(client, _paid_order(900000880002, "a1b2c3d4-0000-4000-8000-000000000880"), topic="orders/paid").json() == {"result": "received"}
+    assert rows("select value_minor from tracked_event where event_id = 'purchase-900000880002'") == [(54000,)]

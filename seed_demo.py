@@ -23,13 +23,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import asyncpg
 
+from seed_target import target_dsn
 from app.api.auth import generate_key, hash_key
 from app.crypto import CredentialCipher, generate_key as gen_crypto_key
 from seed_demo_desks import redo_signing, seed_desks
 from seed_demo_features import seed_features
 from seed_demo_inventory import seed_inventory
 
-DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
+DSN = target_dsn()
 ROOT = Path(__file__).resolve().parent
 DAYS = 120
 
@@ -122,7 +123,7 @@ async def add_inventory() -> int:
         for row in await conn.fetch("select distinct tenant_id from api_key"):
             tenant_id = str(row["tenant_id"])
             await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
-            if await conn.fetchval("select slug from tenant") == "demo":
+            if await conn.fetchval("select slug from tenant where id = $1::uuid", tenant_id) == "demo":
                 print("inventory  :", await seed_inventory(conn, tenant_id, utc_today()))
                 return 0
         print("no demo tenant here: run this file without arguments first", file=sys.stderr)
@@ -138,7 +139,7 @@ async def add_features() -> int:
         for row in await conn.fetch("select distinct tenant_id from api_key"):
             tenant_id = str(row["tenant_id"])
             await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
-            if await conn.fetchval("select slug from tenant") == "demo":
+            if await conn.fetchval("select slug from tenant where id = $1::uuid", tenant_id) == "demo":
                 shop = await conn.fetchval("select id from platform_connection where platform = 'shopify' and external_account = 'demo-store.invalid'")
                 if shop is None:
                     break
@@ -157,7 +158,7 @@ async def add_desks() -> int:
         for row in await conn.fetch("select distinct tenant_id from api_key"):
             tenant_id = str(row["tenant_id"])
             await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
-            if await conn.fetchval("select slug from tenant") == "demo":
+            if await conn.fetchval("select slug from tenant where id = $1::uuid", tenant_id) == "demo":
                 print("desks      :", await seed_desks(conn, tenant_id))
                 return 0
         print("no demo tenant here: run this file without arguments first", file=sys.stderr)
@@ -198,7 +199,7 @@ async def add_points() -> int:
         for row in await conn.fetch("select distinct tenant_id from api_key"):
             tenant_id = str(row["tenant_id"])
             await conn.execute("select set_config('app.tenant_id', $1, false)", tenant_id)
-            if await conn.fetchval("select slug from tenant") != "demo":
+            if await conn.fetchval("select slug from tenant where id = $1::uuid", tenant_id) != "demo":
                 continue
             shop = await conn.fetchval("select id from platform_connection where platform = 'shopify' and external_account = 'demo-store.invalid'")
             if shop is None:

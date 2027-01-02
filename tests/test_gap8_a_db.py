@@ -43,7 +43,7 @@ def _reachable() -> bool:
 pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
 
 from app.connectors import meta_page_fake, textract_fake  # noqa: E402
-from automations_world import World, free_port  # noqa: E402
+from automations_world import SHOPIFY_WEBHOOK_SECRET, World, free_port  # noqa: E402
 from test_automations_db import TOOL_FIELDS, shopify_delivery  # noqa: E402
 
 
@@ -219,6 +219,7 @@ def test_a_shipment_can_be_removed_and_followed_again_without_telling_twice(worl
     world.track17.set_status("RR777777777CN", "Delivered", "Delivered_Other")
     assert world.track17.push("RR777777777CN") == 200
     assert world.rows("select status, removed_at is not null from shipment where order_id = '4001'") == [("tracking", True)]
+    assert world.rows("select email from shipment where order_id = '4001'") == [(None,)], "removing an order erases the customer's address"
     assert follow(world, "4001", "RR777777777CN", email=email).json()["status"] == "tracking"
     assert "4001" in rows(world) and len(told(world, email)) == 1
 
@@ -232,9 +233,17 @@ def test_an_edit_made_on_an_old_screen_does_not_undo_a_newer_number(world, conne
     assert rows(world)["4101"]["tracking_number"] == "RR222222241CN" and not told(world, "other@example.test")
 
 
+def test_an_edit_made_on_an_old_screen_does_not_bring_back_a_removed_order(world, connected):
+    assert follow(world, "4102", "RR111111142CN").json()["status"] == "tracking"
+    assert world.call("POST", "/api/shipments/remove", key="operator", json={"order_id": "4102"}).status_code == 200
+    old = follow(world, "4102", "RR111111142CN", was="RR111111142CN")
+    assert old.status_code == 409 and "was removed since you saw it" in old.json()["detail"], old.text
+    assert "4102" not in rows(world)
+
+
 def test_a_carrier_17track_cannot_tell_is_asked_for_and_then_taken(world, connected):
     first = follow(world, "4002", "CARRIER12345").json()
-    assert first["status"] == "needs_fix" and first["note"] == "17TRACK cannot tell which carrier this is. Add its carrier code on this order.", first
+    assert first["status"] == "needs_fix" and first["note"] == "17TRACK cannot tell which carrier this is. Add its carrier code on this order: type the carrier's name in the code box and pick it.", first
     assert rows(world)["4002"]["needs"] == "carrier"
     second = follow(world, "4002", "CARRIER12345", carrier=3011)
     assert second.json()["status"] == "tracking", second.text
@@ -293,6 +302,15 @@ def test_a_receipt_shows_who_when_and_in_which_money(world, connected):
     row = upload(world, "uno.png", image).json()
     assert (row["vendor"], row["receipt_date"], row["currency"]) == ("Cafe Uno", "2026-12-24", "EUR"), row
     assert row["readable"] is True
+
+
+def test_a_file_in_the_folder_that_could_not_be_read_is_not_counted_as_read(world, connected):
+    world.textract.load(b"\x89PNG-good-one", figures(("SUBTOTAL", "10.00"), ("TOTAL", "10.00")))
+    assert world.call("POST", "/api/receipts/inbox", key="operator").status_code == 200
+    world.dropbox.put("/receipts/inbox/good.png", b"\x89PNG-good-one")
+    world.dropbox.put("/receipts/inbox/blurry.png", b"\x89PNG-nothing-on-it")
+    answer = world.call("POST", "/api/receipts/inbox", key="operator").json()
+    assert (answer["read"], answer["unreadable"], answer["already_read"]) == (1, 1, 0), answer
 
 
 def test_an_unreadable_file_is_said_and_a_receipt_can_be_corrected_and_removed(world, connected):
@@ -452,6 +470,20 @@ def test_an_automatic_reply_that_is_refused_is_queued_with_why(world, connected,
     monkeypatch.undo()
     assert resolve(world, price, "reply", item["suggested_reply"])["done"] is True and price not in queue(world)
     rules(world, False)
+
+
+def test_a_comment_its_writer_removed_is_erased_here(world, connected):
+    post = world.page.add_post("Scarves")
+    asked = world.page.add_comment(post, "is the red one left? call me on 0900 000 0000")
+    sweep(world)
+    assert asked in queue(world)
+    body = world.page.webhook_body(asked, verb="remove")
+    signature = "sha256=" + hmac.new(meta_page_fake.APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    pushed = httpx.post(world.base + connected["meta_page"], content=body, headers={"X-Hub-Signature-256": signature, "Content-Type": "application/json"}, timeout=30)
+    assert pushed.status_code == 200, pushed.text
+    assert asked not in queue(world)
+    held = world.rows("select author, message, status, closed_by from page_comment where comment_id = %s", asked)[0]
+    assert tuple(held) == (None, "(removed from the Page)", "closed", "removed from the Page"), held
 
 
 # ---------------------------------------------------------------------------------------------- ads
@@ -617,3 +649,95 @@ def test_the_form_and_the_server_call_each_typed_fact_by_one_name_and_a_count_sa
     assert {key: label for key, label, _ in typed} == disputes.LABELS
     counts = [label for _, label, kind in typed if kind == "count"]
     assert counts and all(label.startswith("Number of ") for label in counts), counts
+
+
+def test_two_stores_with_the_same_order_number_never_send_one_customer_the_others_parcel(world, connected):
+    north, south = "north5001@example.test", "south5001@example.test"
+    # the ids Shopify gives are its own for each store; the number "#5001" is not
+    fulfillment(world, 911, "#5001.1", 71001, "RR501111111CN", north)
+    fulfillment(world, 912, "#5001.2", 71001, "RR501222222CN", north)
+    fulfillment(world, 913, "#5001.1", 81001, "RR501333333CN", south)
+    fulfillment(world, 914, "#5001.2", 81001, "RR501444444CN", south)
+    world.until(lambda: len(told(world, north)) + len(told(world, south)) == 4)
+    assert sorted(told(world, north)) == ["RR501111111CN", "RR501222222CN"] and sorted(told(world, south)) == ["RR501333333CN", "RR501444444CN"]
+    held = world.rows("select shop_order_id, tracking_number, email from shipment where shop_order_id in ('71001', '81001') order by tracking_number")
+    assert held == [("71001", "RR501111111CN", north), ("71001", "RR501222222CN", north), ("81001", "RR501333333CN", south), ("81001", "RR501444444CN", south)]
+    # the same delivery of the second store again finds its own row, and makes no fifth one
+    fulfillment(world, 914, "#5001.2", 81001, "RR501444444CN", south, "fulfillments/update")
+    assert world.rows("select count(*) from shipment where shop_order_id in ('71001', '81001')") == [(4,)]
+
+
+def test_a_typed_order_is_not_taken_over_by_another_stores_parcel_of_the_same_number(world, connected):
+    south, north = "south5201@example.test", "north5201@example.test"
+    assert follow(world, "5201", "RR520111111CN", email=south).json()["status"] == "tracking"
+    assert follow(world, "5202", "RR520333333CN").json()["status"] == "tracking"
+    second = world.rows("insert into platform_connection select (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'external_account', "
+                        "'second.myshopify.com'))).* from platform_connection c where c.id = %s returning id", world.store)[0][0]
+    try:
+        # the first store fulfils its own #5201: another parcel, another buyer
+        fulfillment(world, 931, "#5201.1", 73001, "RR520222222CN", north)
+        world.until(lambda: told(world, north) == ["RR520222222CN"])
+        assert told(world, south) == ["RR520111111CN"] and rows(world)["5201"]["tracking_number"] == "RR520111111CN"
+        # the number a person typed is proof enough that it is the same parcel
+        fulfillment(world, 932, "#5202.1", 73002, "RR520333333CN", north)
+        assert world.rows("select order_id from shipment where tracking_number = 'RR520333333CN'") == [("5202",)]
+    finally:
+        world.rows("delete from platform_connection where id = %s", second)
+
+
+def test_an_address_erased_while_a_carrier_update_is_handled_is_not_written_back(world, connected, monkeypatch):
+    email, number = "midpush@example.test", "RR530111111CN"
+    assert follow(world, "5301", number, email=email).json()["status"] == "tracking"
+    answered, removed = world.klaviyo._handle, []
+
+    def removes_first(seen):
+        if not removed and email.encode() in seen.body:
+            removed.append(world.call("POST", "/api/shipments/remove", key="operator", json={"order_id": "5301"}).status_code)
+        return answered(seen)
+
+    monkeypatch.setattr(world.klaviyo, "_handle", removes_first)
+    world.track17.set_status(number, "Delivered", "Delivered_Other")
+    assert world.track17.push(number) == 200
+    assert removed == [200]
+    assert world.rows("select email, state::text like %s, state ->> 'erased' from shipment where order_id = '5301'", "%midpush@%") == [(None, False, "true")]
+
+
+def test_shopifys_requests_to_erase_take_the_address_off_the_orders(world, connected):
+    email, other = "erase@example.test", "keep@example.test"
+    fulfillment(world, 921, "#5101.1", 72001, "RR510111111CN", email)
+    fulfillment(world, 922, "#5102.1", 72002, "RR510222222CN", other)
+    world.until(lambda: len(told(world, email)) == 1 and len(told(world, other)) == 1)
+    assert shopify_delivery(world, "customers/redact", {"customer": {"email": email}, "orders_to_redact": [72001]}, "w-%s" % uuid.uuid4().hex).status_code == 200
+    emails = lambda: dict(world.rows("select shop_order_id, email from shipment where shop_order_id in ('72001', '72002')"))  # noqa: E731
+    assert emails() == {"72001": None, "72002": other}
+    assert world.rows("select count(*) from shipment where shop_order_id = '72001' and state::text like %s", "%erase@%") == [(0,)]
+    # two days after an uninstall the store is no longer connected, and the request must still be acted on
+    world.rows("update platform_connection set status = 'revoked' where id = %s", world.store)
+    try:
+        assert shopify_delivery(world, "shop/redact", {"shop_domain": "x"}, "w-%s" % uuid.uuid4().hex).status_code == 200
+        assert emails() == {"72001": None, "72002": None}
+    finally:
+        world.rows("update platform_connection set status = 'active' where id = %s", world.store)
+
+
+def test_a_store_removed_with_its_figures_can_still_be_asked_to_erase_a_customer(world, connected):
+    email = "gone@example.test"
+    assert follow(world, "5401", "RR540111111CN", email=email).json()["status"] == "tracking"
+    store = world.rows("insert into platform_connection select (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'external_account', "
+                       "'gone.myshopify.com'))).* from platform_connection c where c.id = %s returning id", world.store)[0][0]
+    removed = world.call("POST", "/api/access/connections/%s/disconnect?remove_figures=true" % store)
+    assert removed.status_code == 200 and removed.json()["figures_kept"] is False, removed.text
+    raw = json.dumps({"customer": {"email": email}, "orders_to_redact": []}).encode()
+    signature = base64.b64encode(hmac.new(SHOPIFY_WEBHOOK_SECRET.encode(), raw, hashlib.sha256).digest()).decode()
+    answer = httpx.post(world.base + "/api/webhooks/shopify", content=raw, timeout=30,
+                        headers={"X-Shopify-Topic": "customers/redact", "X-Shopify-Shop-Domain": "gone.myshopify.com", "X-Shopify-Webhook-Id": "w-%s" % uuid.uuid4().hex,
+                                 "X-Shopify-Hmac-Sha256": signature, "Content-Type": "application/json"})
+    assert answer.status_code == 200 and answer.json() == {"result": "received"}, answer.text
+    assert world.rows("select email from shipment where order_id = '5401'") == [(None,)]
+
+
+def test_the_address_a_person_typed_on_a_dispute_goes_with_the_customers_erase_request(world, connected):
+    world.rows("insert into shopify_dispute (connection_id, dispute_id, tenant_id, order_id, facts) values (%s, 'd-erase', %s, 'gid://shopify/Order/54021', %s::jsonb)",
+               world.store, world.tenant, json.dumps({"customer_ip": "203.0.113.7", "product": "a lamp"}))
+    assert shopify_delivery(world, "customers/redact", {"customer": {}, "orders_to_redact": [54021]}, "w-%s" % uuid.uuid4().hex).status_code == 200
+    assert world.rows("select facts::text from shopify_dispute where dispute_id = 'd-erase'") == [('{"product": "a lamp"}',)]

@@ -394,3 +394,79 @@ def test_property_random_texts_arrive_whole_and_each_part_once(seed):
             decoded = [segments.decode_gsm7(r.short_message) if r.data_coding == 0 else r.short_message.decode("utf-16-be") for r in got]
             assert "".join(decoded) == text
         c.close()
+
+
+@pytest.mark.parametrize("esm_class, data_coding, data, text", [
+    (0x00, 0x03, "Sí, gracias".encode("latin-1"), "Sí, gracias"),
+    (0x00, 0x00, "Sí".encode("latin-1"), "Sí"),  # said to be the default alphabet, and is not
+    (0x40, 0x00, bytes([5, 0x00, 0x03, 0xAB, 2, 1]) + b"STOP", "STOP"),  # the numbering of a long text is not part of it
+    (0x00, 0x08, "ok".encode("utf-16-be") + b"x", "ok\ufffd"),
+])
+def test_whatever_a_reply_holds_it_is_read_and_never_stops_the_send(esm_class, data_coding, data, text):
+    assert smpp.inbound_text(smpp.SubmitRequest("+1", "+2", esm_class, 0, data_coding, data, {})) == text
+
+
+def test_a_stop_carried_in_message_payload_is_read():
+    """short_message is empty then, and the text read as nothing at all."""
+    req = smpp.SubmitRequest("+1", "+2", 0, 0, 0, b"", {smpp.TLV_MESSAGE_PAYLOAD: smpp.segments.encode_gsm7("STOP")})
+    assert smpp.inbound_text(req) == "STOP"
+
+
+def delivered(source: str, s_ton: int, destination: str, d_ton: int) -> smpp.SubmitRequest:
+    """A deliver_sm body whose numbers are marked the way the caller says, international or not."""
+    body = (b"\x00" + bytes([s_ton, 1]) + source.encode("ascii") + b"\x00" + bytes([d_ton, 1]) + destination.encode("ascii") + b"\x00"
+            + bytes([0, 0, 0]) + b"\x00\x00" + bytes([0, 0, 0, 0, 4]) + b"STOP")
+    return smpp.parse_submit(body)
+
+
+@pytest.mark.parametrize("ton", [0, 1, 2])
+def test_a_number_is_read_whole_however_the_smsc_marks_it(ton):
+    ours, theirs = "1" + "555" + "010" + "0199", "1" + "555" + "010" + "0001"
+    got = delivered(theirs, ton, ours, ton)
+    assert (got.source, got.destination) == ("+" + theirs, "+" + ours)
+
+
+def test_a_us_number_written_without_its_country_code_gets_it_back():
+    ours = "1" + "555" + "010" + "0199"
+    # marked national, and marked unknown on a text to one of our US numbers
+    assert delivered("5550100001", 2, ours, 1).source == "+15550100001"
+    assert delivered("5550100001", 0, ours, 0).source == "+15550100001"
+
+
+def test_a_short_code_and_a_sender_name_are_left_as_they_are():
+    assert delivered("12345", 0, "15550100199", 0).source == "12345"
+    assert delivered("72345678", 5, "15550100199", 1).source == "72345678"
+    assert delivered("BANK", 5, "15550100199", 1).source == "BANK"
+
+
+def gateway_after_a_quiet_minute(smsc, deaf: bool):
+    """A gateway whose link has carried nothing for a minute, then one reading pass."""
+    import asyncio
+
+    pytest.importorskip("asyncpg")
+    from app.smsgate import dispatch, service
+
+    now = [100.0]
+    link = client(smsc, clock=lambda: now[0], timeout=0.5)
+    link.bind()
+    provider = dispatch.SmppProvider("smsc", link, 0, 10.0, 10)
+    gateway = service.Gateway(None, [provider])
+    now[0] += 61
+    if deaf:
+        smsc.go_deaf()
+    asyncio.run(gateway._listen(provider))
+    return link
+
+
+def test_a_quiet_link_is_pinged_and_kept(smsc):
+    link = gateway_after_a_quiet_minute(smsc, deaf=False)
+    assert (smsc.pings, smsc.binds, link.bound) == (1, 1, True)
+    link.close()
+
+
+def test_a_link_gone_dead_while_quiet_is_bound_again_before_anything_is_sent_on_it(smsc):
+    link = gateway_after_a_quiet_minute(smsc, deaf=True)
+    assert (smsc.binds, link.bound) == (2, True)
+    assert [part.part for part in link.submit(SOURCE, DEST, "See you at ten.")] == [1]
+    link.close()
+

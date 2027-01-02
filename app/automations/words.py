@@ -72,6 +72,10 @@ def why(vendor: str, exc: BaseException, *, replace: str = "Replace it under Con
         return "%s gave an answer that could not be read: %s" % (vendor, exc)
     if isinstance(exc, (AuthRevoked, ConnectorError)):
         return "%s refused: %s" % (vendor, exc)
+    # a refusal of this server's own is its sentence, without the status number in front
+    detail = getattr(exc, "detail", None)
+    if isinstance(detail, str) and detail:
+        return detail
     return str(exc) or "%s failed (%s)." % (vendor, type(exc).__name__)
 
 

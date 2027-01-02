@@ -31,6 +31,10 @@ class Refused(RuntimeError):
     """This cannot be done as asked. The message is for the person."""
 
 
+class Stale(Refused):
+    """Refused because the page that asked is behind what is held now: it reads again before anything else is pressed."""
+
+
 def policy_from(raw: dict[str, Any]) -> Policy:
     try:
         return Policy(**raw)
@@ -128,7 +132,10 @@ def _meta(detail: str) -> str:
         return "Meta did not answer."
     if "transport failure" in detail:
         return "Meta could not be reached."
-    words = re.sub(r"^HTTP \d+: ", "", detail)
+    words = re.sub(r"^HTTP \d+: ", "", detail).rstrip()
+    # the sentence after it must not read on from Meta's words
+    if words and words[-1] not in ".!?":
+        words += "."
     return words + " Replace the access token under Connected tools." if re.search(r"access token", words, re.I) else words
 
 
@@ -265,11 +272,11 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
     if not confirm:
         return {"dry_run": True, "would_write": [dataclasses.asdict(a) for a in actions]}
     if row["stale"] or row["superseded"] or row["moved"]:
-        raise Refused("That plan is out of date. Make a new one and read it before applying.")
+        raise Stale("That plan is out of date. Make a new one and read it before applying.")
     async with app_db.tenant(tenant_id) as conn:
         if not await conn.fetchval("update ad_plan set lease_until = now() + $2::text::interval where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1",
                                    plan_id, holds.INTERVAL):
-            raise Refused("That plan is being applied now.")
+            raise Stale("That plan is being applied now.")
         # this plan's own writes, and the raises any plan of this account made for the same days
         found = await conn.fetch(
             "select key, kind, object_id, before, after, outcome, detail, at, plan_id::text as plan_id, at < now() - interval '5 minutes' as old from ad_write "
@@ -345,9 +352,11 @@ async def create_campaign(app_db, worker_db, tenant_id: str, actor: str, name: s
     """A campaign by this name, created paused with its spend cap, or the one already there."""
     if not confirm:
         return {"dry_run": True, "would_write": {"create_campaign": name, "objective": objective, "spend_cap": spend_cap, "status": "PAUSED"}}
-    (campaign_id, created), key, at, account = await _one_write(app_db, worker_db, tenant_id, actor, "CREATE_CAMPAIGN", name, "", "PAUSED cap %d" % spend_cap,
-                                                       lambda w, account: w.ensure_campaign(account, name, objective, spend_cap=spend_cap))
-    await _record(app_db, tenant_id, None, AuditRow(key, "CREATE_CAMPAIGN", campaign_id, "", "PAUSED cap %d" % spend_cap, "APPLIED" if created else "ALREADY", name, at), actor, account)
+    # two asks at once would both find no campaign of the name and both make one
+    async with holds.named_turn(app_db, tenant_id, "campaign:" + name):
+        (campaign_id, created), key, at, account = await _one_write(app_db, worker_db, tenant_id, actor, "CREATE_CAMPAIGN", name, "", "PAUSED cap %d" % spend_cap,
+                                                           lambda w, account: w.ensure_campaign(account, name, objective, spend_cap=spend_cap))
+        await _record(app_db, tenant_id, None, AuditRow(key, "CREATE_CAMPAIGN", campaign_id, "", "PAUSED cap %d" % spend_cap, "APPLIED" if created else "ALREADY", name, at), actor, account)
     return {"dry_run": False, "campaign_id": campaign_id, "created": created}
 
 

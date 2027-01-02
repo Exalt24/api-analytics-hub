@@ -36,11 +36,12 @@ else
   now = tonumber(t[1]) + tonumber(t[2]) / 1000000
 end
 redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
+local mark = ARGV[3] == '1'
 local result = {}
-for i = 3, #ARGV do
+for i = 4, #ARGV do
   local was = redis.call('ZSCORE', key, ARGV[i])
   if was then result[#result + 1] = 1 else result[#result + 1] = 0 end
-  redis.call('ZADD', key, now, ARGV[i])
+  if mark then redis.call('ZADD', key, now, ARGV[i]) end
 end
 redis.call('EXPIRE', key, math.ceil(window))
 return result
@@ -69,14 +70,15 @@ class SlidingWindowDedupe:
         # one set per tenant, so one tenant's volume never evicts another's and a key scan never mixes them
         return "%s:%s" % (self._prefix, tenant_id)
 
-    def seen_many(self, tenant_id: str, fingerprints: Iterable[str], *, now: float | None = None) -> list[bool]:
+    def seen_many(self, tenant_id: str, fingerprints: Iterable[str], *, now: float | None = None, mark: bool = True) -> list[bool]:
         """True for each fingerprint already seen inside the window. Every one is recorded as seen now, repeats in one call included
-        (the second copy of a fingerprint inside a single batch is reported as seen)."""
+        (the second copy of a fingerprint inside a single batch is reported as seen).
+        With `mark` off nothing is recorded: the pipeline asks first and records only what it has stored."""
         fps = list(fingerprints)
         if not fps:
             return []
         try:
-            out = self._script(keys=[self._key(tenant_id)], args=[self._window, "" if now is None else repr(float(now)), *fps])
+            out = self._script(keys=[self._key(tenant_id)], args=[self._window, "" if now is None else repr(float(now)), "1" if mark else "0", *fps])
         except redis.RedisError as exc:  # connection refused, a timeout, a server that does not run scripts
             raise DedupeUnavailable(str(exc)) from exc
         return [bool(v) for v in out]

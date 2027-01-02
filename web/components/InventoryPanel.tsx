@@ -1,29 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { accountAction } from "@/app/account-actions";
 import { addPromoAction, createOrderAction, createShortOrderAction, downloadWorkbookAction, exportOrderAction, exportPurchaseOrdersAction, loadPlanAction, recalculatePlanAction, removePromoAction } from "@/app/inventory/actions";
+import { useOnePress } from "@/components/OnePress";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { StockSetup } from "@/components/StockSetup";
 import { Waiting } from "@/components/Waiting";
+import { WideTable } from "@/components/WideTable";
 import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { FILTERS, LABEL_TEXT, NO_PLAN, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
-import { focusOn, held, keepPlace } from "@/lib/focus";
+import { asked as askedNow, focusOn, held, keepPlace } from "@/lib/focus";
 import { draftSeen } from "@/lib/inventory/seen";
 import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
 import { plural, UNFINISHED_DATE, withFix } from "@/lib/messages";
 import { announce } from "@/lib/announce";
-import { padPinned } from "@/lib/pinned";
 import { keep, recall } from "@/lib/remember";
 import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
+import { recalculated } from "@/lib/inventory/notice";
+import { useKept } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 function storedKey(): string | undefined {
   try {
@@ -150,34 +154,6 @@ function SortHead({ label, column, sort, onSort }: { label: string; column: Sort
   );
 }
 
-/** A table that may be wider than its box. It says so whenever it is, on any screen. */
-function WideTable({ label, children }: { label: string; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState(false);
-  useEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    const look = () => {
-      setOver(element.scrollWidth > element.clientWidth + 1);
-      padPinned(element);
-    };
-    look();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(look);
-    watch.observe(element);
-    if (element.firstElementChild) watch.observe(element.firstElementChild);
-    return () => watch.disconnect();
-  }, []);
-  return (
-    <>
-      <p className={over ? "inv-note inv-cue on" : "inv-note inv-cue"}>Scroll the table sideways for more columns.</p>
-      <div ref={box} className="table-wrap inv-wide" tabIndex={0} role="region" aria-label={label}>
-        {children}
-      </div>
-    </>
-  );
-}
-
 /** The bytes of a text file, which arrive as base64, back into the text. */
 function textOf(base64: string): string {
   return new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
@@ -249,8 +225,7 @@ export function InventoryPanel() {
     if (!toNotice.current || !notice) return;
     toNotice.current = false;
     // without scrolling: it is stuck to the top of the window, and scrolling to it takes the person away from the form
-    focusOn(noticeBox.current, false, true);
-    jumped.current = true;
+    jumped.current = focusOn(noticeBox.current, false, true);
   }, [notice, undo]);
   // the answers wrap to many lines on a narrow screen, so the room the page keeps above a control reached by Tab is measured (inventory.css)
   useEffect(() => {
@@ -330,6 +305,10 @@ export function InventoryPanel() {
     },
     [setError],
   );
+  useLateWrites(() => {
+    setOrdersToken((n) => n + 1);
+    void load(current.current);
+  });
 
   useEffect(() => {
     const k = storedKey();
@@ -446,8 +425,11 @@ export function InventoryPanel() {
     setError(undefined);
     say(undefined);
     setRecalculating(true);
+    // taken back once the answer is here: an answer quicker than the announcer would otherwise be followed by "Recalculating"
+    const unsaid = announce("Recalculating the plan.");
     try {
       const result = await withTimeLimit(() => recalculatePlanAction({ apiKey: key }));
+      unsaid();
       if (key !== current.current) return;
       if (!result.ok) {
         setError(result.message, result.code === "failed");
@@ -457,6 +439,7 @@ export function InventoryPanel() {
       setOrdersToken((n) => n + 1);
       await load(key);
     } catch {
+      unsaid();
       if (key === current.current) setError("No answer came back. Check the plan's date before trying again.", true);
     } finally {
       setRecalculating(false);
@@ -609,7 +592,10 @@ export function InventoryPanel() {
     toNotice.current = true;
     // the plan on screen does not have it yet, so what was typed is what Undo of its removal enters again
     const promo = { id: promoId, sku: entered.sku ?? null, name: null, startsOn: entered.startsOn, endsOn: entered.endsOn, factor: entered.factor, note: entered.note ?? null };
-    say("Promotion saved. Press Recalculate plan to use it.", () => removePromo(promoId, promo));
+    // the larger factor wins a day two promotions cover, so a smaller one typed to correct it would change nothing there
+    const larger = (plan?.promos ?? []).filter((p) => p.factor > promo.factor && p.startsOn <= promo.endsOn && promo.startsOn <= p.endsOn && (!p.sku || !promo.sku || p.sku === promo.sku));
+    const covered = larger.length ? ` A factor of ${Math.max(...larger.map((p) => p.factor))} already covers some of these days, and the larger one is used there: remove it to use this one.` : "";
+    say(`Promotion saved.${covered} Press Recalculate plan to use it.`, () => removePromo(promoId, promo));
     await load(key);
   }
 
@@ -622,12 +608,14 @@ export function InventoryPanel() {
   /** Take an answer pinned at the top of the window away: it can cover much of a short or zoomed screen. */
   function dismiss(which: "error" | "notice" | "both") {
     const inside = answers.current?.contains(document.activeElement);
-    if (which !== "notice") setError(undefined);
+    // a failed first read stays: with no plan on screen, taking it away would leave an empty page and no way to try again
+    if (which !== "notice" && !(error?.retry && !plan)) setError(undefined);
     if (which !== "error") say(undefined);
     if (inside) goBack();
   }
   /** The keyboard goes back to where the person was before the answers. */
   function goBack(pressable = false) {
+    askedNow();
     const heading = cameFromSection.current?.isConnected ? cameFromSection.current.querySelector<HTMLElement>("h2, h3") : null;
     // without scrolling: the person may have read far down the page since
     // a button takes the keyboard itself only where the key that brought it there presses nothing
@@ -665,7 +653,7 @@ export function InventoryPanel() {
         onSet={(k) => onKey(k ?? undefined)}
         next="Read the exceptions first, then make orders from the drafts."
         account={account}
-        readOnly="A viewer key reads and downloads only; an operator or admin key makes orders and promotions."
+        readOnly={account.state === "ok" && account.downloads === false ? "A viewer key reads only; an operator or admin key makes orders and promotions." : "A viewer key reads and downloads only; an operator or admin key makes orders and promotions."}
       />
 
       {/* stays at the top of the window while the page scrolls, so the answer to a button far down is still seen */}
@@ -689,9 +677,11 @@ export function InventoryPanel() {
                 Try again
               </button>
             ) : null}
-            <button type="button" className="linkish" onClick={() => dismiss("error")}>
-              Dismiss
-            </button>
+            {error.retry && !plan ? null : (
+              <button type="button" className="linkish" onClick={() => dismiss("error")}>
+                Dismiss
+              </button>
+            )}
           </div>
         ) : undefined}
         {/* the words live in a region that is always there, so a screen reader hears them arrive */}
@@ -769,12 +759,19 @@ export function InventoryPanel() {
               <button type="button" disabled={!ready} aria-disabled={recalculating || undefined} onClick={() => void recalculate()}>
                 {recalculating ? "Recalculating" : "Recalculate plan"}
               </button>
-              <StockSetup changed={() => (key ? load(key) : undefined)} />
+              <StockSetup
+                changed={() => {
+                  // every change made there works the plan out again
+                  setNotice(recalculated);
+                  return key ? load(key) : undefined;
+                }}
+              />
             </div>
           ) : null}
           {plan.noStore ? (
             <p className="inv-note bad">
-              {plan.noStore === "disconnected" ? "The store is disconnected" : "No store is connected"}, so there is no stock to plan. <Link href="/access">Connect a store</Link>
+              {plan.noStore === "disconnected" ? "The store is disconnected" : "No store is connected"}, so there is no stock to plan.{" "}
+              {account.state === "ok" && account.role === "admin" ? <Link href="/access">Connect a store</Link> : "An admin connects one."}
             </p>
           ) : null}
           {plan.alerts.length > 0 ? (
@@ -799,13 +796,21 @@ export function InventoryPanel() {
             <KpiCard label="Slow movers" value={String(plan.summary.slowMovers)} />
           </section>
 
+          <nav aria-label="Sections of this page" className="jumps">
+            <a href="#exceptions">Exceptions</a>
+            <a href="#orders">Order drafts</a>
+            <a href="#po-tracking">Purchase orders</a>
+            <a href="#planning">Planning table</a>
+            <a href="#promo">Promotion</a>
+          </nav>
+
           <section className="inv-section" aria-labelledby="exceptions">
             <h2 id="exceptions">Exceptions</h2>
             {shortages.length === 0 ? (
               <p className="empty">{plan.noStore ? "No stock to check." : "Nothing is short against its lead time."}</p>
             ) : (
               <>
-                <WideTable label="Short variants, scrollable">
+                <WideTable label="Short variants, scrollable" cue="inv-note inv-cue" wrap="table-wrap inv-wide">
                   <table>
                     <thead>
                       <tr>
@@ -982,7 +987,7 @@ export function InventoryPanel() {
                 </button>
               </p>
             ) : undefined}
-            <WideTable label="All variants, scrollable">
+            <WideTable label="All variants, scrollable" cue="inv-note inv-cue" wrap="table-wrap inv-wide">
               <table>
                 <thead>
                   <tr>
@@ -1129,12 +1134,13 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
       here.current = false;
     };
   }, []);
-  const [sku, setSku] = useState("");
-  const [startsOn, setStartsOn] = useState("");
-  const [endsOn, setEndsOn] = useState("");
-  const [factor, setFactor] = useState("1.5");
-  const [note, setNote] = useState("");
+  const [sku, setSku, holdSku] = useKept("promo-sku", "");
+  const [startsOn, setStartsOn, holdStartsOn] = useKept("promo-startsOn", "");
+  const [endsOn, setEndsOn, holdEndsOn] = useKept("promo-endsOn", "");
+  const [factor, setFactor, holdFactor] = useKept("promo-factor", "1.5");
+  const [note, setNote, holdNote] = useKept("promo-note", "");
   const [busy, setBusy] = useState(false);
+  const one = useOnePress(busy);
   // COPY-OK: code, not screen text
   const form = useRef<HTMLFormElement>(null);
   const { setProblem, marks, message } = useProblem(form, "promo-problem");
@@ -1147,7 +1153,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (one.turnedAway(JSON.stringify([sku, startsOn, endsOn, factor, note]))) return;
     setError(undefined);
     setNotice(undefined);
     setProblem(undefined);
@@ -1167,8 +1173,11 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
       return;
     }
     setBusy(true);
+    // on its way: a return to the page must not offer the same promotion for a second press
+    const again = [holdSku(), holdStartsOn(), holdEndsOn(), holdFactor(), holdNote()];
     try {
       const result = await withTimeLimit(() => addPromoAction({ ...checked.data, apiKey }));
+      if (!result.ok) again.forEach((write) => write());
       if (!here.current) return;
       if (!result.ok) {
         const field = Object.keys(result.fieldErrors ?? {})[0];
@@ -1176,12 +1185,12 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
         else setError(result.message, result.code === "failed");
         return;
       }
-      // emptied, so that a second press cannot enter the same promotion again
-      setSku("");
-      setStartsOn("");
-      setEndsOn("");
-      setFactor("1.5");
-      setNote("");
+      // emptied, so that a second press cannot enter the same promotion again; what was typed since is for the next one and stays
+      setSku((now) => (now === sku ? "" : now));
+      setStartsOn((now) => (now === startsOn ? "" : now));
+      setEndsOn((now) => (now === endsOn ? "" : now));
+      setFactor((now) => (now === factor ? "1.5" : now));
+      setNote((now) => (now === note ? "" : now));
       await onSaved(result.promoId, checked.data);
     } catch {
       if (here.current) await onUnknown();
@@ -1193,8 +1202,8 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
   return (
     <>
       <p className="sub">A factor of 1.5 means half as much again. Leave the SKU empty for all variants.</p>
-      <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year.</p>
-      <form className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
+      <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year. Where two cover the same day, the larger factor is used.</p>
+      <form data-kept="state" className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
         <label>
           SKU
           <input name="sku" value={sku} maxLength={80} onChange={(e) => setSku(e.target.value)} placeholder="all variants" {...marks("sku")} />
@@ -1219,6 +1228,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
           {busy ? "Saving" : "Save promotion"}
         </button>
       </form>
+      {one.note}
       {message}
     </>
   );
@@ -1231,17 +1241,18 @@ type WorkbookProps = {
 
 /** The plan as an Excel workbook with live formulas. The promotion is optional: left empty it starts from the one entered for all variants, if any. */
 function WorkbookForm({ ready, onDownload }: WorkbookProps) {
-  const [factor, setFactor] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [factor, setFactor] = useKept("workbook-factor", "");
+  const [from, setFrom] = useKept("workbook-from", "");
+  const [to, setTo] = useKept("workbook-to", "");
   const [busy, setBusy] = useState(false);
+  const one = useOnePress(busy);
   // COPY-OK: code, not screen text
   const form = useRef<HTMLFormElement>(null);
   const { setProblem, marks, message } = useProblem(form, "workbook-problem");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (one.turnedAway(JSON.stringify([factor, from, to]))) return;
     setProblem(undefined);
     // a date filled in only in part reads as empty, and the file would be made without the promotion
     const half = (["promoFrom", "promoTo"] as const).find((name) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.validity.badInput);
@@ -1270,7 +1281,7 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
       {/* COPY-OK: two short sentences a planner needs before the button */}
       <p className="sub">Excel with live formulas you can change. Leave all three promotion fields empty to use the one entered for all products. A promotion entered for a single product is not in the workbook.</p>
       <p className="inv-note">A promotion needs a factor above 0 and at most 20, a start date and an end date.</p>
-      <form className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
+      <form data-kept="state" className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
         <label>
           Promotion factor
           <input name="promoFactor" inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} placeholder="as entered" {...marks("promoFactor")} />
@@ -1287,6 +1298,7 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
           {busy ? "Preparing" : "Download workbook"}
         </button>
       </form>
+      {one.note}
       {message}
     </section>
   );

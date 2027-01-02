@@ -74,7 +74,10 @@ export async function addPromotion(deps: InventoryDeps, raw: unknown): Promise<P
     const promoId = await withTenant(deps.db, principal.tenantId, async (trx) => {
       let variantId: string | null = null;
       if (req.sku) {
-        const found = await trx.selectFrom("inventory_variant").select("id").where("sku", "=", req.sku).execute();
+        const alike = await trx.selectFrom("inventory_variant").select(["id", "sku"]).where(sql<string>`lower(sku)`, "=", req.sku.toLowerCase()).execute();
+        // as typed first: two variants may differ only in case
+        const exact = alike.filter((v) => v.sku === req.sku);
+        const found = exact.length ? exact : alike;
         if (found.length !== 1 || !found[0]) return null;
         variantId = found[0].id;
       }
@@ -145,11 +148,11 @@ export function buildSheetsPaste(rows: readonly string[][]): string {
     const clean = c.replace(TSV_BAD, " ");
     return !numeric && /^[=+\-@]/.test(clean) ? `'${clean}` : clean;
   };
-  return rows.map((r, n) => r.map((c, i) => cell(c, i, n > 0 && (i === 4 || i === 5 || i === 6 || i === 8))).join("\t")).join("\r\n") + "\r\n";
+  return rows.map((r, n) => r.map((c, i) => cell(c, i, n > 0 && (i === 4 || i === 5 || i === 6))).join("\t")).join("\r\n") + "\r\n";
 }
 
 export function buildPoCsv(rows: readonly string[][]): string {
-  return rows.map((r, n) => r.map((c, i) => csvCell(c, n > 0 && (i === 4 || i === 5 || i === 6 || i === 8))).join(",")).join("\r\n") + "\r\n";
+  return rows.map((r, n) => r.map((c, i) => csvCell(c, n > 0 && (i === 4 || i === 5 || i === 6))).join(",")).join("\r\n") + "\r\n";
 }
 
 export async function buildPoXlsx(rows: readonly string[][]): Promise<Buffer> {
@@ -161,7 +164,8 @@ export async function buildPoXlsx(rows: readonly string[][]): Promise<Buffer> {
   sheet.getRow(1).font = { bold: true };
   for (const r of body) {
     const row = sheet.addRow(r.map((c) => c));
-    for (const i of [4, 5, 6, 8]) {
+    // quantity and the two amounts; the order number in the last column is text and read as a number came out NaN
+    for (const i of [4, 5, 6]) {
       const cellRef = row.getCell(i + 1);
       if (cellRef.value !== "" && cellRef.value !== null) cellRef.value = Number(cellRef.value);
     }

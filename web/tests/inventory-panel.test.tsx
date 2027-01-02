@@ -26,6 +26,7 @@ const server = vi.hoisted(() => ({
   exportOrderAction: vi.fn(),
   recalculatePlanAction: vi.fn(),
   downloadWorkbookAction: vi.fn(),
+  editOrderAction: vi.fn(),
 }));
 vi.mock("@/app/inventory/actions", () => server);
 vi.mock("@/app/account-actions", () => ({ accountAction: server.accountAction }));
@@ -105,6 +106,15 @@ const dialog = () => host.querySelector('[role="alertdialog"]');
 const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
 const qty = 'input[aria-label="Received for SOCK"]';
 
+describe("a viewer key with downloads off", () => {
+  it("is not told it downloads", async () => {
+    server.accountAction.mockResolvedValue({ state: "ok", role: "viewer", downloads: false });
+    await mount();
+    expect(host.textContent).toContain("A viewer key reads only;");
+    expect(host.textContent).not.toContain("reads and downloads");
+  });
+});
+
 describe("a viewer key", () => {
   it("is told its role and offered the downloads and no button that would be refused", async () => {
     server.accountAction.mockResolvedValue({ state: "ok", role: "viewer" });
@@ -166,6 +176,19 @@ describe("a store that was disconnected", () => {
     expect(host.textContent).toContain(words);
     expect(host.textContent).not.toContain("Nothing is short against its lead time.");
     expect(host.textContent).not.toContain("Nothing needs ordering from a supplier.");
+  });
+
+  it("sends only an admin to Access: the other roles are told who connects a store", async () => {
+    const offered = () => [...host.querySelectorAll("a")].some((a) => a.textContent === "Connect a store");
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...empty, noStore: "disconnected" } });
+    await mount();
+    expect(offered()).toBe(true);
+    act(() => root.unmount());
+    root = createRoot(host);
+    server.accountAction.mockResolvedValue({ state: "ok", role: "viewer" });
+    await mount();
+    expect(offered()).toBe(false);
+    expect(host.textContent).toContain("so there is no stock to plan. An admin connects one.");
   });
 });
 
@@ -287,6 +310,18 @@ describe("a press that cannot be taken back asks first", () => {
     expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("");
   });
 
+  it("unticks the one-time override once a receipt is recorded", async () => {
+    server.receiveOrderAction.mockResolvedValue({ ok: true, orders: [order({})] });
+    await mount();
+    const tick = () => [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("Accept more than ordered"))?.querySelector("input") as HTMLInputElement;
+    await act(async () => tick().click());
+    await fill(qty, "110");
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction).toHaveBeenCalledTimes(1);
+    expect(tick().checked).toBe(false);
+  });
+
   it("after a lost answer reads the orders again, empties the boxes and says to check Received", async () => {
     server.receiveOrderAction.mockRejectedValue(new Error("socket hang up"));
     await mount();
@@ -338,7 +373,7 @@ describe("a refused field", () => {
     await mount();
     await press("Save promotion");
     const from = host.querySelector<HTMLInputElement>('input[name="startsOn"]');
-    expect(alerts()).toContain("From: Use a date like 2026-12-01");
+    expect(alerts()).toContain("From: Choose the start date.");
     expect(from?.getAttribute("aria-invalid")).toBe("true");
     expect(host.querySelector(`#${from?.getAttribute("aria-describedby")}`)?.textContent).toContain("From:");
     expect(document.activeElement).toBe(from);
@@ -353,6 +388,56 @@ describe("a refused field", () => {
     await press("Save promotion");
     expect(alerts()).toContain("From: Finish the date, or clear it.");
     expect(server.addPromoAction).not.toHaveBeenCalled();
+  });
+
+  const notTaken = "That press was not taken";
+  const send = (field: string) => act(async () => host.querySelector(`input[name="${field}"]`)!.closest("form")!.requestSubmit());
+
+  it("answers a second promotion entered while the first saves, and keeps it in its boxes", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    server.addPromoAction.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await mount();
+    await fill('input[name="startsOn"]', "2026-12-10");
+    await fill('input[name="endsOn"]', "2026-12-12");
+    await fill('input[name="sku"]', "CAP");
+    await send("sku");
+    await send("sku");
+    expect(host.textContent).not.toContain(notTaken);
+    await fill('input[name="sku"]', "SOCK");
+    await send("sku");
+    expect(host.textContent).toContain(notTaken);
+    await act(async () => answer({ ok: true, promoId: "p2" }));
+    await act(async () => undefined);
+    expect(server.addPromoAction).toHaveBeenCalledTimes(1);
+    expect(host.querySelector<HTMLInputElement>('input[name="sku"]')?.value).toBe("SOCK");
+  });
+
+  it("answers a second workbook with another factor while the first is prepared", async () => {
+    server.downloadWorkbookAction.mockImplementation(() => new Promise(() => undefined));
+    await mount();
+    await fill('input[name="promoFactor"]', "1.5");
+    await fill('input[name="promoFrom"]', "2026-12-01");
+    await fill('input[name="promoTo"]', "2026-12-05");
+    await send("promoFactor");
+    await send("promoFactor");
+    expect(host.textContent).not.toContain(notTaken);
+    await fill('input[name="promoFactor"]', "3");
+    await send("promoFactor");
+    expect(host.textContent).toContain(notTaken);
+    expect(server.downloadWorkbookAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers another press on a purchase order while its receipt is recorded", async () => {
+    server.receiveOrderAction.mockImplementation(() => new Promise(() => undefined));
+    await mount();
+    await fill(qty, "40");
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    await press("Recording receipt");
+    expect(host.textContent).not.toContain(notTaken);
+    await press("Save date");
+    expect(host.textContent).toContain(notTaken);
+    expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("40");
   });
 
   it("asks the workbook for all three promotion fields or none", async () => {
@@ -425,6 +510,54 @@ describe("what was ordered since the plan", () => {
     await press("Yes, record receipt");
     expect(server.receiveOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 40, received: 0 }] }));
     expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("");
+  });
+});
+
+describe("a number typed before someone else changed the record", () => {
+  const again = async () => {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount();
+  };
+  const stock = (over: Record<string, number>) => order({ lines: [{ id: 1, sku: "SOCK", description: "Wool Sock", ordered: 100, received: 0, open: 100, overReceived: false, ...over } as OrderView["lines"][number]] });
+
+  it("sends the count a receipt was typed against, and says that it has moved", async () => {
+    server.receiveOrderAction.mockResolvedValue({ ok: false, code: "stale", message: "a receipt for SOCK was recorded while this page was open" });
+    await mount();
+    await fill(qty, "50");
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [stock({ received: 50, open: 50 })] });
+    await again();
+    expect(host.textContent).toContain("Received for SOCK has changed since you typed here. It is now 50.");
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 50, received: 0 }] }));
+  });
+
+  it("sends the quantity a draft was typed against, and says that it has moved", async () => {
+    const draft = (ordered: number) => order({ status: "draft", orderedOn: null, expectedOn: null, canReceive: false, nextStatuses: ["ordered", "cancelled"], lines: [{ id: 1, sku: "SOCK", description: "Wool Sock", ordered, received: 0, open: ordered, overReceived: false } as OrderView["lines"][number]] });
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [draft(156)] });
+    server.editOrderAction.mockResolvedValue({ ok: false, code: "stale", message: "SOCK was changed while this page was open" });
+    await mount();
+    await fill('input[aria-label="Quantity of SOCK to order"]', "200");
+    expect(host.textContent).toContain("Not saved yet.");
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [draft(90)] });
+    await again();
+    expect(host.textContent).toContain("SOCK was changed by someone else since you typed here. It is now 90.");
+    await press("Save quantities");
+    expect(server.editOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 200, seen: 156 }] }));
+  });
+
+  it("takes the new count once the person's own correction is what moved it", async () => {
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [stock({ received: 50, open: 50 })] });
+    server.correctReceiptAction.mockResolvedValue({ ok: true, orders: [stock({ received: 45, open: 55 })] });
+    server.receiveOrderAction.mockResolvedValue({ ok: true, orders: [stock({ received: 55, open: 45 })] });
+    await mount();
+    await fill(qty, "10");
+    await fill('input[name="back"]', "5");
+    await act(async () => host.querySelector('input[name="back"]')!.closest("form")!.requestSubmit());
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 10, received: 45 }] }));
   });
 });
 
@@ -514,6 +647,17 @@ describe("what was added after a week of real use", () => {
     expect(host.textContent).toContain("Plan recalculated for 2026-11-25.");
   });
 
+  it.each([
+    ["answered", () => server.recalculatePlanAction.mockResolvedValue({ ok: true, asOf: "2026-11-25" })],
+    ["not answered", () => server.recalculatePlanAction.mockRejectedValue(new Error("offline"))],
+  ])("does not say it is still recalculating after a quick press was %s", async (_, answer) => {
+    answer();
+    await mount();
+    await press("Recalculate plan");
+    await act(async () => new Promise((done) => setTimeout(done, 80)));
+    expect(document.getElementById("announcer")?.textContent ?? "").not.toContain("Recalculating");
+  });
+
   it("receives everything open with one press and the usual question, and labels each figure for a narrow screen", async () => {
     server.receiveOrderAction.mockResolvedValue({ ok: true, orders: [order({})] });
     await mount();
@@ -590,6 +734,16 @@ describe("a saved draft, typed quantities and what backing out leaves", () => {
     await press("Not yet");
     expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("");
     expect(document.activeElement?.textContent).toBe("Receive all open");
+  });
+
+  it("says which factor is used when a larger one already covers some of the days", async () => {
+    server.addPromoAction.mockResolvedValue({ ok: true, promoId: "p2" });
+    await mount();
+    await fill('input[name="startsOn"]', "2026-12-05");
+    await fill('input[name="endsOn"]', "2026-12-09");
+    await fill('input[name="factor"]', "1.2");
+    await press("Save promotion");
+    expect(host.textContent).toContain("A factor of 1.5 already covers some of these days, and the larger one is used there");
   });
 
   it("puts the focus on the notice after a promotion is saved, so that a second press removes nothing, and its removal can be undone", async () => {

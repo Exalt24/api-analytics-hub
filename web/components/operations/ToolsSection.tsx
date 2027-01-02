@@ -2,10 +2,11 @@
 
 import { type FormEvent, useState } from "react";
 import { api, ApiError, type Tool } from "@/lib/api";
-import { emptier } from "@/lib/boxes";
+import { boxNote, emptier } from "@/lib/boxes";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { cleanKey } from "@/lib/clean-key";
 import { Said, useChange, useLoaded } from "./shared";
+import { draft } from "@/lib/drafts";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 
@@ -32,7 +33,8 @@ export function ToolsSection() {
       const raw = String(filled.get(f.key) ?? "");
       const value = f.secret ? cleanKey(raw) : raw.trim();
       if (value) values[f.key] = value;
-      else if (!f.optional) {
+      // connected again, a plain box left empty stays as the server holds it
+      else if (!f.optional && (f.secret || !tool.connected)) {
         missing.push(f.label);
         unfilled.push(f.key);
       }
@@ -71,12 +73,12 @@ export function ToolsSection() {
                   ))}
                 </ol>
               ) : null}
-              <form className="signing-form" aria-label={tool.label} onSubmit={(e) => connect(e, tool)} noValidate>
+              <form ref={draft(`tool-${tool.tool}`)} className="signing-form" aria-label={tool.label} onSubmit={(e) => connect(e, tool)} noValidate>
                 {tool.fields.map((f) => (
                   <div className="field-box" key={f.key}>
                     <label className="field">
                       {f.label}
-                      {f.optional ? " (optional)" : ""}
+                      {boxNote(f, Boolean(tool.connected))}
                       <input
                         type={f.secret ? "password" : "text"}
                         name={f.key}

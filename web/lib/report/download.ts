@@ -18,3 +18,16 @@ export function saveBlob(blob: Blob, filename: string): void {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+type NamedConnection = { id: string; platform: string; display_name?: string | null; external_account: string };
+
+const filePart = (words: string) => words.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+/** The chosen store as a part of a file name, so that one store's figures are never taken for all of them, or for another's. Empty when all are shown. */
+export function connectionSlug(connections: NamedConnection[], selected: string | null): string {
+  if (!selected) return "";
+  const chosen = connections.find((c) => c.id === selected);
+  if (!chosen) return "one-connection-";
+  const name = filePart(chosen.display_name ?? "") || filePart(chosen.external_account);
+  return `${filePart(chosen.platform)}-${name}-`;
+}

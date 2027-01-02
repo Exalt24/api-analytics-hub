@@ -46,6 +46,7 @@ PY = venv_python()
 # (name, file, old text, new text, test-name fragments of which at least one must fail, why it matters)
 MUTATIONS = [
     # -- what the collector refuses
+    ("a wrong device clock is not corrected", MODEL, "return gap if abs(gap) > MAX_FUTURE else timedelta(0)", "return timedelta(0)", ["clock_is_wrong"], "a fast phone would lose every sale"),
     ("event time may be in the future", MODEL, "    if occurred_at > now + MAX_FUTURE:", "    if False:", ["event_time_must_be_near"], "a wrong clock would put a purchase in the wrong week"),
     ("event time may be very old", MODEL, "    if occurred_at < now - MAX_AGE:", "    if False:", ["event_time_must_be_near"], "a stale browser would rewrite history"),
     ("personal data property accepted", MODEL, "        if isinstance(key, str) and is_pii_key(key):", "        if False:", ["looks_like_personal_data"], "a form value that leaked into a property would be stored"),
@@ -68,7 +69,8 @@ MUTATIONS = [
     ("an event's own user is overridden by its browser", ANALYSIS, '        people["user:" + row.user_id if row.user_id else mapping.get(row.anonymous_id) or "anon:" + row.anonymous_id].append(row)',
      '        people[mapping.get(row.anonymous_id) or ("user:" + row.user_id if row.user_id else "anon:" + row.anonymous_id)].append(row)', ["shared_browser"], "a second user of a shared computer would vanish into the first"),
     ("a thirty minute gap is not a new visit", ANALYSIS, "and row.occurred_at - previous.occurred_at < SESSION_GAP)", "and row.occurred_at - previous.occurred_at <= SESSION_GAP)", ["session_gap_is_thirty"], "the boundary of a visit would move"),
-    ("funnel window ignored", ANALYSIS, "                elif row.occurred_at - start > timedelta(days=window_days):\n                    break", "                elif False:\n                    break", ["funnel_counts_people"], "a signup a month after the visit would count as converted"),
+    ("funnel window ignored", ANALYSIS, " and row.occurred_at - start <= window and", " and", ["funnel_counts_people"], "a signup a month after the visit would count as converted"),
+    ("funnel counts only the first start", ANALYSIS, "            if row.name == steps[0]:\n", "            if row.name == steps[0] and began[0] is None:\n", ["comes_back_after_the_window"], "a buyer who returned would count as never converting"),
     ("churn counts one visit people", ANALYSIS, "        if len({e.occurred_at.date() for e in events}) < min_active_days:", "        if False:", ["churn_counts_returning"], "one visit would count as a customer who left"),
     ("churn looks past the date asked", ANALYSIS, "        events = [e for e in events if e.occurred_at <= as_of]", "        events = list(events)", ["churn_ignores_events_after"], "a report for last month would use this month's activity"),
     ("revenue per person truncates", ANALYSIS, '"per_person_minor": (2 * v + people[c]) // (2 * people[c])}', '"per_person_minor": v // people[c]}', ["revenue_per_person"], "halves would round down"),
@@ -152,4 +154,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import mutation_tree
+    sys.exit(mutation_tree.run(main, __file__))

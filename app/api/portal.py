@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.access.principal import PortalAuthenticator, PortalPrincipal, requires_access
 from app.billing import commissions, invoices, payments, payouts
-from app.billing.errors import BillingError, IdempotencyConflict, InvoiceNotFound, InvoicePaymentPending, InvoiceStateError, InvalidInvoice
+from app.billing.errors import BillingError, IdempotencyConflict, InvoiceNotFound, InvoicePaymentPending, InvoiceStateError, InvalidInvoice, RefundUnconfirmed
 from app.billing.provider import PaymentProvider, ProviderError
 from app.db import Database
 from app.fulfillment import service, webhook
@@ -143,6 +143,8 @@ def refuse(exc: Exception) -> HTTPException:
         return HTTPException(status_code=409, detail="not allowed in the current state")
     if isinstance(exc, (asyncpg.exceptions.DataError, asyncpg.CheckViolationError)):
         return HTTPException(status_code=422, detail="one of the values is out of range or not allowed here")
+    if isinstance(exc, RefundUnconfirmed):
+        return HTTPException(status_code=502, detail=str(exc))
     if isinstance(exc, ProviderError):
         return HTTPException(status_code=502, detail="the payment provider refused or did not answer")
     if isinstance(exc, (BillingError, FulfillmentError)):
@@ -256,7 +258,7 @@ async def finalize_invoice(invoice_id: str, request: Request, principal: PortalP
 @router.post("/invoices/{invoice_id}/void")
 async def void_invoice(invoice_id: str, request: Request, principal: PortalPrincipal = Depends(requires_access("invoices", "update"))):
     try:
-        return await invoices.void(principal.acting(rt(request).db), principal.tenant_id, invoice_id, actor=principal.user_id)
+        return await invoices.void(principal.acting(rt(request).db), principal.tenant_id, invoice_id, actor=principal.user_id, provider=rt(request).provider)
     except Exception as exc:
         raise refuse(exc) from None
 

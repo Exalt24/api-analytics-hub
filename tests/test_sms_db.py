@@ -34,7 +34,8 @@ pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable
 
 from app.api.auth import generate_key, hash_key  # noqa: E402
 from app.billing import ledger, wallet  # noqa: E402
-from smsc_stand_in import StandInSmsc  # noqa: E402
+from smsc_stand_in import StandInSmsc
+from app.smsgate import smpp  # noqa: E402
 
 AGENCY = "agency-key-for-tests-0123456789abcdef"
 OURS, THEIRS_PERSON, OTHER_PERSON = "+15550100199", "+15550100001", "+15550100002"
@@ -51,7 +52,7 @@ def world():
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql", "067_sms_stop_campaign.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql", "067_sms_stop_campaign.sql", "077_sms_partial_send.sql", "080_sms_refund_due.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("texts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -100,6 +101,12 @@ def state(client, world, key):
 
 def send(client, world, key, text="Your visit is tomorrow at ten.", to=THEIRS_PERSON, role="operator"):
     return call(client, world, "post", "/api/sms/messages", role=role, json={"from_number": OURS, "to_number": to, "text": text, "key": key})
+
+
+def test_a_server_with_no_agency_key_says_so_and_never_blames_the_typed_one(client, world, smsc, monkeypatch):
+    monkeypatch.delenv("AGENCY_KEY")
+    refused = call(client, world, "post", "/api/sms/campaigns/visits/status", json={"status": "approved", "agency_key": AGENCY})
+    assert refused.status_code == 403 and "This server has no agency key" in refused.json()["detail"], refused.text
 
 
 def test_nothing_goes_until_the_registration_is_ruled_and_the_person_opted_in(client, world, smsc):
@@ -153,6 +160,32 @@ def test_a_long_text_is_cut_into_joined_parts_and_counted_before_it_is_sent(clie
     assert state(client, world, "long")["state"] == "delivered"
 
 
+def test_a_receipt_for_one_part_is_kept_while_the_other_part_still_waits(client, world, smsc):
+    loop, _, _ = client
+    smsc.refuse_parts = {2}
+    assert send(client, world, "half", text="c" * 200).status_code == 202
+    assert state(client, world, "half")["state"] == "queued"
+    for _ in range(3):
+        loop.run_until_complete(asyncio.sleep(1.2))
+        turn(client)
+    assert state(client, world, "half")["state"] == "delivered"
+
+
+def test_a_text_queued_before_its_campaign_was_suspended_is_not_sent(client, world, smsc):
+    before = len(smsc.received)
+    tenant = world["tenants"]["texts"]
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("insert into sms_message (tenant_id, key, from_number, to_number, body, segments) values (%s, 'suspended-later', %s, %s, 'hello', 1)", (tenant, OURS, THEIRS_PERSON))
+        conn.execute("update sms_campaign set status = 'suspended' where tenant_id = %s and campaign_id = 'visits'", (tenant,))
+    try:
+        turn(client)
+        held = state(client, world, "suspended-later")
+        assert (held["state"], held["detail"]) == ("dead", "campaign_not_approved") and len(smsc.received) == before
+    finally:
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("update sms_campaign set status = 'approved' where tenant_id = %s and campaign_id = 'visits'", (tenant,))
+
+
 def test_a_throttled_link_keeps_the_text_and_sends_it_on_a_later_turn(client, world, smsc):
     loop, _, app = client
     before = len(smsc.received)
@@ -164,6 +197,22 @@ def test_a_throttled_link_keeps_the_text_and_sends_it_on_a_later_turn(client, wo
     turn(client)
     assert len(smsc.received) == before + 1
     assert state(client, world, "slow")["state"] in ("sent", "delivered")
+
+
+def test_a_sender_started_again_finishes_a_partly_accepted_text_and_does_not_repeat_a_part(client, world, smsc):
+    loop, _, app = client
+    before = len(smsc.received)
+    smsc.refuse_parts = {2}
+    assert send(client, world, "long-restart", text="b" * 200).status_code == 202
+    assert state(client, world, "long-restart")["state"] == "queued" and len(smsc.received) == before + 1
+    for provider in app.state.sms.providers:
+        provider._progress.clear()  # what a process that was started again holds
+    loop.run_until_complete(asyncio.sleep(1.2))
+    turn(client)
+    parts = [r.tlvs[smpp.TLV_SAR_SEGMENT_SEQNUM][0] for r in smsc.received[before:]]
+    assert parts == [1, 2], "part 1 once, then part 2"
+    assert len({r.tlvs[smpp.TLV_SAR_MSG_REF_NUM] for r in smsc.received[before:]}) == 1
+    assert state(client, world, "long-restart")["state"] in ("sent", "delivered")
 
 
 def test_stop_is_obeyed_answered_once_and_start_undoes_it(client, world, smsc):
@@ -548,3 +597,140 @@ def test_a_restart_in_the_middle_of_a_pass_leaves_all_but_the_texts_in_hand_queu
         found = dict(conn.execute("select state, count(*) from sms_message where key like 'many-%%' group by state").fetchall())
         assert found == {"sending": 10, "queued": 15}
         conn.execute("update sms_message set state = 'dead' where key like 'many-%%'")
+
+
+def test_a_stop_delivered_again_is_kept_once_and_answered_once(client, world, smsc):
+    """The link dropped before the acknowledgement, so the SMSC sends the same text again."""
+    person = "+15550100031"
+    assert agree(client, world, person).status_code == 201
+    turn(client)
+    before = len(smsc.received)
+    for _ in range(2):
+        smsc.send_inbound(person, OURS, "STOP")
+        turn(client)
+        turn(client)
+    assert sql("select count(*) from sms_inbound where from_number = %s", person) == [(1,)]
+    assert [m.destination for m in smsc.received[before:]] == [person]
+    smsc.send_inbound(person, OURS, 'Stop')
+    turn(client)
+    turn(client)
+    assert sql('select count(*) from sms_inbound where from_number = %s', person) == [(2,)], 'another reply is kept'
+    assert [m.destination for m in smsc.received[before:]] == [person], 'and one confirmation was enough'
+
+
+def test_a_refund_that_fails_is_made_on_a_later_pass_and_does_not_hold_up_the_others(client, world, smsc, monkeypatch):
+    from app.billing import wallet
+
+    loop, _, app = client
+    tenant = world["tenants"]["texts"]
+    real, calls = wallet.refund_usage, []
+
+    async def once(conn, tenant_id, **kw):
+        calls.append(kw["key"])
+        if len(calls) == 1:
+            raise ConnectionError("connection was closed in the middle of operation")
+        return await real(conn, tenant_id, **kw)
+
+    monkeypatch.setattr(wallet, "refund_usage", once)
+    for key in ("owed-1", "owed-2"):
+        sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments, created_at, charged_minor, charged_currency) "
+            "values (%s, %s, %s, %s, 'hello', 1, now() - interval '13 hours', 3, 'USD')", tenant, key, OURS, "+15550100032")
+    turn(client)
+    assert sql("select count(*) from sms_message where key like 'owed-%%' and refund_due") == [(1,)], "one failed and is still owed, the other was made"
+    turn(client)
+    assert sql("select count(*) from sms_message where key like 'owed-%%' and refund_due") == [(0,)]
+    assert sorted(calls) == ["sms-refund:owed-1", "sms-refund:owed-1", "sms-refund:owed-2"]
+
+
+def test_a_help_text_delivered_again_is_answered_once(client, world, smsc):
+    person = "+15550100041"
+    assert agree(client, world, person).status_code == 201
+    turn(client)
+    before = len(smsc.received)
+    for _ in range(2):
+        smsc.send_inbound(person, OURS, "HELP")
+        turn(client)
+        turn(client)
+    assert sql("select count(*) from sms_inbound where from_number = %s", person) == [(1,)]
+    assert [m.destination for m in smsc.received[before:]] == [person]
+
+
+def test_a_person_who_asks_to_be_erased_leaves_only_their_stop(client, world, smsc):
+    person = "+15550100042"
+    assert agree(client, world, person).status_code == 201
+    assert send(client, world, "to-erase", text="Dear Maria, your follow up is Tuesday.", to=person).status_code == 202
+    turn(client)
+    turn(client)
+    smsc.send_inbound(person, OURS, "It is Maria, born in May.")
+    turn(client)
+    smsc.send_inbound(person, OURS, "STOP")
+    turn(client)
+    turn(client)
+    assert call(client, world, "post", "/api/sms/recipients/erase", role="operator", json={"recipient": person}).status_code == 403
+    done = call(client, world, "post", "/api/sms/recipients/erase", json={"recipient": person})
+    assert done.status_code == 200 and done.json()["replies"] == 2 and done.json()["texts"] >= 1 and done.json()["agreements"] == 1
+    assert sql("select count(*) from sms_message where to_number = %s or body like '%%Maria%%'", person) == [(0,)]
+    assert sql("select count(*) from sms_inbound where from_number = %s", person) == [(0,)]
+    assert sql("select count(*) from sms_opt_out where recipient = %s", person) == [(1,)]
+    assert call(client, world, "post", "/api/sms/recipients/erase", json={"recipient": "+15550100043"}).status_code == 404
+    assert state(client, world, "to-erase")["body"] == "(erased)"
+
+
+def test_a_text_given_up_after_one_part_went_is_refunded_for_the_rest_only(client, world, smsc, monkeypatch):
+    from app.billing import wallet
+
+    tenant = world["tenants"]["texts"]
+    given = []
+
+    async def note(conn, tenant_id, **kw):
+        given.append((kw["key"], kw["amount_minor"]))
+
+    monkeypatch.setattr(wallet, "refund_usage", note)
+    sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments, created_at, charged_minor, charged_currency, partial) "
+        "values (%s, 'half-gone', %s, %s, 'hello', 2, now() - interval '13 hours', 6, 'USD', %s::jsonb)", tenant, OURS, "+15550100044",
+        '{"provider": "primary", "sar": 7, "parts": [[1, "a1", 1]]}')
+    turn(client)
+    assert given == [("sms-refund:half-gone", 3)]
+    row = next(m for m in call(client, world, "get", "/api/sms?find=0044").json()["messages"] if m["key"] == "half-gone")
+    assert (row["state"], row["parts_sent"], row["segments"]) == ("dead", 1, 2)
+
+
+def test_a_stop_sent_to_a_number_since_unlinked_still_holds(client, world, smsc):
+    person = "+15550100778"
+    post = lambda url, **body: call(client, world, "post", url, json=body)
+    assert agree(client, world, person).status_code == 201
+    assert send(client, world, "gone-number-before-unlink", to=person).status_code == 202
+    turn(client)
+    assert post("/api/sms/numbers/remove", number=OURS).status_code == 200
+    smsc.send_inbound(person, OURS, "STOP")
+    turn(client)
+    turn(client)
+    assert post("/api/sms/numbers", campaign_id="visits", number=OURS).status_code == 201
+    refused = send(client, world, "gone-number-after-unlink", to=person)
+    assert refused.status_code == 422 and "STOP" in refused.json()["detail"], refused.text
+    assert sql("select body from sms_inbound where from_number = %s", person) == [("STOP",)]
+    smsc.send_inbound(person, OURS, "START")
+    turn(client)
+    assert send(client, world, "gone-number-after-start", to=person).status_code == 202
+    turn(client)
+
+
+def test_sends_at_the_same_moment_do_not_pass_the_daily_cap(client, world, smsc, monkeypatch):
+    from app.smsgate import tendlc
+
+    people = ["+1555010090%d" % n for n in range(8)]
+    for person in people:
+        assert agree(client, world, person).status_code == 201
+    used = sql("select coalesce(sum(segments), 0) from sms_message where tenant_id = %s and to_number like '+1%%' and state <> 'dead' "
+               "and (created_at at time zone 'utc')::date = (now() at time zone 'utc')::date", world["tenants"]["texts"])[0][0]
+    monkeypatch.setattr(tendlc.Registry, "_daily_cap", staticmethod(lambda brand: used + 3))
+    loop, c, _ = client
+    headers = {"Authorization": "Bearer %s" % world["keys"]["operator"]}
+
+    async def at_once():
+        return await asyncio.gather(*[c.post("/api/sms/messages", headers=headers, json={"from_number": OURS, "to_number": person, "text": "Your visit is tomorrow.", "key": "cap-%d" % n})
+                                      for n, person in enumerate(people)])
+
+    codes = sorted(r.status_code for r in loop.run_until_complete(at_once()))
+    assert codes == [202] * 3 + [422] * 5, codes
+    turn(client)

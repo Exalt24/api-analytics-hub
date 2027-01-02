@@ -166,6 +166,14 @@ describe("the signing page", () => {
     expect(ask).toContain('value="decline"');
     expect(html.match(/value="decline"/g)).toHaveLength(1);
   });
+
+  it("offers a key with downloads off neither a signature nor a refusal, since it cannot read the document", async () => {
+    seen.access.mockResolvedValue({ ok: true, tenant: { id: "t1", name: "Alpha Outfitters" }, principal: { role: "viewer", downloads: false } });
+    const html = await sign();
+    expect(html).toContain("This key cannot open the document, so it cannot sign or decline it.");
+    expect(html).not.toContain('value="decline"');
+    expect(html).not.toContain('value="sign"');
+  });
 });
 
 describe("what the sign page takes from its address", () => {
@@ -340,6 +348,24 @@ describe("the figures on the portal", () => {
     for (const text of ["Orders", "50", "Gross sales", "$2,500.00", "Avg order value", "$50.00", "Up 25%", "No change", "Each change is against September 2026."]) expect(html, text).toContain(text);
     for (const format of ["pdf", "csv", "xlsx"]) expect(html).toContain(`href="/report?month=2026-10&amp;format=${format}"`);
     expect(html).not.toContain("stored figures,");
+  });
+
+  it("says what changes are against, and that a bar is an outline, only where a change and a chart are shown", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nothing = [row("ad_spend", "Ad spend", 0n)];
+    seen.summary.mockResolvedValue({ months: [today.slice(0, 7)], latestDay: today });
+    seen.month.mockResolvedValue({
+      ...REPORT,
+      month: today.slice(0, 7),
+      daily: [{ date: today, metricKey: "ad_spend", label: "Ad spend", unit: "count", currency: null, value: 13n }],
+      totals: [row("ad_spend", "Ad spend", 13n)],
+      comparison: { current: [row("ad_spend", "Ad spend", 13n)], previous: nothing, against: "the first day of last month", days: "1 January", why: "today" },
+      unfinished: { partialDay: today },
+    });
+    const html = (await home()).replaceAll("<!-- -->", "");
+    expect(html).not.toContain("Each change is against");
+    expect(html).not.toContain("It is the change for");
+    expect(html).not.toContain("bar is an outline");
   });
 
   it("marks the total as not read in full only when a day before today was not", async () => {
@@ -643,16 +669,24 @@ describe("a portal key with limits of its own", () => {
     expect(await answer.text()).toContain("Downloads are off for this key.");
   });
 
-  it("is offered no signature on a document it cannot open, and can still decline it", async () => {
+  it("is offered no signature on a document it cannot open, and no refusal of it either", async () => {
     limited({ downloads: false });
     seen.open.mockResolvedValue({ ok: true, value: { ...request, status: "pending", signature: null, expires_at: "2099-01-01T00:00:00+00:00" } });
     const page = await sign();
-    expect(page).toContain("This key cannot open the document, so it cannot sign it.");
+    expect(page).toContain("This key cannot open the document, so it cannot sign or decline it.");
     expect(page).not.toContain('name="typed_name"');
     expect(page).not.toContain('value="sign"');
-    expect(page).toContain('value="decline"');
+    expect(page).not.toContain('value="decline"');
     limited({});
     expect(await sign()).toContain('value="sign"');
+  });
+});
+
+describe("the portal's daily table", () => {
+  it("can say that it scrolls sideways", async () => {
+    const page = renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Day by day");
+    expect(page).toContain("Scroll the table sideways for more columns.</p><div class=\"table-wrap days\"");
   });
 });
 
@@ -662,5 +696,22 @@ describe("a portal search that matches nothing", () => {
     const searched = renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ q: "zzzz nothing" }) }));
     expect(searched).toContain("zzzz nothing.");
     expect(await home()).not.toContain("Nothing like");
+  });
+});
+describe("a request that is closed, and a key that cannot read the document", () => {
+  const opened = (status: string) => ({
+    ok: true,
+    value: { id: ID, document_name: "Terms", signer_name: "Dana Whitfield", status, expires_at: "2099-01-01T00:00:00+00:00", document_sha256: "a".repeat(64), document_bytes: 12, consent_version: "v1", consent_text: "I consent.", signature: null },
+  });
+
+  it("asks nothing of the reader of a withdrawn or expired request", async () => {
+    for (const status of ["withdrawn", "expired"]) {
+      seen.open.mockResolvedValue(opened(status));
+      const html = await sign();
+      expect(html).toContain("Download it to read it.");
+      expect(html).not.toContain("before you sign");
+    }
+    seen.open.mockResolvedValue(opened("pending"));
+    expect(await sign()).toContain("before you sign");
   });
 });

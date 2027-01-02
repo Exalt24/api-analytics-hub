@@ -25,11 +25,16 @@ export const linesFor = (words: string): number => Math.min(10, Math.max(2, Math
 
 /**
  * Taken before a form is sent; the returned function empties it once the answer says it worked. Lists stay on what was chosen, since the next
- * entry usually goes to the same place, and a box typed in while the answer was on its way keeps the newer words.
+ * entry usually goes to the same place, and a box typed in while the answer was on its way keeps the newer words. A list marked `data-fresh`
+ * goes back to its first choice: it says what the new thing may do, and the next one must not get that without being asked.
  */
 export function emptier(form: HTMLFormElement): () => void {
   const sent = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((box) => ({ box, value: box.value, checked: (box as HTMLInputElement).checked }));
+  const lists = [...form.querySelectorAll<HTMLSelectElement>("select[data-fresh]")].map((list) => ({ list, value: list.value }));
   return () => {
+    for (const { list, value } of lists) {
+      if (list.value === value) list.selectedIndex = Math.max(0, [...list.options].findIndex((option) => option.defaultSelected));
+    }
     for (const { box, value, checked } of sent) {
       if (box instanceof HTMLInputElement && (box.type === "checkbox" || box.type === "radio")) {
         if (box.checked === checked) box.checked = box.defaultChecked;
@@ -63,4 +68,13 @@ export function clearMarks(within: ParentNode, messageId?: string): void {
     if (box.dataset.described) box.setAttribute("aria-describedby", box.dataset.described);
     else box.removeAttribute("aria-describedby");
   }
+}
+
+/** What a box's label adds. `held` is a replace or a connect again, where the server keeps a plain setting whose box is left empty. */
+export function boxNote(field: { optional?: boolean; secret: boolean; note?: string | null }, held?: boolean): string {
+  // needed together with other boxes: "optional" would send someone into a refusal
+  if (field.note) return ` (${field.note})`;
+  if (field.optional) return " (optional)";
+  if (held && !field.secret) return " (leave empty to keep it)";
+  return "";
 }

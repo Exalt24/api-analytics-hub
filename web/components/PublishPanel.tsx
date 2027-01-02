@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
+import { KeptSelect } from "@/components/KeptSelect";
 import { KeyGate } from "@/components/KeyGate";
+import { TryAgain } from "@/components/TryAgain";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { useFailure } from "@/lib/failure";
@@ -13,6 +15,8 @@ import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { shortWords, UNFINISHED_TIME } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { newKey } from "@/lib/send-key";
+import { draft, editDraft, useKept } from "@/lib/drafts";
+import { useLateWrites } from "@/lib/late";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
@@ -70,6 +74,19 @@ function hereStamp(iso: string): string {
 type Accounts = Social["accounts"];
 type Start = Partial<NewPost>;
 
+const BLUESKY_LIMIT = 300;
+const characters = new Intl.Segmenter();
+
+/** How long the post in these boxes is as Bluesky counts it, the link included. Nothing for an empty box or another network. */
+function lengthOf(form: HTMLFormElement, accounts: Accounts): { words: string; over: boolean } {
+  if (accounts.find((a) => a.id === read(form, "account"))?.network !== "bluesky") return { words: "", over: false };
+  const [text, link] = [read(form, "text"), read(form, "link")];
+  const whole = link && !text.includes(link) ? `${text} ${link}` : text;
+  const length = [...characters.segment(whole)].length;
+  const over = length > BLUESKY_LIMIT;
+  return { words: length ? `${length} of ${BLUESKY_LIMIT} characters for Bluesky${over ? `, ${length - BLUESKY_LIMIT} over` : ""}` : "", over };
+}
+
 /** What the boxes of a post form hold. A time left as it was is sent back exactly, so that saving does not move it by its seconds. */
 function postFrom(form: HTMLFormElement, start: Start): NewPost {
   const at = read(form, "at");
@@ -85,15 +102,36 @@ function postFrom(form: HTMLFormElement, start: Start): NewPost {
   };
 }
 
-function PostForm({ label, button, accounts, start = {}, send }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void }) {
+function PostForm({ label, button, accounts, start = {}, send, kept, edits }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void; kept?: string; edits?: string }) {
   const [unfinished, setUnfinished] = useState(false);
   const problem = useId();
   // the post's own account is no longer connected: nothing is picked for them, or a Pin would go out on another network
   const lost = start.account_id !== undefined && !accounts.some((a) => a.id === start.account_id);
   const [unpicked, setUnpicked] = useState(false);
   const which = useId();
+  const counter = useId();
+  const boxes = useRef(null as HTMLFormElement | null);
+  const [length, setLength] = useState({ words: "", over: false });
+  const count = () => {
+    if (!boxes.current) return;
+    const next = lengthOf(boxes.current, accounts);
+    setLength((was) => (was.words === next.words ? was : next));
+  };
+  // after every drawing too: boxes are filled from a kept draft and emptied after a post without anything being typed
+  useEffect(count);
+  const ref = useCallback(
+    (form: HTMLFormElement | null) => {
+      boxes.current = form;
+      // a new post keeps its words; an edit and a post made again keep what was changed in the words of the post
+      return kept ? draft(kept)(form) : edits ? editDraft(edits)(form) : undefined;
+    },
+    [kept, edits],
+  );
   return (
     <form
+      ref={ref}
+      onInput={count}
+      onChange={count}
       className="signing-form"
       aria-label={label}
       onSubmit={(e) => {
@@ -106,8 +144,9 @@ function PostForm({ label, button, accounts, start = {}, send }: { label: string
           return;
         }
         const account = e.currentTarget.elements.namedItem("account") as HTMLSelectElement;
-        setUnpicked(account.value === "");
-        if (account.value === "") {
+        const none = !accounts.some((a) => a.id === account.value);
+        setUnpicked(none);
+        if (none) {
           e.preventDefault();
           focusOn(account);
           return;
@@ -118,30 +157,34 @@ function PostForm({ label, button, accounts, start = {}, send }: { label: string
     >
       <label className="field">
         Account
-        <select
+        <KeptSelect
           name="account"
+          gone="not connected"
+          choices={[...(lost ? [{ value: "", label: "Choose an account" }] : []), ...accounts.map((a) => ({ value: a.id, label: `${NAMES[a.network] ?? a.network}: ${a.account}` }))]}
           defaultValue={lost ? "" : (start.account_id ?? accounts[0]?.id)}
           onChange={() => setUnpicked(false)}
-          {...(lost ? { "aria-describedby": which } : {})}
+          {...(lost || unpicked ? { "aria-describedby": which } : {})}
           {...(unpicked ? { "aria-invalid": true } : {})}
-        >
-          {lost ? <option value="">Choose an account</option> : null}
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {NAMES[a.network] ?? a.network}: {a.account}
-            </option>
-          ))}
-        </select>
+        />
       </label>
       {lost ? (
         <p id={which} className={unpicked ? "bad small" : "muted small"} role={unpicked ? "alert" : undefined}>
           The account this post was for is not connected. Connect it again, or choose another one before posting.
         </p>
+      ) : unpicked ? (
+        <p id={which} className="bad small" role="alert">
+          Choose a connected account before posting.
+        </p>
       ) : null}
       <label className="field">
         Text
-        <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} />
+        <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} aria-describedby={length.words ? counter : undefined} />
       </label>
+      {length.words ? (
+        <p id={counter} className={length.over ? "bad small" : "muted small"}>
+          {length.words}
+        </p>
+      ) : null}
       <label className="field">
         Title (Pinterest) or image description
         <input type="text" name="title" autoComplete="off" maxLength={100} defaultValue={start.title} />
@@ -179,7 +222,7 @@ type Run = (form: HTMLFormElement) => Promise<string>;
  * The boxes of a waiting post. What they were drawn from goes with the save, so that one made from an old screen is refused; the boxes then
  * take what someone else changed and keep what was typed.
  */
-function EditPost({ post, label, accounts, save }: { post: SocialPost; label: string; accounts: Accounts; save: (event: FormEvent<HTMLFormElement>, run: Run) => void }) {
+function EditPost({ post, label, accounts, save, lost }: { post: SocialPost; label: string; accounts: Accounts; save: (event: FormEvent<HTMLFormElement>, run: Run) => void; lost: (words: string) => void }) {
   const [drawn, setDrawn] = useState(() => boxesOf(post));
   return (
     <PostForm
@@ -195,6 +238,8 @@ function EditPost({ post, label, accounts, save }: { post: SocialPost; label: st
           } catch (err) {
             const now = err instanceof ApiError && err.status === 409 ? (await api.social()).posts.find((p) => p.id === post.id) : undefined;
             if (now) {
+              // its row moves and these boxes go with it
+              if (now.state !== "queued" && sent.text !== drawn.text) lost(sent.text ?? "");
               takeNewer(form, shown(drawn), shown(boxesOf(now)));
               setDrawn(boxesOf(now));
             }
@@ -228,7 +273,7 @@ export function PublishPanel() {
   const [data, setData] = useState(null as Social | null);
   // a read that failed is kept apart from a refused action: the next read that works clears it
   const [unread, setUnread] = useFailure();
-  const [network, setNetwork] = useState("bluesky");
+  const [network, setNetwork] = useKept("social-network", "bluesky");
   const account = useAccount(apiKey, checkKey, data);
   const latest = useRef(0);
   // how many earlier posts to ask for, once more than the first answer holds were asked for
@@ -241,6 +286,8 @@ export function PublishPanel() {
   // true once the posts are on the screen, where a press can be answered beside what was pressed
   const drawn = useRef(false);
   /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. `beside` takes the failure of a press made on the lists. */
+  // what was typed into the boxes of a post that went before it was saved
+  const [unsaved, setUnsaved] = useState("");
   const load = useCallback(async (again?: boolean, beside?: (words: string) => void) => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return setData(null);
@@ -248,6 +295,11 @@ export function PublishPanel() {
       const answer = await (past.current ? api.social(past.current) : api.social());
       if (mine !== latest.current) return;
       const ended = answer.posts.filter((p) => ["queued", "sending"].includes(states.current.get(p.id) ?? "") && (p.state === "published" || p.state === "failed"));
+      // words typed into the edit boxes of a post that has stopped waiting are handed back before the boxes go
+      for (const p of answer.posts.filter((p) => states.current.get(p.id) === "queued" && p.state !== "queued")) {
+        const box = document.querySelector<HTMLTextAreaElement>(`[data-post="${p.id}"] textarea[name="text"]`);
+        if (box && box.value !== box.defaultValue) setUnsaved(box.value);
+      }
       states.current = new Map(answer.posts.map((p) => [p.id, p.state]));
       if (ended.length > 0)
         announce(ended.map((p) => `The post "${shortWords(p.text || p.title, "with no text")}" ${p.state === "published" ? "is published" : `failed${p.detail ? `: ${p.detail.replace(/[.]+$/, "")}` : ""}`}.`).join(" "));
@@ -265,9 +317,10 @@ export function PublishPanel() {
       setUnread(errorText(err, UNREACHED), again);
     }
   }, [setUnread]);
+  useLateWrites(load);
 
   // what became of the last press, shown beside what was pressed
-  const { answer, setAnswer, press } = usePress(load);
+  const { answer, setAnswer, press } = usePress(load, apiKey);
 
   const keyChanged = useCallback(
     (key: string | null) => {
@@ -278,6 +331,7 @@ export function PublishPanel() {
       setUnread(null);
       past.current = 0;
       states.current = new Map();
+      setUnsaved("");
       void load();
     },
     [load, setAnswer],
@@ -289,6 +343,14 @@ export function PublishPanel() {
     const timer = setInterval(() => void load(), 3000);
     return () => clearInterval(timer);
   }, [waitingOnOne, load]);
+  // a post further ahead starts that watching as its time comes near: nothing else draws the page again until then
+  const [, wake] = useState(0);
+  const soonest = Math.min(...(data?.posts.filter((p) => p.state === "queued").map((p) => new Date(p.publish_at).getTime()) ?? []));
+  useEffect(() => {
+    if (waitingOnOne || !Number.isFinite(soonest)) return;
+    const timer = setTimeout(() => wake((n) => n + 1), Math.min(Math.max(soonest - 60_000 - Date.now(), 1000), 3_600_000));
+    return () => clearTimeout(timer);
+  });
 
   /** One change at a time. `at` is where its answer is said. The boxes are emptied once it worked, unless they hold what is now stored (`keep`). */
   function change(event: FormEvent<HTMLFormElement>, at: string, what: string, run: (form: HTMLFormElement) => Promise<string>, place?: Place, keep = false) {
@@ -329,8 +391,8 @@ export function PublishPanel() {
   const pending = useRef({ text: "", key: "" });
 
   /** Queue what a form holds, and say where it went. */
-  async function queue(form: HTMLFormElement) {
-    const post = postFrom(form, {});
+  async function queue(form: HTMLFormElement, replaces?: string) {
+    const post = { ...postFrom(form, {}), ...(replaces ? { replaces } : {}) };
     const to = named(post.account_id);
     const text = JSON.stringify(post);
     if (pending.current.text !== text) pending.current = { text, key: newKey() };
@@ -339,6 +401,9 @@ export function PublishPanel() {
     // the words stay in the boxes; the next press is a post of its own, made by someone who has looked
     if (answer.already && answer.state === "unknown") {
       throw new ApiError(409, `That post may already be on ${to}, so it was not sent again. Look there, and press Post again only if it is missing.`);
+    }
+    if (answer.already && (answer.state === "failed" || answer.state === "cancelled")) {
+      throw new ApiError(409, "That post was already posted again, and that try did not go out. Use the newer entry under Earlier posts.");
     }
     if (answer.already && answer.state === "published") return `That post is already on ${to}, so it was not sent twice.`;
     if (answer.already) return `That post was already queued for ${to}, so it was not queued twice.`;
@@ -368,8 +433,8 @@ export function PublishPanel() {
         <div className="muted small">
           {p.account}, {hereStamp(p.publish_at)}
         </div>
-        {unusable ? <div className="bad small">This account is not connected, so this post will fail. Connect it again below.</div> : null}
-        {ended ? <div className="bad small">This account&apos;s sign-in has ended, so this post will fail. Connect it again below.</div> : null}
+        {unusable ? <div className="bad small">This account is not connected, so this post will fail. {admin ? "Connect it again below." : "An admin key connects it again."}</div> : null}
+        {ended ? <div className="bad small">This account&apos;s sign-in has ended, so this post will fail. {admin ? "Connect it again below." : "An admin key connects it again."}</div> : null}
         {p.url ? (
           <a href={p.url} target="_blank" rel="noreferrer" aria-label={`View post: ${what}`}>
             View post
@@ -378,14 +443,14 @@ export function PublishPanel() {
         {p.state === "queued" && maySend ? (
           <>
             {usable.length > 0 ? (
-              <details className="ask">
+              <details className="ask" data-post={p.id}>
                 <summary aria-label={`Edit: ${what}`}>Edit</summary>
-                <EditPost post={p} label={`Edit: ${what}`} accounts={usable} save={(e, run) => change(e, at, "Saving the post", run, place, true)} />
+                <EditPost post={p} label={`Edit: ${what}`} accounts={usable} save={(e, run) => change(e, at, "Saving the post", run, place, true)} lost={setUnsaved} />
               </details>
             ) : null}
             <details className="ask">
               <summary aria-label={`Cancel: ${what}`}>Cancel</summary>
-              <form onSubmit={(e) => change(e, at, "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."), place)}>
+              <form data-forgets="a button with nothing to type" onSubmit={(e) => change(e, at, "Cancelling", async () => (await api.cancelPost(p.id, { account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link, publish_at: p.publish_at }), "The post is cancelled."), place)}>
                 <p className="muted small">It will not go out. It stays under Earlier posts, where it can be posted again.</p>
                 <button type="submit" className="linkish" aria-label={`Yes, cancel it: ${what}`}>
                   Yes, cancel it
@@ -394,15 +459,17 @@ export function PublishPanel() {
             </details>
           </>
         ) : null}
-        {again && maySend && usable.length > 0 ? (
+        {p.posted_again ? <div className="muted small">Posted again as a newer post.</div> : null}
+        {again && !p.posted_again && maySend && usable.length > 0 ? (
           <details className="ask">
             <summary aria-label={`${again}: ${what}`}>{again}</summary>
             <PostForm
               label={`${again}: ${what}`}
               button="Post"
               accounts={usable}
-              start={{ account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link }}
-              send={(e) => change(e, at, "Queueing the post", queue, place)}
+              // a time still ahead is kept, so that a cancelled post brought back does not go out at once
+              start={{ account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link, publish_at: p.publish_at && Date.parse(p.publish_at) > Date.now() ? p.publish_at : undefined }}
+              send={(e) => change(e, at, "Queueing the post", (form) => queue(form, p.id), place)}
             />
           </details>
         ) : null}
@@ -435,13 +502,7 @@ export function PublishPanel() {
       {unread ? (
         <div className="error">
           <span role="alert">{unread}</span>
-          <button
-            type="button"
-            className="linkish"
-            onClick={() => void load(true)}
-          >
-            Try again
-          </button>
+          <TryAgain press={() => load(true)} />
         </div>
       ) : null}
       {apiKey && !data && !unread ? <Waiting what="Loading" /> : null}
@@ -451,14 +512,22 @@ export function PublishPanel() {
           {maySend ? (
             <section aria-labelledby="write-heading">
               <h2 id="write-heading">Write a post</h2>
-              {usable.length === 0 ? <p className="muted">Connect an account below to write a post.</p> : null}
-              {usable.length > 0 ? <PostForm label="Write a post" button="Post" accounts={usable} send={(e) => change(e, "write", "Queueing the post", queue)} /> : null}
+              {usable.length === 0 ? <p className="muted">{admin ? "Connect an account below to write a post." : "No account is connected, so nothing can be posted. An admin key connects one."}</p> : null}
+              {usable.length > 0 ? <PostForm label="Write a post" button="Post" kept="post" accounts={usable} send={(e) => change(e, "write", "Queueing the post", queue)} /> : null}
               <Answer answer={answer} at="write" />
             </section>
           ) : null}
 
           <section aria-labelledby="posts-heading">
             <h2 id="posts-heading">Posts</h2>
+            {unsaved ? (
+              <p className="bad small" role="alert">
+                The post is no longer waiting, so your change was not saved. What was in the box: “{unsaved}”{" "}
+                <button type="button" className="linkish" onClick={() => setUnsaved("")}>
+                  Dismiss
+                </button>
+              </p>
+            ) : null}
             {data.posts.length === 0 ? <p className="empty">Nothing has been posted yet.</p> : null}
             {waiting.length > 0 || answer?.list === "waiting" ? (
               <>
@@ -495,12 +564,12 @@ export function PublishPanel() {
               {data.accounts.map((a) => (
                 <li key={a.id}>
                   <strong>{NAMES[a.network] ?? a.network}</strong> {a.account}
-                  {a.connected === false ? <div className="bad small">Not connected. Connect it again below to post to it.</div> : null}
+                  {a.connected === false ? <div className="bad small">Not connected. {admin ? "Connect it again below to post to it." : "An admin key connects it again."}</div> : null}
                   {a.connected !== false && a.problem ? <div className="bad small">{a.problem}</div> : null}
                   {admin ? (
                     <details className="ask">
                       <summary aria-label={`Disconnect ${a.account}`}>Disconnect</summary>
-                      <form onSubmit={(e) => change(e, "accounts", "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
+                      <form data-forgets="a button with nothing to type" onSubmit={(e) => change(e, "accounts", "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
                         <p className="muted small">Its waiting posts are cancelled.</p>
                         <button type="submit" className="primary" aria-label={`Disconnect it: ${a.account}`}>
                           Disconnect it
@@ -515,6 +584,7 @@ export function PublishPanel() {
             {!data.can_connect ? <p className="muted">This server cannot keep account passwords yet.</p> : null}
             {admin && data.can_connect ? (
               <form
+                ref={draft("social-connect")}
                 className="signing-form"
                 aria-label="Connect an account"
                 onSubmit={(e) =>

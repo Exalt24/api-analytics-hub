@@ -182,14 +182,20 @@ def test_an_issue_deleted_in_linear_is_forgotten_by_the_remove_event_and_the_nex
     assert out.action == "created" and out.ref != first.ref and len(rig.server.issues) == 1
 
 
-def test_a_deleted_issue_with_no_event_is_a_not_found_error_not_a_silent_success(rig):
+def test_an_issue_deleted_in_linear_with_no_event_is_filed_again(rig):
     rng = random.Random(12)
     first = rig.flow.handle(report("tests", rng, 1))
     rig.clock["t"] += 700
     del rig.server.issues[first.ref]
-    with pytest.raises(LinearApiError) as err:
-        rig.flow.handle(report("tests", rng, 2))
-    assert err.value.not_found
+    out = rig.flow.handle(report("tests", rng, 2))
+    assert out.action == "created" and out.ref != first.ref and len(rig.server.issues) == 1
+    assert "ticket_gone" in [row["action"] for row in rig.ledger.audit_rows()]
+
+
+@pytest.mark.parametrize("message, gone", [("Entity not found: Issue", True), ("Entity not found: IssueLabel", False), ("Entity not found: WorkflowState", False),
+                                           ("Argument Validation Error", False)])
+def test_only_a_missing_issue_counts_as_a_deleted_ticket(message, gone):
+    assert LinearSink.gone(None, LinearApiError(200, [message], ["INPUT_ERROR"])) is gone
 
 
 def test_comment_spacing_is_enforced_by_the_flow_under_a_fast_failing_pipeline(rig):

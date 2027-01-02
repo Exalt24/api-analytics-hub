@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -107,6 +108,10 @@ class _FileHeld:
     async def write(self, changed: dict[str, str]) -> None:
         """Beside the file and then over it, so a run that stops half way leaves the old file whole."""
         self.values = {**self.values, **changed}
+        # a run that was killed here left a copy holding a token; the lock held means no other write is under way
+        for left in self._path.parent.iterdir():
+            if re.fullmatch(re.escape(self._path.name) + r"[a-z0-9_]{8}[.]new", left.name):
+                left.unlink(missing_ok=True)
         handle, beside = tempfile.mkstemp(dir=self._path.parent, prefix=self._path.name, suffix=".new")  # readable by its owner alone
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as out:

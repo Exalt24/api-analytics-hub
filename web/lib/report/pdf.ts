@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { ReportData } from "@/lib/report/data";
-import { displayAmount, monthName, type Unit } from "@/lib/report/format";
+import { displayAmount, monthName, namedDollar, type Unit } from "@/lib/report/format";
 import { AOV_KEY, averageOrder, columnChange, comparedFigure, percentChange, wide } from "@/lib/report/wide";
 import type { ReportSummary } from "@/lib/report/summary-types";
 
@@ -15,6 +15,10 @@ const RULE = rgb(0.6, 0.62, 0.66);
 const DATE_WIDTH = 68;
 const PER_TABLE = 5;
 const TABLE_TEXT = 9;
+// the day rows sit closer than the prose, so a month of 31 days and its total stay on one page
+const TABLE_LEADING = 12;
+// where a total's amount ends, measured from the left margin
+const AMOUNT_RIGHT = 240;
 const CHART_HEIGHT = 80;
 /** The Total row never stands alone on a page: it takes the last few days with it. */
 const KEEP_WITH_TOTAL = 4;
@@ -70,7 +74,6 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   doc.setProducer("api-analytics-hub");
   const text = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const mono = await doc.embedFont(StandardFonts.Courier);
 
   let page: PDFPage = doc.addPage([PAGE.width, PAGE.height]);
   let y = PAGE.height - MARGIN;
@@ -115,8 +118,11 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
 
   heading("Totals");
   const against = data.comparison;
-  if (against?.previous.length) draw(`Change is against ${against.against}.`, text, 9);
-  if (against?.days && against.previous.length) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
+  const mean = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
+  // what changes are against is said only where some line shows one: earlier days that sold nothing give none
+  const changed = [...data.totals, ...(mean ? [{ metricKey: AOV_KEY, currency: mean.currency }] : [])].some((t) => columnChange(t, against) !== undefined);
+  if (changed && against) draw(`Change is against ${against.against}.`, text, 9);
+  if (changed && against?.days) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
   if (against?.unread) paragraph(against.unread);
   const moved = (metricKey: string, currency: string | null, total: bigint, unit: Unit): string => {
     const change = columnChange({ metricKey, currency }, against);
@@ -124,14 +130,21 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
     const figure = comparedFigure({ metricKey, currency }, against, total);
     return figure === undefined ? `, ${change}` : `, ${change} (${displayAmount(figure, unit, currency)})`;
   };
+  const figureLine = (label: string, value: string, rest: string): void => {
+    ensure(LEADING);
+    const put = (s: string, x: number): void => page.drawText(s, { x, y, size: BODY, font: text, color: INK });
+    put(pdfSafe(label), MARGIN);
+    put(pdfSafe(value), MARGIN + AMOUNT_RIGHT - text.widthOfTextAtSize(pdfSafe(value), BODY));
+    if (rest) put(pdfSafe(rest), MARGIN + AMOUNT_RIGHT + 16);
+    y -= LEADING;
+  };
   for (const t of data.totals) {
     const value = displayAmount(t.total, t.unit, t.currency);
-    draw(`${t.label.padEnd(26)} ${value.padStart(16)}  ${t.daysWithData} ${t.daysWithData === 1 ? "day" : "days"}${moved(t.metricKey, t.currency, t.total, t.unit)}`, mono);
+    figureLine(namedDollar(t.label, t, data.totals), value, `${t.daysWithData} ${t.daysWithData === 1 ? "day" : "days"}${moved(t.metricKey, t.currency, t.total, t.unit)}`);
   }
-  const average = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
-  if (average) {
-    const value = displayAmount(average.value, "minor_currency", average.currency);
-    draw(`${"Avg order value".padEnd(26)} ${value.padStart(16)}${moved(AOV_KEY, average.currency, average.value, "minor_currency")}`, mono);
+  if (mean) {
+    const value = displayAmount(mean.value, "minor_currency", mean.currency);
+    figureLine("Avg order value", value, moved(AOV_KEY, mean.currency, mean.value, "minor_currency").replace(/^, /, ""));
   }
 
   const table = wide(data.daily, data.totals);
@@ -146,7 +159,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
   if (top > 0) {
     const column = table.columns[charted];
     ensure(CHART_HEIGHT + 60);
-    heading(`${column.label} by day`);
+    heading(`${namedDollar(column.label, column, table.columns)} by day`);
     draw(`Tallest bar: ${displayAmount(BigInt(top), column.unit, column.currency)}`, text, 9);
     const slot = (PAGE.width - 2 * MARGIN) / series.length;
     const base = y - CHART_HEIGHT;
@@ -177,7 +190,7 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
         const right = MARGIN + DATE_WIDTH + (i + 1) * width;
         page.drawText(value, { x: right - font.widthOfTextAtSize(value, TABLE_TEXT), y, size: TABLE_TEXT, font, color: INK });
       });
-      y -= LEADING;
+      y -= TABLE_LEADING;
     };
     const head = (): void =>
       line(
@@ -185,12 +198,12 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
         columns.map((c) => (several && c.currency ? `${c.label} ${c.currency}` : c.label)),
         bold,
       );
-    ensure(3 * LEADING);
+    ensure(3 * TABLE_LEADING);
     head();
     const lines = [...table.rows, { date: "Total", cells: table.totals }];
     for (const [index, r] of lines.entries()) {
       const left = lines.length - index;
-      const room = (left <= KEEP_WITH_TOTAL ? left : 1) * LEADING;
+      const room = (left <= KEEP_WITH_TOTAL ? left : 1) * TABLE_LEADING;
       if (y - room < MARGIN) {
         ensure(room);
         head();

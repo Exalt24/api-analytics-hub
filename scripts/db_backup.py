@@ -39,6 +39,8 @@ from app.health import decide, load_state, save_state  # noqa: E402
 log = logging.getLogger("hub.backup")
 PROOF_FILE = "restore_proof.json"
 DUMP_RE = re.compile(r"^hub-\d{8}T\d{6}Z\.dump$")
+#: A half written dump this old belongs to a run that was stopped: no tool here runs that long.
+STOPPED_AFTER = 6 * 3600
 
 
 class ToolError(RuntimeError):
@@ -106,6 +108,9 @@ def newest_manifest(directory: Path) -> Manifest | None:
 
 def do_backup(dsn: dict[str, str], directory: Path, keep: int, now: float) -> int:
     directory.mkdir(parents=True, exist_ok=True)
+    for left in directory.glob("hub-*.dump.partial"):
+        if left.stat().st_mtime < now - STOPPED_AFTER:
+            left.unlink(missing_ok=True)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
     target = directory / ("hub-%s.dump" % stamp)
     partial = target.with_suffix(".dump.partial")
@@ -129,6 +134,16 @@ def do_backup(dsn: dict[str, str], directory: Path, keep: int, now: float) -> in
     return 0
 
 
+def drop_abandoned(dsn: dict[str, str]) -> None:
+    """Throwaway databases left by a proof that was stopped half way. One with a connection is another run's, and is left."""
+    for name in psql(dsn, "postgres", "select datname from pg_database where datname like 'hub\\_restore\\_proof\\_%' "
+                                      "and datname not in (select datname from pg_stat_activity where datname is not null)"):
+        try:
+            psql(dsn, "postgres", 'drop database if exists "%s"' % name)
+        except ToolError as exc:
+            log.warning("a stopped proof's database is still there: %s", exc)
+
+
 def do_prove(dsn: dict[str, str], directory: Path, now: float) -> int:
     manifest = newest_manifest(directory)
     if manifest is None:
@@ -142,6 +157,7 @@ def do_prove(dsn: dict[str, str], directory: Path, now: float) -> int:
         elif sha256_of(dump) != manifest.sha256:
             detail = "the dump does not match its recorded checksum (changed or damaged since it was written)"
         else:
+            drop_abandoned(dsn)
             psql(dsn, "postgres", 'create database "%s"' % scratch)
             try:
                 with open(dump, "rb") as fh:

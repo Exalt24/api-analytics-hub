@@ -10,6 +10,7 @@ import os
 import sys
 from pathlib import Path
 
+import psycopg
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,3 +175,25 @@ def test_report_files_are_written_and_a_missing_tenant_is_refused(loop, capsys, 
     monkeypatch.delenv("PRICE_WATCH_TENANT")
     capsys.readouterr()
     assert cli("proposals") == 2 and "no tenant" in capsys.readouterr().err
+
+
+def test_one_change_that_cannot_be_sent_does_not_hold_back_the_others_and_can_be_given_up(loop, capsys):
+    assert cli("scan") == 0 and cli("report") == 0
+    capsys.readouterr()
+    assert cli("proposals") == 0
+    ids = [(line.split()[2], line.split()[0]) for line in capsys.readouterr().out.splitlines() if "proposed" in line]     # in the order a sync takes them
+    (stale_sku, stale), (_, fine) = ids[0], ids[1]
+    assert cli("approve", "--id", stale, "--actor", "dana@example.com") == 0
+    assert cli("approve", "--id", fine, "--actor", "dana@example.com") == 0
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("update catalogue_product set price_minor = price_minor - 100 where sku = %s", (stale_sku,))
+    capsys.readouterr()
+
+    assert cli("sync", "--fakes", "--apply") == 2                                   # something was refused, and it says so
+    said = capsys.readouterr()
+    assert "the catalogue price is now" in said.err and fine in said.out and "applied" in said.out
+
+    assert cli("reject", "--id", stale, "--actor", "dana@example.com", "--note", "the price moved") == 0
+    capsys.readouterr()
+    assert cli("sync", "--fakes", "--apply") == 0 and "nothing approved to sync" in capsys.readouterr().out
+

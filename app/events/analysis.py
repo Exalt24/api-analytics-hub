@@ -140,22 +140,24 @@ def attribute(rows: Iterable[Row], model: str, *, conversion_name: str = "purcha
 
 
 def funnel(rows: Iterable[Row], steps: Sequence[str], *, window_days: int = 7) -> list[dict]:
-    """How many people reached each step in order, each later step within `window_days` of the person's first step. The earliest match for each step is the best one, so the greedy walk is exact."""
+    """How many people reached each step in order, each later step within `window_days` of a first step. A person counts for the furthest they got in any one
+    window, so one who left and came back to buy has converted."""
     if len(steps) < 2:
         raise ValueError("a funnel needs at least two steps")
+    window = timedelta(days=window_days)
     reached = [0] * len(steps)
     for events in group_by_person(rows).values():
-        start = None
-        depth = 0
-        cursor = None
+        # for each number of steps done so far, the latest first step that got there: a later start leaves the most time for the rest
+        began: list = [None] * len(steps)
         for row in events:
-            if depth < len(steps) and row.name == steps[depth] and (cursor is None or row.occurred_at >= cursor):
-                if depth == 0:
-                    start = row.occurred_at
-                elif row.occurred_at - start > timedelta(days=window_days):
-                    break
-                depth += 1
-                cursor = row.occurred_at
+            # the deepest first, so that one event is never two steps
+            for done in range(len(steps) - 1, 0, -1):
+                start = began[done - 1]
+                if row.name == steps[done] and start is not None and row.occurred_at - start <= window and (began[done] is None or start > began[done]):
+                    began[done] = start
+            if row.name == steps[0]:
+                began[0] = row.occurred_at
+        depth = max((done + 1 for done, start in enumerate(began) if start is not None), default=0)
         for i in range(depth):
             reached[i] += 1
     out = []

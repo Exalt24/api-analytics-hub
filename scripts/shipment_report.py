@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         as_of = date.fromisoformat(args.as_of)
-        shipments = parse_csv(Path(args.file).read_text(encoding="utf-8"), as_of)
+        shipments = parse_csv(Path(args.file).read_text(encoding="utf-8-sig"), as_of)
     except (ValueError, OSError) as exc:
         print("cannot read the shipments: %s" % exc, file=sys.stderr)
         return 2

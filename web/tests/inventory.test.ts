@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import pg from "pg";
 import { NoPlanError, compareLines, displayName, readPlan, summarise, type PlanLine } from "@/lib/inventory/data";
-import { addPromotion, buildPoCsv, buildSheetsPaste, loadPlan, poFilename, removePromotion, runPoExport } from "@/lib/inventory/export";
+import { addPromotion, buildPoCsv, buildPoXlsx, buildSheetsPaste, loadPlan, poFilename, removePromotion, runPoExport } from "@/lib/inventory/export";
 import { LABEL_TEXT, SHORTAGE_TEXT, basisText, coverText, matchesFilter, trendText } from "@/lib/inventory/format";
 import { poRequestSchema, promoFormSchema, promoRequestSchema } from "@/lib/inventory/input";
 import { buildPurchaseOrders, orderable, poRows } from "@/lib/inventory/po";
@@ -305,6 +305,9 @@ const deps = () => ({ db, today: () => PLAN_DAY });
     expect(saved.ok).toBe(true);
     const rows = await admin.query("select tenant_id, variant_id, factor, note, entered_by, to_char(starts_on, 'YYYY-MM-DD') as s from inventory_promo where note = 'launch'");
     expect(rows.rows).toEqual([{ tenant_id: TENANT_B, variant_id: V.loaf, factor: 2, note: "launch", entered_by: expect.stringMatching(/^api key [0-9a-f]{8}$/), s: "2026-12-10" }]);
+    // typed in another case it is still that variant
+    expect(await addPromotion(deps(), { ...base, apiKey: KEY_B, sku: "loaf-1", factor: 3, note: "launch" })).toMatchObject({ ok: true });
+    expect((await admin.query("select variant_id from inventory_promo where note = 'launch' and factor = 3")).rows).toEqual([{ variant_id: V.loaf }]);
     const all = await addPromotion(deps(), { ...base, apiKey: KEY_B, note: "everything" });
     expect(all.ok).toBe(true);
     const wide = await admin.query("select variant_id from inventory_promo where note = 'everything'");
@@ -371,5 +374,19 @@ run("the promotions entered", () => {
     expect(toView(plan).promos).toEqual(plan.promos);
     expect(plan.promos).toContainEqual({ id: expect.any(String), name: "Studio Tee", sku: "TEE-1", startsOn: "2026-12-01", endsOn: "2026-12-07", factor: 1.5, note: null });
     expect((await read(TENANT_B)).promos).toEqual([]);
+  });
+});
+
+describe("a saved order as an Excel file", () => {
+  it("keeps the order number as text and the amounts as numbers", async () => {
+    const { default: ExcelJS } = await import("exceljs");
+    const bytes = await buildPoXlsx([
+      ["supplier", "expected", "sku", "description", "quantity", "unit_cost", "line_total", "currency", "order_number"],
+      ["Acme Goods", "2026-12-03", "TEE-1", "Studio Tee", "60", "4.50", "270.00", "USD", "PO-3B4CEC54"],
+    ]);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(bytes as unknown as ArrayBuffer);
+    const row = book.worksheets[0].getRow(2);
+    expect([row.getCell(5).value, row.getCell(6).value, row.getCell(9).value]).toEqual([60, 4.5, "PO-3B4CEC54"]);
   });
 });

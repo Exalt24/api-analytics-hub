@@ -1,4 +1,4 @@
-"""A shipped order followed through: registered with 17TRACK, told to Klaviyo, given a ClickUp task (app/orchestration/ship_flow.py), and kept current by both webhooks.
+"""A shipped order followed through: registered with 17TRACK, told to Klaviyo and given a ClickUp task when those are connected (app/orchestration/ship_flow.py), and kept current by both webhooks.
 
 An order arrives from a person (POST /api/shipments) or from Shopify's fulfillment webhook. What the flow has finished is kept in the row's `state`, so a run that
 stopped half way is run again by the clock without repeating a step. `lease_until` lets one run at a time touch an order.
@@ -37,6 +37,7 @@ _LEFT = ". The hub stopped asking about this parcel after %d days." % ASK_DAYS
 #: A person deleted the number in 17TRACK, so no status can come. Only their press registers it again: it uses quota, and may undo what they meant to do.
 _GONE = "17TRACK no longer holds this number, so no status will arrive. Press Try again to register it again."
 _CANCELLED = "Shopify cancelled this fulfillment, so it is no longer followed."
+_DROPPED = "This tracking number was taken off the order in Shopify, so it is no longer followed."
 #: A task status is about one task: it goes when the order's task is forgotten or replaced. $2 is the new state.
 _TASK_STATUS = "task_status = case when (state ->> 'task_id') is distinct from ($2::jsonb ->> 'task_id') then null else task_status end"
 #: Added to the failure an order is given up on: the clock has stopped, so only a person starts it again.
@@ -63,7 +64,7 @@ class Stale(RuntimeError):
 
 #: What 17TRACK's refusal of a number means to the person who can fix it, by its class (app/orchestration/track17.py).
 _PROBLEMS = {
-    "needs_carrier": ("carrier", "17TRACK cannot tell which carrier this is. Add its carrier code on this order."),
+    "needs_carrier": ("carrier", "17TRACK cannot tell which carrier this is. Add its carrier code on this order: type the carrier's name in the code box and pick it."),
     "invalid_number": ("number", "17TRACK says this is not a tracking number. Correct it on this order."),
     "needs_extra_field": ("field", "17TRACK needs one more detail for this carrier: %s"),
 }
@@ -101,12 +102,37 @@ def from_fulfillment(body: Mapping[str, Any]) -> dict[str, Any] | None:
             "updated_at": when(body.get("updated_at"))}
 
 
+def boxes(body: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """One parcel to follow for each tracking number of a fulfillment, so that a second box that is stuck or lost is raised like the first."""
+    first = from_fulfillment(body)
+    if first is None:
+        return []
+    listed = body.get("tracking_numbers")
+    numbers = [first["tracking_number"], *(str(n).strip()[:64] for n in (listed if isinstance(listed, list) else []) if n)]
+    found = [first]
+    for at, number in enumerate([n for n in dict.fromkeys(numbers) if n][1:], start=2):
+        found.append({**first, "tracking_number": number, "order_id": ("%s box %d" % (first["order_id"], at))[:64],
+                      "full_name": ("%s box %d" % (first["full_name"] or first["order_id"], at))[:64],
+                      "shop_fulfillment_id": first["shop_fulfillment_id"] and "%s:%d" % (first["shop_fulfillment_id"], at)})
+    return found
+
+
 def _plain(order_id: str) -> str:
     """An order number as it is compared: without the "#" the shop writes before it, in one case."""
     return order_id.strip().lstrip("#").lower()
 
 
 _SAME_ORDER = "lower(ltrim(order_id, '#')) = $1"
+
+
+async def _not_this_one(conn, row, order: Mapping[str, Any]) -> bool:
+    """Whether a typed row is not to be taken for a store's parcel. It carries the order number alone, which each store of an account counts for itself, so with
+    several stores it is the same order only when the tracking number or the address says so."""
+    if row["shop_fulfillment_id"] or row["shop_order_id"] or row["tracking_number"] == order.get("tracking_number"):
+        return False
+    if row["email"] and order.get("email") and row["email"].lower() == order["email"].lower():
+        return False
+    return await conn.fetchval("select count(*) from platform_connection where platform = 'shopify' and status = 'active'") > 1
 
 
 async def _existing(conn, order: Mapping[str, Any]):
@@ -123,10 +149,17 @@ async def _existing(conn, order: Mapping[str, Any]):
         if row is not None:
             await conn.execute("update shipment set order_id = $2 where order_id = $1", shop, wanted)
             row = await conn.fetchrow("select * from shipment where order_id = $1", wanted)
-    if row is not None and fulfillment and row["shop_fulfillment_id"] not in (None, fulfillment):
+    if row is not None and fulfillment and (row["shop_fulfillment_id"] not in (None, fulfillment) or await _not_this_one(conn, row, order)):
         # a second parcel of the same order, under the fulfillment's full name
-        wanted = order.get("full_name") or "%s.%s" % (wanted, fulfillment)
-        row = await conn.fetchrow("select * from shipment where " + _SAME_ORDER + " for update", _plain(wanted))
+        full = wanted = order.get("full_name") or "%s.%s" % (wanted, fulfillment)
+        at = 1
+        while True:
+            row = await conn.fetchrow("select * from shipment where " + _SAME_ORDER + " for update", _plain(wanted))
+            if row is None or (row["shop_fulfillment_id"] in (None, fulfillment) and not await _not_this_one(conn, row, order)):
+                break
+            # another store's order of the same number holds that name: writing over it would send its customer this parcel
+            at += 1
+            wanted = "%s (%d)" % (full[:58], at)
     return row, row["order_id"] if row is not None else wanted
 
 
@@ -140,6 +173,9 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute("select pg_advisory_xact_lock(hashtextextended($1, 0))", "shipment:%s:%s" % (tenant_id, _plain(order["order_id"])))
         row, order_id = await _existing(conn, order)
+        # a save from a screen that still lists a removed order would follow it again, and could write to its customer
+        if order.get("was") and row is not None and row["removed_at"] is not None:
+            raise Stale("Order %s was removed since you saw it, so nothing was saved. To follow it again, add it under Follow an order." % order_id)
         if order.get("was") and row is not None and row["tracking_number"] != order["was"]:
             raise Stale("Order %s was changed since you saw it. Check it and save again." % order_id)
         # typed into "Follow an order" for an order already on the list: a mistyped order number or a second parcel would wipe the first one's record
@@ -163,12 +199,13 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
             if row["removed_at"] is not None and not revived:
                 return order_id, False
             changed = renumbered or (email is not None and email != row["email"]) or (carrier is not None and carrier != row["carrier"])
-            if not changed and not revived and row["status"] not in ("pending", "failed"):
+            # a number listed again after it was taken off is followed again
+            if not changed and not revived and row["status"] not in ("pending", "failed") and not json.loads(row["state"]).get("dropped"):
                 return order_id, False
         await conn.execute(
             "insert into shipment (tenant_id, order_id, tracking_number, carrier, email, value, currency, items, shipped_at, shop_order_id, shop_fulfillment_id, shop_tracking_number, shop_updated_at) "
             "values ($1::uuid, $2, $3, $4, $5, $6::text::numeric, $7, $8::jsonb, $9, $10, $11, $12, $13) "
-            "on conflict (tenant_id, order_id) do update set tracking_number = excluded.tracking_number, state = shipment.state - 'cancelled', "
+            "on conflict (tenant_id, order_id) do update set tracking_number = excluded.tracking_number, state = shipment.state - 'cancelled' - 'dropped', "
             "carrier = coalesce(excluded.carrier, case when shipment.tracking_number = excluded.tracking_number then shipment.carrier end), "
             "email = coalesce(excluded.email, shipment.email), shop_updated_at = coalesce(excluded.shop_updated_at, shipment.shop_updated_at), status = 'pending', note = null, attempts = 0, removed_at = null, updated_at = now(), "
             "tracking_status = case when shipment.tracking_number = excluded.tracking_number then shipment.tracking_status end, "
@@ -180,11 +217,27 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
     return order_id, True
 
 
+#: The keys of a run's state that hold the customer's address.
+_HOLDS_EMAIL = ("told_email", "email", "delivered_to", "telling", "telling_delivered")
+#: Takes the address off a row. `erased` says the customer was told what `told_number` says, though the address is no longer here to compare.
+_ERASE = "email = null, state = (state %s) || '{\"erased\": true}'::jsonb, updated_at = now()" % " ".join("- '%s'" % key for key in _HOLDS_EMAIL)
+#: A run's state written back ($2): an address erased while it was at work stays erased.
+_STATE = ("state = case when email is null and state ? 'erased' then ($2::jsonb %s) || '{\"erased\": true}'::jsonb else $2::jsonb end"
+          % " ".join("- '%s'" % key for key in _HOLDS_EMAIL))
+
+
 async def remove(app_db, tenant_id: str, order_id: str) -> None:
-    """Stop following a shipment. The row is kept, so that following it again does not tell the customer twice."""
+    """Stop following a shipment and erase the customer's address from it. The row is kept, so that following it again does not tell the customer twice."""
     async with app_db.tenant(tenant_id) as conn:
-        if not await conn.fetchval("update shipment set removed_at = now(), updated_at = now() where order_id = $1 and removed_at is null returning 1", order_id):
+        if not await conn.fetchval("update shipment set removed_at = now(), " + _ERASE + " where order_id = $1 and removed_at is null returning 1", order_id):
             raise LookupError("That order is not followed.")
+
+
+async def forget(app_db, tenant_id: str, shop_order_ids: list[str], email: str | None, every_shop_order: bool = False) -> None:
+    """A customer, or a whole shop, is to be erased (Shopify's redact requests): the address goes from their orders. Order and tracking numbers stay."""
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update shipment set " + _ERASE + " where shop_order_id = any($1::text[]) or ($2::text is not null and lower(email) = lower($2)) "
+                           "or ($3 and shop_order_id is not null)", shop_order_ids, email, every_shop_order)
 
 
 async def _claim(app_db, tenant_id: str, order_id: str):
@@ -209,12 +262,12 @@ def _held(app_db, tenant_id: str, order_id: str):
 
 async def _flow(worker_db, tenant_id: str, order_id: str, state: dict[str, Any]) -> tuple[ShipFlow, list[Any]]:
     track = await tools.need(worker_db, tenant_id, "track17")
-    clickup = await tools.need(worker_db, tenant_id, "clickup")
+    clickup = await tools.load(worker_db, tenant_id, "clickup")
     klaviyo = await tools.load(worker_db, tenant_id, "klaviyo")
-    clients = [Named("17TRACK", track.client()), Named("ClickUp", clickup.client()), Named("Klaviyo", klaviyo.client()) if klaviyo else None]
+    clients = [Named("17TRACK", track.client()), Named("ClickUp", clickup.client()) if clickup else None, Named("Klaviyo", klaviyo.client()) if klaviyo else None]
     held = FlowState()
     held.orders[order_id] = state
-    return ShipFlow(clients[0], clients[2], clients[1], clickup_list_id=clickup.values["list_id"], state=held), [c for c in clients if c is not None]
+    return ShipFlow(clients[0], clients[2], clients[1], clickup_list_id=clickup.values["list_id"] if clickup else "", state=held), [c for c in clients if c is not None]
 
 
 async def run(app_db, worker_db, tenant_id: str, order_id: str) -> dict[str, Any] | None:
@@ -247,16 +300,11 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
                             currency=row["currency"], items=json.loads(row["items"]), shipped_at_iso=row["shipped_at"])
         result = await outside.run("parcels", flow.order_shipped, shipment)
         status = "needs_fix" if result.problem else "tracking"
-        # a corrected email or carrier does not take back what 17TRACK has already reported for the same number
-        if status == "tracking" and row["delivered_at"] is not None:
-            status = "delivered"
-        elif status == "tracking" and row["tracking_status"] in PROBLEM_STATUSES:
-            status = "problem"
         note = (_problem_words(result.problem) if result.problem else "; ".join(result.skipped)) or None
         done = {"registered": result.registered, "klaviyo_sent": result.klaviyo_sent, "task_id": result.task_id, "task_created": result.task_created,
                 "problem": result.problem, "skipped": result.skipped}
-    except tools.NotConnected as exc:
-        note = "Waiting: connect 17TRACK and ClickUp. %s" % exc
+    except tools.NotConnected:
+        note = "Waiting: an admin connects 17TRACK under Connected tools."
     except Exception as exc:  # noqa: BLE001  whatever the vendor or the network did, the finished steps are kept and the clock tries again
         log.warning("shipment run failed", extra={"event": "shipment_failed"})
         failed = why(getattr(exc, "vendor", "A connected tool"), exc)
@@ -268,15 +316,25 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
         for client in clients:
             client.close()
         async with app_db.tenant(tenant_id) as conn:
-            now = await conn.fetchrow("select tracking_number, email, carrier, status, note from shipment where order_id = $1 for update", order_id)
+            now = await conn.fetchrow("select tracking_number, email, carrier, status, note, tracking_status, delivered_at, state ->> 'cancelled' as cancelled "
+                                      "from shipment where order_id = $1 for update", order_id)
             changed = any(now[key] != row[key] for key in _SENT)
-            if changed:
+            # news that arrived while this ran is not written over: a delivery or a failure 17TRACK pushed, and a cancellation Shopify sent
+            if status == "tracking" and now["delivered_at"] is not None:
+                status = "delivered"
+            elif status == "tracking" and now["tracking_status"] in PROBLEM_STATUSES:
+                status = "problem"
+            if now["cancelled"] == "true" and not json.loads(row["state"]).get("cancelled"):
+                state["cancelled"] = True
+                await conn.execute("update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
+                kept, changed = now, False
+            elif changed:
                 # saved again while this ran: what was done is kept, and what this run found is not said about what the row holds now
-                await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
+                await conn.execute("update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
                 kept = now
             else:
                 kept = await conn.fetchrow(
-                    "update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
+                    "update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
                     "note = case when $5 = 'pending' and attempts + $4::int >= $6 then coalesce($7, $3) else $3 end, "
                     "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status, note",
                     order_id, json.dumps(state), None if note is None else note[:400], attempted, status, limit, given_up)
@@ -318,7 +376,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
         async with app_db.tenant(tenant_id) as conn:
             # the number may have been corrected while the news was being handled: it is then about a parcel the row no longer follows
             await conn.execute(
-                "update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now(), "
+                "update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now(), "
                 "tracking_status = case when tracking_number = $7 and $3 in ('delivered', 'problem', 'stopped', 'ignored') then $4 else tracking_status end, "
                 "status = case when tracking_number <> $7 then status when $3 in ('delivered', 'problem', 'stopped') then $3 when $3 = 'late' then 'problem' else status end, "
                 "delivered_at = case when tracking_number = $7 and $3 = 'delivered' then coalesce(delivered_at, now()) else delivered_at end, "
@@ -389,8 +447,17 @@ async def cancelled(app_db, tenant_id: str, fulfillment_id: str, said: datetime 
     """Shopify cancelled a fulfillment: its parcel is not coming, so nothing more is asked or told about it. An older message sent again does not revive it."""
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute("update shipment set status = 'stopped', note = $2, state = state || jsonb_build_object('cancelled', true), shop_updated_at = coalesce($3, shop_updated_at), "
-                           "updated_at = now() where shop_fulfillment_id = $1 and removed_at is null and status <> 'delivered' "
+                           "updated_at = now() where split_part(shop_fulfillment_id, ':', 1) = $1 and removed_at is null and status <> 'delivered' "
                            "and ($3::timestamptz is null or shop_updated_at is null or shop_updated_at <= $3)", fulfillment_id, _CANCELLED, said)
+
+
+async def dropped(app_db, tenant_id: str, fulfillment_id: str, kept: list[str], said: datetime | None) -> None:
+    """A tracking number was taken off a fulfillment: its parcel is not followed or told about any more. `kept` are the ids of the parcels still listed."""
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update shipment set status = 'stopped', note = $2, state = state || '{\"cancelled\": true, \"dropped\": true}'::jsonb, "
+                           "shop_updated_at = coalesce($3, shop_updated_at), updated_at = now() where split_part(shop_fulfillment_id, ':', 1) = $1 "
+                           "and not shop_fulfillment_id = any($4::text[]) and removed_at is null and status <> 'delivered' "
+                           "and ($3::timestamptz is null or shop_updated_at is null or shop_updated_at <= $3)", fulfillment_id, _DROPPED, said, kept)
 
 
 async def ask_again(app_db, worker_db, limit: int = 200) -> int:

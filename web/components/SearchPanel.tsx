@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useOnePress } from "@/components/OnePress";
+import { WideTable } from "@/components/WideTable";
 import { announce } from "@/lib/announce";
 import { api, errorText, type SearchQueries, type SearchRow } from "@/lib/api";
 import { useFailure } from "@/lib/failure";
@@ -11,7 +13,7 @@ const UNREACHED = "Could not reach the server. Check your connection, then try a
 
 function Rows({ label, rows }: { label: string; rows: SearchRow[] }) {
   return (
-    <div className="table-wrap queries" tabIndex={0} role="region" aria-label={`${label}, scrollable`}>
+    <WideTable label={`${label}, scrollable`} wrap="table-wrap queries">
       <table aria-label={label}>
         <thead>
           <tr>
@@ -32,20 +34,23 @@ function Rows({ label, rows }: { label: string; rows: SearchRow[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </WideTable>
   );
 }
 
 /** The searches the account was found by, shown once a search property has been synced. */
-export function SearchPanel() {
+/** `synced` counts the syncs that have ended while the page was open: the queries are read again after each. */
+export function SearchPanel({ synced = 0 }: { synced?: number }) {
   const [data, setData] = useState(null as SearchQueries | null);
   const [error, setError] = useFailure();
   const [busy, setBusy] = useState(false);
+  const one = useOnePress(busy);
   // the words the second table is the answer to
   const [asked, setAsked] = useState("");
   const running = useRef(false);
+  const held = useRef("");
 
-  const load = useCallback(async (like?: string) => {
+  const load = useCallback(async (like?: string, again?: boolean) => {
     if (running.current) return;
     running.current = true;
     const settle = holdPlace();
@@ -54,11 +59,12 @@ export function SearchPanel() {
       const answer = await api.searchQueries(like);
       setData(answer);
       setAsked(like ?? "");
+      held.current = like ?? "";
       setError(null);
-      if (like) announce(answer.like?.length ? `Queries like ${like}: ${answer.like.length}.` : `Nothing like ${like}.`);
+      if (like && !again) announce(answer.like?.length ? `Queries like ${like}: ${answer.like.length}.` : `Nothing like ${like}.`);
     } catch (err) {
       // a first read that fails is left to the page's own message, which covers the same server
-      if (like) setError(errorText(err, UNREACHED), true);
+      if (like && !again) setError(errorText(err, UNREACHED), true);
     } finally {
       running.current = false;
       setBusy(false);
@@ -67,16 +73,18 @@ export function SearchPanel() {
   }, [setError]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load(held.current || undefined, true);
+  }, [load, synced]);
 
   if (!data || !data.top || data.top.length === 0) return null;
 
   function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const like = String(new FormData(event.currentTarget).get("like") ?? "").trim();
+    if (one.turnedAway(`find ${like}`)) return;
     if (like) return void load(like);
     setAsked("");
+    held.current = "";
     setData((now) => (now ? { ...now, like: null } : now));
     announce("Showing the most clicked queries.");
   }
@@ -85,7 +93,7 @@ export function SearchPanel() {
     <section aria-labelledby="search-heading">
       <h2 id="search-heading">Search queries</h2>
       <p className="muted small">{data.since ? `The most clicked since ${dayWords(data.since)}, the first day this key sees.` : `The most clicked of the last ${data.days} days.`}</p>
-      <form className="signing-form" onSubmit={find}>
+      <form data-forgets="a search" className="signing-form" onSubmit={find}>
         <label className="field">
           Queries like
           <input type="search" name="like" maxLength={300} />
@@ -94,6 +102,7 @@ export function SearchPanel() {
           Find
         </button>
       </form>
+      {one.note}
       {error ? (
         <div className="error" role="alert">
           {error}

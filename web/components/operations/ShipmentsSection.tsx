@@ -5,7 +5,10 @@ import { api, ApiError, type NewShipment, type ShipmentRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { plural } from "@/lib/messages";
 import { changed, useChangedElsewhere } from "@/lib/changed";
+import { CarrierBox } from "./CarrierBox";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
+import { WideTable } from "@/components/WideTable";
+import { draft, editDraft } from "@/lib/drafts";
 
 const STATUS: Record<string, string> = {
   pending: "Not finished",
@@ -31,7 +34,7 @@ function typed(form: HTMLFormElement, order_id: string): NewShipment {
   const carrier = value("carrier");
   if (!order_id) throw new ApiError(422, tracking_number ? "Give the order number." : "Give the order number and the tracking number.");
   if (!tracking_number) throw new ApiError(422, "Give the tracking number.");
-  if (carrier && (!/^[1-9]\d{0,9}$/.test(carrier) || Number(carrier) > CARRIER_MAX)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list.", ["carrier"]);
+  if (carrier && (!/^[1-9]\d{0,9}$/.test(carrier) || Number(carrier) > CARRIER_MAX)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list. Type the carrier's name and pick it under the box.", ["carrier"]);
   return { order_id, tracking_number, ...(email ? { email } : {}), ...(carrier ? { carrier: Number(carrier) } : {}) };
 }
 
@@ -68,15 +71,15 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
   }
 
   return (
-    <tr data-focus-home>
-      <th scope="row" data-focus-target>{s.order_id}</th>
-      <td>{s.tracking_number}</td>
-      <td>{STATUS[s.status] ?? s.status}</td>
-      <td>{told(s)}</td>
-      <td>{s.task_id ? `${s.task_id}${s.task_status ? ` (${s.task_status})` : ""}` : "None"}</td>
-      <td>{s.note ?? ""}</td>
+    <tr data-focus-home role="row">
+      <th scope="row" role="rowheader" data-focus-target data-label="Order">{s.order_id}</th>
+      <td role="cell" data-label="Tracking number">{s.tracking_number}</td>
+      <td role="cell" data-label="Status">{STATUS[s.status] ?? s.status}</td>
+      <td role="cell" data-label="Customer told">{told(s)}</td>
+      <td role="cell" data-label="Task">{s.task_id ? `${s.task_id}${s.task_status ? ` (${s.task_status})` : ""}` : "None"}</td>
+      <td role="cell" data-label="Note">{s.note ?? ""}</td>
       {canRun ? (
-        <td>
+        <td role="cell" data-label="Change">
           {s.status === "failed" ? (
             <button
               type="button"
@@ -89,7 +92,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
           ) : null}
           <details className="ask" open={s.needs !== null && s.needs !== undefined}>
             <summary aria-label={`Edit order ${s.order_id}`}>Edit</summary>
-            <form key={s.tracking_number} className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
+            <form key={s.tracking_number} ref={editDraft(`order-${s.order_id}`)} className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
               <label className="field">
                 Tracking number for order {s.order_id}
                 <input name="tracking_number" autoComplete="off" maxLength={64} defaultValue={s.tracking_number} />
@@ -98,10 +101,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
                 New customer email for order {s.order_id} (empty keeps it)
                 <input name="email" type="email" autoComplete="off" maxLength={254} />
               </label>
-              <label className="field">
-                Carrier code for order {s.order_id} (only if asked)
-                <input name="carrier" inputMode="numeric" autoComplete="off" maxLength={10} />
-              </label>
+              <CarrierBox label={`Carrier code for order ${s.order_id} (only if asked; type a name to find it)`} />
               <button type="submit" className="primary">
                 Save
               </button>
@@ -109,7 +109,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
           </details>
           <details className="ask">
             <summary aria-label={`Remove order ${s.order_id}`}>Remove</summary>
-            <p>Order {s.order_id} is taken off this list and no longer followed. What the customer was already sent stays sent.</p>
+            <p>Order {s.order_id} is taken off this list and no longer followed, and the customer&apos;s email is erased from it. What the customer was already sent stays sent.</p>
             <button
               type="button"
               className="linkish"
@@ -153,9 +153,9 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
   return (
     <section data-focus-home aria-labelledby="shipments-heading">
       <h2 id="shipments-heading" tabIndex={-1}>Shipments</h2>
-      <p className="muted small">A Shopify fulfillment with a tracking number arrives here by itself. Any other order can be typed in.</p>
+      <p className="muted small">A Shopify fulfillment with a tracking number arrives here by itself once 17TRACK is connected. Any other order, or one shipped before then, can be typed in.</p>
       {canRun ? (
-        <form className="signing-form" aria-label="Follow an order" onSubmit={add} noValidate>
+        <form ref={draft("shipment")} className="signing-form" aria-label="Follow an order" onSubmit={add} noValidate>
           <label className="field">
             Order number
             <input name="order_id" autoComplete="off" maxLength={64} />
@@ -168,10 +168,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
             Customer email (optional)
             <input name="email" type="email" autoComplete="off" maxLength={254} />
           </label>
-          <label className="field">
-            Carrier code (optional)
-            <input name="carrier" inputMode="numeric" autoComplete="off" maxLength={10} />
-          </label>
+          <CarrierBox label="Carrier code (optional; type a name to find it)" />
           <button type="submit" className="primary" aria-disabled={change.doing !== "" || undefined}>
             Follow order
           </button>
@@ -180,7 +177,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
       {data ? <Finder label="Find an order" older={data.older} sought={sought} note="Older delivered orders are not listed; find one by its order or tracking number." look={look} /> : null}
       {data && data.shipments.length === 0 ? <p className="empty">{sought ? "No order or tracking number like that." : "No order is followed yet."}</p> : null}
       {data && data.shipments.length > 0 ? (
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Followed orders, scrollable">
+        <WideTable label="Followed orders, scrollable" wrap="table-wrap stack">
           <table aria-label="Followed orders">
             <thead>
               <tr>
@@ -199,7 +196,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </WideTable>
       ) : null}
       <Said change={change} loadError={error} />
     </section>

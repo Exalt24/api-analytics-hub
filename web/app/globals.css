@@ -58,6 +58,12 @@ h2 { font-size: 16px; margin: 32px 0 12px; }
 .sub { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
 
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; max-width: 100%; }
+/* a long subtitle wraps in its own column and does not push the controls to another place */
+.top > div:first-child { flex: 1 1 260px; min-width: 0; }
+.top > .controls { margin-left: auto; justify-content: flex-end; align-self: flex-start; padding-top: 6px; }
+/* the page links are a row of their own, so no control ends up among them and none of them among the controls */
+.pages { display: flex; flex-wrap: wrap; gap: 12px; flex-basis: 100%; justify-content: inherit; }
+@media (max-width: 640px) { .top > .controls { margin-left: 0; justify-content: flex-start; } }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); }
 /* a list is as wide as its longest entry, and a connection is named by a whole address: it is cut at the edge of what holds it */
 select { max-width: 100%; }
@@ -121,6 +127,8 @@ select { max-width: 100%; }
 
 /* Wide tables scroll inside their own box; the page body never scrolls sideways. */
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.wide-cue { display: none; margin: 0 0 4px; }
+.wide-cue.on { display: block; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { font-size: 12px; color: var(--muted); font-weight: 500; }
@@ -133,7 +141,7 @@ td.wrap { white-space: normal; min-width: 18rem; }
 .table-wrap:has(details.ask[open]) tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 /* a tall open box leaves the name of its row at the top, beside where the box begins */
 .table-wrap:has(details.ask[open]) :is(th, td) { vertical-align: top; }
-.jumps { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin-bottom: 8px; }
+.jumps { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin: 16px 0 8px; }
 /* the first cell of a row is its header for a screen reader, and reads like the other cells */
 tbody th { font-size: inherit; color: inherit; font-weight: inherit; font-variant-numeric: tabular-nums; }
 tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
@@ -147,6 +155,19 @@ td { font-variant-numeric: tabular-nums; }
 @media (max-width: 520px) {
   .table-wrap.queries th, .table-wrap.queries td { padding: 8px 6px; }
   .table-wrap.queries tbody th { min-width: 7rem; }
+}
+
+/* On a phone each row of a stacked table is a block of its own, every cell under its column's name: an open edit box sat off screen, with the reason for
+   it under the pinned column. The roles on the cells keep it a table to a screen reader. */
+@media (max-width: 640px) {
+  .table-wrap.stack table, .table-wrap.stack tbody, .table-wrap.stack tr, .table-wrap.stack th, .table-wrap.stack td { display: block; white-space: normal; }
+  .table-wrap.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-wrap.stack tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .table-wrap.stack tbody tr:last-child { border-bottom: 0; }
+  .table-wrap.stack th, .table-wrap.stack td { border: 0; padding: 3px 12px; }
+  .table-wrap.stack :is(th, td)[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .table-wrap.stack td:empty { display: none; }
+  .table-wrap.stack:has(details.ask[open]) tr > :first-child { position: static; box-shadow: none; }
 }
 
 .muted { color: var(--muted); }
@@ -185,6 +206,9 @@ td { font-variant-numeric: tabular-nums; }
 
 /* without this a link keeps the browser's own blue, which cannot be read on the dark background */
 a { color: var(--accent); }
+/* off the page until Tab reaches it */
+.skip { position: absolute; left: -999px; top: 8px; z-index: 3; background: var(--bg); padding: 8px 12px; border-radius: var(--radius); }
+.skip:focus { left: 8px; }
 .small { font-size: 12px; }
 .keygate form .small { flex: 1 1 100%; margin: 0; }
 .steps { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
@@ -209,7 +233,7 @@ html:has(.said):not(:has(.said :focus)) { scroll-padding-bottom: 150px; }
 .sort { background: none; border: 0; padding: 0; min-height: 24px; font: inherit; color: inherit; cursor: pointer; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
 .ask summary { cursor: pointer; color: var(--accent); font-size: 13px; }
-.keybar-client { display: inline-flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; font-size: 13px; color: var(--muted); }
+.keybar-client { display: inline-flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; font-size: 13px; color: var(--muted); overflow-wrap: normal; }
 .keybar-client select { min-width: 0; max-width: 100%; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--fg); padding: 4px 6px; font-size: 13px; }
 .access-made code { word-break: break-all; }
 .keygate form label { flex: 1 1 240px; }
@@ -256,6 +280,8 @@ label, legend, summary, .linkish, .inv-actions button, .keybar > span { overflow
 .keygate input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--bad); outline-offset: 1px; }
 .field-box { display: flex; flex-direction: column; gap: 4px; align-self: flex-start; max-width: 100%; }
 .field-box p { margin: 0; }
+.signing-form:has(> .field-box [aria-invalid="true"]) { align-items: flex-start; }
+.signing-form:has(> .field-box [aria-invalid="true"]) > :is(button, .check) { margin-top: 22px; }
 /* a press target is at least 24 pixels high, so that a thumb does not hit the link below */
 .linkish { min-height: 24px; }
 summary { line-height: 24px; }
@@ -278,7 +304,7 @@ summary { line-height: 24px; }
 }
 
 /* the document to be signed, read on the page itself */
-.document { display: block; width: 100%; max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.document { display: block; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 object.document { height: 60vh; padding: 0; }
 
 /* the page being read, in the row of links */

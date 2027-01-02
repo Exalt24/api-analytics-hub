@@ -23,7 +23,7 @@ function ReportsBody() {
       <KeyGate onSet={setTenantKey} next={mayDownload(account) ? "Pick a month and a format, then press Export report." : "Your saved presets are below."} account={account} />
       {mayDownload(account) ? <ReportForm reportsFrom={account.state === "ok" ? account.reportsFrom : null} /> : <p className="empty">{DOWNLOADS_OFF}</p>}
       <PresetsPanel account={account} />
-      <MonthlyEmail apiKey={state.tenantKey} writer={mayWrite(account)} />
+      <MonthlyEmail apiKey={state.tenantKey} writer={mayWrite(account) && mayDownload(account)} downloads={mayDownload(account)} />
     </>
   );
 }

@@ -13,7 +13,8 @@ import json
 import sqlite3
 import threading
 import time
-from typing import Any, Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 MAX_ATTEMPTS = 5
 GENESIS = "0" * 64
@@ -45,9 +46,22 @@ class Ledger:
     def close(self) -> None:
         self._db.close()
 
+    @contextmanager
+    def _writing(self) -> Iterator[None]:
+        """A read and the write that depends on it, as one. The lock holds off this process; `begin immediate` holds off another one on the same file, which would
+        otherwise read the same thing before either had written."""
+        with self._lock:
+            self._db.execute("begin immediate")
+            try:
+                yield
+            except BaseException:
+                self._db.execute("rollback")
+                raise
+            self._db.execute("commit")
+
     # -- audit
     def audit(self, actor: str, action: str, subject: str, detail: str = "") -> None:
-        with self._lock:
+        with self._writing():
             last = self._db.execute("select hash from audit order by id desc limit 1").fetchone()
             prev = last["hash"] if last else GENESIS
             ts = self._clock()
@@ -94,8 +108,9 @@ class Ledger:
 
     # -- events
     def claim_event(self, key: str, hook_id: str, payload: str, lease_seconds: float = 30.0) -> str:
-        """'new' for a first sight, 'retry' for one that failed before (or whose worker died: the lease ran out), 'duplicate' for one already done, dead lettered or being handled right now."""
-        with self._lock:
+        """'new' for a first sight, 'retry' for one that failed before (or whose worker died: the lease ran out), 'running' for one being handled right now (answer so that
+        the sender tries again, since that run may still fail), 'duplicate' for one already done or dead lettered."""
+        with self._writing():
             now = self._clock()
             row = self._db.execute("select status, lease_until from events where event_key = ?", (key,)).fetchone()
             if row is None:
@@ -105,7 +120,7 @@ class Ledger:
             if row["status"] == "failed" or (row["status"] == "running" and (row["lease_until"] or 0) <= now):
                 self._db.execute("update events set status = 'running', lease_until = ? where event_key = ?", (now + lease_seconds, key))
                 return "retry"
-            return "duplicate"
+            return "running" if row["status"] == "running" else "duplicate"
 
     def finish_event(self, key: str) -> None:
         with self._lock:
@@ -113,7 +128,7 @@ class Ledger:
 
     def fail_event(self, key: str, error: str) -> str:
         """Count a failed try. Returns 'failed' while tries remain and 'dead' once MAX_ATTEMPTS is reached (the dead letter)."""
-        with self._lock:
+        with self._writing():
             row = self._db.execute("select attempts from events where event_key = ?", (key,)).fetchone()
             attempts = int(row["attempts"]) + 1
             status = "dead" if attempts >= MAX_ATTEMPTS else "failed"
@@ -143,7 +158,7 @@ class Ledger:
 
     def lease_ticket(self, fingerprint: str, sink: str, lease_seconds: float) -> bool:
         """Take the right to create the ticket for a fingerprint. False when another worker holds an unexpired lease, or the ticket already exists."""
-        with self._lock:
+        with self._writing():
             now = self._clock()
             row = self._db.execute("select * from tickets where fingerprint = ?", (fingerprint,)).fetchone()
             if row is None:
@@ -171,7 +186,7 @@ class Ledger:
             self._db.execute("update tickets set ref = ?, state = 'open', lease_until = null, last_seen = ?, last_comment_at = ? where fingerprint = ?", (ref, now, now, fingerprint))
 
     def ticket_seen_again(self, fingerprint: str, *, commented: bool, reopened: bool = False) -> int:
-        with self._lock:
+        with self._writing():
             now = self._clock()
             self._db.execute("update tickets set occurrences = occurrences + 1, last_seen = ?, state = case when ? then 'open' else state end,"
                              " last_comment_at = case when ? then ? else last_comment_at end where fingerprint = ?", (now, 1 if reopened else 0, 1 if commented else 0, now, fingerprint))

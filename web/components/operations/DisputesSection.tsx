@@ -5,8 +5,9 @@ import { amountText, api, ApiError, formatMoney, minorUnits, type DisputeItem, t
 import { announce } from "@/lib/announce";
 import { useChangedElsewhere } from "@/lib/changed";
 import { focusOn } from "@/lib/focus";
-import { shortDay } from "@/lib/messages";
+import { moment, shortDay, UNFINISHED_DATE } from "@/lib/messages";
 import { Said, useChange, useLoaded, type Change } from "./shared";
+import { editDraft } from "@/lib/drafts";
 
 const BUCKET: Record<string, string> = { OVERDUE: "Overdue", DUE_SOON: "Due soon", ON_TRACK: "On track", NO_DEADLINE: "No deadline", BAD_DEADLINE: "Deadline unreadable" };
 const STATUS: Record<string, string> = { UNDER_REVIEW: "Under review", WON: "Won", LOST: "Lost", ACCEPTED: "Accepted", PREVENTED: "Prevented", CHARGE_REFUNDED: "Refunded" };
@@ -31,13 +32,6 @@ const NOTED: Record<string, readonly [string, string]> = {
 
 const orderName = (d: { order_name: string | null; order_id: string }) => d.order_name ?? (d.order_id || "unknown");
 
-/** A moment on the reader's own clock, with the zone, so that it means the same when copied to a colleague. */
-function moment(value: string): string {
-  const at = new Date(value);
-  if (Number.isNaN(at.getTime())) return value;
-  return new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(at);
-}
-
 /** A held value as it is read and copied. */
 function shown(key: string, value: unknown, currency: string): string {
   if (key === "refunded_total") return formatMoney(Number(value), currency);
@@ -54,10 +48,13 @@ function inBox(kind: string, value: string | number | undefined, currency: strin
   return String(value);
 }
 
-function Held({ item, name, change }: { item: DisputeItem; name: string; change: Change }) {
+function Held({ item, name }: { item: DisputeItem; name: string }) {
+  // copying changes nothing on the server, so it does not wait its turn behind a read of the disputes
+  const change = useChange(async () => undefined);
   const held = Object.entries(item.facts);
   if (held.length === 0) return null;
   return (
+    <>
     <ul className="small" aria-label={`Facts held for order ${name}`}>
       {held.map(([key, value]) => (
         <li key={key}>
@@ -83,6 +80,8 @@ function Held({ item, name, change }: { item: DisputeItem; name: string; change:
         </li>
       ))}
     </ul>
+    <Said change={change} />
+    </>
   );
 }
 
@@ -112,6 +111,8 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       // only what differs from what is held is sent; an emptied box takes its fact away
       const facts: Record<string, string | number> = {};
       for (const [key, label, kind] of TYPED) {
+        // a date typed in part, or one that does not exist, reads as empty, and an empty box takes the held date away
+        if (kind === "date" && (form.elements.namedItem(key) as HTMLInputElement).validity.badInput) return refuse(form, key, `${label}: ${UNFINISHED_DATE}`);
         const value = String(filled.get(key) ?? "").trim();
         if (value === inBox(kind, item.typed[key], item.currency)) continue;
         if (!value) facts[key] = "";
@@ -126,7 +127,7 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       }
       if (Object.keys(facts).length === 0) throw new ApiError(422, "Nothing was changed.");
       try {
-        await api.saveDisputeFacts(item.connection_id, item.dispute_id, facts);
+        await api.saveDisputeFacts(item.connection_id, item.dispute_id, facts, Object.fromEntries(Object.keys(facts).map((key) => [key, item.typed[key] ?? ""])));
       } catch (err) {
         // the server names the box at the start of its sentence
         const named = err instanceof ApiError && err.status === 422 ? TYPED.find(([, label]) => err.message.startsWith(`${label}:`)) : undefined;
@@ -157,11 +158,11 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       )}
       {item.missing.includes("tracking") ? <div className="small">A tracking number is given under Shipments above: follow order {name} with it.</div> : null}
       {item.have.length ? <div className="muted small">Held: {item.have.map((k) => evidence[k] ?? k).join("; ")}.</div> : null}
-      <Held item={item} name={name} change={change} />
+      <Held item={item} name={name} />
       {canRun ? (
         <details className="ask">
           <summary aria-label={`Add or change facts for order ${name}`}>Add or change facts</summary>
-          <form className="signing-form" aria-label={`Facts for order ${name}`} onSubmit={save} noValidate key={JSON.stringify(item.typed)}>
+          <form ref={editDraft(`facts-${name}`)} className="signing-form" aria-label={`Facts for order ${name}`} onSubmit={save} noValidate key={JSON.stringify(item.typed)}>
             {TYPED.map(([key, label, kind]) => (
               // the error is beside the label and not inside it, where it would be read as part of the box's name
               <Fragment key={key}>

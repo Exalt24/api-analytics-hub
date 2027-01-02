@@ -96,6 +96,11 @@ class World:
     def start(self, log: Path) -> None:
         for fake in self.fakes:
             fake.__enter__()
+        # the port was picked before the stand-ins took theirs, so one of them can be holding it, and would answer for the app
+        taken = {int(fake.url.rsplit(":", 1)[1]) for fake in self.fakes}
+        while self.port in taken:
+            self.port = free_port()
+        self.base = "http://127.0.0.1:%d" % self.port
         self.reset_database()
         self.log = log
         self._launch("wb")

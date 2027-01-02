@@ -32,8 +32,8 @@ export const PO_MIME: Record<PoFormat, string> = {
 export const promoFormSchema = z
   .object({
     sku: z.string().trim().max(80).optional(),
-    startsOn: z.string().regex(DAY, "Use a date like 2026-12-01"),
-    endsOn: z.string().regex(DAY, "Use a date like 2026-12-07"),
+    startsOn: z.string().regex(DAY, "Choose the start date."),
+    endsOn: z.string().regex(DAY, "Choose the end date."),
     factor: z.number({ error: "Enter the factor as a number, such as 1.5" }).gt(0, "The factor must be above 0").max(20, "The factor can be at most 20"),
     note: z.string().trim().max(200).optional(),
   })
@@ -71,11 +71,11 @@ export const moveOrderSchema = z.object({
   orderId: ORDER_ID,
   seen: SEEN,
   to: z.enum(MANUAL_STATUSES),
-  on: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
-  expectedOn: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
+  on: z.string().regex(DAY, "Choose the date.").optional(),
+  expectedOn: z.string().regex(DAY, "Choose the date it is expected.").optional(),
 });
 
-export const expectedDateSchema = z.object({ apiKey: KEY, orderId: ORDER_ID, seen: SEEN, expectedOn: z.string().regex(DAY, "Use a date like 2026-12-01") });
+export const expectedDateSchema = z.object({ apiKey: KEY, orderId: ORDER_ID, seen: SEEN, expectedOn: z.string().regex(DAY, "Choose the date it is expected.") });
 
 export const receiptSchema = z.object({
   apiKey: KEY,
@@ -86,7 +86,7 @@ export const receiptSchema = z.object({
     .min(1, "Name a line and a quantity")
     .max(200),
   allowOver: z.boolean().default(false),
-  on: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
+  on: z.string().regex(DAY, "Choose the date.").optional(),
 });
 
 /** Units taken back off a line that was recorded wrongly. `received` is what the screen showed, as on a receipt. */
@@ -102,8 +102,8 @@ export const correctionSchema = z.object({
 export const workbookFormSchema = z.object({
   apiKey: KEY,
   promoFactor: z.number({ error: "Enter the promotion factor as a number, such as 1.5" }).gt(0, "The promotion factor must be above 0").max(20, "The promotion factor can be at most 20").optional(),
-  promoFrom: z.string().regex(DAY, "Use a date like 2026-12-01").optional(),
-  promoTo: z.string().regex(DAY, "Use a date like 2026-12-07").optional(),
+  promoFrom: z.string().regex(DAY, "Choose the date the promotion starts.").optional(),
+  promoTo: z.string().regex(DAY, "Choose the date the promotion ends.").optional(),
   serviceLevel: z.number().min(0.5, "At least 0.5").lt(1, "Under 1").optional(),
   reviewDays: z.number().int().min(0).max(365).optional(),
 });

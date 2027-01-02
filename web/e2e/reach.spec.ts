@@ -4,7 +4,7 @@
  * when the page's colours are taken away, presses at least 24 pixels high, and long names that do not push a phone sideways. The agency's API is a stand-in.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { KEY_A } from "../tests/fixtures";
+import { KEY_A, KEY_A_OPERATOR } from "../tests/fixtures";
 
 const API = "http://127.0.0.1:8000/api";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,OPTIONS" };
@@ -23,14 +23,14 @@ const ANSWERS: Record<string, unknown> = {
   access: { portal_url: "https://alpha.portal.example/", can_connect_store: true, can_add_client: true, keys: [{ id: "k1", label: "owner", role: "admin", created_at: "2026-12-01T00:00:00Z", revoked_at: null, current: true }, { id: "k2", label: "Ana", role: "viewer", created_at: "2026-12-02T00:00:00Z", revoked_at: null, current: false }] },
 };
 
-async function open(page: Page, path: string): Promise<void> {
+async function open(page: Page, path: string, as: string = KEY_A): Promise<void> {
   await page.route(`${API}/**`, async (route) => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     const name = new URL(route.request().url()).pathname.slice("/api/".length);
     const body = ANSWERS[name];
     await route.fulfill({ status: body ? 200 : 404, headers: CORS, contentType: "application/json", body: JSON.stringify(body ?? { detail: "not found" }) });
   });
-  await page.addInitScript((key) => window.localStorage.setItem("apiKey", key), KEY_A);
+  await page.addInitScript((key) => window.localStorage.setItem("apiKey", key), as);
   await page.goto(path);
 }
 
@@ -113,7 +113,7 @@ test.describe("within reach", () => {
   test("a preset with a long name keeps Delete on a phone's screen", async ({ page }) => {
     const name = "kb monthly client summary for finance";
     await page.setViewportSize(PHONE);
-    await open(page, "/reports");
+    await open(page, "/reports", KEY_A_OPERATOR);
     await page.getByLabel("Preset name").fill(name);
     await page.getByRole("button", { name: "Save preset" }).click();
     const remove = page.getByRole("button", { name: `Delete ${name}` });

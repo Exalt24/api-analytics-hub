@@ -139,7 +139,7 @@ def world():
     tenant, keys = str(uuid.uuid4()), {"admin": generate_key(), "operator": generate_key(), "viewer": generate_key()}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "053_key_limits.sql", "068_sync_failure_spacing.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "053_key_limits.sql", "081_api_key_zone.sql", "068_sync_failure_spacing.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'many', 'many')", (tenant,))
@@ -270,6 +270,31 @@ def test_a_paused_connection_is_disconnected_reconnected_and_given_a_new_token(c
     assert rows(world, "select count(*) from platform_connection where id = %s", cid) == [(0,)]
     for bad in ("not-an-id", str(uuid.uuid4())):
         assert call(client, world, "post", "/api/platforms/connections/%s/credentials" % bad, json=body).status_code == 404
+
+
+def test_a_new_token_typed_alone_keeps_the_setting_its_box_was_left_empty_for(client, world):
+    body = {"credentials": {"base_url": "https://kept.odoo.com", "database": "books", "api_key": "first-key"}}
+    r = call(client, world, "post", "/api/platforms/odoo/connections", json=body)
+    assert r.status_code == 201, r.text
+    cid = r.json()["id"]
+    r = call(client, world, "post", "/api/platforms/connections/%s/credentials" % cid, json={"credentials": {"base_url": "https://kept.odoo.com", "api_key": "second-key", "database": ""}})
+    assert r.status_code == 200, r.text
+    blob = bytes(rows(world, "select credentials_enc from platform_connection where id = %s", cid)[0][0])
+    kept = json.loads(CredentialCipher().decrypt(blob, CredentialCipher.aad(world["tenant"], cid, "odoo")).reveal())
+    assert kept == {"base_url": "https://kept.odoo.com", "database": "books", "api_key": "second-key"}
+
+
+def test_a_new_key_alone_keeps_the_server_address_the_hub_holds(client, world):
+    body = {"credentials": {"base_url": "https://held.odoo.com", "api_key": "first-key"}}
+    cid = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
+    r = call(client, world, "post", "/api/platforms/connections/%s/credentials" % cid, json={"credentials": {"base_url": "", "api_key": "second-key"}})
+    assert r.status_code == 200, r.text
+    blob = bytes(rows(world, "select credentials_enc from platform_connection where id = %s", cid)[0][0])
+    kept = json.loads(CredentialCipher().decrypt(blob, CredentialCipher.aad(world["tenant"], cid, "odoo")).reveal())
+    assert kept == {"base_url": "https://held.odoo.com", "api_key": "second-key"}
+    # a secret is never taken from what is held
+    r = call(client, world, "post", "/api/platforms/connections/%s/credentials" % cid, json={"credentials": {"base_url": "", "api_key": ""}})
+    assert r.status_code == 422, r.text
 
 
 def test_an_account_with_saved_figures_comes_back_on_its_own_row(client, world):
@@ -409,3 +434,31 @@ def test_a_token_renewed_during_a_scheduled_read_is_stored_before_the_read_ends(
     rows(world, "update sync_schedule set next_run_at = now() + interval '1 day' where connection_id <> %s", cid)
     client[0].run_until_complete(client[2].state.run_due())
     assert FakePlatform.mid_run == ["renewed-key"]
+
+
+def test_a_store_that_moved_to_a_new_address_keeps_its_connection_and_its_figures(client, world):
+    body = {"credentials": {"base_url": "https://old-place.odoo.com", "database": "books", "api_key": "one"}}
+    cid = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
+    replace = "/api/platforms/connections/%s/credentials" % cid
+    moved = {"credentials": {"base_url": "https://new-place.odoo.com", "database": "books", "api_key": "one"}}
+    refused = call(client, world, "post", replace, json=moved)
+    assert refused.status_code == 422 and "same store at a new address" in refused.json()["detail"], refused.text
+    assert rows(world, "select external_account from platform_connection where id = %s", cid) == [("https://old-place.odoo.com/books",)]
+    taken = call(client, world, "post", replace, json={**moved, "same_store": True})
+    assert taken.status_code == 200, taken.text
+    assert rows(world, "select external_account, status from platform_connection where id = %s", cid) == [("https://new-place.odoo.com/books", "active")]
+    other = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
+    back = call(client, world, "post", "/api/platforms/connections/%s/credentials" % other, json={**moved, "same_store": True})
+    assert back.status_code == 409 and "its own entry" in back.json()["detail"], back.text
+    listed = call(client, world, "get", "/api/platforms").json()["platforms"]
+    assert [p["platform"] for p in listed if p["movable"]] == ["odoo", "salesforce"]
+
+
+def test_a_box_that_is_needed_with_others_says_so_and_not_optional(client, world):
+    listed = {p["platform"]: {f["key"]: f["note"] for f in p["fields"]} for p in call(client, world, "get", "/api/platforms").json()["platforms"]}
+    assert listed["ga4"] == {"property_id": None, "client_id": "needed unless you paste only an access token", "client_secret": "needed unless you paste only an access token",
+                             "code": "this or a refresh token", "refresh_token": "this or a code", "access_token": "on its own, for a short trial"}
+    assert listed["quickbooks"]["refresh_token"] == "needed unless you paste only an access token" and listed["xero"]["tenant_id"] == "leave empty with a code"
+    assert set(listed["odoo"].values()) == {None}, "a box that really can be left empty keeps saying optional"
+    renewing = [p for p in registry.platforms() if registry.get(p).renews is not None]
+    assert renewing and all(listed[p][f.key] for p in renewing for f in registry.get(p).credential_fields if f.optional)

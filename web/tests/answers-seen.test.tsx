@@ -17,7 +17,7 @@ import { ApiError, errorText } from "@/lib/api";
 
 const server = vi.hoisted(() => ({
   me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), resumeSync: vi.fn(), searchQueries: vi.fn(), storeDeliveries: vi.fn(),
-  texting: vi.fn(), addBrand: vi.fn(), ruleRegistration: vi.fn(), countSegments: vi.fn(), recordStop: vi.fn(), removeStop: vi.fn(), removeOptIn: vi.fn(), changeBrand: vi.fn(), sendText: vi.fn(),
+  texting: vi.fn(), addBrand: vi.fn(), ruleRegistration: vi.fn(), countSegments: vi.fn(), recordStop: vi.fn(), removeStop: vi.fn(), eraseRecipient: vi.fn(), removeOptIn: vi.fn(), changeBrand: vi.fn(), sendText: vi.fn(),
   social: vi.fn(), queuePost: vi.fn(),
   tools: vi.fn(), connectTool: vi.fn(), shipments: vi.fn(), receipts: vi.fn(), ads: vi.fn(), newAdPlan: vi.fn(), comments: vi.fn(), disputes: vi.fn(),
 }));
@@ -223,6 +223,11 @@ describe("texting", () => {
     const listed = () => host.querySelector('[aria-label="Who agreed and who stopped"]')?.textContent ?? "";
     expect(listed()).toContain("+15550000009");
     expect(listed()).toContain("recorded by your team");
+    server.eraseRecipient.mockResolvedValue({ recipient: "+15550000011", texts: 1, replies: 2, agreements: 1 });
+    box(form("Erase a person"), "recipient").value = "+15550000011";
+    await press("Yes, erase them");
+    expect(server.eraseRecipient).toHaveBeenCalledWith("+15550000011");
+    expect(host.textContent).toContain("+15550000011 is erased: 1 text and 2 replies.");
     box(form("Record a request to stop"), "recipient").value = "+15550000010";
     await press("Record the request");
     expect(server.recordStop).toHaveBeenCalledWith("+15550000010");

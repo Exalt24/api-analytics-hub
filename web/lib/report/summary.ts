@@ -17,7 +17,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { z } from "zod";
 import type { ReportData } from "@/lib/report/data";
 import { checkFigures } from "@/lib/report/guard";
-import { displayAmount, monthName, plainAmount } from "@/lib/report/format";
+import { displayAmount, monthName, namedDollar, plainAmount } from "@/lib/report/format";
 import type { ReportSummary } from "@/lib/report/summary-types";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 
@@ -56,7 +56,7 @@ function plural(n: number, word: string): string {
 /** The fallback: one sentence per total, with nothing but the data's own figures. */
 export function templateSummary(data: ReportData, fallbackReason?: string): ReportSummary {
   const highlights = data.totals.map(
-    (t) => `${t.label} totalled ${displayAmount(t.total, t.unit, t.currency)} over ${plural(t.daysWithData, "day")} with data.`,
+    (t) => `${namedDollar(t.label, t, data.totals)} totalled ${displayAmount(t.total, t.unit, t.currency)} over ${plural(t.daysWithData, "day")} with data.`,
   );
   return {
     source: "template",

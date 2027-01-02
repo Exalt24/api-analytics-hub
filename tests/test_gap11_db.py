@@ -242,7 +242,42 @@ def test_a_supplier_is_added_and_named_for_products_from_the_app(world, client):
     assert client("post", "/api/inventory/suppliers", json={**named, "clear": ["moq"]}).status_code == 200
     held = client("get", "/api/inventory/suppliers").json()["products"][0]
     assert (held["supplier"], held["moq"], held["pack_size"]) == ("Acme Goods", 1, 6)
+    # a form filled before someone raised the lead time does not put the older one back
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 45}).status_code == 200
+    stale = client("post", "/api/inventory/suppliers", json={**named, "seen_lead_time_days": 9})
+    assert stale.status_code == 409 and "to 45 days" in stale.json()["detail"], stale.text
+    assert client("get", "/api/inventory/suppliers").json()["suppliers"] == [{"name": "Acme Goods", "lead_time_days": 45}]
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 12, "seen_lead_time_days": 45}).status_code == 200
     assert client("post", "/api/inventory/suppliers", json={**named, "products": [], "remove_products": [pid]}).status_code == 200
     assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] is None
+    # a product moved to another supplier since the form was filled is not taken back
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 12}).status_code == 200
+    assert client("post", "/api/inventory/suppliers", json={"name": "Rival Goods", "lead_time_days": 30, "products": [pid]}).status_code == 200
+    seen = {**named, "lead_time_days": 12, "seen_lead_time_days": 12, "seen_products": [pid]}
+    late = client("post", "/api/inventory/suppliers", json=seen)
+    assert late.status_code == 409 and "Rival Goods" in late.json()["detail"], late.text
+    assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] == "Rival Goods"
+    # ticked without having been shown on this supplier: that is a move the person meant
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 12}).status_code == 200
+    assert client("post", "/api/inventory/suppliers", json=seen).status_code == 200, "still where the form showed it"
+    # unticked in the form while someone else moved it: it leaves nothing behind, and nothing is refused
+    assert client("post", "/api/inventory/suppliers", json={"name": "Rival Goods", "lead_time_days": 30, "products": [pid]}).status_code == 200
+    assert client("post", "/api/inventory/suppliers", json={**seen, "products": [], "remove_products": [pid]}).status_code == 200
+    assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] == "Rival Goods"
+    assert client("post", "/api/inventory/suppliers/remove", json={"name": "Rival Goods"}).status_code == 200
     refused = client("post", "/api/inventory/stock")
     assert refused.status_code == 409 and "No Shopify store" in refused.json()["detail"]
+
+
+def test_a_disconnected_account_is_listed_while_its_figures_are_kept_and_they_can_still_be_deleted(world, client):
+    tenant = world[0]
+    cid = connect(tenant, "meta", "Gone account")
+    admin_rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency, synced_at) values (%s, %s, 'ad_spend', current_date, 100, 'USD', now())",
+               (tenant, cid))
+    assert client("post", "/api/access/connections/%s/disconnect" % cid).json() == {"id": cid, "figures_kept": True}
+    assert [d["id"] for d in client("get", "/api/access").json()["disconnected"]] == [cid]
+    # without asking for the figures to go, there is nothing left to disconnect
+    assert client("post", "/api/access/connections/%s/disconnect" % cid).status_code == 404
+    assert client("post", "/api/access/connections/%s/disconnect?remove_figures=true" % cid).json() == {"id": cid, "figures_kept": False}
+    assert client("get", "/api/access").json()["disconnected"] == []
+    assert admin_rows("select count(*) from metric_snapshot where connection_id = %s", (cid,))[0][0] == 0

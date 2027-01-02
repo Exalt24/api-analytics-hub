@@ -176,6 +176,16 @@ describe("page comments", () => {
     for (const name of ["Reply", "Post reply", "Hide or delete", "Hide it", "Delete it for good", "Leave it"]) expect(named(`${name}: ${SHORT}`), name).toBeTruthy();
   });
 
+  it("names a leave and an empty reply for what they do, since neither sends anything to the Page", async () => {
+    calls.resolveComment.mockImplementation(() => new Promise(() => undefined));
+    await operations();
+    await submit(form(`Reply to comment: ${SHORT}`), { text: "" });
+    expect(text()).not.toContain("Sending to the Page");
+    await press(`Leave it: ${SHORT}`);
+    expect(text()).toContain("Taking it off the list");
+    expect(text()).not.toContain("Sending to the Page");
+  });
+
   it("says beside the comment that a reply was not posted, and keeps what was typed", async () => {
     calls.resolveComment.mockResolvedValue({ done: false, status: "FAILED", message: "The reply was not posted: Meta refused the key." });
     await operations();
@@ -232,9 +242,24 @@ describe("the ad plan", () => {
     const make = form("Make an ad plan");
     expect(field(make, "min_spend").value).toBe("50.00");
     await submit(make, { min_spend: "50", dead_spend: "30.50" });
-    expect(calls.newAdPlan).toHaveBeenCalledWith({ min_spend: 5000, dead_spend: 3050, budget_ceiling: 20000 }, 14, false);
+    expect(calls.newAdPlan).toHaveBeenCalledWith({ min_spend: 5000, dead_spend: 3050, budget_ceiling: 20000 }, 14, false, expect.objectContaining({ daily: false }));
     const region = box.querySelector('[aria-label="Ads ranked, scrollable"]')!;
     expect([region.getAttribute("role"), region.getAttribute("tabindex")]).toEqual(["region", "0"]);
+  });
+
+  it("puts another screen's limits and daily tick into boxes nobody typed in, once a stale press is refused", async () => {
+    calls.ads.mockResolvedValue({ plan: PLAN, daily: true, currency: "USD", campaigns: [], writes: [] });
+    await operations();
+    const make = () => form("Make an ad plan");
+    expect(field(make(), "daily").checked).toBe(true);
+    calls.ads.mockResolvedValue({ plan: { ...PLAN, policy: { ...PLAN.policy, budget_ceiling: 2200 } }, daily: false, currency: "USD", campaigns: [], writes: [] });
+    calls.newAdPlan.mockRejectedValueOnce(new ApiError(409, "The plan's limits were changed since you saw them. Check them and press Make a plan again."));
+    await submit(make(), {});
+    await settle();
+    expect([field(make(), "budget_ceiling").value, field(make(), "daily").checked]).toEqual(["22.00", false]);
+    calls.newAdPlan.mockResolvedValue({ ...PLAN });
+    await submit(make(), {});
+    expect(calls.newAdPlan).toHaveBeenLastCalledWith(expect.objectContaining({ budget_ceiling: 2200 }), 14, false, expect.objectContaining({ budget_ceiling: 2200, daily: false }));
   });
 
   it("marks the one amount box that is wrong in a spend cap and a new campaign", async () => {
@@ -342,7 +367,19 @@ describe("payment disputes", () => {
     await submit(facts, { refunded_total: "$12", policy_url: "not a link" });
     expect(field(facts, "policy_url").getAttribute("aria-invalid")).toBe("true");
     await submit(facts, { ordered_at: "", policy_url: "https://shop.example/refunds" });
-    expect(calls.saveDisputeFacts).toHaveBeenLastCalledWith("s", "d1", { ordered_at: "", policy_url: "https://shop.example/refunds", refunded_total: 1200 });
+    expect(calls.saveDisputeFacts).toHaveBeenLastCalledWith("s", "d1", { ordered_at: "", policy_url: "https://shop.example/refunds", refunded_total: 1200 }, { ordered_at: expect.anything(), policy_url: expect.anything(), refunded_total: expect.anything() });
+  });
+
+  it("keeps the held date when what was typed over it is not a date", async () => {
+    await operations();
+    const facts = form("Facts for order #1001");
+    const ordered = field(facts, "ordered_at");
+    // 31 November: the browser leaves such a box empty and says its input is bad
+    Object.defineProperty(ordered, "validity", { configurable: true, get: () => ({ badInput: true }) });
+    await submit(facts, { ordered_at: "" });
+    expect(calls.saveDisputeFacts).not.toHaveBeenCalled();
+    expect(ordered.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(ordered.getAttribute("aria-describedby")!)!.textContent).toBe("Order date: Finish the date, or clear it.");
   });
 });
 
@@ -372,7 +409,7 @@ describe("receipts", () => {
     calls.dismissSkipped.mockResolvedValue({ dismissed: "k1" });
     await operations();
     await submit(form("Correct taxi.png"), { TOTAL: "86.00" });
-    expect(calls.editReceipt).toHaveBeenCalledWith("r1", { figures: { TOTAL: "86.00" } });
+    expect(calls.editReceipt).toHaveBeenCalledWith("r1", { figures: { TOTAL: "86.00" }, seen: { TOTAL: "180.00", SUBTOTAL: "", TAX: "", DISCOUNT: "", vendor: "Taxi Co", receipt_date: "2026-12-20", currency: "USD" } });
     await press("I checked it, confirm taxi.png");
     expect(calls.confirmReceipt).toHaveBeenCalledWith("r1", { TOTAL: "180.00" });
     await press("Yes, remove it: blur.png");

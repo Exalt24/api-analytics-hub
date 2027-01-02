@@ -110,4 +110,15 @@ describe("a preset refused for its name", () => {
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(document.activeElement).toBe(box);
   });
+
+  it("drops the refusal once the preset that held the name is deleted", async () => {
+    answer = () => Response.json({ lastMutationIDChanges: {}, cookie: 1, patch: [{ op: "put", key: "preset/00000000-0000-4000-8000-000000000001", value: { id: "00000000-0000-4000-8000-000000000001", name: "Month end", format: "csv", includeSummary: false } }] });
+    await open();
+    await until(() => expect(host.textContent).toContain("Delete"));
+    await save("Month end");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("already exists");
+    const remove = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Delete"))!;
+    await act(async () => remove.click());
+    await until(() => expect(host.textContent).not.toContain("already exists"));
+  });
 });

@@ -24,3 +24,5 @@ Written down so nobody reads a stand-in's behaviour as a vendor's: the cursor va
 
 - No vendor was called for real. The first real call is a key and one `n8n execute`.
 - ATS detection is by link and by page marker (`normalize.js` `ATS_URL_RULES`, `ATS_HTML_MARKERS`) and it is as good as the link: a job that links only to a vendor's own redirect shows no ATS until the page is read.
+
+One read against a real vendor: on 2 January 2027 JobDataAPI answered without an account (unpaginated requests only; paginated ones get 403). 180 of its records went through `normalize.js`: employer links that name the opening in the query (`jobId`, `ShowJob`, `opportunityId`, `gh_jid`) kept openings apart, no two different links shared a key, and after about 27 requests it asked for an hour's wait, the case the pull now fails by name instead of sleeping through. No other vendor was called.

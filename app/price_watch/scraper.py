@@ -143,10 +143,16 @@ def _first_offer(product: dict[str, Any]) -> dict[str, Any] | None:
     return offers if isinstance(offers, dict) else None
 
 
-def _availability(raw: str | None) -> str:
+def _code(value: Any) -> str | None:
+    """A three letter currency code, or None: a page can write "Dollar" or nest an object where the code belongs."""
+    code = str(value or "").strip().upper()
+    return code if re.fullmatch(r"[A-Z]{3}", code) else None
+
+
+def _availability(raw: Any) -> str:
     if not raw:
         return "unknown"
-    t = raw.lower()
+    t = str(raw).lower()  # schema.org allows an object or a list here too, and the address is in its text
     if "outofstock" in t or "out of stock" in t or "sold out" in t or "soldout" in t or "discontinued" in t:
         return "out_of_stock"
     if "instock" in t or "in stock" in t or "limitedavailability" in t or "available" in t:
@@ -188,10 +194,10 @@ def extract_product(signals: dict[str, Any], url: str, *, assume_currency: str |
     currency: str | None = None
     if offer and offer.get("price") not in (None, ""):
         price = parse_number(str(offer["price"]))
-        currency = (offer.get("priceCurrency") or "").upper() or None
+        currency = _code(offer.get("priceCurrency"))
     if price is None and signals.get("meta", {}).get("amount"):
         price = parse_number(str(signals["meta"]["amount"]))
-        currency = (signals["meta"].get("currency") or "").upper() or None
+        currency = _code(signals["meta"].get("currency"))
     if price is None:
         for c in signals.get("candidates") or []:
             # a machine readable attribute beats the display text, which may use a comma for the decimal point
@@ -200,7 +206,7 @@ def extract_product(signals: dict[str, Any], url: str, *, assume_currency: str |
             amount = machine if machine is not None else shown_amount
             if amount is not None:
                 price = amount
-                currency = shown_cur or (signals.get("meta", {}).get("currency") or "").upper() or None
+                currency = shown_cur or _code(signals.get("meta", {}).get("currency"))
                 break
 
     if currency is None and price is not None:
@@ -230,7 +236,7 @@ def extract_product(signals: dict[str, Any], url: str, *, assume_currency: str |
         rate = details["shippingRate"]
         value = parse_number(str(rate.get("value", ""))) if rate.get("value") not in (None, "") else None
         if value is not None:
-            shipping_minor = to_minor(value, (rate.get("currency") or currency or "AUD").upper())
+            shipping_minor = to_minor(value, _code(rate.get("currency")) or currency or "AUD")
             shipping_text = "shippingDetails %s %s" % (rate.get("value"), rate.get("currency") or "")
     if shipping_minor is None and shipping_text is None:
         lines = list(signals.get("shipping") or [])
@@ -241,7 +247,7 @@ def extract_product(signals: dict[str, Any], url: str, *, assume_currency: str |
 
     return ScrapedProduct(
         url=url,
-        title=title.strip() if isinstance(title, str) and title.strip() else None,
+        title=title.strip()[:300] if isinstance(title, str) and title.strip() else None,
         sku=str(sku).strip() if sku else None,
         gtin=str(gtin).strip() if gtin else None,
         price_minor=to_minor(price, currency) if price is not None and currency else None,

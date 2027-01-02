@@ -48,7 +48,7 @@ from test_report_service_db import _seed  # noqa: E402
 
 MIGRATIONS = ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "006_ga4_metrics.sql", "007_meta_metrics.sql", "008_search_metrics.sql",
               "009_report_runs.sql", "016_esign.sql", "020_inventory_planning.sql", "021_purchase_orders.sql", "033_ordered_since_plan.sql", "035_esign_withdraw.sql",
-              "036_report_schedule.sql", "039_report_schedule_problem.sql", "053_key_limits.sql",
+              "036_report_schedule.sql", "039_report_schedule_problem.sql", "053_key_limits.sql", "081_api_key_zone.sql",
               "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql", "066_variant_listed_on.sql",
               "068_sync_failure_spacing.sql", "071_send_marks.sql")
 CREDENTIAL_KEYS = "1:" + base64.urlsafe_b64encode(b"k" * 32).decode().rstrip("=")

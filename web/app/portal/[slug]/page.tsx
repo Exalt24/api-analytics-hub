@@ -6,16 +6,19 @@ import { TrendChart } from "@/components/TrendChart";
 import { DOWNLOADS_OFF, LATER_MONTH, mayReadMonth } from "@/lib/key-limits";
 import { PORTAL_COOKIE, PORTAL_KEY_MAX, authorizePortal, readPortalMonth, readPortalSearch, readPortalSummary } from "@/lib/portal";
 import { getDb } from "@/lib/server/db";
-import { SIGN_STATUS_TEXT, listSigningRequests, namedDocument, signInNext, signingDates, type SigningSummary } from "@/lib/esign";
+import { SIGN_STATUS_TEXT, listSigningRequests, namedDocument, signInNext, type SigningSummary } from "@/lib/esign";
+import { SigningDates } from "@/components/LocalTime";
 import { monthDays, shiftDay } from "@/lib/kpis";
 import { dayWords } from "@/lib/history";
-import { displayAmount, monthName } from "@/lib/report/format";
+import { displayAmount, monthName, namedDollar } from "@/lib/report/format";
 import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wide";
+import { WideTable } from "@/components/WideTable";
+import { plural } from "@/lib/messages";
 
 export const metadata: Metadata = { title: "Client portal" };
 export const dynamic = "force-dynamic";
 
-const WRONG_KEY = "That key does not open this portal. Paste the whole key your agency sent.";
+const WRONG_KEY = "That key does not open this portal. Paste the whole key your agency sent. If you did, it may have expired or been turned off: ask your agency for a new one.";
 // COPY-OK: two short sentences, so that nobody throws away a good key
 const NOT_CHECKED = "The key could not be checked just now. Try again in a moment.";
 const SIGN_IN_ERRORS: Record<string, string> = {
@@ -29,7 +32,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
 const LOST: Record<string, string> = { "3": "Your signature was not recorded. ", "4": "Your answer was not recorded. " };
 
 const titleOf = (column: Column, columns: readonly Column[]): string =>
-  columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : column.label;
+  columns.filter((c) => c.metricKey === column.metricKey).length > 1 ? `${column.label} (${column.currency})` : namedDollar(column.label, column, columns);
 
 function Documents({ requests, all }: { requests: readonly SigningSummary[]; all: readonly SigningSummary[] }) {
   return (
@@ -37,7 +40,7 @@ function Documents({ requests, all }: { requests: readonly SigningSummary[]; all
       {requests.map((r) => (
         <li key={r.id}>
           {/* a name two documents share, in either list, is numbered, so that two links are not the same words */}
-          <a href={`/sign/${r.id}`}>{namedDocument(r, all)}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small">{signingDates(r)}</span>
+          <a href={`/sign/${r.id}`}>{namedDocument(r, all)}</a> ({SIGN_STATUS_TEXT[r.status]}) <span className="muted small"><SigningDates request={r} /></span>
         </li>
       ))}
     </ul>
@@ -131,6 +134,8 @@ export default async function Page({
   const charted = figures?.columns.flatMap((column, i) => (column.metricKey === "gross_sales" || column.metricKey === "orders" ? [{ column, i }] : [])) ?? [];
   const waiting = signing.ok ? signing.value.filter((r) => r.status === "pending") : [];
   const finished = signing.ok ? signing.value.filter((r) => r.status !== "pending") : [];
+  // what changes are against is said only where some card shows one: earlier days that sold nothing give none
+  const changed = !!figures?.columns.some((column) => columnChange(column, report?.comparison) !== undefined);
   return (
     <main>
       <header className="top">
@@ -149,6 +154,7 @@ export default async function Page({
         // said at the top, since the list itself is below every figure
         <p className="ok-note">
           <a href="#waiting">{waiting.length === 1 ? "1 document is waiting for your signature" : `${waiting.length} documents are waiting for your signature`}</a>
+          {access.principal.downloads === false ? " Downloads are off for this key, so it cannot sign." : null}
         </p>
       ) : null}
       {search.top.length > 0 ? (
@@ -157,7 +163,7 @@ export default async function Page({
           <ul>
             {search.top.map((row) => (
               <li key={row.query}>
-                {row.query} <span className="muted small">{row.clicks} clicks from {row.impressions} showings {searchedSince}</span>
+                {row.query} <span className="muted small">{plural(row.clicks, "click")} from {plural(row.impressions, "showing")} {searchedSince}</span>
               </li>
             ))}
           </ul>
@@ -179,7 +185,7 @@ export default async function Page({
               ))}
             </ul>
           ) : typeof q === "string" && q.trim() ? (
-            <FocusHere key={q}>Nothing like {q.trim()}.</FocusHere>
+            <FocusHere key={q} place="#searches">Nothing like {q.trim()}.</FocusHere>
           ) : null}
         </section>
       ) : null}
@@ -208,9 +214,9 @@ export default async function Page({
             {today.startsWith(report.month) ? `${monthName(report.month)} so far, latest day ${summary.latestDay}.` : `${monthName(report.month)}.`}
             {report.partial ? ` This month holds ${report.partial}.` : ""}
             {report.late ? ` ${report.late}` : ""}
-            {report.comparison?.previous.length ? ` Each change is against ${report.comparison.against}.` : ""}
+            {changed && report.comparison ? ` Each change is against ${report.comparison.against}.` : ""}
             {report.comparison?.unread ? ` ${report.comparison.unread}` : ""}
-            {report.comparison?.days && report.comparison.previous.length ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}
+            {changed && report.comparison?.days ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}
           </p>
           <div className="cards">
             {figures.columns.map((column, i) => {
@@ -253,9 +259,9 @@ export default async function Page({
               />
             ))}
           </div>
-          {report.unfinished?.partialDay ? <p className="muted small">Today&apos;s bar is an outline, since the day is not over.</p> : null}
+          {report.unfinished?.partialDay && charted.length > 0 ? <p className="muted small">Today&apos;s bar is an outline, since the day is not over.</p> : null}
           <h2>Day by day</h2>
-          <div className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+          <WideTable label="Daily figures, scrollable" wrap="table-wrap days">
             <table>
               <thead>
                 <tr>
@@ -283,7 +289,7 @@ export default async function Page({
                 ))}
               </tbody>
             </table>
-          </div>
+          </WideTable>
         </>
       )}
       <h2>Documents to sign</h2>

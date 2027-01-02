@@ -20,6 +20,12 @@ export function firstDayStored(month: string, began: string | null | undefined):
 }
 
 /** "2 to 30 September", or "2 September" for one day. */
+export function rangeWords(first: string, last: string): string {
+  if (first.slice(0, 7) === last.slice(0, 7)) return spanWords(first.slice(0, 7), Number(first.slice(8)), Number(last.slice(8)));
+  return `${dayWords(first)} to ${dayWords(last)}`;
+}
+
+/** Days `from` to `through` of a month: "2 to 30 September". */
 export function spanWords(month: string, from: number, through: number): string {
   const word = monthName(month).split(" ")[0];
   return through <= from ? `${from} ${word}` : `${from} to ${through} ${word}`;

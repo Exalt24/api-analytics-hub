@@ -3,9 +3,10 @@
 import { type FormEvent, useRef, useState } from "react";
 import { api, ApiError, type CommentOutcome, type CommentRules, type DoneComment, type QueuedComment } from "@/lib/api";
 import { useChangedElsewhere } from "@/lib/changed";
-import { shortWords } from "@/lib/messages";
+import { moment, shortWords } from "@/lib/messages";
 import { linesFor, takeNewer } from "@/lib/boxes";
 import { Said, useChange, useLoaded, type Change } from "./shared";
+import { draft, editDraft } from "@/lib/drafts";
 
 const list = (text: string) =>
   text
@@ -63,7 +64,8 @@ function calledBy<T extends Told>(comment: T, queue: T[]): string {
 function Queued({ comment, words, change, canRun, reload }: { comment: QueuedComment; words: string; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
   const [problem, setProblem] = useState("");
   const answer = (action: "reply" | "hide" | "delete" | "leave", text: string | null) =>
-    void change.run("Sending to the Page", async () => {
+    // leaving one writes nothing to the Page, and an empty reply is refused before anything is sent
+    void change.run(action === "leave" ? "Taking it off the list" : action === "reply" && !text?.trim() ? "Checking the reply" : "Sending to the Page", async () => {
       if (action === "reply" && !text?.trim()) throw new ApiError(422, "Write the reply first.");
       return written(api.resolveComment(comment.comment_id, action, text), words, setProblem, reload);
     });
@@ -99,7 +101,7 @@ function Queued({ comment, words, change, canRun, reload }: { comment: QueuedCom
             <summary aria-label={`Reply: ${words}`}>Reply</summary>
             <form
               className="signing-form"
-              aria-label={`Reply to comment: ${words}`}
+              aria-label={`Reply to comment: ${words}`} ref={draft(`reply-${comment.comment_id}`)}
               onSubmit={(e) => {
                 e.preventDefault();
                 answer("reply", String(new FormData(e.currentTarget).get("text") ?? ""));
@@ -151,7 +153,7 @@ function Done({ entry, words, change, canRun, reload }: { entry: DoneComment; wo
       <strong>{did(entry)}</strong> {entry.message ?? "(no text)"}
       {entry.reply && entry.state === "done" ? <div className="small">Reply: {entry.reply}</div> : null}
       {entry.error ? <div className="bad small">{entry.error}</div> : null}
-      <div className="muted small">{[about(entry), `${entry.at.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(". ")}</div>
+      <div className="muted small">{[about(entry), moment(entry.at)].filter(Boolean).join(". ")}</div>
       {problem ? (
         <div className="error" role="alert">
           {problem}
@@ -222,7 +224,7 @@ function RulesForm({ rules, auto, change }: { rules: CommentRules; auto: boolean
   }
 
   return (
-    <form className="signing-form" aria-label="Comment rules" onSubmit={save} noValidate>
+    <form ref={editDraft("comment-rules")} className="signing-form" aria-label="Comment rules" onSubmit={save} noValidate>
       <label className="field">
         Reply rules, one per line: name | keywords | reply
         <textarea name="reply_rules" rows={4} cols={60} defaultValue={boxes.reply_rules} />

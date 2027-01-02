@@ -13,7 +13,7 @@
  * tenant's counter row locked; a pull sends the rows whose version is above the cookie and the last
  * mutation id of each browser in the caller's client group.
  */
-import { AuthError, resolvePrincipal } from "@/lib/server/auth";
+import { AuthError, resolvePrincipal, type Principal } from "@/lib/server/auth";
 import { withTenant, type Db, type TenantTx } from "@/lib/server/db";
 import {
   MUTATIONS,
@@ -31,10 +31,10 @@ class BadRequest extends Error {}
 
 const bad = (message: string): HandlerResult => ({ status: 400, body: { error: message } });
 
-async function tenantOf(db: Db, authorization: string | null): Promise<string | HandlerResult> {
+async function principalOf(db: Db, authorization: string | null): Promise<Principal | HandlerResult> {
   const match = /^Bearer (.+)$/.exec(authorization ?? "");
   try {
-    return (await resolvePrincipal(db, match?.[1] ?? "")).tenantId;
+    return await resolvePrincipal(db, match?.[1] ?? "");
   } catch (err) {
     if (err instanceof AuthError) return { status: err.status, body: { error: err.message } };
     throw err;
@@ -47,6 +47,10 @@ async function applyMutation(trx: TenantTx, tenantId: string, name: string, args
     // An invalid mutation is acknowledged and has no effect, so one bad one cannot block the queue behind it.
     if (!parsed.success) return;
     const p = parsed.data;
+    // saved offline under a name another screen has taken since: both are kept, the later one numbered
+    const others = await trx.selectFrom("report_preset").select("name").where("deleted", "=", false).where("id", "!=", p.id).execute();
+    const taken = new Set(others.map((o) => o.name.toLowerCase()));
+    for (let n = 2, given = p.name; taken.has(p.name.toLowerCase()); n++) p.name = `${given.slice(0, 60 - ` (${n})`.length)} (${n})`;
     await trx
       .insertInto("report_preset")
       .values({ tenant_id: tenantId, id: p.id, name: p.name, format: p.format, include_summary: p.includeSummary, deleted: false, version: String(version) })
@@ -63,7 +67,8 @@ async function applyMutation(trx: TenantTx, tenantId: string, name: string, args
   }
 }
 
-async function push(trx: TenantTx, tenantId: string, req: PushRequest): Promise<void> {
+/** `writes` is false for a viewer key: its changes are acknowledged, so its queue empties, and none is made. */
+async function push(trx: TenantTx, tenantId: string, req: PushRequest, writes: boolean): Promise<void> {
   await trx.insertInto("replicache_space").values({ tenant_id: tenantId, version: "0" }).onConflict((oc) => oc.column("tenant_id").doNothing()).execute();
   // Locks the tenant's counter row until this transaction ends, so two pushes for one tenant take turns.
   const space = await trx.selectFrom("replicache_space").select("version").forUpdate().executeTakeFirstOrThrow();
@@ -82,7 +87,7 @@ async function push(trx: TenantTx, tenantId: string, req: PushRequest): Promise<
     const expected = Number(client.last_mutation_id) + 1;
     if (m.id < expected) continue; // already applied: a retried push must not apply it again
     if (m.id > expected) throw new BadRequest(`mutation ${m.id} arrived before ${expected}`);
-    await applyMutation(trx, tenantId, m.name, m.args, next);
+    if (writes) await applyMutation(trx, tenantId, m.name, m.args, next);
     await trx.updateTable("replicache_client").set({ last_mutation_id: String(m.id), version: String(next) }).where("client_id", "=", m.clientID).execute();
     changed = true;
   }
@@ -90,12 +95,12 @@ async function push(trx: TenantTx, tenantId: string, req: PushRequest): Promise<
 }
 
 export async function handlePush(db: Db, authorization: string | null, raw: unknown): Promise<HandlerResult> {
-  const tenant = await tenantOf(db, authorization);
-  if (typeof tenant !== "string") return tenant;
+  const who = await principalOf(db, authorization);
+  if ("status" in who) return who;
   const parsed = pushRequestSchema.safeParse(raw);
   if (!parsed.success) return bad("not a Replicache push request");
   try {
-    await withTenant(db, tenant, (trx) => push(trx, tenant, parsed.data));
+    await withTenant(db, who.tenantId, (trx) => push(trx, who.tenantId, parsed.data, who.role !== "viewer"));
   } catch (err) {
     if (err instanceof BadRequest) return bad(err.message);
     throw err;
@@ -104,12 +109,12 @@ export async function handlePush(db: Db, authorization: string | null, raw: unkn
 }
 
 export async function handlePull(db: Db, authorization: string | null, raw: unknown): Promise<HandlerResult> {
-  const tenant = await tenantOf(db, authorization);
-  if (typeof tenant !== "string") return tenant;
+  const who = await principalOf(db, authorization);
+  if ("status" in who) return who;
   const parsed = pullRequestSchema.safeParse(raw);
   if (!parsed.success) return bad("not a Replicache pull request");
   const req = parsed.data;
-  const body = await withTenant(db, tenant, async (trx) => {
+  const body = await withTenant(db, who.tenantId, async (trx) => {
     const space = await trx.selectFrom("replicache_space").select("version").executeTakeFirst();
     const current = space ? Number(space.version) : 0;
     // Nothing has changed since this cookie. Replicache refuses an unchanged cookie that comes with changes, which a cookie of 0 read as "send everything" did.

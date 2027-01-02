@@ -354,3 +354,13 @@ def test_the_server_answers_over_stdio_with_the_stand_ins(tmp_path):
     written = log.read_text(encoding="utf-8")
     assert "halopsa POST /auth/token -> 200" in written and "yeastar GET /openapi/v1.0/cdr/list -> 200" in written
     assert "token-" not in written and "secret" not in written
+
+
+def test_a_deleted_help_desk_user_leaves_the_other_tickets_listed(world):
+    server, second, third = world
+    named = [t for t in run(halo(server).open_tickets()) if t.user_id and t.user_id > 0]
+    del server.users[named[0].user_id]
+    contexts = run(open_ticket_context(halo(server), hudu(second), pbx(third)))
+    assert len(contexts) == 3
+    lost = next(c for c in contexts if c.ticket.id == named[0].id)
+    assert lost.caller is None and "the ticket's user is no longer in HaloPSA" in lost.gaps

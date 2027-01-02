@@ -53,6 +53,11 @@ def _salary(job: dict[str, Any]) -> tuple[Any, Any]:
         lo = None
     if hi is not None and (hi <= 0):
         hi = None
+    # two amounts run together by a normaliser make a figure no column holds: dropped, and the job is kept
+    if lo is not None and lo >= 10 ** 11:
+        lo = None
+    if hi is not None and hi >= 10 ** 11:
+        hi = None
     if lo is not None and hi is not None and lo > hi:
         lo, hi = hi, lo
     return lo, hi
@@ -87,12 +92,19 @@ async def record_run(conn: asyncpg.Connection, tenant_id: str, vendor: str, batc
     return str(row["id"]), bool(row["created"])
 
 
-async def finish_run(conn: asyncpg.Connection, run_id: str, *, received: int, invalid: int, new_jobs: int, duplicates: int, embedded: int,
-                     archive_key: str | None, status: str, error_detail: str | None) -> None:
-    await conn.execute(
-        """update job_ingest_run set received=$2, invalid=$3, new_jobs=$4, duplicates=$5, embedded=$6, archive_key=$7, status=$8,
-           error_detail=$9, finished_at=now() where id=$1::uuid""",
-        run_id, received, invalid, new_jobs, duplicates, embedded, archive_key, status, error_detail)
+async def count_new(conn: asyncpg.Connection, run_id: str, new_jobs: int) -> None:
+    """The rows this try added, counted in the transaction that added them, so a try that never finished does not lose them."""
+    await conn.execute("update job_ingest_run set new_jobs = new_jobs + $2 where id=$1::uuid", run_id, new_jobs)
+
+
+async def finish_run(conn: asyncpg.Connection, run_id: str, *, received: int, invalid: int, embedded: int, archive_key: str | None, status: str,
+                     error_detail: str | None) -> dict[str, int]:
+    """Close the run with what the batch came to over every try: a record is new once, and on a later try the same record is not a duplicate."""
+    row = await conn.fetchrow(
+        """update job_ingest_run set received=$2::int, invalid=$3::int, duplicates=greatest($2::int - $3::int - new_jobs, 0), embedded=embedded + $4, archive_key=$5,
+           status=$6, error_detail=$7, finished_at=now() where id=$1::uuid returning new_jobs, duplicates, embedded""",
+        run_id, received, invalid, embedded, archive_key, status, error_detail)
+    return dict(row)
 
 
 async def run_summary(conn: asyncpg.Connection, vendor: str, batch_id: str) -> dict[str, Any] | None:

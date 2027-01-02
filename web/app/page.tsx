@@ -12,6 +12,7 @@ import { Waiting } from "@/components/Waiting";
 import { SyncButton } from "@/components/SyncButton";
 import { DisputesDue } from "@/components/DisputesDue";
 import { StockShort } from "@/components/StockShort";
+import { PostsFailed } from "@/components/PostsFailed";
 import { MailProblem } from "@/components/MailProblem";
 import { PausedSyncs } from "@/components/PausedSyncs";
 import { PLATFORM_NAMES, SALES_PLATFORMS } from "@/lib/platforms";
@@ -32,14 +33,14 @@ import {
 import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { intoView } from "@/lib/focus";
-import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords } from "@/lib/history";
-import { usePinned } from "@/lib/pinned";
-import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, rangeWords } from "@/lib/history";
+import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, fileSpan, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { mayReadMonth } from "@/lib/key-limits";
 import { keep, recall } from "@/lib/remember";
-import { saveText } from "@/lib/report/download";
+import { connectionSlug, saveText } from "@/lib/report/download";
 import { runProblem } from "@/lib/sync-words";
+import { WideTable } from "@/components/WideTable";
 
 /**
  * The dashboard.
@@ -68,7 +69,6 @@ async function checkKey(): Promise<Account> {
 }
 
 export default function Page() {
-  const days_table = usePinned();
   const [days, setDays] = useState(7);
   // a calendar month when one is chosen, which then stands in place of the last N days
   const [month, setMonth] = useState<string | null>(null);
@@ -117,6 +117,8 @@ export default function Page() {
   // true from the moment the period changes until its own answer, or its failure, is in
   const waiting = loading || (answer !== null && data === null);
 
+  // syncs that ended while the page was open
+  const [syncs, setSyncs] = useState(0);
   const load = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
     // pressed "Try again": the sentence and its button stay until the answer, so the keyboard is not thrown to the top
@@ -259,8 +261,10 @@ export default function Page() {
   }
   if (!month && readTo && data && today) {
     if (byDays?.through) {
-      compared = `the days read, up to ${dayWords(byDays.through)}`;
-      note = `Each change compares ${compared}, with the same days ${data.window_days} days earlier.${unread}`;
+      const first = shiftDay(today, -data.window_days);
+      compared = rangeWords(first, byDays.through);
+      against = rangeWords(shiftDay(first, -data.window_days), shiftDay(byDays.through, -data.window_days));
+      note = `Each change compares ${compared} with ${against}, the same days ${data.window_days} days earlier.${unread}`;
     } else if (!byDays && readTo < shiftDay(today, -Math.floor(data.window_days / 2))) {
       missing = `There is no change to show.${unread}`;
     }
@@ -305,7 +309,9 @@ export default function Page() {
   // the days that would be drawn behind are before the first this key sees: whether they are stored is not for this page to say
   const heldBack = !behind && !!keyFloor && comparedFrom === keyFloor && chartDays.length > 0 && earlierDay(chartDays[0]) < keyFloor;
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
-  const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
+  const slug = (account.state === "ok" && account.slug ? `${account.slug}-` : "") + connectionSlug(connections, selected);
+  // a file is named for the days it holds: a window or a month that starts later than asked says from when
+  const span = fileSpan(month, days, partFrom, shortFrom);
   const failed = runs.filter((r) => r.status === "failed");
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
   const sortBy = (key: string) => setSort((s) => ({ key, descending: s.key === key ? !s.descending : true }));
@@ -313,6 +319,8 @@ export default function Page() {
   // a connection that stores none of the sales figures shows its own, without five empty cards over them
   const others = data ? otherPoints(data.points, data.catalog) : [];
   const onlyOthers = others.length > 0 && !hasCore(data?.points ?? []);
+  // the sentence about what each change compares needs a card that shows one
+  const changed = !!moved && METRICS.some((m) => (moved.current[m.key]?.value ?? null) !== null && (moved.previous[m.key]?.value ?? null) !== null);
 
   return (
     <main>
@@ -336,55 +344,60 @@ export default function Page() {
         </div>
         <div className="controls">
           <SiteNav here="/" />
-          <label className="field">
-            <span>Connection</span>
-            <select
-              value={selected ?? ""}
-              onChange={(e) => setSelected(e.target.value || null)}
-            >
-              <option value="">All connections</option>
-              {/* The chosen one stays chosen when its name cannot be read, so the box never says "All" over one store's figures. */}
-              {selected && !connections.some((c) => c.id === selected) ? <option value={selected}>One connection (name not loaded)</option> : null}
-              {connections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {nameOf(c)} ({PLATFORM_NAMES[c.platform] ?? c.platform}{c.status === "revoked" ? ", disconnected" : ""})
-                </option>
-              ))}
-            </select>
-          </label>
-          {/* stays while it is asked again, so the keyboard on Try again is not thrown to the top of the page */}
-          {connectionsUnread && signedIn ? (
-            <span className="bad small">
-              The connection list could not be loaded.{" "}
-              <button type="button" className="linkish" onClick={() => void load(true)}>
-                Try again
-              </button>
-            </span>
-          ) : null}
-          <WindowPicker
-            value={month ? 0 : days}
-            options={WINDOWS}
-            onChange={(next) => {
-              setMonth(null);
-              setDays(next);
-            }}
-            disabled={waiting}
-          />
-          <label className="field">
-            <span>Month</span>
-            <select value={month ?? ""} onChange={(e) => setMonth(e.target.value || null)}>
-              <option value="">Last days</option>
-              {ready
-                ? // a kept month that has aged out of the twelve stays listed, so the box never names another period
-                  [...lastMonths(new Date()), ...(month && !lastMonths(new Date()).includes(month) ? [month] : [])].filter((m) => mayReadMonth(reportsFrom, m)).map((m) => (
-                    <option key={m} value={m}>
-                      {monthName(m)}
+          {/* signed out these do nothing, and stood between the keyboard and the key box */}
+          {apiKey ? (
+            <>
+              <label className="field">
+                <span>Connection</span>
+                <select
+                  value={selected ?? ""}
+                  onChange={(e) => setSelected(e.target.value || null)}
+                >
+                  <option value="">All connections</option>
+                  {/* The chosen one stays chosen when its name cannot be read, so the box never says "All" over one store's figures. */}
+                  {selected && !connections.some((c) => c.id === selected) ? <option value={selected}>One connection (name not loaded)</option> : null}
+                  {connections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {nameOf(c)} ({PLATFORM_NAMES[c.platform] ?? c.platform}{c.status === "revoked" ? ", disconnected" : ""})
                     </option>
-                  ))
-                : null}
-            </select>
-          </label>
-          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} onFinished={() => void load()} />}
+                  ))}
+                </select>
+              </label>
+              {/* stays while it is asked again, so the keyboard on Try again is not thrown to the top of the page */}
+              {connectionsUnread && signedIn ? (
+                <span className="bad small">
+                  The connection list could not be loaded.{" "}
+                  <button type="button" className="linkish" onClick={() => void load(true)}>
+                    Try again
+                  </button>
+                </span>
+              ) : null}
+              <WindowPicker
+                value={month ? 0 : days}
+                options={WINDOWS}
+                onChange={(next) => {
+                  setMonth(null);
+                  setDays(next);
+                }}
+                disabled={waiting}
+              />
+              <label className="field">
+                <span>Month</span>
+                <select value={month ?? ""} onChange={(e) => setMonth(e.target.value || null)}>
+                  <option value="">Last days</option>
+                  {ready
+                    ? // a kept month that has aged out of the twelve stays listed, so the box never names another period
+                      [...lastMonths(new Date()), ...(month && !lastMonths(new Date()).includes(month) ? [month] : [])].filter((m) => mayReadMonth(reportsFrom, m)).map((m) => (
+                        <option key={m} value={m}>
+                          {monthName(m)}
+                        </option>
+                      ))
+                    : null}
+                </select>
+              </label>
+            </>
+          ) : null}
+          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} running={runs} onFinished={() => { setSyncs((n) => n + 1); void load(); }} />}
         </div>
       </header>
 
@@ -401,6 +414,7 @@ export default function Page() {
 
       {apiKey && account.state === "ok" ? <DisputesDue apiKey={apiKey} /> : null}
       {apiKey && account.state === "ok" ? <StockShort apiKey={apiKey} /> : null}
+      {apiKey && account.state === "ok" ? <PostsFailed apiKey={apiKey} /> : null}
       {apiKey && account.state === "ok" ? <MailProblem apiKey={apiKey} /> : null}
 
       {error ? (
@@ -454,7 +468,7 @@ export default function Page() {
           );
         })}
       </section>
-      {data && today && rows.length > 0 && !onlyOthers ? <p className="muted small">{moved ? note : missing}</p> : null}
+      {data && today && rows.length > 0 && !onlyOthers && (!moved || changed) ? <p className="muted small">{moved ? note : missing}</p> : null}
       {data && rows.length > 0 && data.disconnected?.length ? (
         <p className="muted small">{data.disconnected.map((s) => `${s.label} is disconnected, so its sales are here to ${dayWords(s.last)} only.`).join(" ")}</p>
       ) : null}
@@ -477,7 +491,7 @@ export default function Page() {
         </p>
       ) : null}
 
-      {data && today && rows.length > 0 && !onlyOthers ? (
+      {data && today && rows.length > 0 && !onlyOthers && charts.length > 0 ? (
         <section aria-labelledby="trend">
           <h2 id="trend">Trend</h2>
           <div className="trends">
@@ -512,9 +526,9 @@ export default function Page() {
           {othersOff.map(nameOf).join(", ")} {othersOff.length === 1 ? "is" : "are"} disconnected, so nothing new is read from {othersOff.length === 1 ? "it" : "them"}.
         </p>
       ) : null}
-      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
+      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} today={today ?? undefined} readTo={readTo} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${span}.csv`} /> : null}
 
-      {apiKey ? <SearchPanel key={`search-${keyNumber}`} /> : null}
+      {apiKey ? <SearchPanel key={`search-${keyNumber}`} synced={syncs} /> : null}
 
       <section hidden={onlyOthers}>
         <h2>By day</h2>
@@ -537,7 +551,9 @@ export default function Page() {
                   ? "This connection is disconnected, so nothing new is read for it: widen the range or pick an earlier month to see its saved figures."
                   : storesOff
                     ? `${storesGone}, so no new orders or sales are read: widen the range or pick an earlier month to see the saved figures.`
-                    : "Run a sync, or widen the range."}
+                    : isViewer(account)
+                      ? "Ask your agency when the figures will be there, or widen the range."
+                      : "Run a sync, or widen the range."}
               </p>
             )}
             {connections.length === 0 && !connectionsUnread ? (
@@ -571,12 +587,16 @@ export default function Page() {
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
               {mayDownload(account) ? (
-                <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points, readTo), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
+                <button type="button" className="linkish" onClick={() => {
+                  const name = `analytics-${slug}by-day-${span}.csv`;
+                  saveText(daysCsv(rows, today ?? undefined, data.points, readTo), name, "text/csv; charset=utf-8");
+                  announce(`Saved ${name}`);
+                }}>
                   Download CSV
                 </button>
               ) : null}
             </p>
-            <div ref={days_table} className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+            <WideTable label="Daily figures, scrollable" wrap="table-wrap days">
               <table>
                 <thead>
                   <tr>
@@ -624,7 +644,7 @@ export default function Page() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </WideTable>
           </>
         )}
       </section>
@@ -651,7 +671,7 @@ export default function Page() {
             </button>
           </p>
         ) : null}
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Sync log, scrollable" hidden={!signedIn}>
+        <WideTable label="Sync log, scrollable" hidden={!signedIn}>
           <table>
             <thead>
               <tr>
@@ -688,7 +708,7 @@ export default function Page() {
               )}
             </tbody>
           </table>
-        </div>
+        </WideTable>
       </section>
     </main>
   );

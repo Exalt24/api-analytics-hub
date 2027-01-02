@@ -52,6 +52,14 @@ function groupThousands(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
+type Money = { unit: Unit; currency: string | null };
+
+/** US dollars are written as a bare `$`. Beside another currency the column has to say whose dollars they are. */
+export function namedDollar(label: string, column: Money, all: readonly Money[]): string {
+  if (column.unit !== "minor_currency" || column.currency !== "USD") return label;
+  return all.some((c) => c.unit === "minor_currency" && c.currency !== null && c.currency !== "USD") ? `${label} (USD)` : label;
+}
+
 /** The reader form: `$1,234.56`, `EUR 1,234.56`, `1,234` for a count. */
 export function displayAmount(value: bigint, unit: Unit, currency: string | null): string {
   const plain = plainAmount(value, unit, currency);

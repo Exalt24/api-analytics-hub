@@ -49,6 +49,7 @@ TARGETS = {
     "m022": ROOT / "migrations" / "022_access_matrix.sql",
     "m023": ROOT / "migrations" / "023_ach_invoices_commissions.sql",
     "m024": ROOT / "migrations" / "024_fulfillment.sql",
+    "m079": ROOT / "migrations" / "079_refund_outcomes.sql",
 }
 
 
@@ -150,17 +151,17 @@ MUTATIONS = [
     ("invoice: an open invoice cannot be voided",
      "m023", "('open', 'void', 'update'), ", "", ["a_draft_and_an_open_invoice_can_be_voided"], "an open invoice can be voided"),
     ("invoice: the trigger does not ask the matrix for the move",
-     "m023", "        if not portal_allows('invoices', v_action, new.clinic_id) then", "        if false then", [GEN_DB, "the_invoice_triggers_refuse_on_their_own"], "each move needs its action"),
+     "m079", "        if not portal_allows('invoices', v_action, new.clinic_id) then", "        if false then", [GEN_DB, "the_invoice_triggers_refuse_on_their_own"], "each move needs its action"),
     ("invoice: the trigger does not ask the matrix for a refund",
-     "m023", "            if not portal_allows('invoices', 'refund', new.clinic_id) then", "            if false then", [GEN_DB, "the_invoice_triggers_refuse_on_their_own"], "a refund needs the refund action"),
+     "m079", "            if not portal_allows('invoices', 'refund', new.clinic_id) then", "            if false then", [GEN_DB, "the_invoice_triggers_refuse_on_their_own"], "a refund needs the refund action"),
     ("invoice: a refunded total can go down",
-     "m023", "            if old.status <> 'paid' or new.refunded_minor < old.refunded_minor then", "            if false then", ["a_refunded_total_beyond_the_total_or_going_down"], "a refunded total only grows"),
+     "m079", "if old.status <> 'paid' or old.refunded_minor - new.refunded_minor >", "if false and old.refunded_minor - new.refunded_minor >", ["a_refunded_total_beyond_the_total_or_going_down"], "a refunded total only grows"),
     ("invoice: the total can change after it is finalized",
-     "m023", "    else\n        if new.total_minor <> old.total_minor then", "    else\n        if false then", ["a_draft_cannot_be_paid_a_finalized_invoice_has_frozen_lines"], "the total is fixed at finalizing"),
+     "m079", "    else\n        if new.total_minor <> old.total_minor then", "    else\n        if false then", ["a_draft_cannot_be_paid_a_finalized_invoice_has_frozen_lines"], "the total is fixed at finalizing"),
     ("invoice: an invoice can move to another clinic",
-     "m023", "is distinct from (old.id, old.tenant_id, old.clinic_id, old.number", "is distinct from (old.id, old.tenant_id, new.clinic_id, old.number", ["a_refunded_total_beyond_the_total_or_going_down"], "the clinic never changes"),
+     "m079", "is distinct from (old.id, old.tenant_id, old.clinic_id, old.number", "is distinct from (old.id, old.tenant_id, new.clinic_id, old.number", ["a_refunded_total_beyond_the_total_or_going_down"], "the clinic never changes"),
     ("invoice: a total that is not the sum of the lines is finalized",
-     "m023", "            if v_sum <= 0 or new.total_minor <> v_sum then", "            if false then", ["a_total_that_is_not_the_sum_of_the_lines_cannot_be_finalized_by_hand"], "the total is the sum of the lines"),
+     "m079", "            if v_sum <= 0 or new.total_minor <> v_sum then", "            if false then", ["a_total_that_is_not_the_sum_of_the_lines_cannot_be_finalized_by_hand"], "the total is the sum of the lines"),
     ("invoice: lines change after finalizing",
      "m023", "    if v_status is distinct from 'draft' then", "    if false then", ["a_draft_cannot_be_paid_a_finalized_invoice_has_frozen_lines"], "lines move only in a draft"),
     ("invoice: an unpaid invoice is refunded",
@@ -327,7 +328,7 @@ MUTATIONS = [
     ("invoices: a paid invoice can be voided",
      "invoices", '        if inv["status"] not in ("draft", "open"):', "        if False:", ["a_draft_and_an_open_invoice_can_be_voided"], "a paid invoice is refunded, not voided"),
     ("invoices: an invoice with a payment in flight can be voided",
-     "invoices", "        if await _live_payment(conn, invoice_id) is not None:\n            raise InvoicePaymentPending(\"a payment for this invoice is in flight\")",
+     "invoices", "        if await _in_flight(conn, invoice_id) is not None:\n            raise InvoicePaymentPending(\"a payment for this invoice is in flight\")",
      "        if False:\n            raise InvoicePaymentPending(\"a payment for this invoice is in flight\")", ["a_bank_debit_leaves_the_invoice_open_until_the_succeeded_event"], "an invoice with money in flight is not voided"),
     ("invoices: a wallet payment is allowed while a debit is in flight",
      "invoices", '        if live is not None and (method == "wallet" or live["idempotency_key"] != key):', "        if False:", ["a_bank_debit_leaves_the_invoice_open_until_the_succeeded_event"], "one payment in flight at a time"),
@@ -344,10 +345,10 @@ MUTATIONS = [
     ("invoices: a refund past the total is tried",
      "invoices", "        if amount_minor > inv[\"total_minor\"] - asked:", "        if False:", ["a_wallet_paid_invoice_is_refunded_in_part"], "a refund never passes the total"),
     ("invoices: a reused refund key with another amount is answered",
-     "invoices", '            if existing["request_hash"] != req:\n                raise IdempotencyConflict(key)\n            fresh', '            if False:\n                raise IdempotencyConflict(key)\n            fresh',
+     "invoices", '            if row["request_hash"] != req:\n                raise IdempotencyConflict(key)\n            # a refund', '            if False:\n                raise IdempotencyConflict(key)\n            # a refund',
      ["a_wallet_paid_invoice_is_refunded_in_part"], "a reused key with other content is refused"),
     ("invoices: a repeated refund key is not recognised",
-     "invoices", "        if existing is not None:\n            if existing", "        if False:\n            if existing", ["a_wallet_paid_invoice_is_refunded_in_part", "a_card_paid_invoice_is_refunded_through_the_provider"], "asking twice refunds once"),
+     "invoices", '        if row is not None:\n            if row["request_hash"]', '        if False:\n            if row["request_hash"]', ["a_wallet_paid_invoice_is_refunded_in_part", "a_card_paid_invoice_is_refunded_through_the_provider"], "asking twice refunds once"),
     ("invoices: an unpaid invoice is refunded",
      "invoices", '        if inv["status"] != "paid":\n            raise InvoiceStateError("invoice is %s, so it cannot be refunded"', '        if False:\n            raise InvoiceStateError("invoice is %s, so it cannot be refunded"',
      ["only_a_paid_invoice_is_refunded"], "only a paid invoice is refunded"),
@@ -612,4 +613,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import mutation_tree
+    sys.exit(mutation_tree.run(main, __file__))

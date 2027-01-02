@@ -176,7 +176,8 @@ async def overview(request: Request, find: str = Query(default="", max_length=60
         opt_ins = await conn.fetchval("select count(*) from sms_opt_in")
         stopped = await conn.fetchval("select count(distinct recipient) from sms_opt_out")
         consents = await conn.fetch(_CONSENTS, digits, CONSENTS)
-        messages = await conn.fetch("select key, from_number, to_number, body, segments, state, detail, created_at from sms_message "
+        messages = await conn.fetch("select key, from_number, to_number, body, segments, state, detail, created_at, "
+                                    "case when state = 'dead' then coalesce(jsonb_array_length(partial->'parts'), 0) else 0 end as parts_sent from sms_message "
                                     "where $1 = '' or position($1 in to_number) > 0 order by created_at desc, key limit $2", digits, texts + 1)
         # `answered` is a reply a person need not be asked about: the number is stopped, or it has since texted a word that starts again
         inbound = await conn.fetch(
@@ -289,6 +290,16 @@ async def remove_opt_in(body: Agreement, request: Request, principal: Principal 
     return {"recipient": body.recipient}
 
 
+@router.post("/recipients/erase")
+async def erase_recipient(body: Recipient, request: Request, principal: Principal = Depends(requires("write:connections"))):
+    """A person asked to be erased: what was texted to them and what they replied is wiped and their agreements are removed. A stop stays."""
+    async with request.app.state.db.tenant(principal.tenant_id) as conn:
+        found = await service.erase(conn, body.recipient)
+    if not any(found.values()):
+        raise HTTPException(404, "Nothing is kept about that number.")
+    return {"recipient": body.recipient, **found}
+
+
 @router.post("/opt-outs", status_code=status.HTTP_201_CREATED)
 async def record_stop(body: Recipient, request: Request, principal: Principal = Depends(requires("write:sync"))):
     """A person asked by phone or mail to be texted no more: none of the account's numbers texts them after this."""
@@ -380,7 +391,9 @@ async def unlink_number(body: Number, request: Request, principal: Principal = D
 
 async def _rule(request: Request, principal: Principal, body: Ruling, sql: str, name: str):
     expected = agency_key()
-    if expected is None or not hmac.compare_digest(body.agency_key.encode(), expected.encode()):
+    if expected is None:
+        raise HTTPException(403, "This server has no agency key, so no approval can be recorded here: whoever runs it sets AGENCY_KEY.")
+    if not hmac.compare_digest(body.agency_key.encode(), expected.encode()):
         raise HTTPException(403, "That agency key is not this server's.")
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         if await conn.fetchval(sql, name, body.status.value) is None:

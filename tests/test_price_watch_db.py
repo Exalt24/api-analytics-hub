@@ -302,7 +302,7 @@ def test_an_actor_is_required_and_unknown_states_and_columns_are_refused(world):
 
 def test_every_legal_move_is_in_the_table_and_the_terminal_states_have_none():
     assert proposals.TRANSITIONS["proposed"] == {"approved", "rejected"}
-    assert proposals.TRANSITIONS["approved"] == {"applied", "failed"}
+    assert proposals.TRANSITIONS["approved"] == {"applied", "failed", "rejected"}
     assert proposals.TRANSITIONS["failed"] == {"applied", "failed", "rejected"}
     assert proposals.TRANSITIONS["rejected"] == frozenset() == proposals.TRANSITIONS["applied"]
 

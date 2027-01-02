@@ -34,6 +34,7 @@ from typing import Any, Callable, Iterator, Mapping
 import httpx
 
 from app.connectors.meta_creatives import read_usage_any
+from app.words import APOSTROPHES
 
 from . import http
 from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, RateLimitedError, UnreadableAnswer
@@ -218,7 +219,8 @@ class MetaPageClient:
 # --------------------------------------------------------------------------------------------- the rule layer
 def normalise(text: str) -> str:
     """Casefolded NFKC text with the invisible format characters removed (a zero width space inside a word would otherwise hide it from a keyword) and the spaces collapsed."""
-    text = unicodedata.normalize("NFKC", text or "")
+    # the apostrophe first: NFKC turns the acute accent some keyboards type into a space and a mark
+    text = unicodedata.normalize("NFKC", (text or "").translate(APOSTROPHES))
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
@@ -557,8 +559,10 @@ def comment_from_change(entry_id: str | None, value: Mapping[str, Any]) -> PageC
 class MetaWebhookReceiver:
     """Answers the verification GET, and takes notifications: the signature over the raw bytes first, then each new comment once, 200 only when every one was handled (or already had been)."""
 
-    def __init__(self, app_secret: str, verify_token: str, handler: Callable[[PageComment], None]):
+    def __init__(self, app_secret: str, verify_token: str, handler: Callable[[PageComment], None], removed: Callable[[str], None] | None = None):
         self.app_secret, self.verify_token, self.handler = app_secret, verify_token, handler
+        #: told the id of each comment Meta says was removed
+        self.removed = removed
         self.claimed: set[str] = set()
         self.refused: list[str] = []
         self.failures = 0
@@ -593,6 +597,9 @@ class MetaWebhookReceiver:
             changes = entry.get("changes") if isinstance(entry, dict) else None
             for change in changes if isinstance(changes, list) else []:
                 value = change.get("value") if isinstance(change, dict) and change.get("field") == "feed" else None
+                if self.removed and isinstance(value, dict) and value.get("item") == "comment" and value.get("verb") == "remove" and value.get("comment_id"):
+                    self.removed(str(value["comment_id"]))
+                    continue
                 comment = comment_from_change(entry.get("id"), value) if isinstance(value, dict) else None
                 if comment is None or comment.id in self.claimed:
                     continue

@@ -1,16 +1,20 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
 import { cleanKey } from "@/lib/clean-key";
 import { api, ApiError, errorText, unanswered, type PlatformAccount, type Platform } from "@/lib/api";
-import { clearMarks, emptier, markBox } from "@/lib/boxes";
+import { boxNote, clearMarks, emptier, markBox } from "@/lib/boxes";
+import { useFailure } from "@/lib/failure";
 import { usePress, type Place } from "@/lib/press";
+import { intoView } from "@/lib/focus";
+import { announce } from "@/lib/announce";
+import { draft, editDraft, useKept } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
 /** What a person does at the vendor and the boxes one platform asks for, drawn from what the server says, so a platform added there needs nothing here. */
-function Fields({ platform }: { platform: Platform }) {
+function Fields({ platform , above, keeps }: { platform: Platform ; above?: { key: string; node: ReactNode }; keeps?: boolean }) {
   const hints = useId();
   const link = platform.link;
   // what is typed in the box the vendor's page is addressed with
@@ -26,9 +30,10 @@ function Fields({ platform }: { platform: Platform }) {
       ) : null}
       {platform.fields.map((f) => (
         <div className="field-box" key={f.key}>
+          {above?.key === f.key ? above.node : null}
           <label className="field">
             {f.label}
-            {f.optional ? " (optional)" : ""}
+            {boxNote(f, keeps)}
             <input
               type={f.secret ? "password" : "text"}
               name={`field-${f.key}`}
@@ -62,7 +67,8 @@ function Fields({ platform }: { platform: Platform }) {
   );
 }
 
-function typed(form: HTMLFormElement, platform: Platform) {
+/** `keeps` is a replace: a plain box left empty stays as the server holds it. A secret is always typed again. */
+function typed(form: HTMLFormElement, platform: Platform, keeps: boolean) {
   const filled = new FormData(form);
   const values: Record<string, string> = {};
   const missing: Platform["fields"] = [];
@@ -70,7 +76,7 @@ function typed(form: HTMLFormElement, platform: Platform) {
     const raw = String(filled.get(`field-${f.key}`) ?? "");
     const value = f.secret ? cleanKey(raw) : raw.trim();
     if (value) values[f.key] = value;
-    else if (!f.optional) missing.push(f);
+    else if (!f.optional && (f.secret || !keeps)) missing.push(f);
   }
   return { values, missing };
 }
@@ -84,22 +90,28 @@ function markRefused(form: HTMLFormElement, err: unknown, at: string) {
 /** Every platform the server can read besides Shopify: connect one, give it a new token, or disconnect it. */
 export function PlatformSection({ connections, canKeep, onChanged }: { connections: PlatformAccount[]; canKeep: boolean; onChanged: () => Promise<unknown> }) {
   const [platforms, setPlatforms] = useState(null as Platform[] | null);
-  const [chosen, setChosen] = useState("");
-  const [unread, setUnread] = useState(null as string | null);
+  const [chosen, setChosen] = useKept("platform-chosen", "");
+  const [gap, setGap] = useState("");
+  const [unread, setUnread] = useFailure();
   // each answer is said beside the form or button that was pressed
   const { answer, setAnswer, press } = usePress(async () => undefined);
   const busy = answer?.doing ? true : undefined;
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     api.platforms().then(
-      (answer) => live && setPlatforms(answer.platforms.filter((p) => p.platform !== "shopify")),
-      (err) => live && setUnread(errorText(err, UNREACHED)),
+      (answer) => {
+        if (!live) return;
+        setPlatforms(answer.platforms.filter((p) => p.platform !== "shopify"));
+        setUnread(null);
+      },
+      (err) => live && setUnread(errorText(err, UNREACHED), attempt > 0),
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt, setUnread]);
 
   const named = (id: string) => platforms?.find((p) => p.platform === id)?.label ?? id;
   const picked = platforms?.find((p) => p.platform === chosen) ?? null;
@@ -130,11 +142,19 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
 
   /** What is typed, or nothing after saying which boxes are empty. */
   function filled(form: HTMLFormElement, platform: Platform, at: string) {
-    const { values, missing } = typed(form, platform);
+    const { values, missing } = typed(form, platform, at !== "new");
     if (!missing.length) return values;
     clearMarks(form);
-    setAnswer({ at, error: `Give ${missing.map((f) => f.label).join(", ")}.` });
-    markBox(form, `field-${missing[0].key}`, answerId(at));
+    // on the connect form the sentence goes right above the first empty box: under the form it was below a phone's window
+    const where = at === "new" ? "new-box" : at;
+    const words = `Give ${missing.map((f) => f.label).join(", ")}.`;
+    // the same sentence again is the same line on screen, which is not read out a second time by itself
+    if (answer?.at === where && answer.error === words) announce(words);
+    setAnswer({ at: where, error: words });
+    markBox(form, `field-${missing[0].key}`, answerId(where));
+    if (at !== "new") return;
+    setGap(missing[0].key);
+    requestAnimationFrame(() => intoView(document.getElementById(answerId(where))));
   }
 
   function connect(event: FormEvent<HTMLFormElement>, platform: Platform) {
@@ -164,13 +184,14 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
     const at = `account:${connection.id}`;
     const values = filled(form, platform, at);
     if (!values) return;
+    const moved: [true?] = new FormData(form).get("same_store") === null ? [] : [true];
     change(
       at,
       form,
       "Checking with the platform",
       async () => {
         const empty = emptier(form);
-        const answer = await api.replaceCredentials(connection.id, values);
+        const answer = await api.replaceCredentials(connection.id, values, ...moved);
         empty();
         return `The credentials of ${connection.account} are replaced, and it is due to be read now.${answer.notice ? ` ${answer.notice}` : ""}`;
       },
@@ -218,8 +239,13 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                 {platform && canKeep ? (
                   <details className="ask">
                     <summary aria-label={`Update credentials of ${c.account}`}>Update credentials</summary>
-                    <form className="signing-form" onSubmit={(e) => replace(e, platform, c)} noValidate>
-                      <Fields platform={platform} />
+                    <form ref={editDraft(`replace-${c.id}`)} className="signing-form" onSubmit={(e) => replace(e, platform, c)} noValidate>
+                      <Fields platform={platform} keeps />
+                      {platform.movable ? (
+                        <label className="check small">
+                          <input type="checkbox" name="same_store" /> This is the same store at a new address
+                        </label>
+                      ) : null}
                       <button type="submit" className="primary" aria-disabled={busy}>
                         Save credentials
                       </button>
@@ -229,11 +255,12 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                 <details className="ask">
                   <summary aria-label={`Disconnect ${c.account}`}>Disconnect</summary>
                   <p>Syncing stops and the credentials are removed. Figures already saved are kept.</p>
+                  {platform?.movable ? <p className="muted small">Moved to a new address? Use Update credentials instead: connected again as a new account, its days are counted twice.</p> : null}
                   <button type="button" className="linkish" aria-disabled={busy} aria-label={`Yes, disconnect it: ${c.account}`} onClick={() => disconnect(c, i)}>
                     Yes, disconnect it
                   </button>
                   <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>
-                  <button type="button" className="linkish" aria-disabled={busy} aria-label={`Disconnect ${c.account} and delete its figures`} onClick={() => disconnect(c, i, true)}>
+                  <button type="button" className="linkish" aria-disabled={busy} aria-label={`Disconnect and delete its figures: ${c.account}`} onClick={() => disconnect(c, i, true)}>
                     Disconnect and delete its figures
                   </button>
                 </details>
@@ -263,8 +290,8 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
             </select>
           </label>
           {picked ? (
-            <form key={picked.platform} className="signing-form" onSubmit={(e) => connect(e, picked)} noValidate>
-              <Fields platform={picked} />
+            <form key={picked.platform} ref={draft(`platform-${picked.platform}`)} className="signing-form" onSubmit={(e) => connect(e, picked)} noValidate>
+              <Fields platform={picked} above={{ key: gap, node: <Answer answer={answer} at="new-box" /> }} />
               <label className="field">
                 Name (optional)
                 <input type="text" name="name" autoComplete="off" maxLength={120} />
@@ -280,7 +307,10 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
       {canKeep ? null : <p className="muted">This server cannot keep tokens yet.</p>}
       {unread ? (
         <div className="error" role="alert">
-          {unread}
+          {unread}{" "}
+          <button type="button" className="linkish" aria-label="Try again to load the platforms" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
         </div>
       ) : null}
     </section>

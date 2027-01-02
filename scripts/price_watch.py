@@ -198,6 +198,8 @@ async def dispatch(db: Database, args: argparse.Namespace) -> int:
         async with db.tenant(tenant) as conn:
             row = await fn(conn, tenant, pid, args.actor, args.note)
         print("%s is now %s" % (pid, row["state"]))
+        if args.command == "reject" and proposals.left_behind(row):
+            print(proposals.left_behind(row))
         return 0
     if args.command == "listings":
         async with db.tenant(tenant) as conn:
@@ -227,7 +229,13 @@ async def dispatch(db: Database, args: argparse.Namespace) -> int:
                     ids = [str(r["id"]) for r in await proposals.list_proposals(conn) if r["state"] in ("approved", "failed")]
             failed = 0
             for pid in ids:
-                out = await sync_proposal(db, tenant, pid, adapters, apply=args.apply, actor=args.actor)
+                try:
+                    out = await sync_proposal(db, tenant, pid, adapters, apply=args.apply, actor=args.actor)
+                except (NotApproved, StaleProposal, NoSyncTarget) as exc:
+                    # one change that cannot be sent is said and left; the ones behind it still go
+                    print("refused: %s  %s%s" % (pid[:8], exc, "" if isinstance(exc, NotApproved) else " (reject it to give it up; the next report can propose again)"), file=sys.stderr)
+                    failed += 1
+                    continue
                 mode = "dry run" if out.dry_run else "applied" if out.state == "applied" else "FAILED"
                 print("%s  %s  %s  shopify:%s zoho:%s" % (pid[:8], out.state, mode, out.sides["shopify"], out.sides["zoho"]))
                 for step in out.plan:

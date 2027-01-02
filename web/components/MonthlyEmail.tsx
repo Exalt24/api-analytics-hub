@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Waiting } from "@/components/Waiting";
 import { MISSED } from "@/components/Answer";
+import { useOnePress } from "@/components/OnePress";
+import { written } from "@/lib/press";
 import { announce } from "@/lib/announce";
 import { focusOn, held, uncover } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
 import { lastMonths } from "@/lib/history";
 import { monthName } from "@/lib/report/format";
 import { saveBlob } from "@/lib/report/download";
+import { dropDraft, editDraft, redraft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
@@ -24,7 +27,7 @@ export function nextSend(day: number, lastSent: string | null, now: Date): strin
 }
 
 /** The account's monthly report email: who gets last month's deck, and from which day. The server's daily job sends it. */
-export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer: boolean }) {
+export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: string | null; writer: boolean; downloads?: boolean }) {
   // held with the key it was read for, so that one account's address is never shown to another
   const [read, setRead] = useState(null as { key: string; state: MailScheduleState } | null);
   const [error, setError] = useState("");
@@ -38,11 +41,14 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
   const picked = useRef("");
   const fetching = useRef("");
   // what is being done, in the words said while it is waited for
+  const [atForm, setAtForm] = useState(false);
   const [busy, setBusy] = useState("");
+  const one = useOnePress(busy !== "");
   const keyNow = useRef(apiKey);
   keyNow.current = apiKey;
   // the key whose read failed, and how often it was asked again
   const [unread, setUnread] = useState("");
+  const [asking, setAsking] = useState(false);
   const [attempt, setAttempt] = useState(0);
   // counts the settings read again after a refusal: the boxes are drawn anew with what is stored
   const [reread, setReread] = useState(0);
@@ -51,6 +57,11 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     setError("");
     setBadAddress(false);
     setSaved("");
+    // a deck or a test still on its way is the account that asked for it, not this one
+    setBusy("");
+    setMissed(false);
+    fetching.current = "";
+    picked.current = "";
     // kept while the same key is asked again, so the line and its Try again stay until the answer
     setUnread((was) => (was === apiKey ? was : ""));
     setOther(null);
@@ -62,9 +73,11 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         if (!current) return;
         setRead({ key: apiKey, state });
         setUnread("");
+        setAsking(false);
       })
       .catch((err: unknown) => {
         if (!current) return;
+        setAsking(false);
         // a server without this address has nothing to offer here, and the rest of the page says when the key is wrong
         if (!unanswered(err)) return setUnread("");
         setUnread(apiKey);
@@ -83,10 +96,11 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         <h2 id="email-heading">Monthly email</h2>
         <p className="bad small">
           The monthly email could not be loaded.{" "}
-          <button type="button" className="linkish" aria-label="Try again to load the monthly email" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="linkish" aria-label="Try again to load the monthly email" onClick={() => (setAsking(true), setAttempt((n) => n + 1))}>
             Try again
           </button>
         </p>
+        {asking ? <Waiting what="Loading" /> : null}
       </section>
     );
   if (!apiKey || !state?.available) return null;
@@ -110,6 +124,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
     picked.current = month;
     setSaved("");
     setError("");
+    setAtForm(false);
     if (month === reported) return setOther(null);
     setOther({ month, stores: [null] });
     // the month's own stores; if they cannot be read, the server still answers for a month with one
@@ -130,44 +145,54 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       return;
     }
     fetching.current = wanted;
+    const mine = apiKey;
+    setAtForm(false);
     setMissed(false);
     setBusy(`Getting the ${store ? `${store.name} ` : ""}deck`);
     setError("");
     setSaved("");
     try {
       const file = month === stale ? await api.downloadDeck(month, store?.connection_id, true) : await api.downloadDeck(month, store?.connection_id);
+      // the file has no account's name on it, so one asked for before a switch is not saved after it
+      if (keyNow.current !== mine) return;
       const part = store ? `_${store.name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "store"}` : "";
       saveBlob(file, `monthly_report_${month}${part}.pptx`);
       const words = `The ${store ? `${store.name} ` : ""}deck for ${monthName(month)} is downloaded.`;
       setSaved(words);
       announce(words);
     } catch (err) {
-      setError(errorText(err, UNREACHED));
+      if (keyNow.current === mine) setError(errorText(err, UNREACHED));
     } finally {
-      setBusy("");
+      if (keyNow.current === mine) setBusy("");
     }
   }
 
   async function test() {
-    if (busy) return;
+    if (one.turnedAway("test")) return;
+    const mine = apiKey;
+    setAtForm(true);
     setBusy("Sending the test");
     setError("");
     setSaved("");
     try {
       const { sent_to } = await api.testMail();
+      if (keyNow.current !== mine) return;
       const said = `A test message is on its way to ${sent_to}.`;
       setSaved(said);
       announce(said);
     } catch (err) {
-      setError(errorText(err, UNREACHED));
+      if (keyNow.current === mine) setError(errorText(err, UNREACHED));
     } finally {
-      setBusy("");
+      if (keyNow.current === mine) setBusy("");
     }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !apiKey) return;
+    if (!apiKey || one.turnedAway(`save ${written(event.currentTarget)}`)) return;
+    setAtForm(true);
+    // what came of the last press is not left beside what comes of this one
+    setSaved("");
     const data = new FormData(event.currentTarget);
     const email = String(data.get("email") ?? "").trim();
     if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)) {
@@ -176,6 +201,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       focusOn(event.currentTarget.elements.namedItem("email") as HTMLInputElement);
       return setError("Type one email address.");
     }
+    const form = event.currentTarget;
+    dropDraft(form);
     setBadAddress(false);
     setBusy("Saving");
     setError("");
@@ -189,6 +216,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
       announce(said);
     } catch (err) {
       if (keyNow.current === apiKey) setError(errorText(err, UNREACHED));
+      if (!(err instanceof ApiError && err.status === 409)) redraft(form);
       // refused because another tab saved first: what is stored now is read and shown, under the sentence that says why
       if (err instanceof ApiError && err.status === 409) {
         const now = await api.mailSchedule().catch(() => null);
@@ -198,9 +226,21 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         }
       }
     } finally {
-      setBusy("");
+      if (keyNow.current === apiKey) setBusy("");
     }
   }
+
+  // what came of a press is said under what was pressed: the form and its test above, the deck below
+  const answers = (
+    <>
+      {error ? (
+        <p key={`refused-${refusals}`} className="bad small" role="alert" id="email-refused" ref={uncover}>
+          {error}
+        </p>
+      ) : null}
+      {saved ? <p className="ok-note" ref={uncover}>{saved}</p> : null}
+    </>
+  );
 
   return (
     <section aria-labelledby="email-heading">
@@ -209,9 +249,9 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         Last month&apos;s report as a slide deck, sent once a month.{stores > 1 ? ` The message holds one deck for each of the ${stores} stores.` : ""}
       </p>
       {!mailSet ? <p className="muted small">This server cannot send mail yet.</p> : null}
-      {state.stores === 0 ? <p className="bad small">The deck is made from a store&apos;s sales and none is connected, so a month with no saved sales is not sent until one is.</p> : null}
+      {state.stores === 0 ? <p className="bad small">The deck is made from a store&apos;s sales and none is connected, so a month with no saved sales is not sent until one is. A selling platform is Shopify, Lazada, Shopee or TikTok Shop: payment figures alone make no deck.</p> : null}
       {writer ? (
-        <form key={reread} className="signing-form" onSubmit={(e) => void held(() => save(e))} noValidate>
+        <form key={reread} ref={editDraft("monthly-email")} className="signing-form" onSubmit={(e) => void held(() => save(e))} noValidate>
           <label className="field">
             Send to
             <input type="email" name="email" autoComplete="off" maxLength={254} defaultValue={schedule?.email ?? ""} {...(badAddress ? { "aria-invalid": true, "aria-describedby": "email-refused" } : {})} />
@@ -243,7 +283,8 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
           </button>
         </p>
       ) : null}
-      {schedule?.enabled && mailSet ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
+      {atForm ? answers : null}
+      {schedule?.enabled && mailSet && (state.stores !== 0 || state.decks?.length) ? <p className="muted small">{nextSend(schedule.day_of_month, lastSent, new Date())}</p> : null}
       {writer ? (
         <label className="field">
           Month of the deck
@@ -256,7 +297,7 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
           </select>
         </label>
       ) : null}
-      {writer || lastSent
+      {downloads && (writer || lastSent)
         ? months.flatMap((month) =>
           storesOf(month).map((store) => {
             const which = `${month === stale ? "corrected " : ""}${monthName(month)}`;
@@ -272,15 +313,10 @@ export function MonthlyEmail({ apiKey, writer }: { apiKey: string | null; writer
         : null}
       {busy ? <Waiting what={busy} /> : null}
       {/* these are the last lines of the section, which can be below the window the button was pressed in */}
-      {missed ? <p className="bad small" ref={uncover}>{MISSED}</p> : null}
+      {missed ? <p className="bad small" ref={uncover}>{MISSED}</p> : one.note}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}
-      {error ? (
-        <p key={`refused-${refusals}`} className="bad small" role="alert" id="email-refused" ref={uncover}>
-          {error}
-        </p>
-      ) : null}
-      {saved ? <p className="ok-note" ref={uncover}>{saved}</p> : null}
+      {atForm ? null : answers}
     </section>
   );
 }

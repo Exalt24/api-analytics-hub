@@ -54,7 +54,7 @@ def world(networks):
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql", "075_social_sign_in.sql", "076_renewal_turns.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "052_social.sql", "075_social_sign_in.sql", "076_renewal_turns.sql", "083_social_reposts.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("posts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -101,6 +101,11 @@ def client(world, networks):
     os.environ.update(saved)
 
 
+def _run(statement):
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        assert conn.execute(statement).rowcount > 0, statement
+
+
 def connect(call, network, **fields):
     return call("post", "/api/social/accounts", json={"network": network, "fields": fields})
 
@@ -131,6 +136,8 @@ def test_a_wrong_password_is_refused_at_connect_and_nothing_is_kept(client, netw
 def test_a_post_for_now_goes_once_with_its_link_and_one_for_later_waits(client, networks):
     bsky = account(client, "bluesky")
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "x" * 301}).status_code == 422
+    long = client("post", "/api/social/posts", json={"account_id": bsky, "text": "x" * 352})
+    assert long.status_code == 422 and "This one is 52 over." in long.json()["detail"]
     later = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "tomorrow", "publish_at": later}).status_code == 202
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "Open late today", "link": "https://example.com/hours"}).status_code == 202
@@ -178,7 +185,9 @@ def test_a_server_error_on_the_create_call_is_unknown_since_the_post_may_be_up(c
     client("post", "/api/social/posts", json={**pin, "text": "never asked"})
     client.turn()
     networks.token_status = None
-    assert next(p for p in posts(client) if p["text"] == "never asked")["state"] == "failed"
+    never = next(p for p in posts(client) if p["text"] == "never asked")
+    assert never["state"] == "queued" and "tried again" in never["detail"]
+    _run("update social_post set state = 'cancelled' where text = 'never asked'")
 
 
 def test_no_answer_before_the_post_is_made_is_a_failure_and_a_lost_answer_after_it_is_unknown(client, networks):
@@ -196,8 +205,23 @@ def test_no_answer_before_the_post_is_made_is_a_failure_and_a_lost_answer_after_
 
     made = len(networks.bluesky_records), len(networks.pins)
     blue, pinned = sent("unreached", {"/xrpc/com.atproto.server.createSession", "/v5/oauth/token"})
-    assert blue == ("failed", "Bluesky did not answer") and pinned == ("failed", "Pinterest did not answer")
+    assert blue == ("queued", "Bluesky did not answer; it is tried again in a few minutes")
+    assert pinned == ("queued", "Pinterest did not answer; it is tried again in a few minutes")
     assert (len(networks.bluesky_records), len(networks.pins)) == made
+    # not again until the pause is over, and no longer once the post is long past its time
+    client.turn()
+    assert (len(networks.bluesky_records), len(networks.pins)) == made
+    _run("update social_post set claimed_at = now() - interval '6 minutes' where state = 'queued'")
+    client.turn()
+    assert (len(networks.bluesky_records), len(networks.pins)) == (made[0] + 1, made[1] + 1)
+    networks.lost = {"/xrpc/com.atproto.server.createSession"}
+    assert client("post", "/api/social/posts", json={**note, "text": "too late"}).status_code == 202
+    _run("update social_post set publish_at = now() - interval '2 hours', claimed_at = now() - interval '6 minutes' where text = 'too late'")
+    client.turn()
+    networks.lost = set()
+    late = next(p for p in posts(client) if p["text"] == "too late")
+    assert (late["state"], late["detail"]) == ("failed", "Bluesky did not answer")
+    made = len(networks.bluesky_records), len(networks.pins)
 
     blue, pinned = sent("lost", {"/xrpc/com.atproto.repo.createRecord", "/v5/pins"})
     assert blue[0] == pinned[0] == "unknown"
@@ -401,7 +425,7 @@ def test_a_picture_too_large_or_not_answering_is_refused_when_post_is_pressed(cl
     assert (plain.status_code, plain.json()["detail"]) == (422, "The image address must be a plain https address.")
 
 
-def test_an_address_that_stops_answering_before_the_time_is_named_in_the_reason(client, networks):
+def test_an_address_that_stops_answering_at_the_time_is_tried_again_and_named_in_the_reason(client, networks):
     account_id = theirs(client, "gone.bsky.social")
     address = networks.url + "/img/small.png"
     post_id = queue(client, account_id=account_id, text="sale day", image_url=address, publish_at=ahead(days=4)).json()["id"]
@@ -413,7 +437,16 @@ def test_an_address_that_stops_answering_before_the_time_is_named_in_the_reason(
     finally:
         networks.images_down = False
     failed = next(p for p in listed(client)["posts"] if p["id"] == post_id)
-    assert (failed["state"], failed["detail"], failed["image_url"]) == ("failed", "the image address did not answer", address)
+    assert (failed["state"], failed["detail"], failed["image_url"]) == ("queued", "the image address did not answer; it is tried again in a few minutes", address)
+    with psycopg.connect(DSN, autocommit=True) as conn:  # the picture never came back inside the time a post is retried for
+        conn.execute("update social_post set publish_at = now() - interval '2 days', claimed_at = null where id = %s", (post_id,))
+    networks.images_down = True
+    try:
+        client.turn()
+    finally:
+        networks.images_down = False
+    ended = next(p for p in listed(client)["posts"] if p["id"] == post_id)
+    assert (ended["state"], ended["detail"]) == ("failed", "the image address did not answer")
 
 
 def test_an_account_with_nothing_to_sign_in_with_is_said_so_and_takes_no_post(client, world):
@@ -511,7 +544,8 @@ def test_a_sign_in_the_network_has_ended_is_said_on_the_account_until_it_is_conn
 
     # a network that is only busy or down says nothing about the sign-in
     networks.token_status = 503
-    assert sent("winter busy", pin)[0] == "failed"
+    assert sent("winter busy", pin) == ("queued", "Pinterest had a problem (error 503); it is tried again in a few minutes")
+    _run("update social_post set state = 'cancelled' where text = 'winter busy'")
     networks.token_status = None
     assert listed("pinterest")["problem"] == ""
 
@@ -605,3 +639,55 @@ def test_a_post_goes_at_its_time_while_the_syncs_and_flows_still_wait_on_a_vendo
                     turn.cancel()
 
     client.loop.run_until_complete(drive())
+
+
+def test_a_save_that_another_beat_while_the_picture_was_looked_at_is_refused(client, world, networks, monkeypatch):
+    from app.api import social
+
+    account_id = theirs(client, "race.bsky.social")
+    body = {"account_id": account_id, "text": "Friday", "title": "", "image_url": "", "link": "", "publish_at": ahead(days=3)}
+    post_id = queue(client, **body).json()["id"]
+    looked = social._sendable
+
+    async def meanwhile(request, tenant_id, given):
+        await looked(request, tenant_id, given)
+        async with request.app.state.db.tenant(tenant_id) as conn:
+            await conn.execute("update social_post set text = 'Saturday' where id = $1::uuid", post_id)
+
+    monkeypatch.setattr(social, "_sendable", meanwhile)
+    stale = client("post", "/api/social/posts/%s" % post_id, role="other", json={**body, "text": "Friday, again"})
+    assert stale.status_code == 409 and "changed since you saw it" in stale.json()["detail"], stale.text
+    assert next(p for p in listed(client)["posts"] if p["id"] == post_id)["text"] == "Saturday"
+    client("post", "/api/social/posts/%s/cancel" % post_id)
+
+
+def days_on(days: int) -> str:
+    return (datetime.now(timezone.utc) + timedelta(days=days)).replace(microsecond=0).isoformat()
+
+
+def test_a_cancel_from_a_screen_that_shows_the_old_words_is_refused(client, networks):
+    mine = account(client, "bluesky")
+    made = client("post", "/api/social/posts", json={"account_id": mine, "text": "cancel me", "publish_at": days_on(3)}).json()
+    shown = next(p for p in posts(client) if p["id"] == made["id"])
+    drawn = {name: shown[name] for name in ("account_id", "text", "title", "image_url", "link", "publish_at")}
+    assert client("post", "/api/social/posts/%s" % made["id"], json={**drawn, "text": "moved, keep this", "publish_at": days_on(30)}).status_code == 200
+    refused = client("post", "/api/social/posts/%s/cancel" % made["id"], json={"seen": drawn})
+    assert refused.status_code == 409 and "changed since you saw it" in refused.json()["detail"], refused.text
+    now = next(p for p in posts(client) if p["id"] == made["id"])
+    assert now["state"] == "queued"
+    assert client("post", "/api/social/posts/%s/cancel" % made["id"], json={"seen": {name: now[name] for name in drawn}}).status_code == 200
+
+
+def test_a_post_that_did_not_go_out_is_posted_again_once(client, networks):
+    mine = account(client, "bluesky")
+    first = client("post", "/api/social/posts", json={"account_id": mine, "text": "again once", "publish_at": days_on(5)}).json()["id"]
+    assert client("post", "/api/social/posts", json={"account_id": mine, "text": "x", "replaces": first}).status_code == 409, "it is still waiting"
+    assert client("post", "/api/social/posts", json={"account_id": mine, "text": "x", "replaces": str(uuid.uuid4())}).status_code == 404
+    _run("update social_post set state = 'failed' where id = '%s'" % first)
+    assert next(p for p in posts(client) if p["id"] == first)["posted_again"] is False
+    later = {"account_id": mine, "text": "again once", "publish_at": days_on(8), "replaces": first}
+    one = client("post", "/api/social/posts", json={**later, "key": "tab-one"}).json()
+    two = client("post", "/api/social/posts", json={**later, "key": "tab-two"}).json()
+    assert two["already"] is True and two["id"] == one["id"] and two["state"] == "queued"
+    assert [p["text"] for p in posts(client)].count("again once") == 2, "the failed one and its one replacement"
+    assert next(p for p in posts(client) if p["id"] == first)["posted_again"] is True

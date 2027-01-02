@@ -72,6 +72,11 @@ class ExpectedTooEarly(OrderError):
     code = "PO007"
 
 
+class AlreadyRecorded(OrderError):
+    """The line has moved since the caller read it. The database raises it under the code of ExpectedTooEarly, so the caller of `inventory_po_receive_seen` renames it."""
+    code = "PO007"
+
+
 class NotFound(OrderError):
     code = "PO404"
 

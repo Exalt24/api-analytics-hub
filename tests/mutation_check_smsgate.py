@@ -76,6 +76,10 @@ MUTATIONS = [
     ("smpp timeout keeps the session", "smpp.py", "        except TimeoutError:\n            # Half a PDU may have been read, so the framing of the stream is lost. The session is dropped and the caller rebinds.\n            self.close()\n            raise", "        except TimeoutError:\n            raise", ["no_answer_is_submit_unknown"], "a half-read PDU corrupts the stream"),
     ("smpp unknown outcome retried inside the client", "smpp.py", "            raise SubmitUnknown(unanswered, accepted) from exc", "            raise SubmitFailed(smpp_status_unknown(), accepted) from exc", ["no_answer_is_submit_unknown"], "a blind resend texts twice"),
     ("smpp deliver_sm not acknowledged", "smpp.py", "            self._send(encode(DELIVER_SM | RESPONSE_BIT, pdu.sequence, b\"\\x00\", ESME_ROK))", "            pass", ["acknowledged_with_its_own_sequence"], "an unacknowledged deliver_sm is redelivered"),
+    ("smpp number marked unknown taken bare", "smpp.py", "    if ton not in (0, 1, 2) or not digits.isdigit()", "    if ton != 1 or not digits.isdigit()",
+     ["however_the_smsc_marks_it", "without_its_country_code"], "a STOP from a number marked unknown matches nobody"),
+    ("quiet link not pinged", "service.py", "            if client.keepalive_due(KEEPALIVE_SECONDS):", "            if False:",
+     ["quiet_link_is_pinged", "gone_dead_while_quiet"], "the next text after a quiet spell is lost and charged"),
     ("smpp enquire_link not answered", "smpp.py", "            self._send(encode(ENQUIRE_LINK | RESPONSE_BIT, pdu.sequence))\n        elif pdu.command_id == UNBIND:", "            pass\n        elif pdu.command_id == UNBIND:", ["enquire_link_is_answered"], "an SMSC drops a silent peer"),
     ("smpp receipt taken for an inbound text", "smpp.py", "if req.esm_class & 0x3C == ESM_CLASS_DELIVERY_RECEIPT:", "if False:", ["receipt_is_parsed", "failed_receipt", "zero_padded"], "receipts are not customer texts"),
     ("smpp password in repr", "smpp.py", 'return "SmppClient(%s:%s system_id=%r bound=%s)" % (self.host, self.port, self.system_id, self.bound)', 'return "SmppClient(%s:%s %r %r)" % (self.host, self.port, self.system_id, self._password)', ["wrong_password"], "a repr lands in tracebacks"),
@@ -96,7 +100,7 @@ MUTATIONS = [
     ("10dlc segments not counted", "tendlc.py", "self.used[key] = self.used.get(key, 0) + n_segments", "self.used[key] = self.used.get(key, 0) + 1", ["sole_proprietor_daily_cap"], "the cap is in segments"),
     ("10dlc day not reset", "tendlc.py", 'day = now.astimezone(timezone.utc).date().isoformat()\n            if self.used.get', 'day = "x"\n            if self.used.get', ["sole_proprietor_daily_cap"], "each day starts at zero"),
     ("10dlc keyword matched inside a sentence", "tendlc.py", "word = said(text)", "word = said(text).split(\" \")[0]", ["keyword_is_the_whole_message"], "carriers read the whole message"),
-    ("10dlc inbound opt-out across tenants", "tendlc.py", "        owner = self.numbers.get(sending_number)\n        if owner is None or owner[0] != tenant_id:\n            return None", "        owner = self.numbers.get(sending_number)\n        if owner is None:\n            return None", ["per_sending_number_and_per_tenant", "property"], "another tenant cannot opt anyone out"),
+    ("10dlc inbound opt-out across tenants", "tendlc.py", "        owner = self.numbers.get(sending_number)\n        if owner is None or owner[0] != tenant_id:\n            return None", "        owner = self.numbers.get(sending_number)\n        if owner is None:\n            return None", ["for_one_tenant_only", "property"], "another tenant cannot opt anyone out"),
     ("10dlc campaign limit off by one", "tendlc.py", "if have >= limit:", "if have > limit:", ["sole_proprietor_has_one_campaign"], "one campaign for a sole proprietor"),
     ("10dlc tax id limit off by one", "tendlc.py", "if len(same) >= BRANDS_PER_TAX_ID:", "if len(same) > BRANDS_PER_TAX_ID:", ["one_tax_id"], "five brands per tax id"),
     ("10dlc campaign without replies allowed", "tendlc.py", "if not campaign.opt_out_reply.strip() or not campaign.help_reply.strip():", "if False:", ["opt_out_and_help"], "a campaign needs its replies"),
@@ -256,4 +260,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import mutation_tree
+    sys.exit(mutation_tree.run(main, __file__))

@@ -6,9 +6,10 @@ import { emptier } from "@/lib/boxes";
 import { isoDay } from "@/lib/receipt-date";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { csvCell } from "@/lib/report/csv";
-import { saveText } from "@/lib/report/download";
+import { saveBlob, saveText } from "@/lib/report/download";
 import { plural } from "@/lib/messages";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
+import { draft, editDraft } from "@/lib/drafts";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const STATUS = { ok: "Adds up", needs_review: "Needs a look", confirmed: "Confirmed" };
@@ -26,8 +27,11 @@ async function base64Of(file: File): Promise<string> {
   return btoa(text);
 }
 
+// in the order a receipt adds up, whatever order they were kept in
+const inOrder = (kind: string) => FIGURES.findIndex(([known]) => known === kind);
 const figures = (r: ReceiptRow) =>
   Object.entries(r.fields)
+    .sort(([a], [b]) => inOrder(a) - inOrder(b))
     .map(([kind, f]) => `${kind.toLowerCase()} ${f.amount}`)
     .join(", ");
 
@@ -86,7 +90,7 @@ function receiptName(r: ReceiptRow, all: ReceiptRow[]): string {
   return `${r.name} (${same.indexOf(r) + 1} of ${same.length}${told ? `, ${told}` : ""})`;
 }
 
-function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: string; canRun: boolean; change: Change; reload: () => Promise<unknown> }) {
+function Receipt({ r, name, canRun, files, change, reload }: { r: ReceiptRow; name: string; canRun: boolean; files: boolean; change: Change; reload: () => Promise<unknown> }) {
   function correct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
@@ -99,6 +103,13 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
       const saved = await api.editReceipt(r.id, {
         figures: Object.fromEntries(changed.map(([kind]) => [kind, value(kind)])),
         ...Object.fromEntries(details.map((key) => [key, value(key)])),
+        // what the boxes were drawn from, so that a correction made elsewhere since is not overwritten
+        seen: {
+          ...Object.fromEntries(FIGURES.map(([kind]) => [kind, r.fields[kind]?.amount ?? ""])),
+          vendor: r.vendor ?? "",
+          receipt_date: r.receipt_date ?? "",
+          currency: r.currency ?? "",
+        },
       });
       return `${name} is saved${saved.status === "ok" ? " and its figures add up" : ""}.`;
     });
@@ -140,6 +151,18 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
           ) : null}
         </div>
       ) : null}
+      {r.has_file && files && !r.filed_link ? (
+        <div>
+          <button
+            type="button"
+            className="linkish"
+            aria-label={`Download the file: ${name}`}
+            onClick={() => void change.run("Getting the file", async () => (saveBlob(await api.receiptFile(r.id), r.name), `${name} is downloaded.`), true)}
+          >
+            Download the file
+          </button>
+        </div>
+      ) : null}
       {r.filing_problem ? (
         <div className="bad small">
           {r.filed_path ? "" : "Not filed: "}
@@ -155,7 +178,7 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
           ) : null}
           <details className="ask">
             <summary aria-label={`Correct ${name}`}>Correct</summary>
-            <form className="signing-form" aria-label={`Correct ${name}`} onSubmit={correct} noValidate key={JSON.stringify([r.fields, r.vendor, r.receipt_date, r.currency])}>
+            <form ref={editDraft(`receipt-${r.id}`)} className="signing-form" aria-label={`Correct ${name}`} onSubmit={correct} noValidate key={JSON.stringify([r.fields, r.vendor, r.receipt_date, r.currency])}>
               <label className="field">
                 Paid to
                 <input name="vendor" autoComplete="off" maxLength={120} defaultValue={r.vendor ?? ""} />
@@ -166,7 +189,7 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
               </label>
               <label className="field">
                 Currency, like USD
-                <input name="currency" autoComplete="off" maxLength={3} defaultValue={r.currency ?? ""} />
+                <input name="currency" autoComplete="off" maxLength={10} defaultValue={r.currency ?? ""} />
               </label>
               {FIGURES.map(([kind, label]) => (
                 <label className="field" key={kind}>
@@ -181,7 +204,7 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
           </details>
           <details className="ask">
             <summary aria-label={`Remove ${name}`}>Remove</summary>
-            <p>It is taken off this list. A copy already filed in Dropbox stays there.</p>
+            <p>It is taken off this list and its file is no longer kept here. A copy already filed in Dropbox stays there.</p>
             <button type="button" className="linkish" aria-label={`Yes, remove it: ${name}`} onClick={() => void change.run("Removing", async () => (await api.removeReceipt(r.id), `${name} is removed.`))}>
               Yes, remove it
             </button>
@@ -229,7 +252,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
       <h2 id="receipts-heading" tabIndex={-1}>Receipts</h2>
       {canRun ? (
         <>
-          <form className="signing-form" aria-label="Read a receipt" onSubmit={add} noValidate>
+          <form ref={draft("receipt")} className="signing-form" aria-label="Read a receipt" onSubmit={add} noValidate>
             <label className="field">
               Picture or PDF, up to 5 MB
               <input type="file" name="file" accept=".png,.jpg,.jpeg,.pdf,.tif,.tiff" />
@@ -248,7 +271,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
                   // the connection says how the folder was found, so it is read again either way
                   changed("tools");
                   if (answer.problem) throw new ApiError(424, answer.problem);
-                  return `New receipts read from the folder: ${answer.read}.${answer.already_read ? ` Already read before: ${answer.already_read}.` : ""}${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
+                  return `New receipts read from the folder: ${answer.read}.${answer.unreadable ? ` Could not be read: ${answer.unreadable}. Type the figures in below, or remove the file.` : ""}${answer.already_read ? ` Already read before: ${answer.already_read}.` : ""}${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
                 })
               }
             >
@@ -268,7 +291,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
                 const { receipts } = await api.exportReceipts();
                 saveText(receiptsCsv(receipts), "receipts.csv", "text/csv; charset=utf-8");
                 return `${plural(receipts.length, "receipt")} written to receipts.csv.`;
-              })
+              }, true)
             }
           >
             Download the receipts as CSV
@@ -278,7 +301,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
       {data && data.receipts.length === 0 ? <p className="empty">{sought ? "No receipt like that." : "No receipt has been read yet."}</p> : null}
       <ul className="signing-list" aria-label="Receipts read">
         {data?.receipts.map((r) => (
-          <Receipt key={r.id} r={r} name={receiptName(r, data.receipts)} canRun={canRun} change={change} reload={reload} />
+          <Receipt key={r.id} r={r} name={receiptName(r, data.receipts)} canRun={canRun} files={files} change={change} reload={reload} />
         ))}
       </ul>
       {skipped.length > 0 ? (

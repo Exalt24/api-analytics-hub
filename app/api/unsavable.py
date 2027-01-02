@@ -4,6 +4,8 @@ PostgreSQL cannot store a NUL in text or jsonb, and half a pair (what is left of
 carries either would fail with a 500 at whichever insert or answer met it first, after anything done on the way there (a code traded, a campaign made at a
 vendor). It is checked once, ahead of every route: the address, and a JSON or form body's every string. Nothing is changed on the way through, so a signed
 webhook body still verifies.
+
+The event collector's body is the one exception: it refuses one event at a time and answers with the header a shop page needs to read it (app/events/model.py).
 """
 from __future__ import annotations
 
@@ -17,6 +19,8 @@ from starlette.responses import JSONResponse
 REFUSAL = "What was sent holds a character that cannot be saved. Type that box again instead of pasting it, then send it."
 #: Above the largest body any route takes, which is a base64 document. A larger one is refused by its route, unread here.
 LARGEST = 10 * 1024 * 1024
+#: The route whose body is checked event by event.
+CHECKS_ITSELF = "/api/events"
 #: How a JSON body can spell one: either as its escape, or for half a pair also as its three raw bytes. A body with neither is not parsed a second time.
 SPELLED = re.compile(rb"\\u(?:0000|[dD][89a-fA-F])|\xed[\xa0-\xbf]")
 
@@ -31,7 +35,7 @@ def _cannot_be_saved(text: str) -> bool:
     return False
 
 
-def _holds_unsavable(value: Any) -> bool:
+def holds_unsavable(value: Any) -> bool:
     waiting = [value]
     while waiting:
         item = waiting.pop()
@@ -52,7 +56,7 @@ def _in_body(body: bytes, content_type: str) -> bool:
     if not SPELLED.search(body):
         return False
     try:
-        return _holds_unsavable(json.loads(body))
+        return holds_unsavable(json.loads(body))
     except (ValueError, RecursionError):
         return False  # not JSON: its route says so
 
@@ -67,7 +71,7 @@ class RefuseUnsavable:
         headers = dict(scope["headers"])
         declared = headers.get(b"content-length", b"")
         refused = "\x00" in scope["path"] or b"%00" in scope.get("query_string", b"")
-        if not refused and scope["method"] in ("POST", "PUT", "PATCH") and not (declared.isdigit() and int(declared) > LARGEST):
+        if not refused and scope["method"] in ("POST", "PUT", "PATCH") and scope["path"] != CHECKS_ITSELF and not (declared.isdigit() and int(declared) > LARGEST):
             read: list = []
             size, more = 0, True
             while more and size <= LARGEST:

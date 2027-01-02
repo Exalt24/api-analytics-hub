@@ -11,6 +11,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { KEY_A, KEY_A_OPERATOR, KEY_B } from "../tests/fixtures";
 import { planRunsAgain } from "./plan";
+import { keepPortalCookies } from "./webkit-cookies";
 
 const API = "http://127.0.0.1:8000/api";
 const PORTAL = "http://alpha.localhost:3101";
@@ -193,7 +194,8 @@ test.describe("no press drops the keyboard, and nothing is said by a region born
     await kept(page, "Create signing request");
   });
 
-  test("the client portal: a wrong key, sign in, a refused signature, signing and sign out", async ({ page }) => {
+  test("the client portal: a wrong key, sign in, a refused signature, signing and sign out", async ({ page, context, browserName }) => {
+  await keepPortalCookies(context, browserName, PORTAL);
     await page.goto(PORTAL);
     await page.getByLabel("Viewer key").fill("aah_not_a_key_at_all_0000");
     await page.getByLabel("Viewer key").press("Enter");

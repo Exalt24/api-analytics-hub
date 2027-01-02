@@ -246,6 +246,15 @@ describe("the inventory page when things fail", () => {
     expect(named("Create order for Acme Goods")).toBeDefined();
   });
 
+  it("keeps the failed first read and its Try again on screen when Escape is pressed, since nothing else is there", async () => {
+    actions.loadPlanAction.mockResolvedValue({ ok: false, code: "failed", message: "The plan could not be read. Try again." });
+    await mount(<InventoryPanel />);
+    expect(named("Dismiss")).toBeUndefined();
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(host.textContent).toContain("The plan could not be read.");
+    expect(named("Try again")).toBeDefined();
+  });
+
   it("sends one removal for a double click", async () => {
     actions.removePromoAction.mockReturnValue(new Promise(() => undefined));
     await mount(<InventoryPanel />);
@@ -288,6 +297,17 @@ describe("the inventory page when things fail", () => {
     await press("Record receipt");
     expect(refusedBox('input[aria-label="Received for SOCK"]')).toEqual(["true", "Enter a whole quantity above 0 on at least one line.", true]);
     expect(host.querySelector('[data-testid="order-o1"] [role="alert"]')?.className).toContain("bad");
+  });
+
+  it("says the same refused receipt again as a new line, so it is read out again", async () => {
+    await mount(<InventoryPanel />);
+    await put('input[aria-label="Received for SOCK"]', "0");
+    await press("Record receipt");
+    const first = host.querySelector('[data-testid="order-o1"] [role="alert"]');
+    await press("Record receipt");
+    const second = host.querySelector('[data-testid="order-o1"] [role="alert"]');
+    expect(second?.textContent).toBe(first?.textContent);
+    expect(second).not.toBe(first);
   });
 
   it("gives a stopped file's request up", async () => {

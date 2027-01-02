@@ -6,6 +6,7 @@ message that keeps failing ends up in the dead letter queue; another tenant can 
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -87,7 +88,7 @@ async def session(w: World, fn):
     await db.connect()
     broker = await hitl.Broker(AMQP_URL).connect()
     ch = broker._ch  # noqa: SLF001
-    for name in (hitl.REVIEW_QUEUE, hitl.RESUME_QUEUE, hitl.DEAD_QUEUE):
+    for name in (hitl.REVIEW_QUEUE, hitl.RESUME_QUEUE, hitl.DEAD_QUEUE, hitl.WAIT_QUEUE):
         await (await ch.declare_queue(name, passive=True)).purge()
     try:
         async with db.tenant(w.a) as conn:
@@ -157,17 +158,25 @@ def test_a_run_waits_for_a_person_then_resumes_once_with_the_answer_and_wakes_th
         finish(w)
 
 
-def test_the_same_question_on_the_next_form_fills_itself_from_the_correction(resume):
+def test_an_answer_about_one_employer_is_offered_to_the_next_and_goes_once_a_person_says_so(resume):
     w = world(**{"answer.why_do_you_want_to_work_here": WHY})
     try:
         async def flow(db, broker):
             rid = await hitl.create_run(db, w.a, w.ats.url + "/gh/jobs/2")
-            return await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=broker)
+            held = await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=broker)
+            task = (await hitl.pending_tasks(db, w.a, rid))[0]
+            sent_before = len(w.ats.submissions)
+            await hitl.resolve_task(db, w.a, task["id"], task["proposed_value"], "daniel")
+            token = (await row(db, w.a, "select resume_token from application_run where id = '%s'" % rid))[0]["resume_token"]
+            done = await hitl.resume_run(db, {"tenant_id": w.a, "run_id": rid, "token": token}, browser=BROWSER, files=resume, submit=True)
+            return held, sent_before, done
 
-        out = go(w, flow)
-        assert out.state == "submitted" and w.ats.submissions[0]["fields"]["q_why"] == WHY
+        held, sent_before, done = go(w, flow)
+        assert held.state == "waiting_review" and sent_before == 0
+        assert done.state == "submitted" and w.ats.submissions[0]["fields"]["q_why"] == WHY
     finally:
         finish(w)
+
 
 
 def test_a_resume_message_delivered_twice_or_with_a_stale_token_resumes_nothing_more(resume):
@@ -272,16 +281,23 @@ def test_a_message_that_keeps_failing_goes_to_the_dead_letter_queue_after_three_
         async def flow(db, broker):
             await broker.publish(hitl.RESUME_QUEUE, {"tenant_id": w.a, "run_id": "x", "token": "t"}, message_id="boom")
             calls = []
+            broker._retry_delay = 0.6  # noqa: SLF001
 
             async def handler(msg):
                 calls.append(1)
                 raise RuntimeError("the browser would not start")
 
             await hitl.drain(broker, hitl.RESUME_QUEUE, handler)
-            return len(calls), await broker.depth(hitl.RESUME_QUEUE), await broker.depth(hitl.DEAD_QUEUE)
+            at_once = len(calls)  # the next try waits: a site that is down for a moment is not asked again in the same moment
+            for _ in range(60):
+                if await broker.depth(hitl.DEAD_QUEUE):
+                    break
+                await asyncio.sleep(0.2)
+                await hitl.drain(broker, hitl.RESUME_QUEUE, handler)
+            return at_once, len(calls), await broker.depth(hitl.RESUME_QUEUE), await broker.depth(hitl.DEAD_QUEUE)
 
-        calls, main, dead = go(w, flow)
-        assert calls == hitl.MAX_ATTEMPTS and main == 0 and dead == 1
+        at_once, calls, main, dead = go(w, flow)
+        assert (at_once, calls, main, dead) == (1, hitl.MAX_ATTEMPTS, 0, 1)
     finally:
         finish(w)
 
@@ -298,3 +314,96 @@ def test_a_token_cannot_exist_on_a_run_that_is_not_waiting():
         go(w, flow)
     finally:
         finish(w)
+
+
+def test_a_run_whose_tries_ran_out_can_be_queued_again_and_one_with_a_question_open_cannot(resume):
+    w = world()
+    try:
+        async def flow(db, broker):
+            rid = await hitl.create_run(db, w.a, w.ats.url + "/gh/jobs/2")
+            await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=broker)
+            early = await hitl.queue_again(db, w.a, rid, broker)
+            for task in await hitl.pending_tasks(db, w.a, rid):
+                await hitl.resolve_task(db, w.a, task["id"], WHY, "daniel")  # no broker: the message that should have resumed it is gone
+            other = await hitl.queue_again(db, w.b, rid, broker)
+            again = await hitl.queue_again(db, w.a, rid, broker)
+
+            async def handler(msg):
+                await hitl.resume_run(db, msg, browser=BROWSER, files=resume, submit=True, broker=broker)
+
+            await hitl.drain(broker, hitl.RESUME_QUEUE, handler)
+            return early, other, again, (await row(db, w.a, "select state from application_run"))[0]["state"]
+
+        assert go(w, flow) == (False, False, True, "submitted")
+    finally:
+        finish(w)
+
+
+def test_a_review_notice_that_cannot_be_queued_leaves_the_run_waiting(resume):
+    """The run was rewritten as failed, "may have been submitted", although nothing had been sent."""
+    w = world()
+    try:
+        async def flow(db, broker):
+            class Deaf:
+                async def publish(self, *a, **kw):
+                    raise ConnectionError("channel closed")
+
+            rid = await hitl.create_run(db, w.a, w.ats.url + "/gh/jobs/2")
+            out = await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=Deaf())
+            tasks = await hitl.pending_tasks(db, w.a, rid)
+            answered = await hitl.resolve_task(db, w.a, tasks[0]["id"], WHY, "daniel", broker=Deaf())
+            return out.state, answered, (await row(db, w.a, "select state, resume_token from application_run"))[0]
+
+        state, answered, kept = go(w, flow)
+        assert state == "waiting_review" and kept["state"] == "waiting_review" and kept["resume_token"]
+        assert answered["pending_left"] == 0 and answered["queued_to_resume"] is False
+    finally:
+        finish(w)
+
+
+def test_the_last_two_answers_given_at_the_same_moment_still_queue_the_run():
+    """Each saw the other's question still open, so nothing was queued and nothing was left to answer."""
+    w = world()
+    try:
+        async def flow(db, broker):
+            results = []
+            for n in range(12):
+                rid = await hitl.create_run(db, w.a, "http://127.0.0.1:1/apply?n=%d" % n)
+                async with db.tenant(w.a) as conn:
+                    await conn.execute("update application_run set state='waiting_review', resume_token=$2 where id=$1::uuid", rid, "tok-two-%d" % n)
+                    ids = [str(await conn.fetchval(
+                        "insert into review_task (tenant_id, run_id, field_label, confidence, reason) values ($1::uuid, $2::uuid, $3, 0.1, 'unsure') returning id",
+                        w.a, rid, "Question %d %s" % (n, side))) for side in ("one", "two")]
+                results.append(await asyncio.gather(*[hitl.resolve_task(db, w.a, i, "yes", "daniel", broker=broker) for i in ids]))
+            return results
+
+        for pair in go(w, flow):
+            assert sorted(a["pending_left"] for a in pair) == [0, 1]
+            assert [a["queued_to_resume"] for a in pair].count(True) == 1
+    finally:
+        finish(w)
+
+
+def test_a_broker_that_was_not_connected_at_start_connects_at_first_use():
+    async def go_():
+        broker = hitl.Broker(AMQP_URL)
+        try:
+            await broker.publish(hitl.REVIEW_QUEUE, {"probe": True})
+            await broker.drop()
+            return await broker.depth(hitl.REVIEW_QUEUE)
+        finally:
+            await (await broker._ch.declare_queue(hitl.REVIEW_QUEUE, passive=True)).purge()  # noqa: SLF001
+            await broker.close()
+
+    assert run(go_()) >= 1
+
+
+def test_every_address_waiting_on_a_run_is_woken():
+    one, two = Callback(), Callback()
+    try:
+        assert run(hitl.notify_resume_url("%s %s" % (one.url, two.url), {"state": "manual"})) is True
+        assert one.posts == two.posts == [{"state": "manual"}]
+        assert run(hitl.notify_resume_url("", {})) is False
+    finally:
+        one.close()
+        two.close()

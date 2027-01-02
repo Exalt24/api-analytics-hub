@@ -27,15 +27,34 @@ ERROR_LINE = re.compile(r"error|fail|exception|traceback|fatal|assert|denied|tim
 
 _NORMALISERS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?"), "<ts>"),
+    # ids made anew on every run: a GUID (its four character groups are too short for the hex rule), and any long run of letters mixed with digits
+    (re.compile(r"\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b"), "<id>"),
     (re.compile(r"\b[0-9a-fA-F]{7,}\b"), "<hex>"),
+    (re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{20,}(?![A-Za-z0-9])"), "<id>"),
     (re.compile(r"[A-Za-z]:\\[^\s'\"]+|/(?:home|tmp|var|agent|work|runner|_work)[^\s'\"]*"), "<path>"),
     (re.compile(r"\d+"), "<n>"),
     (re.compile(r"\s+"), " "),
 ]
 
+#: A name that holds one of these is a secret's name, whatever stands before it (DB_PASSWORD, GITHUB_TOKEN, client_secret) or after it (AWS_SECRET_ACCESS_KEY,
+#: clientSecretValue). `secretsmanager` is another word, and `InvalidTokenError` is the name of what went wrong.
+_NAMED = (r"[\w.-]*(?:token|secret|password|passwd|pwd|passphrase|api[_-]?key|access[_-]?key|private[_-]?key)(?:(?-i:[A-Z])[\w-]*|[_\d-][\w-]*)?"
+          r"(?<!error)(?<!exception)(?<!warning)")
+#: Short words that count only as a whole part of a name: PAT and ADO_PAT, never PATH.
+_SHORT = r"[\w.-]*(?<![A-Za-z])(?:pat|sig|signature|cookie)(?![A-Za-z])[\w-]*"
+#: A quoted value whole, spaces and all; otherwise up to the next space.
+_VALUE = r"(?:\"(?:[^\"\\\r\n]|\\.)*\"|'[^'\r\n]*'|\S+)"
+
 _SECRETS: list[tuple[re.Pattern[str], str]] = [
+    # the credential after Basic, token and the rest, not only the word that says which kind it is
+    (re.compile(r"(?i)(authorization(?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?(?:(?:basic|bearer|token|apikey)\s+)?)(?!(?:basic|bearer|token|apikey)\s)[^\s\"'\\,}]+"), r"\1<redacted>"),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer <redacted>"),
-    (re.compile(r"(?i)\b(token|secret|password|passwd|pwd|pat|apikey|api_key|api-key|authorization|x-hook-secret)(\s*[=:]\s*)\S+"), r"\1\2<redacted>"),
+    # the password in an address (between the colon and the at sign), and a token standing alone where the user goes
+    (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://[^\s/:@\"']*:)[^\s/\"']+(?=@)"), r"\1<redacted>"),
+    (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://)[^\s/:@\"']{12,}(?=@)"), r"\1<redacted>"),
+    (re.compile(r"(?i)(?<![\w.-])((?:%s|%s)(?:\\?[\"'])?\s*[=:]\s*)%s" % (_NAMED, _SHORT, _VALUE)), r"\1<redacted>"),
+    # a command line flag takes its value after a space
+    (re.compile(r"(?i)(?<![\w-])(--(?:password|passwd|token|secret|client-secret|api-key)\s+)(?!-)%s" % _VALUE), r"\1<redacted>"),
     (re.compile(r"\b[A-Za-z0-9+/_-]{40,}={0,2}"), "<redacted>"),
 ]
 
@@ -101,7 +120,7 @@ class FailureTicketFlow:
         self.ledger, self.sink, self.comment_gap, self.max_log_chars, self.clock = ledger, sink, comment_gap, max_log_chars, clock
 
     def _title(self, report: FailureReport, fp: str) -> str:
-        return "[%s] %s failed in %s [%s]" % (tag_for(fp), report.pipeline, report.stage, report.run_id)[:240]
+        return ("[%s] %s failed in %s [%s]" % (tag_for(fp), report.pipeline, report.stage, report.run_id))[:240]
 
     def _body(self, report: FailureReport, fp: str) -> str:
         log = redact(report.log_text)
@@ -150,12 +169,13 @@ class FailureTicketFlow:
         ref = row["ref"]
         now = self.clock()
         reopened = False
+        gone = getattr(self.sink, "gone", lambda exc: exc.status == 404)
         try:
             if row["state"] == "closed" or self.sink.is_closed(ref):
                 self.sink.reopen(ref)
                 reopened = True
         except ApiError as exc:
-            if exc.status != 404 or not getattr(self.sink, "recreate_when_gone", False):
+            if not gone(exc):
                 raise
             # A person deleted the ticket and nothing told the ledger: forget it, so this failure looks for the tag and creates again.
             self.ledger.forget_ticket(fp)
@@ -165,7 +185,13 @@ class FailureTicketFlow:
         if due:
             note = ("Failed again in run %s (%s)." % (report.run_id, report.run_url)) if not reopened else (
                 "Reopened: the same failure came back in run %s (%s)." % (report.run_id, report.run_url))
-            self.sink.comment(ref, note)
+            try:
+                self.sink.comment(ref, note)
+            except OutcomeUnknown:
+                # it may be on the ticket: counted and held to the gap like one that answered, or a lost answer writes it twice
+                self.ledger.ticket_seen_again(fp, commented=True, reopened=reopened)
+                self.ledger.audit("flow", "comment_outcome_unknown", fp, "%s %s" % (self.sink.name, ref))
+                raise
         count = self.ledger.ticket_seen_again(fp, commented=due, reopened=reopened)
         counter = getattr(self.sink, "count", None)
         if counter is not None:

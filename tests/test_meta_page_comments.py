@@ -244,6 +244,13 @@ def test_a_zero_width_character_inside_a_word_does_not_hide_it_from_a_keyword():
     assert normalise("A​  B\n C") == "a b c"
 
 
+@pytest.mark.parametrize("typed", ["\u2019", "\u2018", "\u02bc", "\u00b4"])
+def test_a_phones_apostrophe_is_the_same_apostrophe_in_a_comment_and_in_a_keyword(typed):
+    rules = RuleSet(review_keywords=("didn't arrive",), hide_keywords=("don%st buy" % typed,), reply_rules=(ReplyRule("price", ("price",), "It is $20."),))
+    assert decide(comment("It didn%st arrive and I paid the full price" % typed), rules, PAGE_ID).action == REVIEW
+    assert decide(comment("Don't buy from these people"), rules, PAGE_ID).action == HIDE
+
+
 def test_a_hide_rule_off_for_links_lets_a_link_through():
     rules = RuleSet(hide_links=False)
     assert decide(comment("see https://example.com"), rules, PAGE_ID).action == LEAVE

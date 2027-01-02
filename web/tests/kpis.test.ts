@@ -157,6 +157,17 @@ describe("two connections reporting the same day", () => {
     expect(daysCsv(byDay(twoStores), "2026-01-01")).toContain("2026-01-01,4,100.00,,,25.00,,USD,today not complete");
   });
 
+  it("keeps its own currency and order value in the CSV when a platform reports money in another", () => {
+    const points = [
+      pt("2026-01-01", "odoo_sales_amount", 500, "USD"),
+      pt("2026-01-01", "orders", 1),
+      pt("2026-01-01", "gross_sales", 4000, "AUD"),
+    ];
+    const [header, row] = daysCsv(byDay(points), undefined, points).split("\r\n");
+    expect(header).toBe("day,orders,gross_sales,refunds,net_sales,avg_order_value,customers,currency,note");
+    expect(row).toBe("2026-01-01,1,40.00,,,40.00,,AUD,");
+  });
+
   it("gives no figure for money in two currencies", () => {
     const mixed = [pt("2026-01-01", "gross_sales", 9000, "USD"), pt("2026-01-01", "gross_sales", 1000, "EUR"), pt("2026-01-01", "orders", 2)];
     expect(byDay(mixed)[0].values.gross_sales).toBeUndefined();

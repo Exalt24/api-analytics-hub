@@ -15,6 +15,7 @@ from functools import partial
 from urllib.parse import urlparse
 
 from app import holds
+from app.pasted import pasted
 from app.connectors import renewal, shopify_access
 from app.connectors.base import Connector, ConnectorError
 from app.connectors.renewal import BadCredentials
@@ -57,7 +58,7 @@ def clean_fields(platform: str, typed: dict[str, str]) -> dict[str, str]:
     unknown = sorted(set(typed) - set(known))
     if unknown:
         raise BadCredentials("%s has no field named %s." % (spec.label, ", ".join(unknown)))
-    values = {key: str(typed.get(key, "")).strip() for key in known}
+    values = {key: pasted(typed.get(key, "")) for key in known}
     missing = [f.label for f in spec.credential_fields if not values[f.key] and not f.optional]
     if missing:
         raise BadCredentials("Give %s." % ", ".join(missing))
@@ -70,6 +71,20 @@ def clean_fields(platform: str, typed: dict[str, str]) -> dict[str, str]:
             exc.fields = [key]  # the words say "server address", which is not what every platform calls the box
             raise
     return {key: value for key, value in values.items() if value}
+
+
+def box_notes(spec: ConnectorSpec) -> dict[str, str]:
+    """What a box's label says where "optional" would be wrong: on a platform that renews its own access, one of two sets of boxes has to be filled
+    (`_access_fields`, below)."""
+    if spec.renews is None:
+        return {}
+    keys = {f.key for f in spec.credential_fields}
+    client = "needed unless you paste only an access token"
+    notes = {"client_id": client, "client_secret": client, "code": "this or a refresh token",
+             "refresh_token": "this or a code" if "code" in keys else client, "access_token": "on its own, for a short trial"}
+    if spec.account_field and any(f.key == spec.account_field and f.optional for f in spec.credential_fields):
+        notes[spec.account_field] = "leave empty with a code"
+    return {key: note for key, note in notes.items() if key in keys}
 
 
 def _access_fields(spec: ConnectorSpec, values: dict[str, str]) -> dict[str, str]:
@@ -140,6 +155,26 @@ async def _readable(worker_db, tenant_id: str, platforms: list[str]):
         except (CryptoError, ValueError):
             continue  # an unreadable credential is said by the sync that meets it
         yield str(row["id"]), row["platform"], values
+
+
+#: Settings a replace of credentials keeps when their box is left empty: the form opens empty, and each would go without a word.
+KEPT_WHEN_EMPTY = ("account_name", "database", "time_zone")
+
+
+def kept_keys(fields) -> set[str]:
+    """The boxes a person is never made to type again: the plain ones a platform cannot do without, such as its server address."""
+    return {f.key for f in fields if not f.secret and not f.optional}
+
+
+async def settings_held(worker_db, tenant_id: str, connection_id: str) -> dict[str, str]:
+    """The stored settings of a connection that a replace keeps. Empty when the stored credential cannot be read."""
+    row = await _row(worker_db, tenant_id, connection_id)
+    try:
+        values = _open(CredentialCipher(), tenant_id, connection_id, row)
+    except (CryptoError, ValueError):
+        return {}
+    kept = kept_keys(registry.get(row["platform"]).credential_fields) | set(KEPT_WHEN_EMPTY)
+    return {key: values[key] for key in kept if values.get(key)}
 
 
 async def notices(worker_db, tenant_id: str) -> dict[str, str]:

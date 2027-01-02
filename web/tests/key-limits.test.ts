@@ -6,6 +6,7 @@ import { createOrder, downloadWorkbook, loadOrders } from "@/lib/inventory/order
 import { authorizePortal } from "@/lib/portal";
 import { runExport } from "@/lib/report/export";
 import { createDb, pgDialect, type Db } from "@/lib/server/db";
+import { expired } from "@/lib/key-limits";
 import { TENANT_A, sha256 } from "./fixtures";
 
 const adminDsn = inject("adminDsn");
@@ -79,5 +80,22 @@ describe("the plan workbook the backend refuses", () => {
   it("is said in the backend's own sentence, and a refused role in the usual words", async () => {
     expect(await ask(DOWNLOADS_OFF)).toMatchObject({ ok: false, code: "forbidden", message: DOWNLOADS_OFF });
     expect(await ask("role collector may not read:inventory")).toMatchObject({ ok: false, message: "This key cannot read inventory." });
+  });
+});
+
+describe("a key's last day", () => {
+  // Friday 1 January 2027, 20:07 in Los Angeles, which is already the 2nd in UTC
+  const evening = new Date("2027-01-02T04:07:00Z");
+
+  it("is judged by the day it is where it was chosen", () => {
+    expect(expired("2027-01-01", evening, "America/Los_Angeles")).toBe(false);
+    expect(expired("2027-01-01", evening, "Asia/Manila")).toBe(true);
+    expect(expired("2027-01-02", evening, "Asia/Manila")).toBe(false);
+  });
+
+  it("is judged in UTC for a key made without a zone, or with one nobody knows", () => {
+    expect(expired("2027-01-01", evening)).toBe(true);
+    expect(expired("2027-01-01", evening, "Not/AZone")).toBe(true);
+    expect(expired(null, evening, "Asia/Manila")).toBe(false);
   });
 });

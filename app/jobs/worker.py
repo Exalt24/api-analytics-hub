@@ -14,6 +14,7 @@ import asyncio
 import logging
 import os
 import signal
+import time
 
 from app.db import Database
 
@@ -21,6 +22,11 @@ from . import hitl
 from app.api.jobs import build_jobs_runtime
 
 log = logging.getLogger("hub.jobs.worker")
+
+#: How long the worker waits before it asks a queue that did not answer again.
+RECONNECT_SECONDS = 5.0
+#: How often it looks for stale runs and callers still owed an answer.
+SWEEP_SECONDS = 60.0
 
 
 async def main(once: bool) -> int:
@@ -43,12 +49,30 @@ async def main(once: bool) -> int:
         out = await hitl.resume_run(db, msg, browser=rt.browser, files=rt.files, submit=rt.submit, broker=rt.broker, board=rt.board)
         log.info("resumed run %s: %s", msg.get("run_id"), out.state if out else "skipped")
 
+    sweeper = Database(role=os.environ.get("DATABASE_WORKER_ROLE", "sync_worker"), min_size=1, max_size=1)
+    await sweeper.connect()
+    swept = float("-inf")
     try:
         while not stop.is_set():
-            took = await rt.broker.consume_one(hitl.RESUME_QUEUE, handler, timeout=2.0)
+            if time.monotonic() - swept >= SWEEP_SECONDS:
+                swept = time.monotonic()
+                try:
+                    await hitl.sweep(sweeper, db)
+                except Exception as exc:  # the database blinked: the next look tries again
+                    log.warning("the sweep failed: %s", str(exc)[:200], extra={"event": "jobs_sweep_failed"})
+            try:
+                took = await rt.broker.consume_one(hitl.RESUME_QUEUE, handler, timeout=2.0)
+            except Exception as exc:  # the broker restarted or is not up yet: the worker stays and connects again
+                if once:
+                    raise
+                log.warning("the queue is not answering, asking again: %s", str(exc)[:200], extra={"event": "jobs_broker_lost"})
+                await asyncio.sleep(RECONNECT_SECONDS)
+                await rt.broker.drop()
+                continue
             if once and not took:
                 break
     finally:
+        await sweeper.close()
         await rt.broker.close()
         await db.close()
     return 0

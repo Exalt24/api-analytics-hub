@@ -89,6 +89,29 @@ describe("publish", () => {
   });
 });
 
+describe("a cancelled post brought back", () => {
+  const post = { id: "p3", account_id: "a1", text: "Open late", title: "", image_url: "", link: "", publish_at: "2099-03-01T10:00:00+00:00", state: "cancelled", result: "", url: null, detail: "", network: "bluesky", account: "alpha.bsky.social" };
+  const social = (p: object) => ({ can_connect: true, networks: { bluesky: [] }, accounts: [{ id: "a1", network: "bluesky", account: "alpha.bsky.social", connected: true }], posts: [p], older: false });
+  const again = async () => {
+    await mount(<PublishPanel />);
+    await press(/^Post again:/);
+    return host.querySelector<HTMLFormElement>('form[aria-label^="Post again:"]') as HTMLFormElement;
+  };
+
+  it("keeps a time that is still ahead, so that it does not go out at once", async () => {
+    calls.social.mockResolvedValue(social(post));
+    calls.queuePost.mockResolvedValue({ id: "p4", state: "queued" });
+    await send(await again());
+    expect(calls.queuePost).toHaveBeenCalledWith(expect.objectContaining({ publish_at: expect.stringMatching(/^2099-0(2-28|3-0[12])T/) }));
+  });
+
+  it("leaves the box empty for a time that has gone by", async () => {
+    calls.social.mockResolvedValue(social({ ...post, publish_at: "2026-01-05T10:00:00+00:00" }));
+    const box = (await again()).querySelector<HTMLInputElement>('[name="at"]') as HTMLInputElement;
+    expect(box.value).toBe("");
+  });
+});
+
 describe("a post that may or may not be up", () => {
   const post = { id: "p2", account_id: "a1", text: "Open late", title: "", image_url: "", link: "", publish_at: "2026-12-30T10:00:00+00:00", state: "unknown", result: "", url: null, detail: "", network: "bluesky", account: "alpha.bsky.social" };
 

@@ -42,6 +42,7 @@ from app.crypto import CredentialCipher, generate_key as generate_crypto_key  # 
 from test_shopify_token_renewal import CLIENT, OFFLINE, SECRET, Admin  # noqa: E402
 
 CREDENTIAL_KEYS = "1:%s" % generate_crypto_key()
+UNTRIED = " It was saved without being tried, so the next sync is its first use."
 
 
 @pytest.fixture(scope="module")
@@ -135,7 +136,7 @@ def test_what_renews_is_tried_kept_and_named(client, world, shopify, given, kind
     made = connect(client, world, **given)
     assert made.status_code == 201, made.text
     said = made.json()
-    assert (said["kind"], said["kept"]) == (kind, shopify_access.KEPT[kind]) and "SECRET" not in made.text
+    assert (said["kind"], said["kept"]) == (kind, shopify_access.KEPT[kind] + (UNTRIED if kind == "token" else "")) and "SECRET" not in made.text
     assert admin.sent == ["access-1"]
     assert kept(world, said["id"]) == ({**CLIENT, "refresh_token": refresh} if refresh else CLIENT)
     assert stores(client, world) == [{"id": said["id"], "shop": "acme-test.myshopify.com", "name": None, "sign_in": shopify_access.SHORT[kind]}]
@@ -145,7 +146,7 @@ def test_a_token_on_its_own_is_kept_unasked_and_said_for_what_it_is(client, worl
     admin, tokens = shopify
     made = connect(client, world, access_token=" shpat_forever ")
     assert made.status_code == 201, made.text
-    assert made.json()["kind"] == "token" and made.json()["kept"] == shopify_access.KEPT["token"]
+    assert made.json()["kind"] == "token" and made.json()["kept"] == shopify_access.KEPT["token"] + UNTRIED
     assert kept(world, made.json()["id"]) == {"access_token": "shpat_forever"} and admin.sent == [] and tokens.grants == []
     assert stores(client, world)[0]["sign_in"] == "access token"
     read_by_the_clock(client, world, made.json()["id"])

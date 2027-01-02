@@ -11,6 +11,7 @@ The rules under test, each paired with the case that must still work:
 """
 from __future__ import annotations
 
+import asyncio
 import random
 import sys
 from pathlib import Path
@@ -27,7 +28,7 @@ from billing_fixtures import DSN, SECRETS, counts  # noqa: E402
 pytestmark = needs_db
 
 from app.billing import commissions, invoices, payments, reports, wallet, webhooks  # noqa: E402
-from app.billing.errors import IdempotencyConflict, InvalidInvoice, InvoiceNotFound, InvoicePaymentPending, InvoiceStateError  # noqa: E402
+from app.billing.errors import IdempotencyConflict, InvalidInvoice, InvoiceNotFound, InvoicePaymentPending, InvoiceStateError, RefundUnconfirmed  # noqa: E402
 
 LINES = [{"description": "Consultation kit", "quantity": 3, "unit_amount_minor": 2500}, {"description": "Courier", "quantity": 1, "unit_amount_minor": 1500}]      # 9000
 
@@ -646,3 +647,166 @@ def test_a_refund_event_above_the_invoice_total_is_held_an_equal_total_under_a_n
     assert over.status == "held" and "more than the invoice total" in over.detail and first.status == "processed" and same_total.status == "ignored" and "already reversed" in same_total.detail
     assert tiny.status == "processed" and rows == [333, -100] and after["refunded_minor"] == 1001 and report.ok
     assert after["status"] == "paid"
+
+
+def test_a_card_payment_the_provider_never_received_does_not_lock_the_invoice(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        pay = lambda inv, key, method="card": invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method=method, payment_method="pm_fake_ok", key=key, actor="admin")
+        one, two, three = [await open_invoice(rig, world, clinic=c) for c in ("c1", "c1", "c1")]
+        refused = []
+        for inv, key in ((one, "n1"), (two, "n2"), (three, "n3")):
+            rig.fake.fail_before_execution(*[429] * 8)
+            refused.append(await pay(inv, key))
+            rig.fake._before.clear()
+        other_key = await pay(one, "fresh")
+        same_key = await pay(two, "n2")
+        voided = await invoices.void(db, world.a.tenant, three["id"], actor="admin")
+        return refused, other_key, same_key, voided, len(rig.fake.payment_intents)
+
+    refused, other_key, same_key, voided, intents = with_portal(go)
+    assert [x.status for x in refused] == ["not_sent"] * 3
+    assert other_key.status == "paid" and same_key.status == "paid" and voided["status"] == "void" and intents == 2
+
+
+# ---- a card that wants confirming, a payment cut off midway, and refunds the provider does not answer or rejects ------------------------------------------------
+
+async def paid_by_card(rig, world, db):
+    inv = await open_invoice(rig, world)
+    paid = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p1", actor="admin")
+    return inv, await payment_provider_id(rig, world, paid.payment_id)
+
+
+def refund_event(rig, refund_id, pid, amount, kind="refund.failed"):
+    return rig.events.event(kind, {"id": refund_id, "object": "refund", "amount": amount, "currency": "usd", "payment_intent": pid, "status": "failed"})
+
+
+def test_a_card_that_wants_the_buyer_to_confirm_is_refused_and_leaves_the_invoice_payable(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv = await open_invoice(rig, world)
+        first = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_3ds", key="p1", actor="admin")
+        held = [pi["status"] for pi in rig.fake.payment_intents.values()]
+        second = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p2", actor="admin")
+        return first, held, second
+    first, held, second = with_portal(go)
+    assert (first.status, first.failure_code, held, second.status) == ("failed", "authentication_required", ["canceled"], "paid")
+
+
+def test_a_payment_cut_off_while_being_sent_is_given_up_once_the_provider_says_it_never_had_it(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv = await open_invoice(rig, world)
+
+        async def cut(**_kw):
+            raise asyncio.CancelledError
+        real, rig.provider.create_payment_intent = rig.provider.create_payment_intent, cut
+        with pytest.raises(asyncio.CancelledError):
+            await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p1", actor="admin")
+        rig.provider.create_payment_intent = real
+        with pytest.raises(InvoicePaymentPending):       # still fresh: it may be on its way
+            await invoices.void(db, world.a.tenant, inv["id"], actor="admin", provider=rig.provider)
+        with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+            cur.execute("update billing_payment set updated_at = now() - interval '20 minutes'")
+        paid = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p2", actor="admin")
+        return paid, rig.fake.executions
+    paid, executions = with_portal(go)
+    assert (paid.status, executions) == ("paid", 1)       # the abandoned one was never charged
+
+
+def test_a_refund_whose_answer_was_lost_is_settled_by_the_same_amount_and_never_made_twice(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv, pid = await paid_by_card(rig, world, db)
+        rig.fake.lose_response_after_execution(20)
+        with pytest.raises(RefundUnconfirmed, match="may or may not have gone back"):
+            await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="r1", actor="admin")
+        rig.fake.lose_response_after_execution(0)
+        rig.fake._lose = 0
+        with pytest.raises(InvoiceStateError, match="still waiting"):
+            await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=2000, key="r2", actor="admin")
+        settled = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="a-new-key", actor="admin")
+        return settled, rig.fake
+    settled, fake = with_portal(go)
+    assert (settled.status, settled.replayed, len(fake.refunds), settled.provider_refund_id in fake.refunds) == ("requested", True, 1, True)
+
+
+def test_a_refund_the_provider_rejects_later_is_undone_told_to_staff_and_can_be_made_again(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv, pid = await paid_by_card(rig, world, db)
+        asked = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=9000, key="r1", actor="admin")
+        rig.fake.fail_refund(asked.provider_refund_id)
+        early = await deliver(rig, refund_event(rig, asked.provider_refund_id, pid, 9000))       # before the refund is booked
+        await webhooks.reprocess_held(rig.db, world.a.tenant)
+        await deliver(rig, rig.events.charge_refunded(pid, 9000, 9000, currency="usd"))
+        after = await invoices.get_invoice(db, world.a.tenant, inv["id"])
+        twice = await deliver(rig, refund_event(rig, asked.provider_refund_id, pid, 9000, kind="charge.refund.updated"))
+        again = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=9000, key="r2", actor="admin")
+        booked = await deliver(rig, rig.events.charge_refunded(pid, 9000, 9000, currency="usd"))
+        async with rig.db.tenant(world.a.tenant) as conn:
+            told = await conn.fetchval("select count(*) from billing_notification where kind = 'refund_failed'")
+        return early, after, twice, again, booked, told, await invoices.get_invoice(db, world.a.tenant, inv["id"]), await commission_rows(rig, world, inv["id"]), await books(rig, world.a.tenant)
+    early, after, twice, again, booked, told, end, rows, report = with_portal(go)
+    assert (early.status, after["refunded_minor"], twice.status, told) == ("held", 0, "ignored", 1)
+    assert (again.status, booked.status, end["refunded_minor"]) == ("requested", "processed", 9000)
+    assert sum(r["amount_minor"] for r in rows) == 0 and [r["kind"] for r in rows] == ["accrual", "reversal", "restore", "reversal"] and report.ok
+
+
+def test_a_lost_refund_is_looked_up_before_it_is_sent_again_even_after_the_provider_forgot_the_key(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv, pid = await paid_by_card(rig, world, db)
+        rig.fake.lose_response_after_execution(20)
+        with pytest.raises(RefundUnconfirmed):
+            await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=9000, key="r1", actor="admin")
+        rig.fake._lose = 0
+        rig.fake._saved.clear()                                   # a day later the provider knows no key any more
+        settled = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=9000, key="r1", actor="admin")
+        return settled, rig.fake
+    settled, fake = with_portal(go)
+    assert (settled.status, settled.replayed, len(fake.refunds), settled.provider_refund_id in fake.refunds) == ("requested", True, 1, True)
+
+
+def test_a_lost_refund_that_its_event_books_no_longer_holds_back_the_next_one(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv, pid = await paid_by_card(rig, world, db)
+        rig.fake.lose_response_after_execution(20)
+        with pytest.raises(RefundUnconfirmed):
+            await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="r1", actor="admin")
+        rig.fake._lose = 0
+        await deliver(rig, rig.events.charge_refunded(pid, 9000, 3000, currency="usd"))
+        again = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="r1", actor="admin")
+        sent_for_the_repeat = len(rig.fake.refunds)
+        second = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="r2", actor="admin")
+        return again, sent_for_the_repeat, second, rig.fake
+    again, sent_for_the_repeat, second, fake = with_portal(go)
+    assert (again.status, again.replayed, sent_for_the_repeat) == ("refunded", True, 1)
+    assert (second.status, second.replayed, len(fake.refunds)) == ("requested", False, 2)
+
+
+def test_a_card_payment_whose_answer_was_lost_is_given_up_once_the_providers_search_can_be_believed(world):
+    """The provider answered 500 to every try and never made it: the invoice was locked for good, by card, by wallet and against a void."""
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv = await open_invoice(rig, world)
+        rig.fake.fail_before_execution(*[500] * 20)
+        first = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p1", actor="admin")
+        rig.fake._before.clear()
+        with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+            cur.execute("select status from billing_payment")
+            assert cur.fetchall() == [("unknown",)]
+
+        def aged(interval):
+            with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+                cur.execute("update billing_payment set updated_at = now() - interval '%s'" % interval)
+
+        aged("30 minutes")
+        with pytest.raises(InvoicePaymentPending):       # its search can still be behind
+            await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p2", actor="admin")
+        aged("3 hours")
+        paid = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p3", actor="admin")
+        return first, paid, len(rig.fake.payment_intents)
+    first, paid, intents = with_portal(go)
+    assert (first.status, paid.status, intents) == ("processing", "paid", 1)
