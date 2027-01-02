@@ -7,7 +7,8 @@ are always a person's, unless the knowledge base holds an explicit stored answer
 
 HOW A LABEL BECOMES A KEY, in order, first hit wins (see `match_field`):
   1. memory: the person answered this exact question before (`answer.<slug of the label>`), 0.99. This is how a correction in the review queue
-     makes the next form fill itself.
+     makes the next form fill itself. A question about the employer ("why do you want to work here?") is the exception: the words fit one company,
+     so on the next application they are only proposed, at 0.90, and a person sends them.
   2. the HTML `autocomplete` token or the input type (email, tel), 0.99.
   3. the label equals a known phrase for a key, 0.98.
   4. the label contains a known phrase, 0.95 when the phrase is at least half of the label, else 0.90 (so a wordy label goes to a person).
@@ -22,6 +23,7 @@ asks Stagehand's `observe` for them (its own browser, the same address) and turn
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import math
 import random
 import re
@@ -55,11 +57,18 @@ NOT_ME = {"company", "employer", "school", "university", "college", "reference",
 PERSONAL = {"first_name", "last_name", "full_name", "email", "phone"}
 CONSENT = re.compile(r"\b(agree|consent|acknowledge|accept|terms|privacy|policy|certify|gdpr|authorize us|i confirm)\b", re.I)
 SELF_ID = re.compile(r"\b(gender|race|ethnic|veteran|disabilit|sexual orientation|pronoun|hispanic|latino|transgender|lgbt)\b", re.I)
+#: a question whose answer is about one employer: another employer asking it in the same words is not the same question
+ABOUT_EMPLOYER = re.compile(r"\bwhy\b|\bwhat (excites|interests|attracts|draws|motivates) you\b|\binterest(ed)? in (working|joining|this|the (role|position|company|job))\b", re.I)
+#: what a person types to say a box should be ticked, or should not
+AGREE = {"yes", "y", "true", "i agree", "agree", "i accept", "accept", "i consent", "i confirm", "confirm", "yes i agree", "yes i accept", "yes i consent", "yes i do", "checked", "1"}
+DECLINE = {"no", "n", "false", "i do not agree", "i don't agree", "i disagree", "i decline", "decline", "unchecked", "0"}
+NEGATION = {"not", "no", "never", "non"}
 RESUME = re.compile(r"\b(resume|résumé|cv|curriculum vitae)\b", re.I)
 COVER = re.compile(r"\bcover letter\b", re.I)
 #: In a failed run's detail: Submit was pressed and no answer was seen, so asking again must not send a second application by itself.
 MAYBE_SENT = "may have been submitted"
 SUCCESS = re.compile(r"(thank you for applying|application (has been )?(received|submitted)|we(?:'ve| have) received your application|successfully submitted)", re.I)
+MARKER = "[data-testid=application-success]"
 NEXT_BUTTON = re.compile(r"^\s*(next|continue|save and continue|next step)\s*$", re.I)
 SUBMIT_BUTTON = re.compile(r"^\s*(submit( application)?|apply( now)?|send application|finish)\s*$", re.I)
 
@@ -73,7 +82,32 @@ def norm(label: str) -> str:
 
 
 def slug(label: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", norm(label)).strip("_")[:60]
+    """A question's key. A cut or a dropped letter would give two questions one key, and one answer would go to both, so those carry a digest.
+    The label is read as far as the review queue keeps it (300), so the key written from there is the key the form asks for."""
+    label = label[:300]
+    s = re.sub(r"[^a-z0-9]+", "_", norm(label)).strip("_")
+    if len(s) <= 56 and all(c.isascii() or not c.isalnum() for c in label):
+        return s
+    return (s[:43].rstrip("_") + "_" if s else "q_") + hashlib.sha256(norm(label).encode("utf-8")).hexdigest()[:12]
+
+
+def _tag(run_id: str) -> str:
+    return ".for." + run_id.replace("-", "")[:12]
+
+
+def answer_key(label: str, run_id: str) -> str:
+    """Where `run_id` keeps a person's yes to using this answer: only a question about the employer needs one of its own."""
+    return "answer." + slug(label) + (_tag(run_id) if ABOUT_EMPLOYER.search(label) else "")
+
+
+def facts_for(kb: dict[str, str], run_id: str) -> dict[str, str]:
+    """The facts one application may use: an answer about an employer counts as this one's only when a person gave it to this application."""
+    kept = {k: v for k, v in kb.items() if ".for." not in k}
+    for key, value in list(kept.items()):
+        if key.startswith("answer.") and ABOUT_EMPLOYER.search(key[7:].replace("_", " ")):
+            kept["suggest." + key[7:]] = kept.pop(key)
+    kept.update({k.split(".for.")[0]: v for k, v in kb.items() if k.endswith(_tag(run_id))})
+    return kept
 
 
 @dataclass
@@ -120,21 +154,27 @@ class Outcome:
 AUTOCOMPLETE = {"given-name": "first_name", "family-name": "last_name", "name": "full_name", "email": "email", "tel": "phone", "url": "website"}
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"[\w']+", norm(text))
+
+
+def _holds(text: str, part: str) -> bool:
+    return re.search(r"(?<!\w)%s(?!\w)" % re.escape(part), text) is not None
+
+
 def _option_for(f: Field, value: str) -> str | None:
+    """The one option that means `value`, or None: two that could, or one that says the opposite, is a person's to pick."""
     v = norm(value)
-    if v in ("yes", "y", "true"):
-        want = {"yes", "y"}
-    elif v in ("no", "n", "false"):
-        want = {"no", "n"}
+    for o in f.options:
+        if norm(o) == v:
+            return o
+    said = {"yes": "yes", "y": "yes", "true": "yes", "no": "no", "n": "no", "false": "no"}.get(v)
+    if said:
+        # "no" is inside "now": only an option that is that word, or opens with it, can mean it
+        near = [o for o in f.options if _words(o)[:1] in ([said], [said[0]])]
     else:
-        want = {v}
-    for o in f.options:
-        if norm(o) in want:
-            return o
-    for o in f.options:
-        if v and (v in norm(o) or norm(o) in v) and len(norm(o)) > 2:
-            return o
-    return None
+        near = [o for o in f.options if v and len(norm(o)) > 2 and (_holds(norm(o), v) or _holds(v, norm(o))) and not (NEGATION & set(_words(o))) - set(_words(v))]
+    return near[0] if len(near) == 1 else None
 
 
 def match_field(f: Field, kb: dict[str, str], *, suggest: Callable[[str], tuple[str, float] | None] | None = None) -> Match:
@@ -150,6 +190,9 @@ def match_field(f: Field, kb: dict[str, str], *, suggest: Callable[[str], tuple[
     mem = kb.get("answer." + slug(f.label))
     if f.label and mem is not None:
         return _shape(f, "answer." + slug(f.label), mem, 0.99, "a person answered this exact question before")
+    offered = kb.get("suggest." + slug(f.label))
+    if f.label and offered is not None:
+        return _shape(f, "answer." + slug(f.label), offered, 0.90, "you gave this answer to another employer: check it still fits this one")
     if f.kind == "checkbox" or CONSENT.search(f.label):
         return Match(f, None, None, 0.5, "consent and agreement boxes are a person's decision")
     if SELF_ID.search(f.label):
@@ -200,6 +243,13 @@ def match_field(f: Field, kb: dict[str, str], *, suggest: Callable[[str], tuple[
 
 
 def _shape(f: Field, key: str, value: str, conf: float, why: str) -> Match:
+    if f.kind == "checkbox":
+        said = " ".join(_words(value))
+        if said in AGREE:
+            return Match(f, key, "yes", conf, why)
+        if said in DECLINE:
+            return Match(f, key, None, 0.0, "your answer is no, so the box is left unticked: send this application by hand if the form needs it")
+        return Match(f, key, value, min(conf, 0.50), "answer yes or no to tick this box or leave it")
     if f.kind == "select" or f.kind == "radio":
         opt = _option_for(f, value)
         if opt is None:
@@ -267,6 +317,8 @@ async def _fill(page: Page, m: Match, typing_delay: tuple[int, int] | None = Non
         await loc.select_option(label=m.value)
     elif f.kind == "radio":
         await page.locator(f.option_selectors[m.value]).check()
+    elif f.kind == "checkbox":
+        await loc.check()
     elif typing_delay:
         # one key at a time with a random pause of a person's pace, so a page that watches keystrokes sees keystrokes (fill() sets the value with none)
         await loc.click()
@@ -345,13 +397,18 @@ async def fill_form(page: Page, kb: dict[str, str], *, threshold: float = THRESH
         out.state, out.detail = "failed", "no submit button was found"
         return out
     stood = set(await _errors(page))
+    # a careers page often says "once your application has been received" before anyone has pressed anything
+    said = await _shown(page)
     await btn.click()
-    done = await _poll(page, lambda: _success(page), seconds=10)
-    if done:
+    done = await _poll(page, lambda: _success(page, said), seconds=10)
+    # what the page showed before the press says nothing about this submit
+    errs = [e for e in await _errors(page) if e not in stood and not SUCCESS.search(e)]
+    if done and (not errs or await page.locator(MARKER).count()):
         out.state = "submitted"
         return out
-    # what the page showed before the press says nothing about this submit
-    errs = [e for e in await _errors(page) if e not in stood]
+    if done:
+        out.state, out.detail = "failed", "the page shows both a success line and an error, so it %s: check before applying again" % MAYBE_SENT
+        return out
     # Submit was pressed. A page that says why it refused did not take it; one that says nothing may still be sending it (a slow careers site answering a fetch).
     out.state, out.detail = "failed", "the page did not reach a success state" + ("; it says: " + " | ".join(errs) if errs else ", so it %s: check before applying again" % MAYBE_SENT)
     for e in errs:
@@ -363,7 +420,12 @@ async def _changed(page: Page, before: str) -> bool:
     return (await page.content()) != before
 
 
-async def _success(page: Page) -> bool:
-    if await page.locator("[data-testid=application-success]").count():
-        return True
-    return bool(SUCCESS.search(await page.inner_text("body")))
+async def _shown(page: Page) -> set[str]:
+    """What on the page says an application went in: the marker, and every line that reads like it."""
+    said = {line.strip() for line in (await page.inner_text("body")).splitlines() if SUCCESS.search(line)}
+    marks = await page.locator(MARKER).count()
+    return said | {"marker %d" % marks} if marks else said
+
+
+async def _success(page: Page, before: set[str]) -> bool:
+    return bool(await _shown(page) - before)

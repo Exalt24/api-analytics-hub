@@ -290,7 +290,7 @@ test("flushAt sends as soon as enough events are queued", async () => {
   assert.equal(r.calls.length, 1);
 });
 
-test("on pagehide a batch is removed only when the browser took it", () => {
+test("a beacon is only queued by the browser, so its events are kept until the hub answers", async () => {
   const taken: string[] = [];
   const refuse = rig({ sendBeacon: () => false });
   refuse.client.track("page_view");
@@ -299,8 +299,11 @@ test("on pagehide a batch is removed only when the browser took it", () => {
   const accept = rig({ sendBeacon: (_u, d) => (taken.push(d), true) });
   accept.client.track("page_view");
   accept.client.flushOnHide();
-  assert.equal(accept.client.queueSize(), 0);
+  assert.equal(accept.client.queueSize(), 1, "offline, the browser says yes and the event never arrives");
   assert.equal(JSON.parse(taken[0]).write_key, KEY);
+  await accept.client.flush();
+  assert.equal(accept.client.queueSize(), 0);
+  assert.equal(body(accept.calls[0]).batch[0].event_id, JSON.parse(taken[0]).batch[0].event_id, "the same id, so the hub keeps one");
   const none = rig({ consent: "pending", sendBeacon: (_u, d) => (taken.push(d), true) });
   none.client.track("page_view");
   none.client.flushOnHide();
@@ -332,7 +335,7 @@ test("init registers the pagehide and visibility listeners and flushes through t
   win.document.visibilityState = "hidden";
   docListeners.visibilitychange();
   assert.equal(beacons.length, 1);
-  assert.equal(client.queueSize(), 0);
+  assert.equal(client.queueSize(), 1);
 });
 
 test("the batch the SDK builds is the batch the server's parser is tested with (contract fixture)", async () => {
@@ -351,7 +354,7 @@ test("the batch the SDK builds is the batch the server's parser is tested with (
 
 test("the browser file is small and has no module imports left", () => {
   const js = stripTypeScriptTypes(readFileSync(join(here, "hub-events.ts"), "utf8"), { mode: "strip" });
-  assert.ok(Buffer.byteLength(js) < 16000, "unminified file is " + Buffer.byteLength(js) + " bytes");
+  assert.ok(Buffer.byteLength(js) < 17000, "unminified file is " + Buffer.byteLength(js) + " bytes");
   assert.equal(/^import /m.test(js), false);
 });
 
@@ -412,4 +415,25 @@ test("text is cut between whole characters, and a character the hub cannot save 
   assert.equal(sent.touch.campaign, "c".repeat(199));
   assert.equal(sent.touch.source, "newsletter");
   assert.equal(sent.user_id, "user-7");
+});
+
+test("a browser that blocks site data never throws into the shop's page", () => {
+  const win = {
+    get localStorage(): never { throw new Error("access is denied"); },
+    get sessionStorage(): never { throw new Error("access is denied"); },
+    location: { pathname: "/", search: "?utm_source=a", hostname: "shop.example.test" },
+    document: { referrer: "", visibilityState: "visible", addEventListener: () => {} },
+    navigator: {},
+    addEventListener: () => {},
+  };
+  const client = init({ writeKey: KEY, endpoint: URL_, consent: "granted", flushAt: 1000, schedule: () => 0 }, win);
+  assert.equal(client.track("page_view"), true);
+  assert.equal(client.identify("user-1"), true);
+});
+
+test("a full store never throws, and the visitor keeps one id", () => {
+  const full = { getItem: () => null, setItem: () => { throw new Error("quota"); }, removeItem: () => {} };
+  const r = rig({ storage: full });
+  assert.equal(r.client.identify("user-1"), true);
+  assert.equal(r.client.id(), r.client.id());
 });

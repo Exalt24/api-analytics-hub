@@ -204,3 +204,18 @@ def test_the_batch_the_browser_sdk_builds_parses_here():
     assert (purchase.value_minor, purchase.currency, purchase.channel, purchase.click_id_kind, purchase.user_id) == (4999, "USD", "paid_search", "gclid", "user-17")
     assert purchase.page_path == "/lp"
     assert timedelta(0) < datetime(2026, 12, 1, 10, 1, tzinfo=timezone.utc) - purchase.occurred_at < timedelta(minutes=1)
+
+
+@pytest.mark.parametrize("off", [timedelta(minutes=10), timedelta(hours=-3), timedelta(days=-45)])
+def test_a_device_whose_clock_is_wrong_keeps_its_events_at_the_true_time(off):
+    device = NOW + off
+    body = {"write_key": "k", "sent_at": device.isoformat(), "batch": [good(ts=(device - timedelta(seconds=30)).isoformat())]}
+    _, result = model.parse_body(json.dumps(body).encode(), now=NOW)
+    assert result.rejected == [] and result.accepted[0].occurred_at == NOW - timedelta(seconds=30), result
+
+
+@pytest.mark.parametrize("sent_at", ["0001-01-01T00:00:00+00:00", "9999-12-31T23:59:59+00:00", "0001-01-01T00:00:00+14:00", "soon", 7, None])
+def test_a_send_time_that_makes_no_sense_never_breaks_the_collector(sent_at):
+    body = {"write_key": "k", "sent_at": sent_at, "batch": [good()]}
+    _, result = model.parse_body(json.dumps(body).encode(), now=NOW)
+    assert len(result.accepted) + len(result.rejected) == 1

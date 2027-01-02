@@ -158,17 +158,25 @@ def test_a_run_waits_for_a_person_then_resumes_once_with_the_answer_and_wakes_th
         finish(w)
 
 
-def test_the_same_question_on_the_next_form_fills_itself_from_the_correction(resume):
+def test_an_answer_about_one_employer_is_offered_to_the_next_and_goes_once_a_person_says_so(resume):
     w = world(**{"answer.why_do_you_want_to_work_here": WHY})
     try:
         async def flow(db, broker):
             rid = await hitl.create_run(db, w.a, w.ats.url + "/gh/jobs/2")
-            return await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=broker)
+            held = await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=broker)
+            task = (await hitl.pending_tasks(db, w.a, rid))[0]
+            sent_before = len(w.ats.submissions)
+            await hitl.resolve_task(db, w.a, task["id"], task["proposed_value"], "daniel")
+            token = (await row(db, w.a, "select resume_token from application_run where id = '%s'" % rid))[0]["resume_token"]
+            done = await hitl.resume_run(db, {"tenant_id": w.a, "run_id": rid, "token": token}, browser=BROWSER, files=resume, submit=True)
+            return held, sent_before, done
 
-        out = go(w, flow)
-        assert out.state == "submitted" and w.ats.submissions[0]["fields"]["q_why"] == WHY
+        held, sent_before, done = go(w, flow)
+        assert held.state == "waiting_review" and sent_before == 0
+        assert done.state == "submitted" and w.ats.submissions[0]["fields"]["q_why"] == WHY
     finally:
         finish(w)
+
 
 
 def test_a_resume_message_delivered_twice_or_with_a_stale_token_resumes_nothing_more(resume):

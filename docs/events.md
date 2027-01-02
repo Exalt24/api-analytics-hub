@@ -36,12 +36,14 @@ What is real and what is not: the collector, the table and the reports ran again
 | A failed send keeps the queue and retries after 2 s, 4 s and so on up to 60 s, with jitter; a 4xx other than 429 drops the batch | the event id makes a retry safe; a 4xx will never succeed |
 | Timestamps rise by at least one millisecond per call | two calls in the same millisecond would otherwise sort at random and a funnel would read them backwards (found by running the SDK against the real collector) |
 | A property whose key looks like personal data (email, phone, password, card, address, token, ...) is dropped before it is queued | the same list runs again on the server |
+| A beacon on page hide removes nothing from the queue; the next send repeats the same ids | the browser says it took a beacon even when the phone is offline, and the collector stores each id once |
 | It never throws into the page: a bad call returns `false` | a tracking library must not break a checkout |
 
 ## What the collector does (`POST /api/events`, `app/api/events.py`, `app/events/model.py`)
 
 - The key resolves through the same `Authenticator` as every other route; the tenant comes from the key row and nowhere else, so a `tenant_id` in the body is ignored.
 - Each event is checked on its own. The answer lists `stored`, `duplicates` and the index and reason of each refused event; a refused event never costs its neighbours their place. The SDK keeps a batch under 48,000 bytes and cuts long text between whole characters, and an event holding half a character or a NUL is refused on its own. 422 when every event was refused, 400 when the body is unusable (not JSON, no key, over 64 KB or 50 events), 401 for an unknown or revoked key, 403 for a key whose role may not send.
+- A device whose clock is more than five minutes out is corrected first: the batch says when it was sent by that clock, and every time in it moves by the difference.
 - Refused: an event time more than five minutes ahead of the server or older than 30 days, a non snake_case name, a nested or personal data property, a click id without its kind, a value that is not a whole number of minor units or has no currency.
 - `(tenant_id, event_id)` is the primary key and the insert is `on conflict do nothing`, so a batch sent twice stores each event once and the second answer says `duplicates`.
 - The channel (`paid_search`, `paid_social`, `email`, `organic_social`, `organic_search`, `referral`, `direct`, `other`) is worked out once at ingest from the click id, medium, source and referrer, and stored.

@@ -46,6 +46,7 @@ PY = venv_python()
 # (name, file, old text, new text, test-name fragments of which at least one must fail, why it matters)
 MUTATIONS = [
     # -- what the collector refuses
+    ("a wrong device clock is not corrected", MODEL, "return gap if abs(gap) > MAX_FUTURE else timedelta(0)", "return timedelta(0)", ["clock_is_wrong"], "a fast phone would lose every sale"),
     ("event time may be in the future", MODEL, "    if occurred_at > now + MAX_FUTURE:", "    if False:", ["event_time_must_be_near"], "a wrong clock would put a purchase in the wrong week"),
     ("event time may be very old", MODEL, "    if occurred_at < now - MAX_AGE:", "    if False:", ["event_time_must_be_near"], "a stale browser would rewrite history"),
     ("personal data property accepted", MODEL, "        if isinstance(key, str) and is_pii_key(key):", "        if False:", ["looks_like_personal_data"], "a form value that leaked into a property would be stored"),

@@ -5,7 +5,8 @@ THE STATE MACHINE (application_run.state): queued -> filling -> waiting_review -
   * `run_application` fills the form. If any field is under the confidence threshold it writes one review_task per field, moves the run to
     `waiting_review` and stores a one-time resume token (the table's CHECK ties the token to that state, so a run that is not waiting has none).
   * A person answers a task (`resolve_task`). The answer goes to the knowledge base under the exact question (`answer.<slug>`), so the same
-    question on the next form fills itself at 0.99. When the last pending task of a run is answered, a message goes to `apply.resume`.
+    question on the next form fills itself at 0.99 (a question about the employer is only proposed there, for a person to send). When the last pending
+    task of a run is answered, a message goes to `apply.resume`.
   * The consumer calls `resume_run`, which takes the token in one UPDATE (`... where resume_token = $2 and state = 'waiting_review'`), so a message
     delivered twice resumes the run once, and a stale token resumes nothing. It then opens a NEW browser session and fills again, now with the answers.
   * A task nobody can answer is sent to manual review (`send_to_manual`): the run ends in `manual` and nothing is submitted.
@@ -174,7 +175,7 @@ async def run_application(db: Database, tenant_id: str, run_id: str, *, browser:
         if run is None:
             raise LookupError("no such run")
         await conn.execute("update application_run set state='filling', updated_at=now() where id=$1::uuid", run_id)
-        kb = await load_kb(conn)
+        kb = formfill.facts_for(await load_kb(conn), run_id)
     kb.update(files or {})
     mode = browser.get("mode", "local")
     opts = {k: v for k, v in browser.items() if k != "mode"}
@@ -236,6 +237,9 @@ async def resolve_task(db: Database, tenant_id: str, task_id: str, answer: str, 
         if row is None:
             raise LookupError("the task does not exist or is already answered")
         await set_fact(conn, tenant_id, "answer." + formfill.slug(row["field_label"]), answer.strip(), source="correction")
+        own = formfill.answer_key(row["field_label"], row["run_id"])
+        if own != "answer." + formfill.slug(row["field_label"]):  # about this employer: the run keeps its own, the shared one is only a proposal
+            await set_fact(conn, tenant_id, own, answer.strip(), source="correction")
         if promote_to_key:
             await set_fact(conn, tenant_id, promote_to_key, answer.strip(), source="correction")
         # the run is held first, so two last answers at the same moment take turns and one of them sees no question open

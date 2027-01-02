@@ -352,9 +352,14 @@ def verify(image: str, summary: list[str]) -> int:
         summary += ["  second apply (/gh/jobs/1, every answer stored): hub state %s" % (done_b[0][0] if done_b else None)]
         reported2 = poll(lambda: [p for p in sink.posts if p.get("outcome") == "submitted"][1:] or None, 90)
         checks.ok(bool(reported2), "a run that needed no review passed straight through the Wait node and was reported submitted")
-        c = start_apply("/gh/jobs/2")  # the question is now remembered, so this one also needs no review
+        c = start_apply("/gh/jobs/2")  # a question about the employer: the earlier answer is offered, and a person sends it
+        held = poll(lambda: sql(DSN, "select id::text from application_run where state = 'waiting_review' order by created_at desc limit 1") or None, 60)
+        offer = httpx.get(hub + "/api/jobs/review?run_id=%s" % held[0][0], headers=auth, timeout=10).json()["tasks"][0] if held else {}
+        checks.ok(offer.get("proposed_value") == "I like pipelines other people depend on.", "the next form's same question waits, with the earlier answer proposed")
+        if offer:
+            httpx.post(hub + "/api/jobs/review/%s/answer" % offer["id"], headers=auth, json={"answer": offer["proposed_value"]}, timeout=10)
         later = poll(lambda: len([p for p in sink.posts if p.get("outcome") == "submitted"]) >= 3, 90)
-        checks.ok(bool(later), "the same question on the next form filled itself from the person's earlier answer")
+        checks.ok(bool(later), "once the proposed answer was approved the third run was submitted")
         checks.ok(c.status_code == 200, "the third apply was accepted")
 
         # the same request again, after it was submitted: nothing will call a Wait node for it, so the workflow reads the run at once

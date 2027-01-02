@@ -5,7 +5,8 @@ A batch is the JSON the browser SDK posts (sdk/src/hub-events.ts). Each event is
 accepted events and, for each refused one, its index and a reason, and the SDK drops a refused event instead of retrying it for ever (a 4xx is a "never", a 5xx is a "later").
 
 WHAT IS REFUSED, and why each is on the list:
-  - an event time more than five minutes ahead of the server, or older than 30 days: a wrong clock would put a purchase in the wrong week of every report
+  - an event time more than five minutes ahead of the server, or older than 30 days: a wrong clock would put a purchase in the wrong week of every report.
+    A device whose clock is wrong is corrected first, by the gap between the batch's `sent_at` and now, so its visits and sales are kept
   - a property whose key looks like personal data (email, phone, password, card, ...): the SDK is for behaviour, and a form value that leaked into a property must not be stored
   - a page path with a query string or fragment: it is cut off, not refused, because a URL with a token in it is exactly what a developer forgets to strip
   - a batch over 64 KB or over 50 events, a name that is not snake_case, a value that is not a whole number of minor units
@@ -132,6 +133,15 @@ def _clean_path(value: Any) -> str | None:
     return path[:512]
 
 
+def _clock_gap(sent_at: Any, now: datetime) -> timedelta:
+    """How far the sending device's clock is from ours, read from the time the batch says it was sent. Nothing when they agree."""
+    try:
+        gap = now - _parse_time(sent_at)
+    except ValueError:
+        return timedelta(0)
+    return gap if abs(gap) > MAX_FUTURE else timedelta(0)
+
+
 def _parse_time(value: Any) -> datetime:
     if not isinstance(value, str):
         raise ValueError("ts must be an ISO 8601 string")
@@ -144,7 +154,10 @@ def _parse_time(value: Any) -> datetime:
         raise ValueError("ts is not an ISO 8601 time") from None
     if when.tzinfo is None:
         raise ValueError("ts has no time zone")
-    return when.astimezone(timezone.utc)
+    try:
+        return when.astimezone(timezone.utc)
+    except OverflowError:
+        raise ValueError("ts is not an ISO 8601 time") from None
 
 
 def _props(value: Any) -> dict[str, Any]:
@@ -170,7 +183,7 @@ def _props(value: Any) -> dict[str, Any]:
     return kept
 
 
-def parse_event(raw: Any, *, now: datetime) -> Event:
+def parse_event(raw: Any, *, now: datetime, clock_gap: timedelta = timedelta(0)) -> Event:
     """One event or a ValueError saying what is wrong with it."""
     if not isinstance(raw, dict):
         raise ValueError("an event must be an object")
@@ -186,7 +199,10 @@ def parse_event(raw: Any, *, now: datetime) -> Event:
     if not isinstance(anonymous_id, str) or not ANON_ID_RE.match(anonymous_id):
         raise ValueError("anonymous_id must be 8 to 64 letters, digits, - or _")
     user_id = _text(raw.get("user_id"), 128)
-    occurred_at = _parse_time(raw.get("ts"))
+    try:
+        occurred_at = _parse_time(raw.get("ts")) + clock_gap
+    except OverflowError:
+        raise ValueError("ts is not an ISO 8601 time") from None
     if occurred_at > now + MAX_FUTURE:
         raise ValueError("ts is more than five minutes ahead of the server")
     if occurred_at < now - MAX_AGE:
@@ -237,9 +253,10 @@ def parse_body(body: bytes, *, now: datetime) -> tuple[str, BatchResult]:
         raise BatchRefused("a batch holds at most %d events" % MAX_EVENTS)
     result = BatchResult()
     seen: set[str] = set()
+    clock_gap = _clock_gap(doc.get("sent_at"), now)
     for index, raw in enumerate(batch):
         try:
-            event = parse_event(raw, now=now)
+            event = parse_event(raw, now=now, clock_gap=clock_gap)
             if event.event_id in seen:
                 raise ValueError("event_id repeated inside the batch")
             seen.add(event.event_id)

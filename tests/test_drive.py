@@ -444,7 +444,7 @@ def script():
 def run_step(script, tmp_path, si, folder, content, extra=()):
     deck = tmp_path / "deck.pptx"
     deck.write_bytes(content)
-    args = script.argparse.Namespace(month=(2026, 10), tenant="0b1c2d3e-aaaa-bbbb-cccc-1234567890ab", drive_folder=folder, drive_name=None)
+    args = script.argparse.Namespace(month=(2026, 10), tenant="0b1c2d3e-aaaa-bbbb-cccc-1234567890ab", drive_folder=folder, drive_name=None, connection=None)
     for k, v in extra:
         setattr(args, k, v)
     return script.deliver_to_drive(str(deck), args)
@@ -514,3 +514,26 @@ def test_whatever_goes_wrong_there_is_never_more_than_one_copy_and_a_success_hol
         ids |= {f["id"] for f in live}
         assert len(ids) <= 2  # the pre-existing file and at most the one this module created
         si.faults.clear()
+
+
+def test_two_stores_of_one_client_are_delivered_as_two_decks(tmp_path, monkeypatch):
+    import argparse
+    import importlib.util
+    import types
+
+    spec = importlib.util.spec_from_file_location("monthly_report_script", Path(__file__).resolve().parents[1] / "scripts" / "monthly_report.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    named: list[str] = []
+
+    class Folder:
+        def deliver(self, data, name, folder):
+            named.append(name)
+            return types.SimpleNamespace(action="created", name=name, file_id="1", size=len(data), duplicates=0)
+
+    monkeypatch.setattr(script.drive, "from_env", lambda env: (Folder(), "folder"))
+    deck = tmp_path / "deck.pptx"
+    deck.write_bytes(b"deck")
+    for store in ("aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222", None):
+        script.deliver_to_drive(str(deck), argparse.Namespace(month=(2026, 11), tenant="t" * 36, connection=store, drive_name=None, drive_folder="f"))
+    assert len(set(named)) == 3, named

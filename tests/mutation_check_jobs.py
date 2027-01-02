@@ -29,6 +29,12 @@ T_TAILOR, T_FORM, T_PIPE, T_HITL, T_DEDUPE, T_JS, T_NODE = (
 
 # (name, file, old text, new text, test files, why it matters)
 MUTATIONS = [
+    ("r56: no is read inside now", "app/jobs/formfill.py", "near = [o for o in f.options if _words(o)[:1] in ([said], [said[0]])]", "near = [o for o in f.options if said in norm(o)]", [T_FORM], "the opposite answer to a legal question must not be sent"),
+    ("r56: a long question's key is only cut", "app/jobs/formfill.py", "return (s[:43].rstrip(\"_\") + \"_\" if s else \"q_\") + hashlib", "return s[:56] or hashlib", [T_FORM], "two questions must not share an answer"),
+    ("r56: another employer's answer is sent", "app/jobs/formfill.py", "kept[\"suggest.\" + key[7:]] = kept.pop(key)", "pass", [T_FORM], "a why answer names one company"),
+    ("r56: a line already on the page counts as success", "app/jobs/formfill.py", "said = await _shown(page)\n", "said = set()\n", [T_FORM], "a promise before the press is not a receipt"),
+    ("r56: a person's yes cannot tick a box", "app/jobs/formfill.py", "        await loc.check()\n", "        await loc.fill(m.value)\n", [T_FORM], "every form with a required box could never be sent"),
+    ("r56: a run does not keep its own yes to an employer answer", "app/jobs/hitl.py", "        if own != \"answer.\" + formfill.slug(row[\"field_label\"]):", "        if False:", ["tests/test_jobs_hitl_db.py"], "the run would ask the same question for ever"),
     ("tailor: the technology list is ignored", "app/jobs/tailor.py", "low in TERMS or any(c.isdigit()", "False or any(c.isdigit()", [T_TAILOR], "a lower case invented tool must be caught"),
     ("tailor: numbers in the text are not checked against the facts", "app/jobs/tailor.py", 'if n.rstrip(".") not in facts_numbers and n.rstrip(".") not in vocab:', "if False:", [T_TAILOR], "an invented figure"),
     ("tailor: a round with an invented claim is accepted", "app/jobs/tailor.py", "        if bad:\n            feedback", "        if False:\n            feedback", [T_TAILOR], "an ungrounded document must never leave the loop"),
@@ -39,7 +45,7 @@ MUTATIONS = [
     ("formfill: consent boxes are no longer left to a person", "app/jobs/formfill.py", "if f.kind == \"checkbox\" or CONSENT.search(f.label):", "if False:", [T_FORM], "an agreement is a person's"),
     ("formfill: self identification is answered by a rule", "app/jobs/formfill.py", "if SELF_ID.search(f.label):", "if False:", [T_FORM], "never guess a demographic answer"),
     ("formfill: a page with no readable form is submitted", "app/jobs/formfill.py", "if step == 1 and not fields:", "if False:", [T_FORM], "an empty application is worse than none"),
-    ("formfill: any page counts as success", "app/jobs/formfill.py", "return bool(SUCCESS.search(await page.inner_text(\"body\")))", "return True", [T_FORM], "a rejected submission must read as failed"),
+    ("formfill: any page counts as success", "app/jobs/formfill.py", "return bool(await _shown(page) - before)", "return True", [T_FORM], "a rejected submission must read as failed"),
     ("formfill: a label about someone else can be the applicant's name", "app/jobs/formfill.py", "if key in PERSONAL and NOT_ME & set(label.split()):", "if False:", [T_FORM], "company name is not the applicant's name"),
     ("formfill: a short phrase inside a longer one is a rival", "app/jobs/formfill.py", "if not any(k2 != k and p != p2 and re.search", "if not any(False and re.search", [T_FORM], "Legal last name must not be ambiguous with name"),
     ("pipeline: invalid jobs are not counted", "app/jobs/pipeline.py", "res.invalid = res.received - len(good)", "res.invalid = 0", [T_PIPE], "a mapping fault must show as a number"),

@@ -5,6 +5,7 @@
 //   - A visitor is a random id kept after consent, never a fingerprint. The page path is sent without its query string or fragment.
 //   - Campaign values (utm_source, utm_medium, utm_campaign and the ad click ids gclid, fbclid, ttclid, msclkid) are read from the landing URL once and carried on later events of the visit.
 //   - Events are queued in storage, so a closed tab does not lose them, and sent in batches of 50 at most (fewer when they are long) as text/plain JSON (a simple cross origin request: no preflight, and sendBeacon can send it).
+//   - A beacon sent as the page hides removes nothing: the browser says it took one even offline. The next send repeats the ids and the server stores each once.
 //   - A lost answer is retried with backoff and jitter; the event id makes the retry safe because the server stores each id once. A 4xx other than 429 is a "never": the batch is dropped.
 //   - A property whose key looks like personal data is dropped before it is queued, and the same rule runs again on the server.
 //   - The library never throws into the host page: a bad call returns false.
@@ -68,6 +69,26 @@ function memoryStorage(): StorageLike {
   return { getItem: (k) => (m.has(k) ? (m.get(k) as string) : null), setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
 }
 
+// a full or blocked store throws, and that must not reach the shop's page: what it will not hold stays in memory
+function safeStorage(real: StorageLike): StorageLike {
+  const spare = memoryStorage();
+  const tried = <T>(f: () => T): T | null => {
+    try {
+      return f();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    getItem: (k) => spare.getItem(k) ?? tried(() => real.getItem(k)),
+    setItem: (k, v) => {
+      spare.setItem(k, v);
+      tried(() => (real.setItem(k, v), spare.removeItem(k)));
+    },
+    removeItem: (k) => (spare.removeItem(k), void tried(() => real.removeItem(k))),
+  };
+}
+
 function defaultHex(bytes: number): string {
   const a = new Uint8Array(bytes);
   globalThis.crypto.getRandomValues(a);
@@ -114,8 +135,8 @@ export function readTouch(search: string, referrer: string, ownHost: string): To
 }
 
 export function createClient(options: Options) {
-  const local = options.storage ?? memoryStorage();
-  const session = options.sessionStorage ?? memoryStorage();
+  const local = safeStorage(options.storage ?? memoryStorage());
+  const session = safeStorage(options.sessionStorage ?? memoryStorage());
   const now = options.now ?? (() => Date.now());
   const hex = options.randomHex ?? defaultHex;
   const rand01 = options.rand01 ?? Math.random;
@@ -291,15 +312,15 @@ export function createClient(options: Options) {
   }
 
   /** The next batch: 50 at most, and fewer when they are long. */
-  function next(): QueuedEvent[] {
+  function next(from = 0): QueuedEvent[] {
     let bytes = 0;
     let n = 0;
-    while (n < queue.length && n < BATCH) {
-      bytes += new TextEncoder().encode(JSON.stringify(queue[n])).length + 1;
+    while (from + n < queue.length && n < BATCH) {
+      bytes += new TextEncoder().encode(JSON.stringify(queue[from + n])).length + 1;
       if (n && bytes > BATCH_BYTES) break;
       n++;
     }
-    return queue.slice(0, n);
+    return queue.slice(from, from + n);
   }
 
   // by id and not by count: while a send was out, the front of the queue may have left another way (the page was hidden, the cap trimmed it)
@@ -342,13 +363,14 @@ export function createClient(options: Options) {
     }
   }
 
-  // for pagehide: sendBeacon cannot be awaited, so a batch is removed only when the browser says it took it
+  // for pagehide: a beacon the browser takes is only queued, and offline it never arrives. Nothing is removed here: the next flush sends the same
+  // ids again and the hub keeps one copy of each
   function flushOnHide(): void {
     if (consent !== "granted" || !options.sendBeacon) return;
-    while (queue.length) {
-      const batch = next();
+    for (let from = 0; from < queue.length; ) {
+      const batch = next(from);
       if (!options.sendBeacon(options.endpoint, payload(batch))) break;
-      done(batch);
+      from += batch.length;
     }
     saveQueue();
   }
@@ -361,9 +383,17 @@ export type Client = ReturnType<typeof createClient>;
 
 // The one call a site makes: wires the real browser objects and the two events that mean the page is going away.
 export function init(options: Options, win: any = globalThis): Client {
+  // with site data blocked, reading the property itself throws
+  const read = (store: () => StorageLike): StorageLike | undefined => {
+    try {
+      return store();
+    } catch {
+      return undefined;
+    }
+  };
   const client = createClient({
-    storage: win.localStorage,
-    sessionStorage: win.sessionStorage,
+    storage: read(() => win.localStorage),
+    sessionStorage: read(() => win.sessionStorage),
     location: win.location,
     referrer: win.document?.referrer,
     sendBeacon: win.navigator?.sendBeacon ? (u: string, d: string) => win.navigator.sendBeacon(u, d) : undefined,
@@ -372,6 +402,7 @@ export function init(options: Options, win: any = globalThis): Client {
   win.addEventListener?.("pagehide", () => client.flushOnHide());
   win.document?.addEventListener?.("visibilitychange", () => {
     if (win.document.visibilityState === "hidden") client.flushOnHide();
+    else void client.flush();
   });
   return client;
 }
