@@ -1,6 +1,7 @@
 "use client";
 
 import { KpiCard } from "@/components/KpiCard";
+import { WideTable } from "@/components/WideTable";
 import { formatCount, formatMoney, type KpiPoint, type MetricInfo } from "@/lib/api";
 import { dayNote, METRICS } from "@/lib/kpis";
 import { plainAmount } from "@/lib/report/format";
@@ -108,7 +109,7 @@ export function OtherFigures({ points, catalog, fileName, download = true, today
           </button>
         </p>
       ) : null}
-      <div className="table-wrap days" tabIndex={0} role="region" aria-label="Platform figures by day, scrollable">
+      <WideTable label="Platform figures by day, scrollable" wrap="table-wrap days">
         <table>
           <thead>
             <tr>
@@ -139,7 +140,7 @@ export function OtherFigures({ points, catalog, fileName, download = true, today
             ))}
           </tbody>
         </table>
-      </div>
+      </WideTable>
     </section>
   );
 }

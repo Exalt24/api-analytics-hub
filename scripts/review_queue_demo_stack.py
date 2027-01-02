@@ -51,7 +51,7 @@ def main() -> int:
     key = generate_key()
     tenant = str(uuid.uuid4())
     with psycopg.connect(dsn, autocommit=True) as conn, conn.cursor() as cur:
-        for f in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql"):
+        for f in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql", "082_removed_stores_and_turns.sql"):
             cur.execute((ROOT / "migrations" / f).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'demo', 'Demo')", (tenant,))

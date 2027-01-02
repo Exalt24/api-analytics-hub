@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { WideTable } from "@/components/WideTable";
 import { announce } from "@/lib/announce";
 import { api, errorText, relativeAge, type StoreDelivery } from "@/lib/api";
 import { useFailure } from "@/lib/failure";
@@ -74,7 +75,7 @@ export function DeliveriesPanel() {
           {error}
         </div>
       ) : null}
-      <div className="table-wrap" tabIndex={0} role="region" aria-label="Store messages, scrollable">
+      <WideTable label="Store messages, scrollable">
         <table aria-label="Store messages">
           <thead>
             <tr>
@@ -104,7 +105,7 @@ export function DeliveriesPanel() {
             ))}
           </tbody>
         </table>
-      </div>
+      </WideTable>
     </section>
   );
 }

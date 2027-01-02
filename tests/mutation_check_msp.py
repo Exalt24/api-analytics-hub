@@ -767,4 +767,5 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    sys.exit(main())
+    import mutation_tree
+    sys.exit(mutation_tree.run(main, __file__))

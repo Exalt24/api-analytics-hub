@@ -57,7 +57,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
 }
 
 /** `before`: the keys that were listed when this one was asked for, so that it can be told from them in a later list. */
-type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean };
+type Made = { who: string; key: string; portal: string | null; before?: ReadonlySet<string>; again?: boolean; role?: string };
 type Field = "label" | "stops_on" | "reports_from" | "shop" | "token" | "app_id" | "app_secret" | "app_refresh" | "client" | "slug" | "agency" | "lost_slug" | "lost_agency" | `replace-${string}`;
 type Problem = { field: Field; text: string; time?: number };
 type Part = "keys" | "store" | "client" | "stores";
@@ -366,7 +366,7 @@ export function AccessPanel() {
       const before = new Set(data?.keys.map((k) => k.id));
       const answer = Object.keys(limits).length ? await api.createKey(label, role, limits) : await api.createKey(label, role);
       if (!here()) return;
-      setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before });
+      setMade({ who: answer.label, key: answer.key, portal: data?.portal_url ?? null, before, role: ROLE_NAME[role as AccessKey["role"]] });
       empty();
       announce(`Key made for ${answer.label}. Copy it now.`);
     }, "No answer came back, so the key may have been made. If it is in the list, revoke it: its value cannot be shown again.", {
@@ -560,7 +560,7 @@ export function AccessPanel() {
               </Box>
               <label className="field">
                 Role
-                <select name="role" defaultValue="viewer">
+                <select name="role" defaultValue="viewer" data-fresh>
                   {Object.entries(ROLES).map(([value, text]) => (
                     <option key={value} value={value}>
                       {text}
@@ -586,7 +586,7 @@ export function AccessPanel() {
             {said("keys")}
             {made && !data.keys.some((k) => k.revoked_at && k.label === made.who && !made.before?.has(k.id)) ? (
               <div ref={madeBox} className="ok-note">
-                <span>Key for {made.who}. Copy it now, it is shown once.</span>
+                <span>Key for {made.who}.{made.role ? ` Its role is ${made.role}.` : ""} Copy it now, it is shown once.</span>
                 <Copyable text={made.key} label="Copy the new key" />
               </div>
             ) : null}

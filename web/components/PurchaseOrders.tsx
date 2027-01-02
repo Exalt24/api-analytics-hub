@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { WideTable } from "@/components/WideTable";
 import { correctReceiptAction, editOrderAction, loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
 import { DAY, orderRef, type PoFormat } from "@/lib/inventory/input";
@@ -519,7 +520,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         {ended ? `. ${ended}` : order.expectedOn ? `, expected ${order.expectedOn}` : ""}
         {order.total ? `, ${order.total}` : ""}
       </div>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label={`Lines ordered from ${file}, scrollable`}>
+      <WideTable label={`Lines ordered from ${file}, scrollable`}>
         <table>
           <thead>
             <tr>
@@ -619,7 +620,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
             ))}
           </tbody>
         </table>
-      </div>
+      </WideTable>
       {order.linesWithoutCost > 0 ? <p className="inv-note">{plural(order.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
       {writer && order.canReceive ? <p className="inv-note">Receive whole numbers, from 1 to 1,000,000.</p> : undefined}
       {editable ? <p className="inv-note">A draft can still be changed. Save new quantities before you place the order.</p> : undefined}

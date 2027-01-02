@@ -236,6 +236,7 @@ async def queue(body: NewPost, request: Request, background: BackgroundTasks, pr
 
 
 NOT_WAITING = "Only a post that is still waiting can be changed."
+CHANGED_SINCE = "The post was changed since you saw it. Check it and save again."
 _WORDS = ("account_id", "text", "title", "image_url", "link")
 
 
@@ -248,16 +249,18 @@ async def change(post_id: uuid.UUID, body: ChangedPost, request: Request, backgr
         raise HTTPException(409, NOT_WAITING)
     seen, kept = body.seen, held["publish_at"]
     if seen and (any(getattr(seen, name) != held[name] for name in _WORDS) or (seen.publish_at and seen.publish_at != kept)):
-        raise HTTPException(409, "The post was changed since you saw it. Check it and save again.")
+        raise HTTPException(409, CHANGED_SINCE)
     now = datetime.now(timezone.utc)
     when = kept if body.publish_at == kept else _when(body.publish_at, now)
     await _sendable(request, principal.tenant_id, body)
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        # the publishing pass may have taken it while the picture was being looked at
+        # the publishing pass may have taken it, or another person saved it, while the picture was being looked at
         if await conn.fetchval("update social_post set account_id = $2, text = $3, title = $4, image_url = $5, link = $6, publish_at = $7, claimed_at = null "
-                               "where id = $1 and state = 'queued' returning 1", post_id, body.account_id, body.text, body.title, body.image_url,
-                               body.link, when) is None:
-            raise HTTPException(409, NOT_WAITING)
+                               "where id = $1 and state = 'queued' and (account_id, text, title, image_url, link, publish_at) = ($8, $9, $10, $11, $12, $13) returning 1",
+                               post_id, body.account_id, body.text, body.title, body.image_url, body.link, when,
+                               held["account_id"], held["text"], held["title"], held["image_url"], held["link"], kept) is None:
+            waiting = await conn.fetchval("select 1 from social_post where id = $1 and state = 'queued'", post_id)
+            raise HTTPException(409, CHANGED_SINCE if waiting else NOT_WAITING)
     _wake(request, background, when, now)
     return {"id": str(post_id), "state": "queued"}
 

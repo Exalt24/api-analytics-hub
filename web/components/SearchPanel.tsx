@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { WideTable } from "@/components/WideTable";
 import { announce } from "@/lib/announce";
 import { api, errorText, type SearchQueries, type SearchRow } from "@/lib/api";
 import { useFailure } from "@/lib/failure";
@@ -11,7 +12,7 @@ const UNREACHED = "Could not reach the server. Check your connection, then try a
 
 function Rows({ label, rows }: { label: string; rows: SearchRow[] }) {
   return (
-    <div className="table-wrap queries" tabIndex={0} role="region" aria-label={`${label}, scrollable`}>
+    <WideTable label={`${label}, scrollable`} wrap="table-wrap queries">
       <table aria-label={label}>
         <thead>
           <tr>
@@ -32,7 +33,7 @@ function Rows({ label, rows }: { label: string; rows: SearchRow[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </WideTable>
   );
 }
 

@@ -47,14 +47,22 @@ FOLLOWS_SHIPPING = ("fulfillments/create", "fulfillments/update")
 REDACTS = ("customers/redact", "shop/redact")
 
 
-async def _paid(worker_db, app_db, connection_ids: list[str], tenant_ids: list[str], webhook_id: str, order: dict) -> None:
-    """Store the sale for every account holding the shop, then report it once: one order is one sale."""
+async def _keep_sale(worker_db, app_db, shop: str, webhook_id: str, order: dict) -> str | None:
+    """The sale is written down for every account holding the shop before the delivery is recorded: a server stopped after that would never be sent it again.
+    A database that does not answer fails the delivery, so Shopify sends it again. Returns Meta's click cookie value, when there is one."""
+    async with worker_db.unscoped() as conn:
+        tenant_ids = sorted({str(r["tenant_id"]) for r in await conn.fetch(_NOT_YET_GIVEN, shop, webhook_id)})
     fbc = None
     for tenant_id in tenant_ids:
         try:
             fbc = await sale.record(app_db, tenant_id, order) or fbc
-        except Exception:  # noqa: BLE001  the report must still go out, and the sync counts the order either way
+        except (asyncpg.DataError, asyncpg.UndefinedTableError):  # sending it again would not change it, and the sync counts the order either way
             log.exception("sale not stored", extra={"event": "sale_not_stored"})
+    return fbc
+
+
+async def _paid(worker_db, webhook_id: str, order: dict, fbc: str | None) -> None:
+    """Report the sale once, however many accounts hold the shop: one order is one sale."""
     try:
         if sale.said_no(order):
             raise meta.ConversionSkipped("the visitor said no to tracking")
@@ -104,10 +112,17 @@ async def _redact(worker_db, app_db, shop: str, topic: str, body: dict) -> bool:
     too. Done before the delivery is recorded, so a server stopped half way is sent it again, and doing it twice changes nothing. False for a shop nobody connected."""
     async with worker_db.unscoped() as conn:
         owners = await conn.fetch("select id, tenant_id from platform_connection where platform = 'shopify' and lower(external_account) = $1", shop)
+    # a store removed with its figures has no connection left: what was written down when it was removed says whose it was
+    try:
+        async with worker_db.unscoped() as conn:
+            removed = await conn.fetch("select tenant_id, order_ids from shopify_removed where shop = $1", shop)
+    except asyncpg.UndefinedTableError:
+        removed = []
     customer = body.get("customer") if isinstance(body.get("customer"), dict) else {}
     email = str(customer.get("email") or "").strip() or None
     listed = body.get("orders_to_redact")
     named = [str(i) for i in listed] if isinstance(listed, list) else []
+    whose: list[tuple[str, list[str], bool]] = []  # account, orders, and whether every shop order it holds goes
     for row in owners:
         connection_id, tenant_id = str(row["id"]), str(row["tenant_id"])
         orders, every = named, False
@@ -117,6 +132,21 @@ async def _redact(worker_db, app_db, shop: str, topic: str, body: dict) -> bool:
                 every = await conn.fetchval("select count(*) from platform_connection where tenant_id = $1 and platform = 'shopify'", row["tenant_id"]) == 1
             await conn.execute("update shopify_delivery set conversion_event = null where connection_id = $1::uuid and conversion_event is not null "
                                "and ($3 or shop_id = any($2::text[]))", connection_id, orders, topic == "shop/redact")
+        try:  # the address a person typed on a dispute is the customer's too
+            async with app_db.tenant(tenant_id) as conn:
+                await conn.execute("update shopify_dispute set facts = facts - 'customer_ip' where connection_id = $1::uuid and facts ? 'customer_ip' "
+                                   "and ($2 or regexp_replace(coalesce(order_id, ''), '^.*/', '') = any($3::text[]))", connection_id, topic == "shop/redact", named)
+        except asyncpg.UndefinedTableError:
+            pass
+        whose.append((tenant_id, orders, every))
+    for row in removed:
+        orders, every = named, False
+        if topic == "shop/redact":
+            orders = list(row["order_ids"])
+            async with worker_db.unscoped() as conn:
+                every = await conn.fetchval("select count(*) from platform_connection where tenant_id = $1 and platform = 'shopify'", row["tenant_id"]) == 0
+        whose.append((str(row["tenant_id"]), orders, every))
+    for tenant_id, orders, every in whose:
         await shipping.forget(app_db, tenant_id, orders, email, every)
         phone = tidy_number(str(customer.get("phone") or ""))
         if topic == "customers/redact" and re.fullmatch(E164, phone):
@@ -125,7 +155,11 @@ async def _redact(worker_db, app_db, shop: str, topic: str, body: dict) -> bool:
                     await texting.erase(conn, phone)
             except asyncpg.UndefinedTableError:  # a database without texting holds no texts
                 pass
-    return bool(owners)
+    if topic == "shop/redact":
+        for row in removed:  # the note of a removed shop is about the shop too, and goes once it has been used
+            async with app_db.tenant(str(row["tenant_id"])) as conn:
+                await conn.execute("delete from shopify_removed where shop = $1", shop)
+    return bool(owners or removed)
 
 
 async def _shipped(worker_db, app_db, shipments: list[tuple[str, str]]) -> None:
@@ -198,6 +232,7 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     gone: list[tuple[str, str]] = []
     to_run = await _keep_shipment(db, request.app.state.db, shop, webhook_id, body) if topic in FOLLOWS_SHIPPING else []
     erased = topic in REDACTS and await _redact(db, request.app.state.db, shop, topic, body)
+    fbc = await _keep_sale(db, request.app.state.db, shop, webhook_id, body) if topic == "orders/paid" else None
     async with db.unscoped() as conn:
         connections = await conn.fetch(
             "select id, tenant_id from platform_connection where platform = 'shopify' and lower(external_account) = $1 and status = 'active'", shop,
@@ -245,8 +280,8 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     if topic == "orders/paid":
         if not sale.said_no(body):
             # held before the answer, so that a report this server is stopped before sending is sent by the clock
-            await resend.hold(db, webhook_id, body, None)
-        background.add_task(_paid, db, request.app.state.db, fresh, sorted(set(owners)), webhook_id, body)
+            await resend.hold(db, webhook_id, body, fbc)
+        background.add_task(_paid, db, webhook_id, body, fbc)
     if to_run:
         background.add_task(_shipped, db, request.app.state.db, to_run)
     if topic in CHANGES_FIGURES:

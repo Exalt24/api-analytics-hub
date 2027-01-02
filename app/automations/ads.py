@@ -348,9 +348,11 @@ async def create_campaign(app_db, worker_db, tenant_id: str, actor: str, name: s
     """A campaign by this name, created paused with its spend cap, or the one already there."""
     if not confirm:
         return {"dry_run": True, "would_write": {"create_campaign": name, "objective": objective, "spend_cap": spend_cap, "status": "PAUSED"}}
-    (campaign_id, created), key, at, account = await _one_write(app_db, worker_db, tenant_id, actor, "CREATE_CAMPAIGN", name, "", "PAUSED cap %d" % spend_cap,
-                                                       lambda w, account: w.ensure_campaign(account, name, objective, spend_cap=spend_cap))
-    await _record(app_db, tenant_id, None, AuditRow(key, "CREATE_CAMPAIGN", campaign_id, "", "PAUSED cap %d" % spend_cap, "APPLIED" if created else "ALREADY", name, at), actor, account)
+    # two asks at once would both find no campaign of the name and both make one
+    async with holds.named_turn(app_db, tenant_id, "campaign:" + name):
+        (campaign_id, created), key, at, account = await _one_write(app_db, worker_db, tenant_id, actor, "CREATE_CAMPAIGN", name, "", "PAUSED cap %d" % spend_cap,
+                                                           lambda w, account: w.ensure_campaign(account, name, objective, spend_cap=spend_cap))
+        await _record(app_db, tenant_id, None, AuditRow(key, "CREATE_CAMPAIGN", campaign_id, "", "PAUSED cap %d" % spend_cap, "APPLIED" if created else "ALREADY", name, at), actor, account)
     return {"dry_run": False, "campaign_id": campaign_id, "created": created}
 
 

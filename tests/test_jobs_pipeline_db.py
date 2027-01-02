@@ -2,6 +2,7 @@
 the embeddings. Every case drops and recreates the `public` schema of ANALYTICS_TEST_DSN, so aim it at a scratch database."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
@@ -355,3 +356,14 @@ def test_a_batch_the_archive_refused_is_tried_again_under_the_same_id_not_answer
 
     res, stored = with_pipe(r, retried)
     assert (res.replayed, res.status, res.new_jobs, len(stored)) == (False, "ok", 1, 1)
+
+
+def test_a_batch_delivered_again_while_it_is_being_stored_waits_and_counts_nothing_twice(r):
+    async def go(db, pipe):
+        args = (r.a, "theirstack", "twice", {}, [job(i) for i in range(3)])
+        both = await asyncio.gather(pipe.ingest_batch(*args), pipe.ingest_batch(*args))
+        return both, await rows(db, r.a), await rows(db, r.a, "select * from job_ingest_run")
+
+    both, stored, runs = with_pipe(r, go)
+    assert sorted(x.replayed for x in both) == [False, True] and [x.new_jobs for x in both] == [3, 3]
+    assert (runs[0]["new_jobs"], runs[0]["duplicates"]) == (3, 0) and all(s["seen_count"] == 1 for s in stored)

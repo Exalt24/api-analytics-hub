@@ -311,6 +311,16 @@ async def disconnect_store(connection_id: str, request: Request, remove_figures:
             await conn.execute("update platform_connection set status = 'revoked', credentials_enc = ''::bytea where id = $1::uuid", found)
         else:
             await order_store.keep_line_store(conn, str(found))
+            # Shopify can ask later for its customers to be erased, and with the connection gone nothing else says this account held the shop
+            try:
+                async with conn.transaction():
+                    await conn.execute(
+                        "insert into shopify_removed (tenant_id, shop, order_ids) select c.tenant_id, lower(c.external_account), "
+                        "coalesce((select array_agg(distinct d.shop_id) from shopify_delivery d where d.connection_id = c.id and d.shop_id is not null), '{}') "
+                        "from platform_connection c where c.id = $1::uuid and c.platform = 'shopify' on conflict (tenant_id, shop) do update set removed_at = now(), "
+                        "order_ids = array(select distinct unnest(shopify_removed.order_ids || excluded.order_ids))", found)
+            except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+                pass
             await conn.execute("select set_config('inventory.removing_store', 'on', true)")
             await conn.execute("delete from platform_connection where id = $1::uuid", found)
     # the plan is worked out again, so nothing is still ordered for a store that has gone

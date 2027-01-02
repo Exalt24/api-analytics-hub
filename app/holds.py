@@ -11,6 +11,8 @@ import contextlib
 import logging
 from typing import Any, AsyncIterator, Awaitable, Callable
 
+import asyncpg
+
 log = logging.getLogger("hub")
 
 #: How long a hold stands after it was last pushed on.
@@ -60,7 +62,7 @@ async def turn(db: Any, table: str, tenant_id: str, row_id: str) -> AsyncIterato
         if mine or not there:
             break
         if asyncio.get_running_loop().time() > until:
-            raise StillHeld("another run has been renewing this sign-in for more than %d seconds" % PATIENCE)
+            raise StillHeld("another run has had this turn for more than %d seconds" % PATIENCE)
         await asyncio.sleep(LOOK)
 
     async def renew() -> None:
@@ -78,6 +80,42 @@ async def turn(db: Any, table: str, tenant_id: str, row_id: str) -> AsyncIterato
                     await conn.execute("update %s set renewing_until = null where id = $1::uuid" % table, row_id)
             except Exception as exc:  # noqa: BLE001  it lapses by itself, and what the turn was for is already done
                 log.warning("a turn was not given back", extra={"event": "turn_not_given_back", "error": type(exc).__name__})
+
+
+@contextlib.asynccontextmanager
+async def named_turn(db: Any, tenant_id: str, name: str) -> AsyncIterator[None]:
+    """One run at a time at one piece of work that has no row of its own, across every process, with no database connection held while it works
+    (migrations/082). A holder that stops leaves a turn that lapses."""
+    claim = ("insert into work_turn (tenant_id, name, held_until) values ($1::uuid, $2, now() + $3::text::interval) "
+             "on conflict (tenant_id, name) do update set held_until = excluded.held_until where work_turn.held_until < now() returning true")
+    until = asyncio.get_running_loop().time() + PATIENCE
+    while True:
+        try:
+            async with db.tenant(tenant_id) as conn:
+                mine = await conn.fetchval(claim, tenant_id, name, INTERVAL)
+        except asyncpg.UndefinedTableError:  # a database still without migration 082 has no turns to take: the work goes on as it did
+            yield
+            return
+        if mine:
+            break
+        if asyncio.get_running_loop().time() > until:
+            raise StillHeld("another run has had this turn for more than %d seconds" % PATIENCE)
+        await asyncio.sleep(LOOK)
+
+    async def renew() -> None:
+        async with db.tenant(tenant_id) as conn:
+            await conn.execute("update work_turn set held_until = now() + $3::text::interval where tenant_id = $1::uuid and name = $2", tenant_id, name, INTERVAL)
+
+    beat = keep(renew)
+    try:
+        yield
+    finally:
+        await drop(beat)
+        try:
+            async with db.tenant(tenant_id) as conn:
+                await conn.execute("delete from work_turn where tenant_id = $1::uuid and name = $2", tenant_id, name)
+        except Exception as exc:  # noqa: BLE001  it lapses by itself, and what the turn was for is already done
+            log.warning("a turn was not given back", extra={"event": "turn_not_given_back", "error": type(exc).__name__})
 
 
 async def drop(beat: asyncio.Task) -> None:

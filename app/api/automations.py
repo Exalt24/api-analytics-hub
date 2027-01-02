@@ -18,6 +18,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import holds
 from app import access_rules
 from app.api.auth import Principal, requires
 from app.api.refused import Refused, named
@@ -60,6 +61,8 @@ def answered(vendor: str = "A connected tool"):
         yield
     except tools.NotConnected as exc:
         raise HTTPException(409, str(exc)) from None
+    except holds.StillHeld:
+        raise HTTPException(409, "The same change is still being made. Look again in a minute.") from None
     except (ads.Refused, comments.Refused, disputes.Refused, receipts.Refused, shipping.Refused, tools.BadFields, GuardRefused) as exc:
         raise HTTPException(422, str(exc)) from None
     except LookupError as exc:

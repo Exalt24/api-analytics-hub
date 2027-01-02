@@ -639,3 +639,23 @@ def test_a_post_goes_at_its_time_while_the_syncs_and_flows_still_wait_on_a_vendo
                     turn.cancel()
 
     client.loop.run_until_complete(drive())
+
+
+def test_a_save_that_another_beat_while_the_picture_was_looked_at_is_refused(client, world, networks, monkeypatch):
+    from app.api import social
+
+    account_id = theirs(client, "race.bsky.social")
+    body = {"account_id": account_id, "text": "Friday", "title": "", "image_url": "", "link": "", "publish_at": ahead(days=3)}
+    post_id = queue(client, **body).json()["id"]
+    looked = social._sendable
+
+    async def meanwhile(request, tenant_id, given):
+        await looked(request, tenant_id, given)
+        async with request.app.state.db.tenant(tenant_id) as conn:
+            await conn.execute("update social_post set text = 'Saturday' where id = $1::uuid", post_id)
+
+    monkeypatch.setattr(social, "_sendable", meanwhile)
+    stale = client("post", "/api/social/posts/%s" % post_id, role="other", json={**body, "text": "Friday, again"})
+    assert stale.status_code == 409 and "changed since you saw it" in stale.json()["detail"], stale.text
+    assert next(p for p in listed(client)["posts"] if p["id"] == post_id)["text"] == "Saturday"
+    client("post", "/api/social/posts/%s/cancel" % post_id)

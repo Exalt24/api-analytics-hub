@@ -43,7 +43,7 @@ def _reachable() -> bool:
 pytestmark = pytest.mark.skipif(not _reachable(), reason="Postgres not reachable, run docker compose up -d")
 
 from app.connectors import meta_page_fake, textract_fake  # noqa: E402
-from automations_world import World, free_port  # noqa: E402
+from automations_world import SHOPIFY_WEBHOOK_SECRET, World, free_port  # noqa: E402
 from test_automations_db import TOOL_FIELDS, shopify_delivery  # noqa: E402
 
 
@@ -710,3 +710,26 @@ def test_shopifys_requests_to_erase_take_the_address_off_the_orders(world, conne
         assert emails() == {"72001": None, "72002": None}
     finally:
         world.rows("update platform_connection set status = 'active' where id = %s", world.store)
+
+
+def test_a_store_removed_with_its_figures_can_still_be_asked_to_erase_a_customer(world, connected):
+    email = "gone@example.test"
+    assert follow(world, "5401", "RR540111111CN", email=email).json()["status"] == "tracking"
+    store = world.rows("insert into platform_connection select (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'external_account', "
+                       "'gone.myshopify.com'))).* from platform_connection c where c.id = %s returning id", world.store)[0][0]
+    removed = world.call("POST", "/api/access/connections/%s/disconnect?remove_figures=true" % store)
+    assert removed.status_code == 200 and removed.json()["figures_kept"] is False, removed.text
+    raw = json.dumps({"customer": {"email": email}, "orders_to_redact": []}).encode()
+    signature = base64.b64encode(hmac.new(SHOPIFY_WEBHOOK_SECRET.encode(), raw, hashlib.sha256).digest()).decode()
+    answer = httpx.post(world.base + "/api/webhooks/shopify", content=raw, timeout=30,
+                        headers={"X-Shopify-Topic": "customers/redact", "X-Shopify-Shop-Domain": "gone.myshopify.com", "X-Shopify-Webhook-Id": "w-%s" % uuid.uuid4().hex,
+                                 "X-Shopify-Hmac-Sha256": signature, "Content-Type": "application/json"})
+    assert answer.status_code == 200 and answer.json() == {"result": "received"}, answer.text
+    assert world.rows("select email from shipment where order_id = '5401'") == [(None,)]
+
+
+def test_the_address_a_person_typed_on_a_dispute_goes_with_the_customers_erase_request(world, connected):
+    world.rows("insert into shopify_dispute (connection_id, dispute_id, tenant_id, order_id, facts) values (%s, 'd-erase', %s, 'gid://shopify/Order/54021', %s::jsonb)",
+               world.store, world.tenant, json.dumps({"customer_ip": "203.0.113.7", "product": "a lamp"}))
+    assert shopify_delivery(world, "customers/redact", {"customer": {}, "orders_to_redact": [54021]}, "w-%s" % uuid.uuid4().hex).status_code == 200
+    assert world.rows("select facts::text from shopify_dispute where dispute_id = 'd-erase'") == [('{"product": "a lamp"}',)]

@@ -24,6 +24,7 @@ from typing import Any
 
 import asyncpg
 
+from app import holds
 from app import outside
 from app.db import Database
 
@@ -110,6 +111,12 @@ class JobPipeline:
 
     async def ingest_batch(self, tenant_id: str, vendor: str, batch_id: str, raw: Any, jobs: list[dict[str, Any]], *, trigger: str = "schedule",
                            invalid_in_normaliser: int = 0) -> IngestResult:
+        # a delivery sent again while the first is still being stored waits for it, and is answered from the finished run
+        async with holds.named_turn(self._db, tenant_id, "ingest:%s:%s" % (vendor, batch_id)):
+            return await self._ingest(tenant_id, vendor, batch_id, raw, jobs, trigger=trigger, invalid_in_normaliser=invalid_in_normaliser)
+
+    async def _ingest(self, tenant_id: str, vendor: str, batch_id: str, raw: Any, jobs: list[dict[str, Any]], *, trigger: str,
+                      invalid_in_normaliser: int) -> IngestResult:
         res = IngestResult(batch_id=batch_id, vendor=vendor)
         async with self._db.tenant(tenant_id) as conn:
             run_id, created = await store.record_run(conn, tenant_id, vendor, batch_id, trigger)

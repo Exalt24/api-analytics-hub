@@ -16,6 +16,7 @@
 // Exit status: 0 when every mutant was caught, 1 when one survived, 2 on a bad argument or a broken mutant.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { putBack } from "./put_back.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -393,10 +394,14 @@ if (flags.has("--check-targets")) {
 
 // ---- run
 
-const originals = new Map();
+const planted = new Map(); // file: the text before the fault, the text with it, and the edits that made the difference
 function restoreAll() {
-  for (const [file, text] of originals) write(file, text);
-  originals.clear();
+  for (const [file, held] of planted) {
+    const { text, note } = putBack(readRaw(file), held);
+    write(file, text);
+    if (note) console.error(`${file}: ${note}`);
+  }
+  planted.clear();
 }
 process.on("exit", restoreAll);
 for (const sig of ["SIGINT", "SIGTERM"]) {
@@ -435,8 +440,9 @@ for (const m of baseGroups.values()) {
 const results = [];
 for (const m of selected) {
   for (const ed of m.edits) {
-    if (!originals.has(ed.file)) originals.set(ed.file, readRaw(ed.file));
+    const held = planted.get(ed.file) ?? { before: readRaw(ed.file), edits: [] };
     write(ed.file, read(ed.file).replace(ed.find, () => ed.replace));
+    planted.set(ed.file, { before: held.before, after: readRaw(ed.file), edits: [...held.edits, ed] });
   }
   let verdict;
   try {
