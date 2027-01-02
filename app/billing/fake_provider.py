@@ -117,6 +117,9 @@ class FakeStripe:
             return httpx.Response(400, json={"error": {"type": "invalid_request_error", "message": "idempotency keys belong on POST only"}})
         if method == "POST":
             return self._post(request, path, key)
+        if method == "GET" and path == "/v1/refunds":
+            held = [r for r in self.refunds.values() if r["payment_intent"] == request.url.params.get("payment_intent")]
+            return httpx.Response(200, json={"object": "list", "url": "/v1/refunds", "has_more": False, "data": held})
         if method == "GET" and path == "/v1/payment_intents/search":
             return self._search(request)
         m = re.fullmatch(r"/v1/payment_intents/([^/]+)", path)

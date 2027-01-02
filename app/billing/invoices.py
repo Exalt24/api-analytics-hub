@@ -288,14 +288,14 @@ async def refund(db: Database, provider: PaymentProvider | None, tenant_id: str,
             if row["request_hash"] != req:
                 raise IdempotencyConflict(key)
             # a refund the provider made and then rejected is over; one it never took can be asked again; one it has not answered is asked again
-            if row["method"] == "wallet" or row["provider_refund_id"] is not None:
-                status = "refunded" if row["method"] == "wallet" else "failed" if row["failed_at"] else "requested"
+            if row["method"] == "wallet" or row["provider_refund_id"] is not None or row["answered_at"] is not None:
+                status = "failed" if row["failed_at"] else "refunded" if row["method"] == "wallet" or row["answered_at"] is not None else "requested"
                 return RefundResult(status, str(row["id"]), row["amount_minor"], row["provider_refund_id"], True, _view(inv))
         if inv["status"] != "paid":
             raise InvoiceStateError("invoice is %s, so it cannot be refunded" % inv["status"])
         replayed = row is not None
         if row is None or row["failed_at"] is not None:
-            waiting = await conn.fetchrow("select * from billing_invoice_refund where invoice_id = $1::uuid and method <> 'wallet' and provider_refund_id is null and failed_at is null", invoice_id)
+            waiting = await conn.fetchrow("select * from billing_invoice_refund where invoice_id = $1::uuid and method <> 'wallet' and provider_refund_id is null and failed_at is null and answered_at is null", invoice_id)
             if waiting is not None:
                 if waiting["request_hash"] != req:
                     raise InvoiceStateError("a refund of %d is still waiting for the provider's answer; send that amount again to settle it first" % waiting["amount_minor"])
@@ -327,15 +327,24 @@ async def refund(db: Database, provider: PaymentProvider | None, tenant_id: str,
             await conn.execute("update billing_invoice_refund set failed_at = null where id = $1::uuid", str(row["id"]))
     # the provider is called with no transaction open, under the key of the recorded refund, so a repeat of this call (after a crash or a lost answer) refunds once
     provider_key = "inv-rf-" + hashlib.sha256(("%s|%s" % (tenant_id, row["idempotency_key"])).encode()).hexdigest()[:48]
-    try:
-        prov = await provider.create_refund(payment_intent_id=payment["provider_payment_id"], amount_minor=amount_minor, idempotency_key=provider_key,
-                                            metadata={"tenant_id": tenant_id, "invoice_id": invoice_id})
-    except OutcomeUnknown as exc:
-        raise RefundUnconfirmed("the payment provider did not answer, so the money may or may not have gone back. Send the same amount again to find out; it is not refunded twice.") from exc
-    except ProviderError:
-        async with db.tenant(tenant_id) as conn:
-            await conn.execute("update billing_invoice_refund set failed_at = now() where id = $1::uuid and provider_refund_id is null", str(row["id"]))
-        raise
+    unconfirmed = "the payment provider did not answer, so the money may or may not have gone back. Send the same amount again to find out; it is not refunded twice."
+    prov = None
+    if replayed:
+        # the provider forgets a key after a day: the refund it already holds for this row is looked for before anything is sent again
+        try:
+            prov = await provider.find_refund(payment_intent_id=payment["provider_payment_id"], metadata_key="refund_row", metadata_value=str(row["id"]))
+        except ProviderError as exc:
+            raise RefundUnconfirmed(unconfirmed) from exc
+    if prov is None:
+        try:
+            prov = await provider.create_refund(payment_intent_id=payment["provider_payment_id"], amount_minor=amount_minor, idempotency_key=provider_key,
+                                                metadata={"tenant_id": tenant_id, "invoice_id": invoice_id, "refund_row": str(row["id"])})
+        except OutcomeUnknown as exc:
+            raise RefundUnconfirmed(unconfirmed) from exc
+        except ProviderError:
+            async with db.tenant(tenant_id) as conn:
+                await conn.execute("update billing_invoice_refund set failed_at = now() where id = $1::uuid and provider_refund_id is null", str(row["id"]))
+            raise
     async with db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("update billing_invoice_refund set provider_refund_id = $2, failed_at = null where id = $1::uuid returning *", str(row["id"]), prov.id)
         fresh = await conn.fetchrow("select * from billing_invoice where id = $1::uuid", invoice_id)
@@ -401,4 +410,9 @@ async def apply_provider_refund(conn: asyncpg.Connection, tenant_id: str, paymen
                                     actor="payment provider", at=at)
         updated = await conn.fetchrow("update billing_invoice set refunded_minor = $2, updated_at = now() where id = $1::uuid returning *", str(inv["id"]), refunded_total_minor)
         await commissions.reverse(conn, tenant_id, updated, refunded_total_minor, turn)
+        # a refund whose answer never reached us has happened once the booked total is exactly what was asked for: it stops holding back the next one
+        asked = await conn.fetchval("select coalesce(sum(amount_minor), 0) from billing_invoice_refund where invoice_id = $1::uuid and failed_at is null and method <> 'wallet'", str(inv["id"]))
+        if asked == refunded_total_minor:
+            await conn.execute("update billing_invoice_refund set answered_at = now() where invoice_id = $1::uuid and method <> 'wallet' and provider_refund_id is null and failed_at is null and answered_at is null",
+                               str(inv["id"]))
         return "processed", "reversed %d (total refunded %d)" % (delta, refunded_total_minor)

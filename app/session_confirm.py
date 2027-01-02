@@ -14,9 +14,10 @@ import os
 import re
 import sqlite3
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Mapping
+from typing import Callable, Mapping
 from xml.sax.saxutils import escape
 
 from app import gmail, sms
@@ -27,6 +28,10 @@ log = logging.getLogger("app.session_confirm")
 ANSWERS = {"YES": "confirmed", "NO": "declined"}
 REPLIES = {"confirmed": "Thanks, your session is confirmed.", "declined": "Got it, your session is not confirmed. We will be in touch."}
 INBOUND_PATH = "/twilio/inbound"
+# an unanswered question closes after this long, so the next one to that number can be asked
+OPEN_SECONDS = 5 * 24 * 3600
+# a row still "sending" after this long was left by a stopped process: what happened is not known
+SENDING_SECONDS = 300
 
 
 class SessionError(ValueError):
@@ -34,7 +39,8 @@ class SessionError(ValueError):
 
 
 class SessionService:
-    def __init__(self, sender: sms.SmsSender, mail: gmail.GmailClient, auth_token: str, db_path: str = ":memory:"):
+    def __init__(self, sender: sms.SmsSender, mail: gmail.GmailClient, auth_token: str, db_path: str = ":memory:", now: Callable[[], float] = time.time):
+        self._now = now
         self.optouts = SqliteOptOutStore(db_path)
         self._texts = GuardedSmsSender(sender, self.optouts)
         self._mail = mail
@@ -44,7 +50,11 @@ class SessionService:
         self._lock = threading.Lock()
         with self._lock, self._db:
             self._db.execute("create table if not exists sessions (id text primary key, phone text not null, email text not null, "
-                             "starts text not null, status text not null, sms text not null, mail text not null, thread_id text not null)")
+                             "starts text not null, status text not null, sms text not null, mail text not null, thread_id text not null, asked real not null default 0)")
+            if "asked" not in [c[1] for c in self._db.execute("pragma table_info(sessions)")]:
+                # a file from before questions closed by age: its open ones count from now
+                self._db.execute("alter table sessions add column asked real not null default 0")
+                self._db.execute("update sessions set asked = ?", (self._now(),))
             # One open question per number, so a "yes" can only mean one session.
             self._db.execute("create unique index if not exists one_pending_per_phone on sessions (phone) where status = 'pending'")
             self._db.execute("create table if not exists answered (message_sid text primary key)")
@@ -53,6 +63,16 @@ class SessionService:
         with self._lock:
             row = self._db.execute("select * from sessions where id = ?", (session_id,)).fetchone()
         return dict(row) if row else None
+
+    def _expire(self, phone: str) -> None:
+        """Called under the lock: the open question of this number is closed once it is too old to mean anything."""
+        self._db.execute("update sessions set status = 'expired' where phone = ? and status = 'pending' and asked < ?", (phone, self._now() - OPEN_SECONDS))
+
+    def cancel(self, session_id: str) -> dict | None:
+        """Close an open question by hand, for a session that moved or a request that went wrong. An answered one is left as it is."""
+        with self._lock, self._db:
+            self._db.execute("update sessions set status = 'cancelled' where id = ? and status = 'pending'", (session_id,))
+        return self.get(session_id)
 
     def _set(self, session_id: str, **values) -> None:
         sets = ", ".join(f"{name} = ?" for name in values)
@@ -72,10 +92,14 @@ class SessionService:
         if existing:
             if (existing["phone"], existing["email"], existing["starts"]) != (phone, email, starts):
                 raise SessionError("that session_id was already used with other details")
-            return existing
+            with self._lock, self._db:
+                left = self._db.execute("update sessions set sms = case sms when 'sending' then 'unknown' else sms end, mail = case mail when 'sending' then 'unknown' else mail end "
+                                        "where id = ? and (sms = 'sending' or mail = 'sending') and asked < ?", (session_id, self._now() - SENDING_SECONDS)).rowcount
+            return self.get(session_id) if left else existing
         try:
             with self._lock, self._db:
-                self._db.execute("insert into sessions values (?, ?, ?, ?, 'pending', 'sending', 'sending', '')", (session_id, phone, email, starts))
+                self._expire(phone)
+                self._db.execute("insert into sessions values (?, ?, ?, ?, 'pending', 'sending', 'sending', '', ?)", (session_id, phone, email, starts, self._now()))
         except sqlite3.IntegrityError:
             existing = self.get(session_id)
             if existing:
@@ -131,6 +155,7 @@ class SessionService:
         with self._lock, self._db:
             if not self._db.execute("insert or ignore into answered values (?)", (message_sid,)).rowcount:
                 return InboundResult(200, "replayed")
+            self._expire(phone)
             row = self._db.execute("select id from sessions where phone = ? and status = 'pending'", (phone,)).fetchone()
             if not row:
                 return InboundResult(200, "ignored")
@@ -144,7 +169,7 @@ class SessionService:
 
 
 def make_server(service: SessionService, service_token: str, public_url: str = "", port: int = 0) -> ThreadingHTTPServer:
-    """POST /confirm-session and GET /sessions/<id> need the bearer token; POST /twilio/inbound needs Twilio's signature."""
+    """POST /confirm-session, POST /sessions/<id>/cancel and GET /sessions/<id> need the bearer token; POST /twilio/inbound needs Twilio's signature."""
     if not service_token:
         raise ValueError("a service token is required")
 
@@ -193,6 +218,14 @@ def make_server(service: SessionService, service_token: str, public_url: str = "
                 result = service.inbound_text(url, form, self.headers.get("X-Twilio-Signature"))
                 message = f"<Message>{escape(result.reply)}</Message>" if result.reply else ""
                 return self._send(result.status, f"<Response>{message}</Response>", "text/xml")
+            cancel = re.fullmatch(r"/sessions/([A-Za-z0-9._-]{1,80})/cancel", self.path)
+            if cancel:
+                if not self._authorised():
+                    return self._send(401, {"error": "unauthorized"})
+                record = service.cancel(cancel.group(1))
+                if not record:
+                    return self._send(404, {"error": "not found"})
+                return self._send(200 if record["status"] == "cancelled" else 409, record)
             if self.path != "/confirm-session":
                 return self._send(404, {"error": "not found"})
             if not self._authorised():

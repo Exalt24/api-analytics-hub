@@ -223,3 +223,48 @@ def test_the_base44_function_run_end_to_end():
     run = subprocess.run([sys.executable, str(ROOT / "scripts" / "session_confirm_demo.py")], capture_output=True, text=True, encoding="utf-8", timeout=90)
     assert run.returncode == 0, run.stdout + run.stderr
     assert "session confirmed, texts sent 2" in run.stdout
+
+
+def test_a_question_nobody_answered_closes_so_the_number_can_be_asked_again(service, twilio):
+    clock = [1_000_000.0]
+    service._now = lambda: clock[0]
+    ask(service)
+    clock[0] += 4 * 24 * 3600
+    with pytest.raises(SessionError, match="already has a session"):
+        ask(service, "s2")
+    clock[0] += 2 * 24 * 3600
+    assert ask(service, "s2")["status"] == "pending" and service.get("s1")["status"] == "expired"
+    assert len(twilio.messages) == 2
+
+
+def test_a_yes_that_arrives_long_after_marks_nothing(service, twilio):
+    clock = [1_000_000.0]
+    service._now = lambda: clock[0]
+    ask(service)
+    clock[0] += 6 * 24 * 3600
+    assert text(service, "yes").action == "ignored"
+    assert service.get("s1")["status"] == "expired"
+
+
+def test_a_request_cut_off_while_sending_says_unknown_when_asked_again_and_is_not_resent(service, twilio):
+    clock = [1_000_000.0]
+    service._now = lambda: clock[0]
+    ask(service)
+    service._set("s1", sms="sending", mail="sending")           # as a process stopped between the two leaves it
+    assert (ask(service)["sms"], ask(service)["mail"]) == ("sending", "sending")
+    clock[0] += 600
+    record = ask(service)
+    assert (record["sms"], record["mail"], record["status"], len(twilio.messages)) == ("unknown", "unknown", "pending", 1)
+
+
+def test_an_open_question_is_cancelled_by_hand_and_an_answered_one_is_not(service, http, twilio):
+    auth = {"Authorization": "Bearer svc-token"}
+    ask(service)
+    assert call(http + "/sessions/s1/cancel", b"")[0] == 401
+    status, body = call(http + "/sessions/s1/cancel", b"", auth)
+    assert (status, json.loads(body)["status"]) == (200, "cancelled")
+    assert ask(service, "s2")["status"] == "pending"
+    text(service, "yes")
+    status, body = call(http + "/sessions/s2/cancel", b"", auth)
+    assert (status, json.loads(body)["status"]) == (409, "confirmed")
+    assert call(http + "/sessions/nope/cancel", b"", auth)[0] == 404

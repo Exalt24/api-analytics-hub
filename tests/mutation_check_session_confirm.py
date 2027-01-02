@@ -30,7 +30,7 @@ MUTANTS = {
         "no second send for one session": ("        existing = self.get(session_id)\n        if existing:", "        existing = None\n        if existing:"),
         "changed details refused": ("!= (phone, email, starts):", "!= (existing[\"phone\"], existing[\"email\"], existing[\"starts\"]):"),
         "replayed message": ("if not self._db.execute(\"insert or ignore into answered values (?)\", (message_sid,)).rowcount:", "if False:"),
-        "only pending changes": ("where phone = ? and status = 'pending'", "where phone = ?"),
+        "only pending changes": ("select id from sessions where phone = ? and status = 'pending'", "select id from sessions where phone = ?"),
         "one pending per number": ("create unique index if not exists", "create index if not exists"),
         "bad signature stops": ("if result.status != 200 or", "if"),
         "forget when nothing went": ('by_text in ("failed", "opted_out") and by_mail == "failed"', "False"),

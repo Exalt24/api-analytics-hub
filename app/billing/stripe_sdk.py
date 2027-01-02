@@ -183,6 +183,16 @@ class StripeSdkProvider:
             raise _translate(exc) from exc
         return Refund(refund.id, int(refund.amount), refund.payment_intent or payment_intent_id, refund.status or "succeeded", replayed=_replayed(refund))
 
+    async def find_refund(self, *, payment_intent_id: str, metadata_key: str, metadata_value: str) -> Refund | None:
+        try:
+            listed = await self._client.v1.refunds.list_async(params={"payment_intent": payment_intent_id, "limit": 100})
+        except stripe.StripeError as exc:
+            raise _translate(exc) from exc
+        for r in (one.to_dict() for one in listed.data or []):
+            if (r.get("metadata") or {}).get(metadata_key) == metadata_value:
+                return Refund(r["id"], int(r["amount"]), r.get("payment_intent") or payment_intent_id, r.get("status") or "succeeded", replayed=True)
+        return None
+
 
 def verify_webhook(payload: bytes, header: str | None, secrets: tuple[str, ...] | list[str], *, now: float | None = None,
                    tolerance: int = signature.DEFAULT_TOLERANCE_SECONDS) -> None:

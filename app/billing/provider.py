@@ -119,6 +119,7 @@ class PaymentProvider(Protocol):
     async def find_payment_intent(self, metadata_key: str, metadata_value: str) -> PaymentIntent | None: ...
     async def cancel_payment_intent(self, payment_intent_id: str) -> PaymentIntent: ...
     async def create_refund(self, *, payment_intent_id: str, amount_minor: int, idempotency_key: str, metadata: dict[str, str] | None = None) -> Refund: ...
+    async def find_refund(self, *, payment_intent_id: str, metadata_key: str, metadata_value: str) -> Refund | None: ...
 
 
 def form_fields(params: dict[str, Any]) -> list[tuple[str, str]]:
@@ -263,6 +264,13 @@ class StripeStyleClient:
         body, resp = await self._send("POST", "/v1/refunds", params=params, idempotency_key=idempotency_key)
         return Refund(body["id"], int(body["amount"]), body.get("payment_intent") or payment_intent_id, body.get("status", "succeeded"),
                       replayed=resp.headers.get("Idempotent-Replayed") == "true")
+
+    async def find_refund(self, *, payment_intent_id: str, metadata_key: str, metadata_value: str) -> Refund | None:
+        body, _ = await self._send("GET", "/v1/refunds", params={"payment_intent": payment_intent_id, "limit": 100})
+        for r in body.get("data") or []:
+            if (r.get("metadata") or {}).get(metadata_key) == metadata_value:
+                return Refund(r["id"], int(r["amount"]), r.get("payment_intent") or payment_intent_id, r.get("status", "succeeded"), replayed=True)
+        return None
 
 
 # ----------------------------------------------------------------------------------------------------- helpers

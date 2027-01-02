@@ -1,10 +1,12 @@
 -- 079: a card or bank refund is recorded before the provider is asked (so a lost answer cannot refund twice), and one the provider later rejects is undone.
 alter table billing_invoice_refund add column if not exists failed_at timestamptz;
+-- set when a charge.refunded total shows that a refund with no answer did happen
+alter table billing_invoice_refund add column if not exists answered_at timestamptz;
 
 drop policy if exists billing_invoice_refund_update on billing_invoice_refund;
 create policy billing_invoice_refund_update on billing_invoice_refund for update
     using (tenant_id = portal_tenant() and portal_allows('invoices', 'refund', clinic_id)) with check (tenant_id = portal_tenant() and portal_allows('invoices', 'refund', clinic_id));
-grant update (provider_refund_id, failed_at) on billing_invoice_refund to app_request;
+grant update (provider_refund_id, failed_at, answered_at) on billing_invoice_refund to app_request;
 
 -- a failed refund is something a person is told about
 alter table billing_notification drop constraint if exists billing_notification_kind_check;
@@ -71,3 +73,6 @@ begin
     return new;
 end;
 $$;
+
+-- a reversal and its restore can be written in one transaction: each row keeps the moment it was written, so they list in the order they happened
+alter table commission alter column created_at set default clock_timestamp();

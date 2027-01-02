@@ -751,3 +751,36 @@ def test_a_refund_the_provider_rejects_later_is_undone_told_to_staff_and_can_be_
     assert (early.status, after["refunded_minor"], twice.status, told) == ("held", 0, "ignored", 1)
     assert (again.status, booked.status, end["refunded_minor"]) == ("requested", "processed", 9000)
     assert sum(r["amount_minor"] for r in rows) == 0 and [r["kind"] for r in rows] == ["accrual", "reversal", "restore", "reversal"] and report.ok
+
+
+def test_a_lost_refund_is_looked_up_before_it_is_sent_again_even_after_the_provider_forgot_the_key(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv, pid = await paid_by_card(rig, world, db)
+        rig.fake.lose_response_after_execution(20)
+        with pytest.raises(RefundUnconfirmed):
+            await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=9000, key="r1", actor="admin")
+        rig.fake._lose = 0
+        rig.fake._saved.clear()                                   # a day later the provider knows no key any more
+        settled = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=9000, key="r1", actor="admin")
+        return settled, rig.fake
+    settled, fake = with_portal(go)
+    assert (settled.status, settled.replayed, len(fake.refunds), settled.provider_refund_id in fake.refunds) == ("requested", True, 1, True)
+
+
+def test_a_lost_refund_that_its_event_books_no_longer_holds_back_the_next_one(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv, pid = await paid_by_card(rig, world, db)
+        rig.fake.lose_response_after_execution(20)
+        with pytest.raises(RefundUnconfirmed):
+            await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="r1", actor="admin")
+        rig.fake._lose = 0
+        await deliver(rig, rig.events.charge_refunded(pid, 9000, 3000, currency="usd"))
+        again = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="r1", actor="admin")
+        sent_for_the_repeat = len(rig.fake.refunds)
+        second = await invoices.refund(db, rig.provider, world.a.tenant, inv["id"], amount_minor=3000, key="r2", actor="admin")
+        return again, sent_for_the_repeat, second, rig.fake
+    again, sent_for_the_repeat, second, fake = with_portal(go)
+    assert (again.status, again.replayed, sent_for_the_repeat) == ("refunded", True, 1)
+    assert (second.status, second.replayed, len(fake.refunds)) == ("requested", False, 2)
