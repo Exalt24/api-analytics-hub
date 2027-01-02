@@ -103,7 +103,7 @@ async def list_jobs(request: Request, q: str | None = Query(default=None, max_le
 class ApplyBody(BaseModel):
     apply_url: str = Field(pattern="^https?://", max_length=2000)
     job_id: uuid.UUID | None = None
-    resume_url: str | None = Field(default=None, pattern="^https?://", max_length=2000)
+    resume_url: str | None = Field(default=None, pattern=r"^https?://\S+$", max_length=2000)
 
 
 @router.post("/api/jobs/apply", status_code=status.HTTP_202_ACCEPTED)
@@ -123,7 +123,15 @@ async def apply(body: ApplyBody, request: Request, principal: Principal = Depend
             "or state in ('queued', 'filling') and updated_at > now() - make_interval(mins => $2)) order by created_at desc limit 1",
             body.apply_url, hitl.FILL_LIMIT_MINUTES)
         if first:
-            return {"run_id": first["id"], "state": first["state"], "already": True}
+            state = first["state"]
+            if body.resume_url and state != "submitted":
+                # this caller waits too, so its address is kept beside the first one; no row comes back when the run has just ended
+                kept = await conn.fetchval(
+                    "update application_run set resume_url = case when $2 = any(string_to_array(coalesce(resume_url, ''), ' ')) then resume_url "
+                    "else concat_ws(' ', resume_url, $2) end where id = $1::uuid and state in ('queued', 'filling', 'waiting_review') returning state",
+                    first["id"], body.resume_url)
+                state = kept or await conn.fetchval("select state from application_run where id = $1::uuid", first["id"])
+            return {"run_id": first["id"], "state": state, "already": True}
         run_id = str(await conn.fetchval("insert into application_run (tenant_id, job_id, apply_url, resume_url) values ($1::uuid, $2::uuid, $3, $4) returning id",
                                          principal.tenant_id, job_id, body.apply_url, body.resume_url))
 
@@ -138,8 +146,10 @@ async def apply(body: ApplyBody, request: Request, principal: Principal = Depend
             if progress.get("filling") and rt.submit:
                 why = "it stopped while filling the form, so it may have been submitted: check before applying again. " + why
             async with db.tenant(principal.tenant_id) as conn:
-                await conn.execute("update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() where id=$1::uuid", run_id, why[:500])
-            await hitl.notify_resume_url(body.resume_url, {"run_id": run_id, "state": "failed"})
+                # only a run still being filled: one already saved as waiting or ended keeps what it says
+                waiting = await conn.fetchval("update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() "
+                                              "where id=$1::uuid and state in ('queued', 'filling') returning coalesce(resume_url, '')", run_id, why[:500])
+            await hitl.notify_resume_url(waiting, {"run_id": run_id, "state": "failed"})
 
     task = asyncio.create_task(work())
     rt.tasks.add(task)
@@ -258,7 +268,12 @@ async def resume(run_id: uuid.UUID, request: Request, principal: Principal = Dep
     rt = runtime(request)
     if rt.broker is None:
         raise HTTPException(status_code=503, detail="the queue is not configured, so nothing can be queued")
-    if not await hitl.queue_again(request.app.state.db, principal.tenant_id, str(run_id), rt.broker):
+    try:
+        again = await hitl.queue_again(request.app.state.db, principal.tenant_id, str(run_id), rt.broker)
+    except Exception as exc:
+        log.warning("the run could not be queued", extra={"event": "jobs_resume_not_queued", "error": str(exc)[:200]})
+        raise HTTPException(status_code=503, detail="the queue did not answer, so nothing was queued. Try again.") from None
+    if not again:
         raise HTTPException(status_code=409, detail="that run is not waiting to be resumed: it has a question open, or it has ended")
     return {"run_id": str(run_id), "queued": True}
 
@@ -299,10 +314,12 @@ async def build_jobs_runtime(db) -> JobsRuntime | None:
                          collection=os.environ.get("JOBS_COLLECTION", "job_postings"))
     broker = None
     if os.environ.get("JOBS_AMQP_URL"):
+        broker = hitl.Broker(os.environ["JOBS_AMQP_URL"])
         try:
-            broker = await hitl.Broker(os.environ["JOBS_AMQP_URL"]).connect()
+            await broker.connect()
         except Exception as exc:
-            log.warning("RabbitMQ is not reachable, reviews will not be announced on a queue", extra={"event": "jobs_broker_unavailable", "error": str(exc)[:200]})
+            await broker.drop()
+            log.warning("RabbitMQ is not reachable yet, it is tried again at the next use", extra={"event": "jobs_broker_unavailable", "error": str(exc)[:200]})
     pipeline = JobPipeline(db, archive=RawArchive(client_from_env(), bucket), dedupe=dedupe, index=index)
     browser: dict[str, Any] = {"mode": os.environ.get("JOBS_BROWSER", "local")}
     if browser["mode"] == "browserbase":

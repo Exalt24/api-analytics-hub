@@ -329,3 +329,73 @@ def test_a_run_whose_tries_ran_out_can_be_queued_again_and_one_with_a_question_o
         assert go(w, flow) == (False, False, True, "submitted")
     finally:
         finish(w)
+
+
+def test_a_review_notice_that_cannot_be_queued_leaves_the_run_waiting(resume):
+    """The run was rewritten as failed, "may have been submitted", although nothing had been sent."""
+    w = world()
+    try:
+        async def flow(db, broker):
+            class Deaf:
+                async def publish(self, *a, **kw):
+                    raise ConnectionError("channel closed")
+
+            rid = await hitl.create_run(db, w.a, w.ats.url + "/gh/jobs/2")
+            out = await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=Deaf())
+            tasks = await hitl.pending_tasks(db, w.a, rid)
+            answered = await hitl.resolve_task(db, w.a, tasks[0]["id"], WHY, "daniel", broker=Deaf())
+            return out.state, answered, (await row(db, w.a, "select state, resume_token from application_run"))[0]
+
+        state, answered, kept = go(w, flow)
+        assert state == "waiting_review" and kept["state"] == "waiting_review" and kept["resume_token"]
+        assert answered["pending_left"] == 0 and answered["queued_to_resume"] is False
+    finally:
+        finish(w)
+
+
+def test_the_last_two_answers_given_at_the_same_moment_still_queue_the_run():
+    """Each saw the other's question still open, so nothing was queued and nothing was left to answer."""
+    w = world()
+    try:
+        async def flow(db, broker):
+            results = []
+            for n in range(12):
+                rid = await hitl.create_run(db, w.a, "http://127.0.0.1:1/apply?n=%d" % n)
+                async with db.tenant(w.a) as conn:
+                    await conn.execute("update application_run set state='waiting_review', resume_token=$2 where id=$1::uuid", rid, "tok-two-%d" % n)
+                    ids = [str(await conn.fetchval(
+                        "insert into review_task (tenant_id, run_id, field_label, confidence, reason) values ($1::uuid, $2::uuid, $3, 0.1, 'unsure') returning id",
+                        w.a, rid, "Question %d %s" % (n, side))) for side in ("one", "two")]
+                results.append(await asyncio.gather(*[hitl.resolve_task(db, w.a, i, "yes", "daniel", broker=broker) for i in ids]))
+            return results
+
+        for pair in go(w, flow):
+            assert sorted(a["pending_left"] for a in pair) == [0, 1]
+            assert [a["queued_to_resume"] for a in pair].count(True) == 1
+    finally:
+        finish(w)
+
+
+def test_a_broker_that_was_not_connected_at_start_connects_at_first_use():
+    async def go_():
+        broker = hitl.Broker(AMQP_URL)
+        try:
+            await broker.publish(hitl.REVIEW_QUEUE, {"probe": True})
+            await broker.drop()
+            return await broker.depth(hitl.REVIEW_QUEUE)
+        finally:
+            await (await broker._ch.declare_queue(hitl.REVIEW_QUEUE, passive=True)).purge()  # noqa: SLF001
+            await broker.close()
+
+    assert run(go_()) >= 1
+
+
+def test_every_address_waiting_on_a_run_is_woken():
+    one, two = Callback(), Callback()
+    try:
+        assert run(hitl.notify_resume_url("%s %s" % (one.url, two.url), {"state": "manual"})) is True
+        assert one.posts == two.posts == [{"state": "manual"}]
+        assert run(hitl.notify_resume_url("", {})) is False
+    finally:
+        one.close()
+        two.close()

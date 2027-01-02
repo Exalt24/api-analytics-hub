@@ -215,6 +215,9 @@ def apply_flow() -> dict:
     auth = ("Authorization", "{{ 'Bearer ' + $env.HUB_API_KEY }}")
     http(f, "Start the run on the hub", -160, 0, "POST", hub + "/api/jobs/apply", [auth, ("Content-Type", "application/json")],
          "{{ JSON.stringify({ apply_url: $json.body.apply_url, job_id: $json.body.job_id || null, resume_url: $execution.resumeUrl }) }}", retries=2)
+    f.node("Already submitted?", "n8n-nodes-base.if", 2.2, 0, 0, {"conditions": {
+        "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 2},
+        "conditions": [{"id": "c-already", "leftValue": "={{ $json.state }}", "rightValue": "submitted", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}, "options": {}})
     f.node("Wait for the run to finish", "n8n-nodes-base.wait", 1.1, 120, 0, {"resume": "webhook", "httpMethod": "POST", "options": {}}, webhookId="job-apply-resume")
     http(f, "Read the run", 380, 0, "GET", hub + "/api/jobs/runs/{{ $('Start the run on the hub').item.json.run_id }}", [auth])
     f.node("Run submitted?", "n8n-nodes-base.if", 2.2, 640, 0, {"conditions": {
@@ -229,7 +232,9 @@ def apply_flow() -> dict:
     http(f, "Report the outcome", 1420, -20, "POST", "{{ $env.APPLY_REPORT_URL || ($env.HUB_BASE_URL || '') + '/health' }}", [("Content-Type", "application/json")],
          "{{ JSON.stringify({ run_id: $json.run_id, outcome: $json.outcome }) }}", on_error="continueRegularOutput")
     f.link("Webhook: apply", "Start the run on the hub")
-    f.link("Start the run on the hub", "Wait for the run to finish", 0, 2)
+    f.link("Start the run on the hub", "Already submitted?", 0, 2)
+    f.link("Already submitted?", "Read the run", 0, 2)
+    f.link("Already submitted?", "Wait for the run to finish", 1, 2)
     f.link("Wait for the run to finish", "Read the run")
     f.link("Read the run", "Run submitted?")
     f.link("Run submitted?", "Done: submitted", 0, 2)

@@ -257,3 +257,23 @@ def test_queueing_a_run_again_is_refused_unless_it_waits_with_every_question_ans
     assert poll(env, k, run_id, {"waiting_review"}) == "waiting_review"
     assert call(env, "post", "/api/jobs/runs/%s/resume" % run_id, k).status_code == 409
     assert call(env, "post", "/api/jobs/runs/%s/resume" % run_id, env["keys"]["a_viewer"]).status_code == 403
+
+
+def test_a_second_caller_of_a_waiting_run_is_woken_with_the_first(env):
+    """Its address was thrown away, so the second workflow waited for ever."""
+    from test_jobs_hitl_db import Callback
+
+    k = env["keys"]["b_operator"]  # this tenant has answered nothing yet, so its form stops on a question
+    one, two = Callback(), Callback()
+    try:
+        url = env["ats"].url + "/gh/jobs/2?both=1"
+        run_id = call(env, "post", "/api/jobs/apply", k, json={"apply_url": url, "resume_url": one.url}).json()["run_id"]
+        assert poll(env, k, run_id, {"waiting_review"}) == "waiting_review"
+        for _twice in range(2):
+            again = call(env, "post", "/api/jobs/apply", k, json={"apply_url": url, "resume_url": two.url}).json()
+            assert (again["run_id"], again["state"], again["already"]) == (run_id, "waiting_review", True)
+        assert call(env, "post", "/api/jobs/runs/%s/manual" % run_id, k, json={"reason": "fill it by hand"}).status_code == 200
+        assert [p["state"] for p in one.posts] == ["manual"] and [p["state"] for p in two.posts] == ["manual"]
+    finally:
+        one.close()
+        two.close()

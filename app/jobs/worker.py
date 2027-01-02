@@ -22,6 +22,9 @@ from app.api.jobs import build_jobs_runtime
 
 log = logging.getLogger("hub.jobs.worker")
 
+#: How long the worker waits before it asks a queue that did not answer again.
+RECONNECT_SECONDS = 5.0
+
 
 async def main(once: bool) -> int:
     db = Database(min_size=1, max_size=3)
@@ -45,7 +48,15 @@ async def main(once: bool) -> int:
 
     try:
         while not stop.is_set():
-            took = await rt.broker.consume_one(hitl.RESUME_QUEUE, handler, timeout=2.0)
+            try:
+                took = await rt.broker.consume_one(hitl.RESUME_QUEUE, handler, timeout=2.0)
+            except Exception as exc:  # the broker restarted or is not up yet: the worker stays and connects again
+                if once:
+                    raise
+                log.warning("the queue is not answering, asking again: %s", str(exc)[:200], extra={"event": "jobs_broker_lost"})
+                await asyncio.sleep(RECONNECT_SECONDS)
+                await rt.broker.drop()
+                continue
             if once and not took:
                 break
     finally:

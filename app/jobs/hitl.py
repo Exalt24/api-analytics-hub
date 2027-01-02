@@ -17,6 +17,7 @@ a Wait node continue.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import secrets
@@ -49,6 +50,7 @@ class Broker:
     def __init__(self, url: str, *, retry_delay: float = RETRY_DELAY_SECONDS):
         self._url = url
         self._retry_delay = retry_delay
+        self._connecting = asyncio.Lock()
         self._conn: aio_pika.abc.AbstractRobustConnection | None = None
         self._ch: aio_pika.abc.AbstractChannel | None = None
 
@@ -69,7 +71,27 @@ class Broker:
         if self._conn is not None:
             await self._conn.close()
 
+    async def drop(self) -> None:
+        """Forget the connection, so that the next use makes a new one."""
+        conn, self._conn, self._ch = self._conn, None, None
+        if conn is not None:
+            try:
+                await conn.close()
+            except Exception as exc:
+                log.debug("closing a lost connection failed: %s", str(exc)[:200])
+
+    async def _ready(self) -> None:
+        """Connect when there is no connection yet: a broker that was down at start is reached once it is up."""
+        async with self._connecting:
+            if self._ch is None:
+                try:
+                    await self.connect()
+                except BaseException:
+                    await self.drop()
+                    raise
+
     async def publish(self, queue: str, body: dict[str, Any], *, message_id: str | None = None, attempts: int = 0, after: float = 0.0) -> None:
+        await self._ready()
         assert self._ch is not None
         msg = aio_pika.Message(json.dumps(body).encode("utf-8"), delivery_mode=aio_pika.DeliveryMode.PERSISTENT, content_type="application/json",
                                message_id=message_id, headers={"attempts": attempts}, expiration=after or None)
@@ -78,6 +100,7 @@ class Broker:
     async def consume_one(self, queue: str, handler: Callable[[dict[str, Any]], Awaitable[None]], *, timeout: float = 5.0) -> bool:
         """Take one message if there is one, run the handler, acknowledge by hand. A failure republishes with attempts + 1, and at the limit
         the message is rejected without requeue, which sends it to the dead letter queue. Returns whether a message was taken."""
+        await self._ready()
         assert self._ch is not None
         q = await self._ch.declare_queue(queue, passive=True)
         msg = await q.get(timeout=timeout, fail=False)
@@ -98,6 +121,7 @@ class Broker:
         return True
 
     async def depth(self, queue: str) -> int:
+        await self._ready()
         assert self._ch is not None
         # a passive declare through the robust channel returns the object it cached at the first declare, with a stale count, so ask the
         # underlying channel, which asks the broker every time
@@ -124,9 +148,13 @@ async def create_run(db: Database, tenant_id: str, apply_url: str, *, job_id: st
 
 
 async def notify_resume_url(url: str | None, payload: dict[str, Any]) -> bool:
-    """Wake an n8n Wait node (or any waiting caller). Failure is logged and reported, never raised: the run's state is already saved."""
-    if not url:
-        return False
+    """Wake an n8n Wait node (or any waiting caller). Several callers can wait on one run, their addresses kept space separated. Failure is logged
+    and reported, never raised: the run's state is already saved."""
+    woken = [await _post_resume(one, payload) for one in (url or "").split()]
+    return bool(woken) and all(woken)
+
+
+async def _post_resume(url: str, payload: dict[str, Any]) -> bool:
     try:
         async with httpx.AsyncClient(timeout=10) as c:
             r = await c.post(url, json=payload)
@@ -173,13 +201,17 @@ async def run_application(db: Database, tenant_id: str, run_id: str, *, browser:
                 """insert into review_task (tenant_id, run_id, field_label, field_selector, proposed_key, proposed_value, confidence, reason, notion_page_id)
                    values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9)""",
                 tenant_id, run_id, r.field_label[:300], r.field_selector, r.proposed_key, r.proposed_value, r.confidence, r.reason[:300], page_id)
-        await conn.execute(
-            "update application_run set state=$2, resume_token=$3, filled=$4, needs_review=$5, detail=$6, updated_at=now() where id=$1::uuid",
+        # read back here, not at the start: a second request for the same posting adds its address while the form is being filled
+        waiting = await conn.fetchval(
+            "update application_run set state=$2, resume_token=$3, filled=$4, needs_review=$5, detail=$6, updated_at=now() where id=$1::uuid returning resume_url",
             run_id, outcome.state, token, len(outcome.filled), len(outcome.reviews), outcome.detail[:500] or None)
     if outcome.state == "waiting_review" and broker is not None:
-        await broker.publish(REVIEW_QUEUE, {"tenant_id": tenant_id, "run_id": run_id, "needs_review": len(outcome.reviews)}, message_id="review:%s:%s" % (run_id, token))
+        try:  # the run is saved and its questions are listed: a notice that cannot be queued changes neither
+            await broker.publish(REVIEW_QUEUE, {"tenant_id": tenant_id, "run_id": run_id, "needs_review": len(outcome.reviews)}, message_id="review:%s:%s" % (run_id, token))
+        except Exception as exc:
+            log.warning("the review notice could not be queued: %s", str(exc)[:200], extra={"event": "jobs_review_notice_failed"})
     if outcome.state in ("submitted", "failed"):
-        await notify_resume_url(run["resume_url"], {"run_id": run_id, "state": outcome.state})
+        await notify_resume_url(waiting, {"run_id": run_id, "state": outcome.state})
     return outcome
 
 
@@ -206,17 +238,22 @@ async def resolve_task(db: Database, tenant_id: str, task_id: str, answer: str, 
         await set_fact(conn, tenant_id, "answer." + formfill.slug(row["field_label"]), answer.strip(), source="correction")
         if promote_to_key:
             await set_fact(conn, tenant_id, promote_to_key, answer.strip(), source="correction")
+        # the run is held first, so two last answers at the same moment take turns and one of them sees no question open
+        token = await conn.fetchval("select resume_token from application_run where id=$1::uuid for update", row["run_id"])
         left = await conn.fetchval("select count(*) from review_task where run_id=$1::uuid and status='pending'", row["run_id"])
-        token = await conn.fetchval("select resume_token from application_run where id=$1::uuid", row["run_id"])
     if board is not None and row["notion_page_id"]:
         try:
             await outside.run("notion", board.mark_answered, row["notion_page_id"], answer.strip())
         except Exception as exc:
             log.warning("the Notion board could not be updated: %s", str(exc)[:200], extra={"event": "jobs_notion_failed"})
-    ready = left == 0 and token is not None
-    if ready and broker is not None:
-        await broker.publish(RESUME_QUEUE, {"tenant_id": tenant_id, "run_id": row["run_id"], "token": token}, message_id="resume:%s:%s" % (row["run_id"], token))
-    return {"run_id": row["run_id"], "pending_left": int(left), "queued_to_resume": bool(ready and broker is not None)}
+    queued = False
+    if left == 0 and token is not None and broker is not None:
+        try:  # the answer is saved whatever the queue does; POST /api/jobs/runs/{id}/resume queues the run again
+            await broker.publish(RESUME_QUEUE, {"tenant_id": tenant_id, "run_id": row["run_id"], "token": token}, message_id="resume:%s:%s" % (row["run_id"], token))
+            queued = True
+        except Exception as exc:
+            log.warning("the run could not be queued to resume: %s", str(exc)[:200], extra={"event": "jobs_resume_not_queued"})
+    return {"run_id": row["run_id"], "pending_left": int(left), "queued_to_resume": queued}
 
 
 async def queue_again(db: Database, tenant_id: str, run_id: str, broker: Broker) -> bool:
