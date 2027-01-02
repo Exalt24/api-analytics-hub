@@ -296,6 +296,11 @@ def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(worl
     kinds = {a["kind"]: a["object_id"] for a in plan["actions"]}
     assert kinds.get("PAUSE_AD") == loser, plan
     said("plan", plan["actions"])
+    # a screen still showing other limits, or the daily tick off, may not put them back
+    older = {"policy": {**policy, "budget_ceiling": 50000}, "daily": True, "was": {**policy, "budget_ceiling": 50000, "daily": True}}
+    for stale in (older, {"policy": policy, "daily": False, "was": {**policy, "daily": False}}):
+        refused = world.call("POST", "/api/ads/plans", key="operator", json=stale)
+        assert refused.status_code == 409 and "limits were changed since you saw them" in refused.text, refused.text
 
     assert world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], json={}).json()["dry_run"] is True and world.ads.ads[loser]["status"] == "ACTIVE"
     assert world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], key="operator", json={"confirm": True}).status_code == 403
@@ -586,6 +591,14 @@ def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks
     fine = {**facts, "facts": {"customer_ip": "2001:db8::7", "delivered_at": "2026-12-03", "refunded_total": 100}}
     assert world.call("POST", "/api/disputes/facts", key="operator", json=fine).status_code == 200
     assert world.call("GET", "/api/disputes", key="other").json()["queue"] == []
+    # a screen opened before a colleague saved says what its box showed, and is refused rather than writing over them
+    stale = {**facts, "facts": {"customer_ip": "192.0.2.9", "cvv_result": "M"}, "was": {"customer_ip": "", "cvv_result": ""}}
+    refused = world.call("POST", "/api/disputes/facts", key="operator", json=stale)
+    assert refused.status_code == 409 and "Customer IP address was changed since you saw it" in refused.text, refused.text
+    assert world.call("GET", "/api/disputes").json()["queue"][0]["typed"]["customer_ip"] == "2001:db8::7"
+    seen = {**stale, "was": {"customer_ip": "2001:db8::7", "cvv_result": ""}}
+    assert world.call("POST", "/api/disputes/facts", key="operator", json=seen).status_code == 200
+    assert world.call("POST", "/api/disputes/facts", key="operator", json={**stale, "was": {}}).status_code == 200, "what is already held is no change"
 
     world.shopify.add_dispute(order, amount="20.00", type="INQUIRY", evidence_due_by=due)
     world.rows("update shopify_dispute_read set tried_at = now() - interval '7 hours'")

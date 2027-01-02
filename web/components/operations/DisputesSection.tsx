@@ -127,7 +127,7 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       }
       if (Object.keys(facts).length === 0) throw new ApiError(422, "Nothing was changed.");
       try {
-        await api.saveDisputeFacts(item.connection_id, item.dispute_id, facts);
+        await api.saveDisputeFacts(item.connection_id, item.dispute_id, facts, Object.fromEntries(Object.keys(facts).map((key) => [key, item.typed[key] ?? ""])));
       } catch (err) {
         // the server names the box at the start of its sentence
         const named = err instanceof ApiError && err.status === 422 ? TYPED.find(([, label]) => err.message.startsWith(`${label}:`)) : undefined;

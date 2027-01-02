@@ -34,6 +34,10 @@ class Refused(RuntimeError):
     """This cannot be done as asked. The message is for the person."""
 
 
+class Stale(RuntimeError):
+    """Someone else changed it since it was shown. The message is for the person."""
+
+
 def _wrong(key: str, value: Any) -> str | None:
     """Why this cannot be that fact, or None. A date that is not a date must not count as proof that there is one."""
     label = LABELS[key]
@@ -183,7 +187,7 @@ async def desk(app_db, tenant_id: str) -> dict[str, Any]:
             "stores": [{"connection_id": str(s["id"]), "store": s["store"], "read_at": s["read_at"] and s["read_at"].isoformat(), "problem": s["problem"]} for s in stores]}
 
 
-async def add_facts(app_db, tenant_id: str, connection_id: str, dispute_id: str, facts: dict[str, Any]) -> None:
+async def add_facts(app_db, tenant_id: str, connection_id: str, dispute_id: str, facts: dict[str, Any], was: dict[str, Any] | None = None) -> None:
     """Keep what a person typed about an order. An empty value takes that fact away."""
     unknown = sorted(set(facts) - set(TYPED_FACTS))
     if unknown:
@@ -199,6 +203,12 @@ async def add_facts(app_db, tenant_id: str, connection_id: str, dispute_id: str,
         row = await conn.fetchrow("select facts, order_total from shopify_dispute where connection_id = $1::uuid and dispute_id = $2 for update", connection_id, dispute_id)
         if row is None:
             raise LookupError("no such dispute")
+        if was is not None:
+            now = json.loads(row["facts"])
+            for key in [*gone, *kept]:
+                value = now.get(key, "")
+                if value not in (was.get(key, ""), kept.get(key, "")):
+                    raise Stale("%s was changed since you saw it, so nothing was saved. Check it and save again." % LABELS[key])
         clash = _clash({**{k: v for k, v in json.loads(row["facts"]).items() if k not in gone}, **kept}, kept, row["order_total"])
         if clash:
             raise Refused(clash)

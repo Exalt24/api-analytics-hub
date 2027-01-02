@@ -61,6 +61,20 @@ run("saved report presets sync through Replicache push and pull", () => {
     (await admin.query("select version::int as v from replicache_space where tenant_id = $1", [tenant])).rows[0]?.v;
 
   describe("the protocol", () => {
+    it("two screens saving under one name keep both, the later one numbered, and never past 60 characters", async () => {
+      const long = "x".repeat(60);
+      await handlePush(db, bearer(KEY_A_OPERATOR), pushBody([{ id: 1, ...save("preset-0001", "Offline one") }, { id: 2, ...save("preset-0004", long) }]));
+      const second = [
+        { id: 1, clientID: "client-bbbb-0002", ...save("preset-0002", "offline ONE") },
+        { id: 2, clientID: "client-bbbb-0002", ...save("preset-0003", "Offline one") },
+        { id: 3, clientID: "client-bbbb-0002", ...save("preset-0005", long) },
+      ];
+      await handlePush(db, bearer(KEY_A_OPERATOR), pushBody(second, GROUP_2));
+      // the same preset saved again keeps its own name
+      await handlePush(db, bearer(KEY_A_OPERATOR), pushBody([{ id: 3, ...save("preset-0001", "Offline one", "csv", true) }]));
+      expect((await rows(TENANT_A)).map((r) => r.name)).toEqual(["Offline one", "offline ONE (2)", "Offline one (3)", long, `${"x".repeat(56)} (2)`]);
+    });
+
     it("a viewer key reads the presets and changes none: its saves and deletes are acknowledged and dropped", async () => {
       await handlePush(db, bearer(KEY_A_OPERATOR), pushBody([{ id: 1, ...save("preset-0001", "Board pack") }]));
       const viewer = [{ id: 1, clientID: "client-view-0003", name: "deletePreset", args: { id: "preset-0001" } }, { id: 2, clientID: "client-view-0003", ...save("preset-0002", "Mine") }];

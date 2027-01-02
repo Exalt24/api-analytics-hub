@@ -89,7 +89,8 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
   const campaigns = data?.campaigns ?? plan?.campaigns ?? [];
   const unit = currency || "USD";
   // what the plan form's amounts start at, written in the account's money
-  const starts = Object.fromEntries(AMOUNTS.map(([key, , start]) => [key, amountText(plan?.policy?.[key] ?? start, currency || null)]));
+  const amounts = Object.fromEntries(AMOUNTS.map(([key, , start]) => [key, amountText(plan?.policy?.[key] ?? start, currency || null)]));
+  const starts: Record<string, string | boolean> = { ...amounts, daily: Boolean(data?.daily) };
   const planForm = useRef<HTMLFormElement>(null);
   const drawn = useRef(starts);
   const keptPlan = useCallback((form: HTMLFormElement | null) => {
@@ -112,9 +113,12 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
   function make(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
+    // what the boxes were drawn from, so that a screen left open cannot put old limits back unasked
+    const seen = drawn.current;
+    const was = { ...Object.fromEntries(AMOUNTS.map(([key]) => [key, minorUnits(String(seen[key]), currency || null) ?? 0])), daily: seen.daily === true };
     void change.run("Reading the ad account", async () => {
       const [min_spend, dead_spend, budget_ceiling] = AMOUNTS.map(([key]) => amount(filled.get(key), key));
-      const made = await api.newAdPlan({ min_spend, dead_spend, budget_ceiling }, 14, filled.get("daily") === "on");
+      const made = await api.newAdPlan({ min_spend, dead_spend, budget_ceiling }, 14, filled.get("daily") === "on", was);
       return `Plan ready, changes: ${made.actions.length}. Nothing was changed.`;
     });
   }
@@ -160,7 +164,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
           {AMOUNTS.map(([key, label]) => (
             <label className="field" key={key}>
               {label} ({unit})
-              <input name={key} inputMode="decimal" defaultValue={starts[key]} />
+              <input name={key} inputMode="decimal" defaultValue={amounts[key]} />
             </label>
           ))}
           <label className="check">

@@ -89,7 +89,7 @@ describe("a refused save of dispute facts", () => {
     await mount();
     type(boxes().find((box) => box.inputMode === "numeric")!, "5");
     await press();
-    expect(server.saveDisputeFacts).toHaveBeenCalledWith("c1", "d1", expect.any(Object));
+    expect(server.saveDisputeFacts).toHaveBeenCalledWith("c1", "d1", expect.any(Object), expect.any(Object));
     await comeBack();
     expect(typed()).toEqual([]);
   });

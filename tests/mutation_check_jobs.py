@@ -109,6 +109,8 @@ MUTATIONS = [
     ('sheets: shortlist refuses cleared rows', 'app/research/shortlist.py', ' if any(str(v or "").strip() for v in row.values())]', ']', ['tests/test_gap62_tools.py'], 'the whole file refused'),
     ('sheets: affiliate refuses cleared rows', 'app/affiliate/reconcile.py', 'start=2) if any(row.values())]', 'start=2)]', ['tests/test_gap62_tools.py'], 'the whole file refused'),
     ('sheets: a marked file refused by the audit', 'scripts/local_seo_audit.py', 'profile = json.loads(Path(a.profile).read_text(encoding="utf-8-sig"', 'profile = json.loads(Path(a.profile).read_text(encoding="utf-8"', ['tests/test_gap62_tools.py'], 'the audit cannot run'),
+    ('stale: old ad limits put back', 'app/api/automations.py', 'if any(key in held and held[key] != before', 'if any(False and key in held and held[key] != before', ['tests/test_automations_db.py'], 'a lowered ceiling comes back'),
+    ("stale: a colleague's dispute fact written over", 'app/automations/disputes.py', 'if value not in (was.get(key, ""), kept.get(key, "")):', 'if False:', ['tests/test_automations_db.py'], 'the wrong fact reaches the bank'),
     ('sign: a direction mark in the name', 'app/esign/consent.py', 'return " ".join(pasted(unicodedata.normalize', 'return " ".join((unicodedata.normalize', ['tests/test_gap61_db.py'], 'the signer could never sign'),
     ('workbook: a control character in a title', 'app/inventory/workbook.py', 'value = ILLEGAL_CHARACTERS_RE.sub("", value)', 'value = value', ['tests/test_gap61_db.py'], 'the download answers 500'),
     ('workbook: a title read as a formula', 'app/inventory/workbook.py', 'cell.data_type = "s"', 'pass', ['tests/test_gap61_db.py'], "a store's words would run in the spreadsheet"),

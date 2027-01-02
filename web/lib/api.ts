@@ -579,7 +579,7 @@ export const api = {
   exportReceipts: () => request<{ receipts: ReceiptRow[] }>("/api/receipts/export"),
   confirmReceipt: (id: string, seen: Record<string, string>) => request<{ confirmed: string }>(`/api/receipts/${id}/confirm`, { method: "POST", body: JSON.stringify({ seen }) }),
   ads: () => request<AdsState>("/api/ads"),
-  newAdPlan: (policy: AdPolicy, days: number, daily: boolean) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily }) }),
+  newAdPlan: (policy: AdPolicy, days: number, daily: boolean, was?: Record<string, number | boolean>) => request<AdPlan>("/api/ads/plans", { method: "POST", body: JSON.stringify({ policy, days, daily, was }) }),
   applyAdPlan: (id: string) => request<AdResult>(`/api/ads/plans/${id}/apply`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   createCampaign: (name: string, objective: string, spend_cap: number) =>
     request<{ campaign_id: string; created: boolean }>("/api/ads/campaigns", { method: "POST", body: JSON.stringify({ name, objective, spend_cap, confirm: true }) }),
@@ -594,8 +594,8 @@ export const api = {
     request<{ status?: string; detail?: string }>(`/api/comments/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify({ action, text, confirm: true }) }),
   disputes: () => request<DisputeDesk>("/api/disputes"),
   readDisputes: (connection_id: string) => request<{ read: number; problem: string | null }>("/api/disputes/refresh", { method: "POST", body: JSON.stringify({ connection_id }) }),
-  saveDisputeFacts: (connection_id: string, dispute_id: string, facts: Record<string, string | number>) =>
-    request<{ saved: boolean }>("/api/disputes/facts", { method: "POST", body: JSON.stringify({ connection_id, dispute_id, facts }) }),
+  saveDisputeFacts: (connection_id: string, dispute_id: string, facts: Record<string, string | number>, was?: Record<string, string | number>) =>
+    request<{ saved: boolean }>("/api/disputes/facts", { method: "POST", body: JSON.stringify({ connection_id, dispute_id, facts, was }) }),
 };
 
 /**

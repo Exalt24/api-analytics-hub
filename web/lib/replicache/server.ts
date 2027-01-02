@@ -47,6 +47,10 @@ async function applyMutation(trx: TenantTx, tenantId: string, name: string, args
     // An invalid mutation is acknowledged and has no effect, so one bad one cannot block the queue behind it.
     if (!parsed.success) return;
     const p = parsed.data;
+    // saved offline under a name another screen has taken since: both are kept, the later one numbered
+    const others = await trx.selectFrom("report_preset").select("name").where("deleted", "=", false).where("id", "!=", p.id).execute();
+    const taken = new Set(others.map((o) => o.name.toLowerCase()));
+    for (let n = 2, given = p.name; taken.has(p.name.toLowerCase()); n++) p.name = `${given.slice(0, 60 - ` (${n})`.length)} (${n})`;
     await trx
       .insertInto("report_preset")
       .values({ tenant_id: tenantId, id: p.id, name: p.name, format: p.format, include_summary: p.includeSummary, deleted: false, version: String(version) })

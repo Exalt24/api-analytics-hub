@@ -64,7 +64,7 @@ def answered(vendor: str = "A connected tool"):
         raise HTTPException(409, str(exc)) from None
     except holds.StillHeld:
         raise HTTPException(409, "The same change is still being made. Look again in a minute.") from None
-    except (ads.Stale, comments.Stale) as exc:
+    except (ads.Stale, comments.Stale, disputes.Stale) as exc:
         raise HTTPException(409, str(exc)) from None
     except (ads.Refused, comments.Refused, disputes.Refused, receipts.Refused, shipping.Refused, tools.BadFields, GuardRefused) as exc:
         raise HTTPException(422, str(exc)) from None
@@ -388,6 +388,8 @@ class NewPlan(Body):
     days: int = Field(default=ads.DEFAULT_DAYS, ge=1, le=90)
     #: Make this plan again every day, for a person to read. It is never applied by itself.
     daily: bool = False
+    #: The limits and the daily tick the screen was showing. A screen left open would otherwise put old limits back without a word.
+    was: dict[str, int | bool] | None = Field(default=None, max_length=12)
 
 
 class Confirmed(Body):
@@ -433,6 +435,13 @@ async def ads_overview(request: Request, principal: Principal = Depends(requires
 @router.post("/api/ads/plans", status_code=201)
 async def new_plan(body: NewPlan, request: Request, principal: Principal = Depends(requires("write:work"))):
     app_db, worker_db = _dbs(request)
+    if body.was is not None:
+        found = await tools.load(worker_db, principal.tenant_id, "meta_ads")
+        if found is not None and found.settings.get("policy"):
+            held = {**found.settings["policy"], "daily": bool(found.settings.get("daily"))}
+            sent = {**body.policy, "daily": body.daily}
+            if any(key in held and held[key] != before and held[key] != sent.get(key) for key, before in body.was.items()):
+                raise HTTPException(409, "The plan's limits were changed since you saw them. Check them and press Make a plan again.")
     with answered("Meta"):
         policy = ads.policy_from(dict(body.policy))
         plan = await ads.make_plan(app_db, worker_db, principal.tenant_id, policy, body.days, "person")
@@ -576,6 +585,7 @@ class Store(Body):
 class Facts(Store):
     dispute_id: str = Field(max_length=200)
     facts: dict[str, Any] = Field(max_length=12)
+    was: dict[str, Any] | None = Field(default=None, max_length=12)  # what the screen showed for the facts being changed
 
 
 @router.get("/api/disputes")
@@ -593,5 +603,5 @@ async def read_store_disputes(body: Store, request: Request, principal: Principa
 @router.post("/api/disputes/facts")
 async def dispute_facts(body: Facts, request: Request, principal: Principal = Depends(requires("write:work"))):
     with answered():
-        await disputes.add_facts(request.app.state.db, principal.tenant_id, _uuid(body.connection_id, "store"), body.dispute_id, dict(body.facts))
+        await disputes.add_facts(request.app.state.db, principal.tenant_id, _uuid(body.connection_id, "store"), body.dispute_id, dict(body.facts), body.was)
     return {"saved": True}

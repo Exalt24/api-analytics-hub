@@ -232,9 +232,24 @@ describe("the ad plan", () => {
     const make = form("Make an ad plan");
     expect(field(make, "min_spend").value).toBe("50.00");
     await submit(make, { min_spend: "50", dead_spend: "30.50" });
-    expect(calls.newAdPlan).toHaveBeenCalledWith({ min_spend: 5000, dead_spend: 3050, budget_ceiling: 20000 }, 14, false);
+    expect(calls.newAdPlan).toHaveBeenCalledWith({ min_spend: 5000, dead_spend: 3050, budget_ceiling: 20000 }, 14, false, expect.objectContaining({ daily: false }));
     const region = box.querySelector('[aria-label="Ads ranked, scrollable"]')!;
     expect([region.getAttribute("role"), region.getAttribute("tabindex")]).toEqual(["region", "0"]);
+  });
+
+  it("puts another screen's limits and daily tick into boxes nobody typed in, once a stale press is refused", async () => {
+    calls.ads.mockResolvedValue({ plan: PLAN, daily: true, currency: "USD", campaigns: [], writes: [] });
+    await operations();
+    const make = () => form("Make an ad plan");
+    expect(field(make(), "daily").checked).toBe(true);
+    calls.ads.mockResolvedValue({ plan: { ...PLAN, policy: { ...PLAN.policy, budget_ceiling: 2200 } }, daily: false, currency: "USD", campaigns: [], writes: [] });
+    calls.newAdPlan.mockRejectedValueOnce(new ApiError(409, "The plan's limits were changed since you saw them. Check them and press Make a plan again."));
+    await submit(make(), {});
+    await settle();
+    expect([field(make(), "budget_ceiling").value, field(make(), "daily").checked]).toEqual(["22.00", false]);
+    calls.newAdPlan.mockResolvedValue({ ...PLAN });
+    await submit(make(), {});
+    expect(calls.newAdPlan).toHaveBeenLastCalledWith(expect.objectContaining({ budget_ceiling: 2200 }), 14, false, expect.objectContaining({ budget_ceiling: 2200, daily: false }));
   });
 
   it("marks the one amount box that is wrong in a spend cap and a new campaign", async () => {
@@ -342,7 +357,7 @@ describe("payment disputes", () => {
     await submit(facts, { refunded_total: "$12", policy_url: "not a link" });
     expect(field(facts, "policy_url").getAttribute("aria-invalid")).toBe("true");
     await submit(facts, { ordered_at: "", policy_url: "https://shop.example/refunds" });
-    expect(calls.saveDisputeFacts).toHaveBeenLastCalledWith("s", "d1", { ordered_at: "", policy_url: "https://shop.example/refunds", refunded_total: 1200 });
+    expect(calls.saveDisputeFacts).toHaveBeenLastCalledWith("s", "d1", { ordered_at: "", policy_url: "https://shop.example/refunds", refunded_total: 1200 }, { ordered_at: expect.anything(), policy_url: expect.anything(), refunded_total: expect.anything() });
   });
 
   it("keeps the held date when what was typed over it is not a date", async () => {
