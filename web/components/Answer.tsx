@@ -24,7 +24,8 @@ export function Answer({ answer, at }: { answer: Answered; at: string }) {
     <>
       {here && answer.doing ? <Waiting what={answer.doing} /> : undefined}
       {here && answer.error ? (
-        <div className="error" role="alert" id={answerId(at)}>
+        // when the row that was pressed has gone, the keyboard comes here and not to the row beside it
+        <div className="error" role="alert" id={answerId(at)} data-focus-target>
           {answer.error}
         </div>
       ) : undefined}

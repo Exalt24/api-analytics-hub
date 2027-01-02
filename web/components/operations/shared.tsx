@@ -199,6 +199,8 @@ export function useChange(after: () => Promise<unknown>): Change {
       return true;
     } catch (err) {
       redraft(form);
+      // read before the list is read again, which can take the row and its boxes away
+      const typed = wordsTyped(form, err);
       if (unanswered(err)) {
         await after();
         setError("No answer came back, so it may have been done. Look at the list before trying again.");
@@ -206,7 +208,7 @@ export function useChange(after: () => Promise<unknown>): Change {
         // 424: a vendor failed part way, and part of the change may stand, so the list is read again
         // 409: someone changed it on another screen, so the list is read again before the next press. 404: it is gone, and so should its row be
         if (err instanceof ApiError && (err.status === 424 || err.status === 409 || err.status === 404)) await after();
-        setError(errorText(err, UNREACHED));
+        setError(errorText(err, UNREACHED) + typed);
         if (form && err instanceof ApiError) markRefused(form, err, errorId);
       }
       return false;
@@ -224,6 +226,15 @@ export function useChange(after: () => Promise<unknown>): Change {
     setMissed(false);
   };
   return { doing, error, done, missed, errorId, run, quiet };
+}
+
+/** What was typed into a row's boxes, when the refusal is that the row is gone or is no longer what was shown. Never a password. */
+function wordsTyped(form: HTMLFormElement | null | undefined, err: unknown): string {
+  if (!(err instanceof ApiError && (err.status === 404 || err.status === 409)) || !form?.closest("li, tbody > tr")) return "";
+  const words = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type]), input[type="text"], input[type="email"], input[type="number"], input[type="date"], input[type="search"]')]
+    .filter((box) => box.value !== box.defaultValue && box.value.trim())
+    .map((box) => box.value.trim());
+  return words.length ? ` You had typed: ${words.join(", ")}.` : "";
 }
 
 /** The first of the named fields this form has. A section that asks for something itself names none: the box that lacks it is found here. */
@@ -254,7 +265,7 @@ export function Said({ change, loadError }: { change: Change; loadError?: string
     <div className="said" ref={box}>
       {change.doing ? <Waiting what={change.doing} /> : null}
       {error ? (
-        <div className="error" role="alert" id={change.errorId}>
+        <div className="error" role="alert" id={change.errorId} data-focus-target>
           {error}
         </div>
       ) : null}

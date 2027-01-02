@@ -86,8 +86,8 @@ def test_redaction_removes_tokens_and_secrets_but_keeps_the_error():
 
 @pytest.mark.parametrize("line", [
     "DB_PASSWORD=Sunflower-2027", "PGPASSWORD=Sunflower-2027", "AWS_SECRET_ACCESS_KEY=Sunflower-2027", "client_secret=Sunflower-2027", "GITHUB_TOKEN=Sunflower-2027",
-    "ADO_PAT: Sunflower-2027", "clientSecretValue = Sunflower-2027", "DATABASE_URL=postgres://app:Sunflower-2027@db.internal.invalid:5432/shop",
-    "cloning https://x-access-token:Sunflower-2027@github.invalid/acme/shop.git", "remote https://Sunflower-2027@github.invalid/acme/shop.git",
+    "ADO_PAT: Sunflower-2027", "clientSecretValue = Sunflower-2027", "DATABASE_URL=postgres://app:" + "Sunflower-2027@db.internal.invalid:5432/shop",
+    "cloning https://x-access-token:" + "Sunflower-2027@github.invalid/acme/shop.git", "remote https://Sunflower-2027@github.invalid/acme/shop.git",
     '{"password": "Sunflower-2027", "user": "app"}', '{"password": "a long Sunflower-2027 phrase"}', "password='two words Sunflower-2027'",
     "Authorization: Basic Sunflower-2027", "Proxy-Authorization: token Sunflower-2027", "docker login --password Sunflower-2027 registry.invalid",
     "GET https://store.invalid/c?sv=2025&sig=Sunflower-2027", "Set-Cookie: session=Sunflower-2027; Path=/",

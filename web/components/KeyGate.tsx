@@ -143,19 +143,18 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     setHasKey(Boolean(window.localStorage.getItem("apiKey")));
   }, []);
 
+  function refuse(words: string) {
+    // the same words as are already shown change nothing on the page, and so would not be heard again
+    if (words === problem) announce(words);
+    setProblem(words);
+    focusOn(input.current);
+  }
+
   function save(key: string) {
     // chat and email leave characters behind that cannot be seen
     const trimmed = cleanKey(key);
-    if (trimmed.length < KEY_MIN) {
-      setProblem(`That key is too short. Paste all of it, at least ${KEY_MIN} characters.`);
-      focusOn(input.current);
-      return;
-    }
-    if (!typable(trimmed)) {
-      setProblem("That key was not accepted. Paste the whole key again.");
-      focusOn(input.current);
-      return;
-    }
+    if (trimmed.length < KEY_MIN) return refuse(`That key is too short. Paste all of it, at least ${KEY_MIN} characters.`);
+    if (!typable(trimmed)) return refuse("That key was not accepted. Paste the whole key again.");
     setProblem("");
     drop();
     const current = window.localStorage.getItem("apiKey");

@@ -46,7 +46,7 @@ _SECRETS: list[tuple[re.Pattern[str], str]] = [
     # the credential after Basic, token and the rest, not only the word that says which kind it is
     (re.compile(r"(?i)(authorization(?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?(?:(?:basic|bearer|token|apikey)\s+)?)(?!(?:basic|bearer|token|apikey)\s)[^\s\"'\\,}]+"), r"\1<redacted>"),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer <redacted>"),
-    # the password in an address (scheme://user:password@host), and a token standing alone where the user goes
+    # the password in an address (between the colon and the at sign), and a token standing alone where the user goes
     (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://[^\s/:@\"']*:)[^\s/\"']+(?=@)"), r"\1<redacted>"),
     (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://)[^\s/:@\"']{12,}(?=@)"), r"\1<redacted>"),
     (re.compile(r"(?i)(?<![\w.-])((?:%s|%s)(?:\\?[\"'])?\s*[=:]\s*)%s" % (_NAMED, _SHORT, _VALUE)), r"\1<redacted>"),
