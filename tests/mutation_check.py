@@ -112,6 +112,7 @@ TARGETS = {
     "pw_report": ROOT / "app" / "price_watch" / "report.py",
     "pw_props": ROOT / "app" / "price_watch" / "proposals.py",
     "pw_sync": ROOT / "app" / "price_watch" / "sync.py",
+    "pw_cli": ROOT / "scripts" / "price_watch.py",
     "pw_adapters": ROOT / "app" / "price_watch" / "adapters.py",
     "m011": ROOT / "migrations" / "011_price_watch.sql",
     "bill_ledger": ROOT / "app" / "billing" / "ledger.py",
@@ -1874,6 +1875,20 @@ MUTATIONS = [
         'every state change is attributed to someone',
     ),
     (
+        'pw_props',
+        'an approved change cannot be taken back',
+        '    "approved": frozenset({"applied", "failed", "rejected"}),',
+        '    "approved": frozenset({"applied", "failed"}),',
+        'a change whose price moved under it could never be cleared',
+    ),
+    (
+        'pw_cli',
+        'one change that cannot be sent stops the ones behind it',
+        '                except (NotApproved, StaleProposal, NoSyncTarget) as exc:',
+        '                except () as exc:',
+        'approved price changes would never reach the shop',
+    ),
+    (
         'pw_sync',
         'an unapproved proposal can be synced',
         '        if state not in ("approved", "failed"):',
@@ -2638,6 +2653,7 @@ SCOPED_SUITE["pw_match"] = "tests/test_price_watch_matching.py tests/test_price_
 SCOPED_SUITE.update({key: "tests/test_price_watch_report.py tests/test_price_watch_db.py" for key in ("pw_ship", "pw_report")})
 SCOPED_SUITE["pw_props"] = "tests/test_price_watch_db.py tests/test_price_watch_sync_db.py"
 SCOPED_SUITE["pw_sync"] = "tests/test_price_watch_sync_db.py tests/test_price_watch_loop.py"
+SCOPED_SUITE["pw_cli"] = "tests/test_price_watch_loop.py"
 SCOPED_SUITE["pw_adapters"] = "tests/test_price_watch_adapters.py tests/test_price_watch_sync_db.py"
 SCOPED_SUITE["m011"] = "tests/test_price_watch_db.py tests/test_price_watch_sync_db.py"
 

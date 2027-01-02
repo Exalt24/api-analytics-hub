@@ -48,6 +48,9 @@ PY = venv_python()
 
 # (name, file, old text, new text, suites, test-name fragments of which at least one must fail, why it matters)
 MUTATIONS = [
+    # -- one failure, one ticket
+    ("a GUID stays in the fingerprint", FLOW, '[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}', '[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{99}', [TICKET], ["changes_on_every_run"], "a correlation id would open a new ticket on every run"),
+    ("a long request id stays in the fingerprint", FLOW, '[A-Za-z0-9]{20,}', '[A-Za-z0-9]{99,}', [TICKET], ["changes_on_every_run"], "a request id would open a new ticket on every run"),
     # -- the request loop and the Asana client
     ("retry wait is a guess, not Retry-After", HTTP, 'wait = parse_retry_after(response.headers.get("Retry-After"), default_wait)', "wait = default_wait", [CLIENT], ["429_waits_exactly"], "a client that retries early is punished by the vendor"),
     ("no default wait when Retry-After is missing", HTTP, "default_wait: float = 1.0", "default_wait: float = 0.0", [CLIENT], ["documented_default"], "an unannounced 429 would be hammered"),
