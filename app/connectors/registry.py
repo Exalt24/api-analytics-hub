@@ -355,7 +355,7 @@ def _register_builtin() -> None:
             supported_metrics=MetaConnector.supported_metrics,
             credential_fields=(
                 CredentialField("ad_account_id", "Ad account id", secret=False,
-                                hint="the numeric id of the ad account, with or without the act_ prefix"),
+                                hint="the number after act= in the Ads Manager address, with or without the act_ prefix"),
                 CredentialField("access_token", "Marketing API access token",
                                 hint="a system user token with the ads_read permission (Business settings, System users, Generate token), which can be "
                                      "set never to expire. A user token lasts hours, or about 60 days once extended"),
@@ -595,8 +595,8 @@ def _register_builtin() -> None:
                 CredentialField("tenant_id", "Tenant id", secret=False, hint="the Microsoft Entra directory (tenant) id or its domain name"),
                 CredentialField("client_id", "Application (client) id", secret=False, hint="of the app registration that holds the application permissions"),
                 CredentialField("client_secret", "Client secret", hint="a secret of that app registration"),
-                CredentialField("site_id", "SharePoint site id", secret=False, hint="the Graph site id, host,site collection id,web id"),
-                CredentialField("list_id", "SharePoint list id", secret=False, hint="the list that holds the project register"),
+                CredentialField("site_id", "SharePoint site id", secret=False, hint="ask Microsoft Graph for /sites/your-host:/sites/your-site and copy the id it answers with"),
+                CredentialField("list_id", "SharePoint list id", secret=False, hint="the list that holds the project register: its id follows List= in the address of its settings page"),
             ),
             factory=MicrosoftGraphConnector,
             max_history_days=None,
@@ -616,7 +616,7 @@ def _register_builtin() -> None:
             rate_limit_style=RateLimitStyle.UNDOCUMENTED,
             supported_metrics=SquareConnector.supported_metrics,
             credential_fields=(
-                CredentialField("location_id", "Location id", secret=False, hint="the Square location id, one connection per location"),
+                CredentialField("location_id", "Location id", secret=False, hint="under Locations for your application in the Square Developer Console, one connection per location"),
                 CredentialField("access_token", "Access token",
                                 hint="the personal access token under your application's Credentials in the Developer Console (Production access token). "
                                      "An access token made through OAuth ends after 30 days; one with PAYMENTS_READ and MERCHANT_PROFILE_READ is enough"),
@@ -865,8 +865,8 @@ def _register_builtin() -> None:
             rate_limit_style=RateLimitStyle.UNDOCUMENTED,
             supported_metrics=ServiceTitanConnector.supported_metrics,
             credential_fields=(
-                CredentialField("tenant_id", "Tenant id", secret=False),
-                CredentialField("client_id", "Client id", secret=False),
+                CredentialField("tenant_id", "Tenant id", secret=False, hint="shown at developer.servicetitan.io when signed in as a production environment user"),
+                CredentialField("client_id", "Client id", secret=False, hint="in ServiceTitan under Settings, Integrations, API Application Access, where the client secret is generated too"),
                 CredentialField("client_secret", "Client secret"),
                 CredentialField("app_key", "App key", hint="the key of the app in the developer portal"),
                 CredentialField("time_zone", "Time zone", secret=False, hint="such as America/New_York; UTC when empty", optional=True),
