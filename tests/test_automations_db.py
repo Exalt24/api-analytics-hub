@@ -901,3 +901,17 @@ def test_a_key_limited_to_later_months_is_not_shown_an_ad_plan_that_reads_earlie
     held = world.call("GET", "/api/ads", key="later").json()["plan"]
     assert "withheld" not in shown and held["id"] == shown["id"]
     assert (held["stats"], held["actions"], held["notes"]) == ([], [], []) and "does not see" in held["withheld"]
+
+def test_a_held_comment_can_be_left_with_no_page_connected(world):
+    """Leaving changes nothing on the Page, and was refused for want of a connection."""
+    world.rows("insert into page_comment (tenant_id, comment_id, message, reason) values (%s, 'w-nopage', 'how much?', 'no rule covers it')", world.other)
+    try:
+        refused = world.call("POST", "/api/comments/w-nopage/resolve", key="other", json={"action": "hide", "confirm": True})
+        assert refused.status_code >= 400 and "not connected" in refused.json()["detail"]
+        left = world.call("POST", "/api/comments/w-nopage/resolve", key="other", json={"action": "leave"})
+        assert left.status_code == 200 and left.json()["done"] is True, left.text
+        assert world.rows("select status, closed_by from page_comment where comment_id = 'w-nopage'") == [("closed", "leave")]
+        assert "w-nopage" not in [c["comment_id"] for c in world.call("GET", "/api/comments", key="other").json()["queue"]]
+    finally:
+        world.rows("delete from page_comment where comment_id = 'w-nopage'")
+        world.rows("delete from page_comment_action where key = 'LEAVE:w-nopage'")

@@ -470,6 +470,15 @@ async def set_rules(app_db, tenant_id: str, rules: dict[str, Any], auto: bool, c
 _LOST = "the answer was lost"
 
 
+async def _left_alone(app_db, tenant_id: str, comment_id: str) -> dict[str, Any]:
+    """Leaving a comment changes nothing on the Page, so with no Page connected it is still taken off the list and recorded as left."""
+    async with app_db.tenant(tenant_id) as conn:
+        message = await conn.fetchval("update page_comment set status = 'closed', closed_by = 'leave' where comment_id = $1 and status = 'open' returning message", comment_id)
+        await conn.execute("insert into page_comment_action (tenant_id, key, detail) values ($1::uuid, $2, $3::jsonb) on conflict (tenant_id, key) do update set detail = excluded.detail, at = now()",
+                           tenant_id, "LEAVE:%s" % comment_id, json.dumps({"state": "done", "message": message or ""}))
+    return {"dry_run": False, "done": True, "status": "LEFT", "detail": "decided by a person", "message": "Comment left as it is."}
+
+
 async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: str, text: str | None, confirm: bool) -> dict[str, Any]:
     """A person's answer for a queued comment. A reply, a hide and a delete change the Page, so without `confirm` they are only described."""
     if action == "reply" and not (text or "").strip():
@@ -482,6 +491,8 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
         raise Refused("That comment was already dealt with.")
     if action != "leave" and not confirm:
         return {"dry_run": True, "would_write": {"comment_id": comment_id, "action": action, "text": text}}
+    if action == "leave" and await tools.load(worker_db, tenant_id, "meta_page") is None:
+        return await _left_alone(app_db, tenant_id, comment_id)
     bot, _ = await _bot(app_db, worker_db, tenant_id)
     message = bot.queue.items.get(comment_id, {}).get("message") or ""
     bot.ledger.notes[comment_id] = {"message": message, "reply": text if action == "reply" else None}
