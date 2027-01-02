@@ -353,7 +353,7 @@ test(`"Show older posts" that fails says so on a phone's screen`, async ({ page 
 for (const pressed of ["Show 90 days", "Try again to load the sync log"]) {
   test(`"${pressed}" that fails says so on a short phone's screen`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 640 });
-    const figures = { window_days: 7, metrics: ["gross_sales", "orders"], points: [], last_synced_at: null, today: "2027-01-01", earlier_points: [], history_from: null, store_from: null, store_from_names: [], read_to: null, read_to_names: [], late: [], disconnected: [], catalog: {} };
+    const figures = { window_days: 7, metrics: ["gross_sales", "orders"], points: [], last_synced_at: null, today: "2027-01-01", earlier_points: [], history_from: null, store_from: null, store_from_names: [], read_to: null, read_to_names: [], late: [], disconnected: [], unread_stores: [], catalog: {} };
     const connection = { id: "c1", platform: "shopify", external_account: "demo-store.invalid", display_name: null, status: "active" };
     let down = false;
     await stub(page, (path) => {

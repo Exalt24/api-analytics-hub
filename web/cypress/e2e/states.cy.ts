@@ -22,6 +22,7 @@ const kpis = {
   read_to_names: [] as string[],
   late: [] as { metric_key: string; label: string; first: string; accounts: string[] }[],
   disconnected: [] as { label: string; last: string }[],
+  unread_stores: [] as string[],
   catalog: {},
 };
 const connections = { connections: [{ id: "11111111-1111-1111-1111-111111111111", platform: "shopify", external_account: "one.invalid", display_name: "Store one", status: "active", token_expires_at: null }] };
