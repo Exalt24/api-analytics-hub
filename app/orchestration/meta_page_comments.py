@@ -557,8 +557,10 @@ def comment_from_change(entry_id: str | None, value: Mapping[str, Any]) -> PageC
 class MetaWebhookReceiver:
     """Answers the verification GET, and takes notifications: the signature over the raw bytes first, then each new comment once, 200 only when every one was handled (or already had been)."""
 
-    def __init__(self, app_secret: str, verify_token: str, handler: Callable[[PageComment], None]):
+    def __init__(self, app_secret: str, verify_token: str, handler: Callable[[PageComment], None], removed: Callable[[str], None] | None = None):
         self.app_secret, self.verify_token, self.handler = app_secret, verify_token, handler
+        #: told the id of each comment Meta says was removed
+        self.removed = removed
         self.claimed: set[str] = set()
         self.refused: list[str] = []
         self.failures = 0
@@ -593,6 +595,9 @@ class MetaWebhookReceiver:
             changes = entry.get("changes") if isinstance(entry, dict) else None
             for change in changes if isinstance(changes, list) else []:
                 value = change.get("value") if isinstance(change, dict) and change.get("field") == "feed" else None
+                if self.removed and isinstance(value, dict) and value.get("item") == "comment" and value.get("verb") == "remove" and value.get("comment_id"):
+                    self.removed(str(value["comment_id"]))
+                    continue
                 comment = comment_from_change(entry.get("id"), value) if isinstance(value, dict) else None
                 if comment is None or comment.id in self.claimed:
                     continue

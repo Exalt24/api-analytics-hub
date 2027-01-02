@@ -30,7 +30,7 @@ THE FIVE ANSWERS (handle_http): 200 processed, duplicate, ignored, held or dead;
 unroutable, so the provider retries. A held event is a 200: it is stored and will be applied, and a retry would only repeat the wait. A dead event is a 200 too: it
 is stored with its reason, will never apply by trying again, and waits for a person (dead_letters, requeue_dead).
 
-DISPUTES (charge.dispute.created and closed) are applied by disputes.py. EVERY ATTEMPT leaves one append-only row in billing_webhook_audit (_record).
+DISPUTES (charge.dispute.created, updated, funds_withdrawn and closed) are applied by disputes.py. EVERY ATTEMPT leaves one append-only row in billing_webhook_audit (_record).
 """
 from __future__ import annotations
 
@@ -53,6 +53,7 @@ log = logging.getLogger("billing.webhooks")
 
 #: the event types this module acts on. Any other verified event is stored as ignored.
 HANDLED = ("payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "charge.dispute.created", "charge.dispute.closed",
+           "charge.dispute.updated", "charge.dispute.funds_withdrawn",
            "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted",
            "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
            "payment_intent.canceled", "refund.failed", "refund.updated", "charge.refund.updated") + payout_events.TYPES
@@ -162,6 +163,8 @@ async def _dispatch(conn: asyncpg.Connection, tenant_id: str, event: Mapping[str
         return await disputes.apply_created(conn, tenant_id, obj, at=at)
     if et == "charge.dispute.closed":
         return await disputes.apply_closed(conn, tenant_id, obj, at=at)
+    if et in ("charge.dispute.updated", "charge.dispute.funds_withdrawn"):
+        return await disputes.apply_changed(conn, tenant_id, obj, at=at)
     if et == "invoice.paid":
         return await subscriptions.on_invoice_paid(conn, tenant_id, obj, created, at=at)
     if et == "invoice.payment_failed":

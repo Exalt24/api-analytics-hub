@@ -127,6 +127,13 @@ class _Queue(ReviewQueue):
     def close(self, comment_id: str, how: str) -> None:
         super().close(comment_id, how)
         self._write("execute", "update page_comment set status = 'closed', closed_by = $2 where comment_id = $1", comment_id, how)
+        if how in (GONE, UNDER_DELETED):
+            self.forget([comment_id])
+
+    def forget(self, comment_ids: list[str]) -> None:
+        """The words and the name of a comment that is no longer on the Page are not kept."""
+        for statement in _FORGET:
+            self._write("execute", statement, comment_ids, FORGOTTEN)
 
 
 async def _bot(app_db, worker_db, tenant_id: str) -> tuple[CommentBot, bool]:
@@ -194,6 +201,22 @@ def _queue_refused(bot: CommentBot, comment: PageComment, d, said: str) -> None:
                      d.action.lower(), d.reply)
 
 
+#: What stands where a removed comment's words were.
+FORGOTTEN = "(removed from the Page)"
+_FORGET = ("update page_comment set author = null, message = $2, suggested_reply = null where comment_id = any($1::text[])",
+           "update page_comment_action set detail = detail || jsonb_build_object('message', $2::text) where substr(key, strpos(key, ':') + 1) = any($1::text[]) and detail ? 'message'")
+
+
+async def removed(app_db, tenant_id: str, comment_ids: list[str]) -> None:
+    """Meta says these comments were removed: each is taken off the waiting list and its words and name are erased, with the replies under it."""
+    async with app_db.tenant(tenant_id) as conn:
+        rows = await conn.fetch("select comment_id from page_comment where comment_id = any($1::text[]) or parent_id = any($1::text[])", comment_ids)
+        gone = sorted({r["comment_id"] for r in rows} | set(comment_ids))
+        await conn.execute("update page_comment set status = 'closed', closed_by = $2 where comment_id = any($1::text[]) and status = 'open'", gone, GONE)
+        for statement in _FORGET:
+            await conn.execute(statement, gone, FORGOTTEN)
+
+
 #: Why a waiting comment was closed without an answer: Meta no longer has it, or the one it replied to was deleted here.
 GONE, UNDER_DELETED = "removed from the Page", "under a deleted comment"
 #: The same for one the Page's people dealt with on Facebook itself.
@@ -237,6 +260,8 @@ def _deleted(bot: CommentBot, comment_id: str) -> None:
     bot.ledger.finish(comment_id, "DELETE")
     # Meta removes the replies under a deleted comment with it
     bot.queue._write("execute", "update page_comment set status = 'closed', closed_by = $2 where parent_id = $1 and status = 'open'", comment_id, UNDER_DELETED)
+    under = [row["comment_id"] for row in bot.queue._write("fetch", "select comment_id from page_comment where parent_id = $1", comment_id)]
+    bot.queue.forget([comment_id, *under])
 
 
 def _when(written: Any) -> float | None:

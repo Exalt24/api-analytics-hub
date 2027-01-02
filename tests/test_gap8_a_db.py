@@ -455,6 +455,20 @@ def test_an_automatic_reply_that_is_refused_is_queued_with_why(world, connected,
     rules(world, False)
 
 
+def test_a_comment_its_writer_removed_is_erased_here(world, connected):
+    post = world.page.add_post("Scarves")
+    asked = world.page.add_comment(post, "is the red one left? call me on 0900 000 0000")
+    sweep(world)
+    assert asked in queue(world)
+    body = world.page.webhook_body(asked, verb="remove")
+    signature = "sha256=" + hmac.new(meta_page_fake.APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    pushed = httpx.post(world.base + connected["meta_page"], content=body, headers={"X-Hub-Signature-256": signature, "Content-Type": "application/json"}, timeout=30)
+    assert pushed.status_code == 200, pushed.text
+    assert asked not in queue(world)
+    held = world.rows("select author, message, status, closed_by from page_comment where comment_id = %s", asked)[0]
+    assert tuple(held) == (None, "(removed from the Page)", "closed", "removed from the Page"), held
+
+
 # ---------------------------------------------------------------------------------------------- ads
 POLICY = {"min_spend": 5000, "dead_spend": 3000, "budget_ceiling": 20000}
 

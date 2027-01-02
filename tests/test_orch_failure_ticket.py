@@ -304,3 +304,9 @@ def test_comment_spacing_is_enforced_by_the_flow_under_a_fast_failing_pipeline(r
             stamps.append(rig.clock["t"])
     assert len(stamps) >= 2 and all(b - a >= 600 for a, b in zip(stamps, stamps[1:]))
     assert len(rig.tickets_for(first.fingerprint)) == 1
+
+
+def test_a_long_pipeline_name_still_makes_a_title_a_tracker_will_take():
+    long = FailureReport("release-" + "x" * 200, "publish-" + "y" * 100, "7", "https://example.test/runs/7", "boom", "main")
+    title = FailureTicketFlow(None, None)._title(long, fingerprint(long))
+    assert len(title) == 240 and title.startswith("[")

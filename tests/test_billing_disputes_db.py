@@ -132,6 +132,41 @@ def test_a_warning_inquiry_moves_no_money_and_its_closing_is_recorded(world):
     assert opened.status == closed.status == "processed" and mid["spendable"] == end["spendable"] == 1000 and (row["outcome"], row["held_minor"]) == ("closed", 0)
 
 
+def test_an_inquiry_that_becomes_a_chargeback_takes_the_credit_once_and_losing_it_writes_it_off(world):
+    async def go(rig):
+        pi = await paid(rig, world.a, 2000, "pay-escalated")
+        await deliver(rig, rig.events.dispute("charge.dispute.created", pi, 1500, status="warning_needs_response"))
+        still = await deliver(rig, rig.events.dispute("charge.dispute.updated", pi, 1500, status="warning_under_review"))
+        taken = await deliver(rig, rig.events.dispute("charge.dispute.funds_withdrawn", pi, 1500))
+        again = await deliver(rig, rig.events.dispute("charge.dispute.updated", pi, 1500, status="under_review"))
+        mid = await counts(rig.db, world.a)
+        await deliver(rig, rig.events.dispute("charge.dispute.closed", pi, 1500, status="lost"))
+        return still, taken, again, mid, await counts(rig.db, world.a), await dispute_row(rig, world.a), await reconciled(rig, world.a), await balances(rig, world.a)
+    still, taken, again, mid, end, row, rec, bal = with_rig(go)
+    assert (still.status, taken.status, again.status) == ("ignored", "processed", "ignored")
+    assert mid["spendable"] == end["spendable"] == 500 and (row["held_minor"], row["outcome"]) == (1500, "lost") and rec.ok and bal["disputes"] == 0
+
+
+def test_a_lost_closing_that_is_the_first_word_of_the_chargeback_still_takes_the_credit(world):
+    async def go(rig):
+        pi = await paid(rig, world.a, 2000, "pay-warn-lost")
+        await deliver(rig, rig.events.dispute("charge.dispute.created", pi, 2000, status="warning_needs_response"))
+        closed = await deliver(rig, rig.events.dispute("charge.dispute.closed", pi, 2000, status="lost"))
+        return closed, await counts(rig.db, world.a), await dispute_row(rig, world.a), await reconciled(rig, world.a)
+    closed, c, row, rec = with_rig(go)
+    assert closed.status == "processed" and c["spendable"] == 0 and (row["held_minor"], row["outcome"]) == (2000, "lost") and rec.ok
+
+
+def test_a_change_that_beats_the_opening_waits_for_it(world):
+    async def go(rig):
+        pi = await paid(rig, world.a, 2000, "pay-early-change")
+        early = await deliver(rig, rig.events.dispute("charge.dispute.updated", pi, 900))
+        await deliver(rig, rig.events.dispute("charge.dispute.created", pi, 900, status="warning_needs_response"))
+        return early, await counts(rig.db, world.a), await dispute_row(rig, world.a)
+    early, c, row = with_rig(go)
+    assert early.status == "held" and c["spendable"] == 1100 and (row["status"], row["held_minor"]) == ("needs_response", 900)
+
+
 # ---- authenticity and replay ----------------------------------------------------------------------------------------------------------
 
 def test_a_tampered_stale_or_wrongly_signed_dispute_is_refused_and_writes_nothing(world):

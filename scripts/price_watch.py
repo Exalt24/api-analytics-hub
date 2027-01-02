@@ -198,6 +198,8 @@ async def dispatch(db: Database, args: argparse.Namespace) -> int:
         async with db.tenant(tenant) as conn:
             row = await fn(conn, tenant, pid, args.actor, args.note)
         print("%s is now %s" % (pid, row["state"]))
+        if args.command == "reject" and proposals.left_behind(row):
+            print(proposals.left_behind(row))
         return 0
     if args.command == "listings":
         async with db.tenant(tenant) as conn:

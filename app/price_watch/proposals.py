@@ -22,6 +22,7 @@ from typing import Any
 
 import asyncpg
 
+from .money import format_minor
 from .report import ReportLine
 
 TRANSITIONS: dict[str, frozenset[str]] = {
@@ -109,7 +110,22 @@ async def approve(conn: asyncpg.Connection, tenant_id: str, proposal_id: str, ac
 
 
 async def reject(conn: asyncpg.Connection, tenant_id: str, proposal_id: str, actor: str, note: str | None = None) -> asyncpg.Record:
-    return await move(conn, tenant_id, proposal_id, "rejected", actor, note, decision=True)
+    row = await move(conn, tenant_id, proposal_id, "rejected", actor, note, decision=True)
+    if row["shopify_status"] == "applied":
+        # given up half way: customers already see the new price in the shop, so that is what the catalogue has to say
+        await conn.execute("update catalogue_product set price_minor = $2 where id = $1::uuid and price_minor = $3",
+                           row["catalogue_product_id"], row["proposed_price_minor"], row["current_price_minor"])
+    return row
+
+
+def left_behind(row: asyncpg.Record) -> str:
+    """What to put right by hand after giving up a change that one shop had already taken. Empty when none had."""
+    new, old, currency = row["proposed_price_minor"], row["current_price_minor"], row["currency"].strip()
+    if row["shopify_status"] == "applied":
+        return "Shopify already sells at %s, so the catalogue now says that too. To go back to %s, change it in Shopify." % (format_minor(new, currency), format_minor(old, currency))
+    if row["zoho_status"] == "applied":
+        return "Zoho already has %s. The shop and the catalogue stay at %s, so set Zoho back by hand." % (format_minor(new, currency), format_minor(old, currency))
+    return ""
 
 
 async def list_proposals(conn: asyncpg.Connection, state: str | None = None) -> list[asyncpg.Record]:

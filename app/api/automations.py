@@ -530,7 +530,8 @@ async def meta_page_verify(token: str, request: Request):
 async def meta_page_hook(token: str, request: Request):
     found = await _hooked(request, "meta_page", token)
     new: list[Any] = []
-    reply = MetaWebhookReceiver(found.values["app_secret"], found.values["verify_token"], new.append).handle(dict(request.headers), await _hook_body(request))
+    gone: list[str] = []
+    reply = MetaWebhookReceiver(found.values["app_secret"], found.values["verify_token"], new.append, gone.append).handle(dict(request.headers), await _hook_body(request))
     if reply.status != 200:
         raise HTTPException(reply.status, "not accepted")
     if new:
@@ -539,6 +540,8 @@ async def meta_page_hook(token: str, request: Request):
         except Exception:  # noqa: BLE001  a 500 is how Meta is asked to send the batch again
             log.warning("comment delivery not handled", extra={"event": "comment_delivery_failed"})
             raise HTTPException(500, "not handled yet") from None
+    if gone:
+        await comments.removed(request.app.state.db, found.tenant_id, gone)
     return {"received": len(new)}
 
 

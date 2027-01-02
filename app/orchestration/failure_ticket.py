@@ -101,7 +101,7 @@ class FailureTicketFlow:
         self.ledger, self.sink, self.comment_gap, self.max_log_chars, self.clock = ledger, sink, comment_gap, max_log_chars, clock
 
     def _title(self, report: FailureReport, fp: str) -> str:
-        return "[%s] %s failed in %s [%s]" % (tag_for(fp), report.pipeline, report.stage, report.run_id)[:240]
+        return ("[%s] %s failed in %s [%s]" % (tag_for(fp), report.pipeline, report.stage, report.run_id))[:240]
 
     def _body(self, report: FailureReport, fp: str) -> str:
         log = redact(report.log_text)
