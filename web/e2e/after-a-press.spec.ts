@@ -151,14 +151,15 @@ async function openInventory(page: Page): Promise<void> {
 }
 
 for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 400 }]) {
-  test(`saving a promotion leaves the page where it was, and Escape leaves the focus in sight, at ${size.width}`, async ({ page }) => {
+  test(`saving a promotion leaves the page where it was, and Escape leaves the focus in sight, at ${size.width}`, async ({ page, browserName }) => {
     await page.setViewportSize(size);
     await openInventory(page);
     const form = page.locator("form", { has: page.getByRole("button", { name: "Save promotion" }) });
-    // a month of its own for each size: a promotion entered twice is refused
+    // a month of its own for each size, and a year for each engine since all three share one database: a promotion entered twice is refused
+    const year = { chromium: 2031, firefox: 2032, webkit: 2033 }[browserName];
     const month = size.width === 1280 ? "03" : "05";
-    await form.getByLabel("From", { exact: true }).fill(`2031-${month}-01`);
-    await form.getByLabel("To", { exact: true }).fill(`2031-${month}-03`);
+    await form.getByLabel("From", { exact: true }).fill(`${year}-${month}-01`);
+    await form.getByLabel("To", { exact: true }).fill(`${year}-${month}-03`);
     const save = page.getByRole("button", { name: "Save promotion" });
     await save.press("Enter");
     await expect(page.locator(".ok-note").filter({ hasText: "Promotion saved." })).toBeFocused();

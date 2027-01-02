@@ -400,6 +400,8 @@ test.describe("The dashboard, to the standard", () => {
     await backend(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
+    // WebKit's Tab passes links by, so its first stop is the key box, which is drawn after the page loads
+    await page.waitForLoadState("networkidle");
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus-visible")).toHaveCSS("outline-style", "solid");
     await signIn(page, KEY_A_OPERATOR);
