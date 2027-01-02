@@ -352,7 +352,8 @@ def verify(image: str, summary: list[str]) -> int:
         summary += ["  second apply (/gh/jobs/1, every answer stored): hub state %s" % (done_b[0][0] if done_b else None)]
         reported2 = poll(lambda: [p for p in sink.posts if p.get("outcome") == "submitted"][1:] or None, 90)
         checks.ok(bool(reported2), "a run that needed no review passed straight through the Wait node and was reported submitted")
-        c = start_apply("/gh/jobs/2")  # a question about the employer: the earlier answer is offered, and a person sends it
+        # another posting with the same form: the same address would only be answered with the first run. A question about the employer is offered, not sent
+        c = start_apply("/gh/jobs/2?posting=another")
         held = poll(lambda: sql(DSN, "select id::text from application_run where state = 'waiting_review' order by created_at desc limit 1") or None, 60)
         offer = httpx.get(hub + "/api/jobs/review?run_id=%s" % held[0][0], headers=auth, timeout=10).json()["tasks"][0] if held else {}
         checks.ok(offer.get("proposed_value") == "I like pipelines other people depend on.", "the next form's same question waits, with the earlier answer proposed")
