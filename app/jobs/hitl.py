@@ -330,13 +330,14 @@ async def _put_back(db: Database, message: dict[str, Any], *, maybe_sent: bool, 
 FILL_LIMIT_MINUTES = 30
 
 
-async def give_up_stale(db: Database, tenant_id: str, run_id: str) -> None:
-    """End a run a stopped server left filling: nothing else would ever move it."""
+async def give_up_stale(db: Database, tenant_id: str, run_id: str, *, submit: bool = True) -> None:
+    """End a run a stopped server left filling: nothing else would ever move it. With submission off nothing can have been sent, and it says so."""
     async with db.tenant(tenant_id) as conn:
         url = await conn.fetchval(
             "update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() "
             "where id=$1::uuid and state='filling' and updated_at < now() - make_interval(mins => $3) returning coalesce(resume_url, '')",
-            run_id, "the server stopped while filling it, so it %s: check before applying again" % formfill.MAYBE_SENT, FILL_LIMIT_MINUTES)
+            run_id, "the server stopped while filling it, so it %s: check before applying again" % formfill.MAYBE_SENT if submit
+            else "the server stopped while filling it; nothing was sent, since submission is off. Apply again to fill it.", FILL_LIMIT_MINUTES)
     await wake(db, tenant_id, run_id, url, "failed")
 
 
@@ -344,7 +345,7 @@ async def give_up_stale(db: Database, tenant_id: str, run_id: str) -> None:
 OWED_HOURS = 24
 
 
-async def sweep(worker_db: Database, db: Database) -> None:
+async def sweep(worker_db: Database, db: Database, *, submit: bool = True) -> None:
     """What nothing else would move: runs a stopped server left filling, and callers that did not hear how their run ended."""
     async with worker_db.unscoped() as conn:
         stale = await conn.fetch("select tenant_id::text, id::text from application_run where state = 'filling' "
@@ -354,7 +355,7 @@ async def sweep(worker_db: Database, db: Database) -> None:
                                 "and updated_at between now() - make_interval(hours => $1) and now() - interval '30 seconds' "
                                 "order by updated_at desc limit 50", OWED_HOURS)
     for row in stale:
-        await give_up_stale(db, row["tenant_id"], row["id"])
+        await give_up_stale(db, row["tenant_id"], row["id"], submit=submit)
     for row in owed:
         await wake(db, row["tenant_id"], row["id"], row["callback_owed"], row["state"])
 

@@ -229,7 +229,7 @@ def apply_flow() -> dict:
     f = Flow()
     f.node("Notes", "n8n-nodes-base.stickyNote", 1, -420, -240, {
         "content": ("## Apply with review\nPOST `{apply_url, job_id}` to this workflow's webhook. The hub starts the run and this execution waits at the Wait node until the hub "
-                    "calls its resume URL (the run reached submitted, failed or manual review). The Wait holds no browser: the run state lives in the hub."), "height": 160, "width": 620, "color": 4})
+                    "calls its resume URL (the run reached submitted, filled, failed or manual review). The Wait holds no browser: the run state lives in the hub."), "height": 160, "width": 620, "color": 4})
     f.node("Webhook: apply", "n8n-nodes-base.webhook", 2, -420, 0, {"httpMethod": "POST", "path": "jobs-apply", "responseMode": "onReceived", "options": {}}, webhookId="job-apply-start")
     hub = "{{ ($env.HUB_BASE_URL || '').replace(/\\/+$/, '') }}"
     auth = ("Authorization", "{{ 'Bearer ' + $env.HUB_API_KEY }}")
@@ -250,8 +250,13 @@ def apply_flow() -> dict:
         "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 2},
         "conditions": [{"id": "c-manual", "leftValue": "={{ $json.state }}", "rightValue": "manual", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}, "options": {}})
     set_node(f, "Done: manual review", 1160, 40, [assignment("run_id", "string", "={{ $json.id }}"), assignment("outcome", "string", "manual")])
-    f.node("Stop and Error", "n8n-nodes-base.stopAndError", 1, 1160, 180, {"errorMessage": "={{ 'The application run ended as ' + $json.state + ': ' + ($json.detail || 'no detail') }}"})
-    http(f, "Report the outcome", 1420, -20, "POST", "{{ $env.APPLY_REPORT_URL || ($env.HUB_BASE_URL || '') + '/health' }}", [("Content-Type", "application/json")],
+    # with submission off a good run ends as filled, which is a success and not an error
+    f.node("Filled only?", "n8n-nodes-base.if", 2.2, 1160, 200, {"conditions": {
+        "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 2},
+        "conditions": [{"id": "c-filled", "leftValue": "={{ $json.state }}", "rightValue": "filled", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}, "options": {}})
+    set_node(f, "Done: filled", 1420, 140, [assignment("run_id", "string", "={{ $json.id }}"), assignment("outcome", "string", "filled")])
+    f.node("Stop and Error", "n8n-nodes-base.stopAndError", 1, 1420, 320, {"errorMessage": "={{ 'The application run ended as ' + $json.state + ': ' + ($json.detail || 'no detail') }}"})
+    http(f, "Report the outcome", 1680, -20, "POST", "{{ $env.APPLY_REPORT_URL || ($env.HUB_BASE_URL || '') + '/health' }}", [("Content-Type", "application/json")],
          "{{ JSON.stringify({ run_id: $json.run_id, outcome: $json.outcome }) }}", on_error="continueRegularOutput")
     f.link("Webhook: apply", "Start the run on the hub")
     f.link("Start the run on the hub", "Already submitted?", 0, 2)
@@ -262,9 +267,12 @@ def apply_flow() -> dict:
     f.link("Run submitted?", "Done: submitted", 0, 2)
     f.link("Run submitted?", "Manual review?", 1, 2)
     f.link("Manual review?", "Done: manual review", 0, 2)
-    f.link("Manual review?", "Stop and Error", 1, 2)
+    f.link("Manual review?", "Filled only?", 1, 2)
+    f.link("Filled only?", "Done: filled", 0, 2)
+    f.link("Filled only?", "Stop and Error", 1, 2)
     f.link("Done: submitted", "Report the outcome")
     f.link("Done: manual review", "Report the outcome")
+    f.link("Done: filled", "Report the outcome")
     return f.render(APPLY_ID, "Job apply with review")
 
 

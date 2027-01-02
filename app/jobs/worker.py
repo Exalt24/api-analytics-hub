@@ -57,7 +57,7 @@ async def main(once: bool) -> int:
             if time.monotonic() - swept >= SWEEP_SECONDS:
                 swept = time.monotonic()
                 try:
-                    await hitl.sweep(sweeper, db)
+                    await hitl.sweep(sweeper, db, submit=rt.submit)
                 except Exception as exc:  # the database blinked: the next look tries again
                     log.warning("the sweep failed: %s", str(exc)[:200], extra={"event": "jobs_sweep_failed"})
             try:

@@ -370,6 +370,22 @@ def verify(image: str, summary: list[str]) -> int:
         checks.ok(d.status_code == 200 and bool(repeat), "a request for an application already submitted is reported at once and does not wait")
         summary.append("  outcomes reported by the workflow: %s" % [p.get("outcome") for p in sink.posts])
 
+        # ------------------------------------------------ 7. submission off, the default: a good run ends as filled
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait(timeout=30)
+        off_env = {k: v for k, v in hub_env.items() if k != "JOBS_SUBMIT"}
+        procs[:] = [start_proc([sys.executable, "-m", "uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", str(port)], off_env, tmp / "hub-off.log",
+                               "http://127.0.0.1:%d/ready" % port, 60),
+                    start_proc([sys.executable, "-m", "app.jobs.worker"], off_env, tmp / "worker-off.log")]
+        sent = len(ats.submissions)
+        e = start_apply("/gh/jobs/1?posting=fill-only")
+        filled = poll(lambda: [p for p in sink.posts if p.get("outcome") == "filled"] or None, 90)
+        summary += ["== 7. submission off", "  the workflow reported: %s" % (filled[0] if filled else None)]
+        checks.ok(e.status_code == 200 and bool(filled), "with submission off a filled run is reported as filled and does not end as an error")
+        checks.ok(len(ats.submissions) == sent, "and nothing was submitted")
+
         summary.append("")
         summary.append("checks passed: %d, failed: %d" % (checks.passed, len(checks.failures)))
         for f in checks.failures:

@@ -37,6 +37,7 @@ import asyncpg
 from app.access.engine import engine_actor
 from app.db import Database
 
+from app.price_watch.money import format_minor
 from . import ledger, wallet
 from .errors import BillingError, IdempotencyConflict
 from .provider import CardDeclined, OutcomeUnknown, PaymentIntent, PaymentProvider, ProviderError, ProviderUnavailable, RequestRejected
@@ -164,13 +165,13 @@ async def start_topup(db: Database, provider: PaymentProvider, tenant_id: str, *
             updated = await _set_status(conn, str(row["id"]), "failed", provider_payment_id=exc.payment_intent_id, code=exc.decline_code or exc.code, message=exc.message)
             if updated["status"] == "failed":
                 await notify(conn, tenant_id, "payment_failed", exc.payment_intent_id or str(row["id"]),
-                             "A payment of %d %s was declined: %s" % (amount_minor, currency, exc.decline_code or exc.code or "declined"))
+                             "A payment of %s was declined: %s" % (said_money(amount_minor, currency), exc.decline_code or exc.code or "declined"))
         return _result(updated, replayed=not created_now)
     except RequestRejected as exc:
         async with db.tenant(tenant_id) as conn:
             updated = await _set_status(conn, str(row["id"]), "failed", code=exc.code or exc.error_type or "rejected", message=exc.message)
             if updated["status"] == "failed":
-                await notify(conn, tenant_id, "payment_failed", str(row["id"]), "A payment of %d %s was refused by the provider: %s" % (amount_minor, currency, exc.message))
+                await notify(conn, tenant_id, "payment_failed", str(row["id"]), "A payment of %s was refused by the provider: %s" % (said_money(amount_minor, currency), exc.message))
         return _result(updated, replayed=not created_now)
     except OutcomeUnknown as exc:
         async with db.tenant(tenant_id) as conn:
@@ -206,7 +207,7 @@ async def _refuse_card(db: Database, provider: PaymentProvider, tenant_id: str, 
     async with db.tenant(tenant_id) as conn:
         updated = await _set_status(conn, str(row["id"]), "failed", provider_payment_id=pi.id, code="authentication_required", message=message)
         if updated["status"] == "failed":
-            await notify(conn, tenant_id, "payment_failed", pi.id, "A payment of %d %s failed: authentication_required" % (row["amount_minor"], row["currency"].strip()))
+            await notify(conn, tenant_id, "payment_failed", pi.id, "A payment of %s failed: authentication_required" % said_money(row["amount_minor"], row["currency"].strip()))
     return updated
 
 
@@ -290,6 +291,11 @@ def _bank_debit_kwargs(row: asyncpg.Record) -> dict[str, str]:
     return {"payment_method_type": row["payment_method_type"], "customer": row["customer_ref"], "mandate": row["mandate_ref"]}
 
 
+def said_money(minor: int, currency: str) -> str:
+    """2000 in USD is "20.00 USD": a notice is read by a person, who may pay the figure it names by hand."""
+    return "%s %s" % (format_minor(int(minor), currency), currency)
+
+
 async def notify(conn: asyncpg.Connection, tenant_id: str, kind: str, subject_ref: str | None, message: str) -> None:
     await conn.execute("insert into billing_notification (tenant_id, kind, subject_ref, message) values ($1::uuid, $2, $3, $4)", tenant_id, kind, subject_ref, message)
 
@@ -346,7 +352,7 @@ async def settle_failed(conn: asyncpg.Connection, tenant_id: str, intent: Mappin
     if row["status"] in ("succeeded", "failed"):
         return "ignored"
     await _set_status(conn, str(row["id"]), "failed", provider_payment_id=intent_id, code=code, message=message)
-    await notify(conn, tenant_id, "payment_failed", intent_id, "A payment of %d %s failed: %s" % (row["amount_minor"], row["currency"].strip(), code))
+    await notify(conn, tenant_id, "payment_failed", intent_id, "A payment of %s failed: %s" % (said_money(row["amount_minor"], row["currency"].strip()), code))
     return "failed"
 
 
@@ -433,9 +439,11 @@ async def apply_refund_failed(conn: asyncpg.Connection, tenant_id: str, refund: 
     if row["purpose"] == "invoice":
         from . import invoices
         return await invoices.apply_refund_failed(conn, tenant_id, row, refund, at=at)
-    await notify(conn, tenant_id, "refund_failed", str(refund["id"]),
-                 "A refund of %d %s of a wallet top-up failed at the payment provider, so the customer has not had the money. Check the wallet and pay them another way."
-                 % (int(refund["amount"]), row["currency"].strip()))
+    # the provider says one failed refund with three events: staff are told once, or the customer could be paid three times
+    if not await conn.fetchval("select 1 from billing_notification where tenant_id = $1::uuid and kind = 'refund_failed' and subject_ref = $2", tenant_id, str(refund["id"])):
+        await notify(conn, tenant_id, "refund_failed", str(refund["id"]),
+                     "A refund of %s of a wallet top-up failed at the payment provider, so the customer has not had the money. Check the wallet and pay them another way."
+                     % said_money(refund["amount"], row["currency"].strip()))
     return "processed", "told staff about a failed refund"
 
 
@@ -463,11 +471,11 @@ async def apply_refund(conn: asyncpg.Connection, tenant_id: str, charge: Mapping
         return "ignored", "already reversed up to %d" % row["refunded_minor"]
     outcome = await wallet.refund_topup(conn, tenant_id, amount_minor=delta, currency=currency, provider_ref="%s:refund:%d" % (intent_id, total), at=at)
     if not outcome.ok:
-        said = "A refund of %d %s was made at the provider" % (delta, currency)
+        said = "A refund of %s was made at the provider" % said_money(delta, currency)
         # every later top-up tries the held refund again: the notice is queued the first time only
         if not await conn.fetchval("select exists (select 1 from billing_notification where tenant_id = $1::uuid and kind = 'refund_held' and subject_ref = $2 and position($3 in message) = 1)",
                                    tenant_id, intent_id, said):
-            await notify(conn, tenant_id, "refund_held", intent_id, "%s but the wallet holds only %d, so it was not reversed yet." % (said, outcome.balance_minor))
+            await notify(conn, tenant_id, "refund_held", intent_id, "%s but the wallet holds only %s, so it was not reversed yet." % (said, said_money(outcome.balance_minor, currency)))
         return "held", "the wallet holds %d and the refund is %d" % (outcome.balance_minor, delta)
     await conn.execute("update billing_payment set refunded_minor = greatest(refunded_minor, $2), updated_at = now() where id = $1::uuid", str(row["id"]), total)
     return "processed", "reversed %d (total refunded %d)" % (delta, total)

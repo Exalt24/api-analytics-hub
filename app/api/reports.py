@@ -30,9 +30,10 @@ from pathlib import Path
 
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import access_rules, outside
+from app.pasted import pasted
 from app.api.auth import Principal, requires
 from app.report.adspend import MAX_DAYS, to_dict
 from app.report.adspend_service import load_view
@@ -236,6 +237,12 @@ class Schedule(BaseModel):
     email: str = Field(max_length=254, pattern=r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
     day_of_month: int = Field(default=1, ge=1, le=28)
     enabled: bool = True
+
+    # an address pasted from a chat can carry a mark nobody sees, and the mail server then refuses it every month
+    @field_validator("email", mode="before")
+    @classmethod
+    def _without_marks(cls, value: object) -> object:
+        return pasted(value) if isinstance(value, str) else value
 
 
 class Seen(BaseModel):

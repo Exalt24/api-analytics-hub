@@ -253,7 +253,7 @@ def test_the_resume_worker_looks_for_stale_runs(tenant, monkeypatch):
             pass
 
     async def built(db):
-        return SimpleNamespace(broker=Quiet())
+        return SimpleNamespace(broker=Quiet(), submit=True)
 
     monkeypatch.setenv("DATABASE_URL", DSN)
     monkeypatch.setattr(worker, "build_jobs_runtime", built)
@@ -271,7 +271,7 @@ def test_the_clock_of_the_api_looks_for_stale_runs(tenant, monkeypatch):
         return []
 
     async def built(db):
-        return SimpleNamespace()
+        return SimpleNamespace(submit=True)
 
     async def closed(rt):
         return None

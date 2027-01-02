@@ -206,7 +206,7 @@ async def lifespan(app: FastAPI):
                 log.exception("sms pass failed", extra={"event": "sms_pass_failed"})
         if app.state.jobs is not None:
             try:
-                await hitl.sweep(worker_db, db)
+                await hitl.sweep(worker_db, db, submit=app.state.jobs.submit)
             except Exception:  # noqa: BLE001  a stale application run must not stop the syncs
                 log.exception("jobs sweep failed", extra={"event": "jobs_sweep_failed"})
         return outcomes
