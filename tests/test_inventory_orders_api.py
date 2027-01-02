@@ -293,6 +293,7 @@ def test_cancelling_a_placed_order_works_the_plan_out_again_so_it_stops_counting
 def test_a_key_limited_to_later_months_gets_the_workbook_without_any_revenue(client, seeded):
     """Revenue is every stored month added together: the page withheld it from such a key while the download handed it over."""
     from openpyxl import load_workbook
+    admin_rows((ROOT / "migrations" / "053_key_limits.sql").read_text(encoding="utf-8"), ())  # the columns that limit a key
     tenant = admin_rows("select tenant_id from api_key where label = 'api-test-viewer' limit 1")[0][0]
     raw = generate_key()
     admin_rows("insert into api_key (tenant_id, key_hash, label, role, reports_from) values (%s, %s, 'later months', 'viewer', '2027-01')", (tenant, hash_key(raw)))
