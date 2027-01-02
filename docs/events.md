@@ -54,6 +54,7 @@ What is real and what is not: the collector, the table and the reports ran again
 - **Funnel** (`GET /api/events/funnel?steps=page_view,signup,purchase`): people who reached each step in order, each later step within seven days of the first. Rates are in basis points.
 - **Churn** (`GET /api/events/churn?inactive_days=30`): by first channel, people active on at least two different days and how many of them have been silent for `inactive_days`.
 - **Revenue per person** (`GET /api/events/revenue`): by first channel and currency, the revenue and the revenue per person, halves rounded up.
+- **Busy tenants.** One report reads at most 200,000 events. Past that the oldest in the window are left out, and the answer carries `only_newest_events` with the number read.
 
 ## Limits, stated
 

@@ -154,6 +154,32 @@ def test_a_long_text_is_cut_into_joined_parts_and_counted_before_it_is_sent(clie
     assert state(client, world, "long")["state"] == "delivered"
 
 
+def test_a_receipt_for_one_part_is_kept_while_the_other_part_still_waits(client, world, smsc):
+    loop, _, _ = client
+    smsc.refuse_parts = {2}
+    assert send(client, world, "half", text="c" * 200).status_code == 202
+    assert state(client, world, "half")["state"] == "queued"
+    for _ in range(3):
+        loop.run_until_complete(asyncio.sleep(1.2))
+        turn(client)
+    assert state(client, world, "half")["state"] == "delivered"
+
+
+def test_a_text_queued_before_its_campaign_was_suspended_is_not_sent(client, world, smsc):
+    before = len(smsc.received)
+    tenant = world["tenants"]["texts"]
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("insert into sms_message (tenant_id, key, from_number, to_number, body, segments) values (%s, 'suspended-later', %s, %s, 'hello', 1)", (tenant, OURS, THEIRS_PERSON))
+        conn.execute("update sms_campaign set status = 'suspended' where tenant_id = %s and campaign_id = 'visits'", (tenant,))
+    try:
+        turn(client)
+        held = state(client, world, "suspended-later")
+        assert (held["state"], held["detail"]) == ("dead", "campaign_not_approved") and len(smsc.received) == before
+    finally:
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("update sms_campaign set status = 'approved' where tenant_id = %s and campaign_id = 'visits'", (tenant,))
+
+
 def test_a_throttled_link_keeps_the_text_and_sends_it_on_a_later_turn(client, world, smsc):
     loop, _, app = client
     before = len(smsc.received)

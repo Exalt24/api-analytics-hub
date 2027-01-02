@@ -84,6 +84,22 @@ async def _set_status_as_caller(conn: asyncpg.Connection, payment_id: str, new: 
          where id = $1::uuid returning *""" % _ADVANCE.replace("$NEW", "$2"), payment_id, new, provider_payment_id, code, message)
 
 
+#: Kept on a `created` payment whose call ended with nothing made at the provider: it may be given up, unless it is being asked again.
+NOT_SENT = "provider_unavailable"
+
+
+async def _mark_unsent(conn: asyncpg.Connection, payment_id: str, code: str | None) -> asyncpg.Record | None:
+    async with engine_actor(conn):
+        return await conn.fetchrow("update billing_payment set failure_code = $2, updated_at = now() where id = $1::uuid and status = 'created' returning *", payment_id, code)
+
+
+async def release_unsent(conn: asyncpg.Connection, payment_id: str) -> bool:
+    """Give up a payment the provider never received, so the invoice can be paid another way or voided. False while it is being asked again."""
+    async with engine_actor(conn):
+        return await conn.fetchval("update billing_payment set status = 'failed', updated_at = now() where id = $1::uuid and status = 'created' and failure_code = $2 returning true",
+                                   payment_id, NOT_SENT) is not None
+
+
 async def start_topup(db: Database, provider: PaymentProvider, tenant_id: str, *, amount_minor: int, currency: str, payment_method: str, key: str,
                       method_type: str = "card", customer: str | None = None, mandate: str | None = None, purpose: str = "topup", invoice_id: str | None = None,
                       clinic_id: str | None = None) -> PaymentResult:
@@ -117,6 +133,13 @@ async def start_topup(db: Database, provider: PaymentProvider, tenant_id: str, *
     # a row already answered (processing, succeeded, failed) is returned as it is; created and unknown are asked again, with the SAME provider key
     if row["status"] not in ("created", "unknown"):
         return _result(row, replayed=True)
+    if row["failure_code"] == NOT_SENT:
+        # taken back before the provider is asked, so nothing gives this payment up while it is on its way
+        async with db.tenant(tenant_id) as conn:
+            taken = await _mark_unsent(conn, str(row["id"]), None)
+            if taken is None:
+                return _result(await conn.fetchrow("select * from billing_payment where id = $1::uuid", str(row["id"])), replayed=True)
+        row = taken
     metadata = {"tenant_id": tenant_id, "payment_id": str(row["id"])}
     if invoice_id is not None:
         metadata["invoice_id"] = invoice_id
@@ -142,7 +165,10 @@ async def start_topup(db: Database, provider: PaymentProvider, tenant_id: str, *
             updated = await _set_status(conn, str(row["id"]), "unknown", code="outcome_unknown", message=str(exc)[:300])
         return _result(updated, replayed=not created_now)
     except ProviderUnavailable:
-        return _result(row, replayed=not created_now)       # nothing was created at the provider; still 'created', ask again with the same key
+        # nothing was created at the provider; still 'created', ask again with the same key. A row whose outcome is unknown is never marked
+        async with db.tenant(tenant_id) as conn:
+            marked = await _mark_unsent(conn, str(row["id"]), NOT_SENT) if row["status"] == "created" else None
+        return _result(marked or row, replayed=not created_now)
     async with db.tenant(tenant_id) as conn:
         updated = await _set_status(conn, str(row["id"]), "succeeded" if pi.succeeded else "processing", provider_payment_id=pi.id)
     return _result(updated, replayed=not created_now)

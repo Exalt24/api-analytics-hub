@@ -334,3 +334,24 @@ def test_one_record_the_database_cannot_hold_costs_only_itself(r):
     assert (res.new_jobs, res.invalid, res.received) == (2, 2, 4)
     assert sorted(x["salary_min"] is None for x in stored) == [False, True] or all(x["salary_min"] is None for x in stored)
     assert (again.duplicates, again.invalid) == (1, 1)  # a record never stored is not marked as seen
+
+
+def test_a_batch_the_archive_refused_is_tried_again_under_the_same_id_not_answered_as_done(r):
+    class Down:
+        def put_batch(self, *_):
+            raise ArchiveError("the storage answered 503")
+
+    good, r.archive = r.archive, Down()
+
+    async def refused(db, pipe):
+        with pytest.raises(ArchiveError):
+            await pipe.ingest_batch(r.a, "theirstack", "again", {}, [job(1)])
+
+    with_pipe(r, refused)
+    r.archive = good
+
+    async def retried(db, pipe):
+        return await pipe.ingest_batch(r.a, "theirstack", "again", {}, [job(1)]), await rows(db, r.a)
+
+    res, stored = with_pipe(r, retried)
+    assert (res.replayed, res.status, res.new_jobs, len(stored)) == (False, "ok", 1, 1)

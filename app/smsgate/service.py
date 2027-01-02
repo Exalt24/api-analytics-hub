@@ -211,7 +211,10 @@ class Gateway:
                 "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and i.recipient = sms_message.to_number) as agreed, "
                 "(select i.time_zone from sms_number n join sms_campaign c on c.tenant_id = n.tenant_id and c.campaign_id = n.campaign_id "
                 "join sms_opt_in i on i.tenant_id = n.tenant_id and i.campaign_id = n.campaign_id "
-                "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and i.recipient = sms_message.to_number and c.marketing) as marketing_zone",
+                "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and i.recipient = sms_message.to_number and c.marketing) as marketing_zone, "
+                "exists (select 1 from sms_number n join sms_campaign c on c.tenant_id = n.tenant_id and c.campaign_id = n.campaign_id "
+                "join sms_brand b on b.tenant_id = c.tenant_id and b.brand_id = c.brand_id "
+                "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and c.status = 'approved' and b.status = 'verified') as approved",
                 limit)
         return old, rows
 
@@ -238,6 +241,9 @@ class Gateway:
             why = None
             if not r["key"].startswith(AUTO):
                 why = "opted_out" if r["stopped"] else "asked_to_stop" if r["asked"] else None if r["agreed"] else "agreement_removed"
+                # suspended or rejected since it was queued: carriers take no more of that campaign's traffic to US numbers
+                if why is None and r["to_number"].startswith("+1") and not r["approved"]:
+                    why = "campaign_not_approved"
             if why:
                 await self._write(tenant, r["key"], state="dead", detail=why)
                 await self._refund(r, "it was not allowed to be sent any more")
@@ -324,10 +330,23 @@ class Gateway:
     async def _receipt(self, provider: str, receipt: smpp.Receipt) -> None:
         async with self.db.unscoped() as conn:
             r = await conn.fetchrow(
-                "select * from sms_message where provider = $1 and state = 'sent' and exists "
-                "(select 1 from unnest(part_ids) p where ltrim(lower(p), '0') = ltrim(lower($2), '0')) order by sent_at desc limit 1 for update",
+                # a text of which only some parts were taken has their ids in `partial`, and nothing yet in provider or part_ids
+                "select * from sms_message where (state = 'sent' and provider = $1 and exists "
+                "(select 1 from unnest(part_ids) p where ltrim(lower(p), '0') = ltrim(lower($2), '0'))) "
+                "or (state in ('queued', 'sending') and partial->>'provider' = $1 and exists "
+                "(select 1 from jsonb_array_elements(partial->'parts') x where ltrim(lower(x->>1), '0') = ltrim(lower($2), '0'))) order by sent_at desc limit 1 for update",
                 provider, receipt.message_id)
             if r is None:
+                return
+            if r["state"] != "sent":
+                # one part was taken and another still waits: this part's receipt is kept, and the state stays the sender's unless the part failed
+                if receipt.stat == "DELIVRD":
+                    taken = [str(part[1]) for part in json.loads(r["partial"])["parts"]]
+                    await conn.execute("update sms_message set delivered_ids = array(select distinct unnest(delivered_ids || $3::text[])) where tenant_id = $1 and key = $2",
+                                       r["tenant_id"], r["key"], [p for p in taken if smpp.same_message_id(p, receipt.message_id)])
+                elif receipt.stat in smpp.FINAL_STATS:
+                    await conn.execute("update sms_message set state = 'undelivered', detail = $3 where tenant_id = $1 and key = $2",
+                                       r["tenant_id"], r["key"], "%s err:%s" % (receipt.stat, receipt.err))
                 return
             message = dispatch.Message("receipt", str(r["tenant_id"]), r["from_number"], r["to_number"], r["body"], state=r["state"],
                                        provider=provider, part_ids=tuple(r["part_ids"]), delivered_ids=set(r["delivered_ids"]), detail=r["detail"])

@@ -103,6 +103,14 @@ async def _live_payment(conn: asyncpg.Connection, invoice_id: str) -> asyncpg.Re
     return await conn.fetchrow("select id, status, idempotency_key from billing_payment where invoice_id = $1::uuid and status in ('created', 'processing', 'unknown', 'succeeded')", invoice_id)
 
 
+async def _in_flight(conn: asyncpg.Connection, invoice_id: str) -> asyncpg.Record | None:
+    """The payment that stands in the way of another one. One the provider never received is given up here."""
+    live = await _live_payment(conn, invoice_id)
+    if live is not None and live["status"] == "created" and await payments.release_unsent(conn, str(live["id"])):
+        return None
+    return live
+
+
 # ----------------------------------------------------------------------------------------------------- draft, finalize, void
 
 async def create_draft(db: Database, tenant_id: str, *, clinic_id: str, currency: str, lines: Sequence[Mapping[str, Any]], key: str, actor: str) -> tuple[dict, bool]:
@@ -165,7 +173,7 @@ async def void(db: Database, tenant_id: str, invoice_id: str, *, actor: str) -> 
             return _view(inv)
         if inv["status"] not in ("draft", "open"):
             raise InvoiceStateError("invoice is %s, so it cannot be voided (refund it instead)" % inv["status"])
-        if await _live_payment(conn, invoice_id) is not None:
+        if await _in_flight(conn, invoice_id) is not None:
             raise InvoicePaymentPending("a payment for this invoice is in flight")
         updated = await conn.fetchrow("update billing_invoice set status = 'void', voided_at = now(), updated_at = now() where id = $1::uuid returning *", invoice_id)
         return _view(updated)
@@ -209,7 +217,8 @@ async def pay(db: Database, provider: PaymentProvider | None, tenant_id: str, in
             raise InvoiceStateError("invoice is %s, so it cannot be paid" % inv["status"])
         live = await _live_payment(conn, invoice_id)
         if live is not None and (method == "wallet" or live["idempotency_key"] != key):
-            raise InvoicePaymentPending("a payment for this invoice is already in flight")
+            if await _in_flight(conn, invoice_id) is not None:
+                raise InvoicePaymentPending("a payment for this invoice is already in flight")
         if method == "wallet":
             outcome = await wallet.pay_invoice(conn, tenant_id, invoice_id=invoice_id, amount_minor=inv["total_minor"], currency=inv["currency"].strip(), from_wallet=True, actor=actor)
             if not outcome.ok:
@@ -232,7 +241,8 @@ async def pay(db: Database, provider: PaymentProvider | None, tenant_id: str, in
         res = await payments.refresh_payment(getattr(db, "engine", db), provider, tenant_id, res.payment_id)
     async with db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("select * from billing_invoice where tenant_id = $1::uuid and id = $2::uuid", tenant_id, invoice_id)
-    status = "paid" if row["status"] == "paid" else ("failed" if res.status == "failed" else "processing")
+    # `created` means the provider was not reached and holds nothing: saying "processing" would have the payer wait for a signed event that cannot come
+    status = "paid" if row["status"] == "paid" else "failed" if res.status == "failed" else "not_sent" if res.status == "created" else "processing"
     return PayResult(status, _view(row), res.payment_id, replayed=res.replayed, failure_code=res.failure_code)
 
 

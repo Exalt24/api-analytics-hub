@@ -646,3 +646,23 @@ def test_a_refund_event_above_the_invoice_total_is_held_an_equal_total_under_a_n
     assert over.status == "held" and "more than the invoice total" in over.detail and first.status == "processed" and same_total.status == "ignored" and "already reversed" in same_total.detail
     assert tiny.status == "processed" and rows == [333, -100] and after["refunded_minor"] == 1001 and report.ok
     assert after["status"] == "paid"
+
+
+def test_a_card_payment_the_provider_never_received_does_not_lock_the_invoice(world):
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        pay = lambda inv, key, method="card": invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method=method, payment_method="pm_fake_ok", key=key, actor="admin")
+        one, two, three = [await open_invoice(rig, world, clinic=c) for c in ("c1", "c1", "c1")]
+        refused = []
+        for inv, key in ((one, "n1"), (two, "n2"), (three, "n3")):
+            rig.fake.fail_before_execution(*[429] * 8)
+            refused.append(await pay(inv, key))
+            rig.fake._before.clear()
+        other_key = await pay(one, "fresh")
+        same_key = await pay(two, "n2")
+        voided = await invoices.void(db, world.a.tenant, three["id"], actor="admin")
+        return refused, other_key, same_key, voided, len(rig.fake.payment_intents)
+
+    refused, other_key, same_key, voided, intents = with_portal(go)
+    assert [x.status for x in refused] == ["not_sent"] * 3
+    assert other_key.status == "paid" and same_key.status == "paid" and voided["status"] == "void" and intents == 2

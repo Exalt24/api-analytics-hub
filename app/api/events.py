@@ -95,18 +95,25 @@ async def _rows(request: Request, principal: Principal, days: int) -> list[analy
         raise HTTPException(status_code=422, detail="days must be one of %s" % ", ".join(str(d) for d in ALLOWED_WINDOWS))
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         records = await conn.fetch(
-            "select event_id, name, anonymous_id, user_id, occurred_at, channel, source, medium, campaign, click_id, value_minor, currency from tracked_event "
+            # over the cap it is the oldest that are left out: a report without today's sales reads as no sales
+            "select * from (select event_id, name, anonymous_id, user_id, occurred_at, channel, source, medium, campaign, click_id, value_minor, currency from tracked_event "
             "where occurred_at > now() - make_interval(days => $1::int) and ($3::date is null or occurred_at >= $3::date::timestamp at time zone 'UTC') "
             "and props->>'test' is distinct from 'true' "  # a test order is not a sale""
-            "order by occurred_at, event_id limit $2", days, MAX_ROWS, access_rules.first_day(principal))
+            "order by occurred_at desc, event_id desc limit $2) newest order by occurred_at, event_id", days, MAX_ROWS, access_rules.first_day(principal))
     return analysis.rows_from_records(records)
+
+
+def _answer(rows: list[analysis.Row], body: dict) -> dict:
+    """`body`, saying so when the window held more events than one report reads."""
+    return {**body, "only_newest_events": MAX_ROWS} if len(rows) >= MAX_ROWS else body
 
 
 @router.get("/attribution")
 async def attribution(request: Request, model: str = Query("last_touch"), days: int = Query(30), principal: Principal = Depends(requires("read:events"))):
     if model not in analysis.MODELS:
         raise HTTPException(status_code=422, detail="model must be one of %s" % ", ".join(analysis.MODELS))
-    return {"model": model, "window_days": days, "channels": analysis.attribute(await _rows(request, principal, days), model)}
+    rows = await _rows(request, principal, days)
+    return _answer(rows, {"model": model, "window_days": days, "channels": analysis.attribute(rows, model)})
 
 
 @router.get("/funnel")
@@ -114,14 +121,17 @@ async def funnel(request: Request, steps: str = Query(..., description="comma se
     names = [s.strip() for s in steps.split(",") if s.strip()]
     if not 2 <= len(names) <= 8:
         raise HTTPException(status_code=422, detail="a funnel has two to eight steps")
-    return {"window_days": days, "steps": analysis.funnel(await _rows(request, principal, days), names)}
+    rows = await _rows(request, principal, days)
+    return _answer(rows, {"window_days": days, "steps": analysis.funnel(rows, names)})
 
 
 @router.get("/churn")
 async def churn(request: Request, days: int = Query(90), inactive_days: int = Query(30, ge=7, le=90), principal: Principal = Depends(requires("read:events"))):
-    return {"inactive_days": inactive_days, "channels": analysis.churn(await _rows(request, principal, days), datetime.now(timezone.utc), inactive_days=inactive_days)}
+    rows = await _rows(request, principal, days)
+    return _answer(rows, {"inactive_days": inactive_days, "channels": analysis.churn(rows, datetime.now(timezone.utc), inactive_days=inactive_days)})
 
 
 @router.get("/revenue")
 async def revenue(request: Request, days: int = Query(90), principal: Principal = Depends(requires("read:events"))):
-    return {"window_days": days, "channels": analysis.revenue_per_person(await _rows(request, principal, days))}
+    rows = await _rows(request, principal, days)
+    return _answer(rows, {"window_days": days, "channels": analysis.revenue_per_person(rows)})

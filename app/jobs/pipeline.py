@@ -116,12 +116,12 @@ class JobPipeline:
         if not created:
             async with self._db.tenant(tenant_id) as conn:
                 prior = await store.run_summary(conn, vendor, batch_id)
-            if prior and prior["finished_at"] is not None and prior["status"] != "partial":
+            if prior and prior["finished_at"] is not None and prior["status"] not in ("partial", "failed"):
                 res.replayed = True
                 for k in ("received", "invalid", "new_jobs", "duplicates", "embedded", "archive_key", "status"):
                     setattr(res, k, prior[k])
                 return res
-            # an unfinished or partial earlier try: carry on, every step below is idempotent
+            # an unfinished, partial or failed earlier try: carry on, every step below is idempotent
 
         res.received = len(jobs) + invalid_in_normaliser
         good = [j for j in jobs if _readable(j)]

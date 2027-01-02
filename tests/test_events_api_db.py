@@ -313,3 +313,14 @@ def test_a_test_order_is_not_counted_as_a_sale(client, world):
                         "values (%s, %s, 'purchase', %s, now() - interval '1 hour', 'direct', 500, 'USD', %s::jsonb)",
                         (world["b"], event_id, event_id, '{"source": "shopify_webhook", "test": %s}' % test))
     assert sales() == before + 1
+
+
+def test_past_the_row_cap_a_report_keeps_the_newest_events_and_says_it_left_older_ones_out(client, world, monkeypatch):
+    from app.api import events as events_api
+
+    assert "only_newest_events" not in get(client, "/api/events/revenue?days=7", world["keys"]["b_viewer"]).json()
+    old = [event(9000 + n, minutes_ago=600 + n, anon="browser-cap1") for n in range(3)]
+    assert post(client, world["keys"]["b_collector"], old + [event(9100, "purchase", minutes_ago=1, anon="browser-cap2", value_minor=4242, currency="USD")]).status_code == 200
+    monkeypatch.setattr(events_api, "MAX_ROWS", 2)
+    body = get(client, "/api/events/revenue?days=7", world["keys"]["b_viewer"]).json()
+    assert body["only_newest_events"] == 2 and 12019 in [c["revenue_minor"] for c in body["channels"]]      # 4242 posted a minute ago and the 7777 of ten minutes ago
