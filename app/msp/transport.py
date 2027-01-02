@@ -26,7 +26,9 @@ def classifier(vendor: str):
         if http >= 500:
             return Retry(None, "HTTP %d" % http)
         # The body is never put in the message: it can carry a token or customer data.
-        raise UpstreamBroken("%s refused the request (HTTP %d)" % (vendor, http))
+        refused = UpstreamBroken("%s refused the request (HTTP %d)" % (vendor, http))
+        refused.status = http
+        raise refused
 
     return classify
 

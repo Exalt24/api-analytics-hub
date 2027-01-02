@@ -27,6 +27,8 @@ router = APIRouter()
 
 ALREADY = "That account is already connected."
 NO_CONNECTION = "no such connection"
+#: Platforms whose account is named by its address, so that one store or org can be found somewhere new.
+MOVABLE = frozenset({"odoo", "salesforce"})
 
 
 class NewPlatformConnection(BaseModel):
@@ -34,6 +36,8 @@ class NewPlatformConnection(BaseModel):
 
     credentials: dict[str, str] = Field(max_length=12)
     name: str | None = Field(default=None, max_length=120)
+    #: For a new token only: the address typed is where the connected store or org lives now.
+    same_store: bool = False
 
 
 @router.get("/api/platforms")
@@ -49,6 +53,7 @@ async def platforms(principal: Principal = Depends(requires("write:connections")
             "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional} for f in spec.credential_fields],
             "steps": list(spec.steps),
             "link": None if spec.link is None else {"text": spec.link[0], "url": spec.link[1], "field": spec.link[2]},
+            "movable": platform in MOVABLE,
         })
     return {"platforms": out}
 
@@ -182,15 +187,21 @@ async def replace_credentials(connection_id: str, body: NewPlatformConnection, r
     held = await stored.settings_held(request.app.state.worker_db, principal.tenant_id, connection_id)
     typed = {**body.credentials, **{key: value for key, value in held.items() if not str(body.credentials.get(key, "")).strip()}}
     account, values, cipher = await _checked(found["platform"], typed, known=found["external_account"])
-    if account != found["external_account"]:
+    moved = account != found["external_account"] and body.same_store and found["platform"] in MOVABLE
+    if account != found["external_account"] and not moved:
         spec = registry.get(found["platform"])
         # the account typed where one was, or else the secrets: they are what belongs elsewhere
         typed = [f.key for f in spec.credential_fields if f.secret and str(body.credentials.get(f.key, "")).strip()]
         if spec.account_field and str(body.credentials.get(spec.account_field, "")).strip():
             typed = [spec.account_field]
-        raise Refused("Those belong to %s. This connection reads %s." % (account, found["external_account"]), typed)
-    async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        await conn.execute("update platform_connection set credentials_enc = $2, status = 'active' where id = $1::uuid and status <> 'revoked'",
-                           connection_id, stored.seal(cipher, principal.tenant_id, connection_id, found["platform"], values))
+        # connecting the new address as a second account would count every day both have read twice
+        way = " If it is the same store at a new address, tick that below and save again." if found["platform"] in MOVABLE else ""
+        raise Refused("Those belong to %s. This connection reads %s.%s" % (account, found["external_account"], way), typed)
+    try:
+        async with request.app.state.db.tenant(principal.tenant_id) as conn:
+            await conn.execute("update platform_connection set credentials_enc = $2, status = 'active', external_account = $3 where id = $1::uuid and status <> 'revoked'",
+                               connection_id, stored.seal(cipher, principal.tenant_id, connection_id, found["platform"], values), account)
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, "%s already has its own entry here, so this one cannot take its address. Disconnect that one and delete its figures first." % account) from None
     await _schedule(request, principal.tenant_id, connection_id)
     return {"id": connection_id, "notice": stored.notice(found["platform"], values)}

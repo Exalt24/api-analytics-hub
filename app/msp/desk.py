@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
+from app.connectors.base import UpstreamBroken
 from app.msp.halopsa import HaloPSAClient, Ticket, User
 from app.msp.hudu import Article, Asset, Company, HuduClient
 from app.msp.yeastar import Call, Extension, YeastarClient
@@ -37,7 +38,7 @@ async def open_ticket_context(halo: HaloPSAClient, hudu: HuduClient, pbx: Yeasta
     extensions = await pbx.extensions()
     calls = await pbx.calls()
     records: dict[str, tuple[Company | None, tuple[Asset, ...], tuple[Article, ...], str]] = {}
-    users: dict[int, User] = {}
+    users: dict[int, User | None] = {}
     contexts = []
     for ticket in tickets:
         gaps: list[str] = []
@@ -57,8 +58,15 @@ async def open_ticket_context(halo: HaloPSAClient, hudu: HuduClient, pbx: Yeasta
         caller = None
         if ticket.user_id is not None and ticket.user_id > 0:
             if ticket.user_id not in users:
-                users[ticket.user_id] = await halo.user(ticket.user_id)
+                try:
+                    users[ticket.user_id] = await halo.user(ticket.user_id)
+                except UpstreamBroken as exc:
+                    if getattr(exc, "status", None) != 404:
+                        raise
+                    users[ticket.user_id] = None    # deleted since the ticket was raised: one such ticket must not hide the rest
             caller = users[ticket.user_id]
+            if caller is None:
+                gaps.append("the ticket's user is no longer in HaloPSA")
         else:
             gaps.append("the ticket names no user")
 

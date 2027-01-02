@@ -155,7 +155,7 @@ export type Access = { portal_url: string | null; can_connect_store: boolean; ca
 export type PlatformAccount = { id: string; platform: string; account: string; name: string | null; notice?: string | null };
 /** What one platform asks for, as the server's registry says it (app/api/platforms.py). */
 export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean };
-export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null };
+export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null; movable?: boolean };
 /** `sign_in`: how the connection signs in to the store, in a few words (app/connectors/shopify_access.py). */
 export type Store = { id: string; shop: string; name: string | null; sign_in?: string | null };
 /** A store or account that was disconnected and whose saved figures are still held. */
@@ -344,6 +344,14 @@ export function errorText(err: unknown, otherwise: string): string {
 /** One entry of the list FastAPI answers a 422 with, when a body or query does not fit its model (the server's own refusals are a sentence). */
 type Invalid = { type?: string; loc?: unknown[]; msg?: string; ctx?: Record<string, unknown> };
 
+/** A number with its own box: a refusal names that box, since "Their number" is the consent form's. */
+const boxCalled =
+  (name: string) =>
+  (err: unknown): never => {
+    if (!(err instanceof ApiError)) throw err;
+    throw new ApiError(err.status, err.message.replace(/^Their number:/, `${name}:`), err.fields);
+  };
+
 /** What the boxes on screen call the fields of the server's models (app/api/sms.py and the rest). */
 const FIELD_NAMES: Record<string, string> = {
   from_number: "From", to_number: "To", recipient: "Their number", number: "Sending number", time_zone: "Their time zone", text: "Text", key: "Send key",
@@ -495,13 +503,11 @@ export const api = {
     return request<Texting>(asked ? `/api/sms?${asked}` : "/api/sms");
   },
   recordStop: (recipient: string) =>
-    request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }).catch((err: unknown) => {
-      // this number has its own box, and "Their number" is the consent form's
-      if (!(err instanceof ApiError)) throw err;
-      throw new ApiError(err.status, err.message.replace(/^Their number:/, "Number that asked to stop:"), err.fields);
-    }),
+    request<{ recipient: string }>("/api/sms/opt-outs", { method: "POST", body: JSON.stringify({ recipient }) }).catch(boxCalled("Number that asked to stop")),
   eraseRecipient: (recipient: string) =>
-    request<{ recipient: string; texts: number; replies: number; agreements: number }>("/api/sms/recipients/erase", { method: "POST", body: JSON.stringify({ recipient }) }),
+    request<{ recipient: string; texts: number; replies: number; agreements: number }>("/api/sms/recipients/erase", { method: "POST", body: JSON.stringify({ recipient }) }).catch(
+      boxCalled("Number to erase"),
+    ),
   removeStop: (recipient: string) => request<{ recipient: string }>("/api/sms/opt-outs/remove", { method: "POST", body: JSON.stringify({ recipient }) }),
   removeOptIn: (body: { campaign_id: string; recipient: string }) => request<{ recipient: string }>("/api/sms/opt-ins/remove", { method: "POST", body: JSON.stringify(body) }),
   changeBrand: (id: string, body: { type: string; tax_id?: string; seen?: BrandWords }) => request<{ status: string }>(`/api/sms/brands/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) }),
@@ -522,8 +528,8 @@ export const api = {
   platforms: () => request<{ platforms: Platform[] }>("/api/platforms"),
   connectPlatform: (platform: string, credentials: Record<string, string>, name: string) =>
     request<{ account: string; notice?: string | null }>(`/api/platforms/${platform}/connections`, { method: "POST", body: JSON.stringify({ credentials, ...(name ? { name } : {}) }) }),
-  replaceCredentials: (id: string, credentials: Record<string, string>) =>
-    request<{ id: string; notice?: string | null }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials }) }),
+  replaceCredentials: (id: string, credentials: Record<string, string>, sameStore?: boolean) =>
+    request<{ id: string; notice?: string | null }>(`/api/platforms/connections/${id}/credentials`, { method: "POST", body: JSON.stringify({ credentials, ...(sameStore ? { same_store: true } : {}) }) }),
   // `kept`: what the server says about the kind of sign in it saved
   connectStore: (shop: string, signIn: StoreSignIn, name: string) =>
     request<{ shop: string; kept?: string }>("/api/access/connections", { method: "POST", body: JSON.stringify({ shop, ...signIn, ...(name ? { name } : {}) }) }),

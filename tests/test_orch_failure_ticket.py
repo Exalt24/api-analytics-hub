@@ -310,3 +310,36 @@ def test_a_long_pipeline_name_still_makes_a_title_a_tracker_will_take():
     long = FailureReport("release-" + "x" * 200, "publish-" + "y" * 100, "7", "https://example.test/runs/7", "boom", "main")
     title = FailureTicketFlow(None, None)._title(long, fingerprint(long))
     assert len(title) == 240 and title.startswith("[")
+
+
+def test_a_comment_whose_answer_is_lost_is_counted_and_not_written_again_within_the_gap():
+    class Sink:
+        name = "memory"
+        comments, lose = [], False
+
+        def create(self, title, body, fingerprint):
+            return "T-1"
+
+        def find(self, fingerprint):
+            return None
+
+        def is_closed(self, ref):
+            return False
+
+        def comment(self, ref, text):
+            self.comments.append(text)
+            if self.lose:
+                self.lose = False
+                raise OutcomeUnknown("the answer was lost")
+
+    now = [0.0]
+    sink = Sink()
+    flow = FailureTicketFlow(Ledger(":memory:", clock=lambda: now[0]), sink, comment_gap=600.0, clock=lambda: now[0])
+    run = lambda n: FailureReport("build", "test", str(n), "https://ci.invalid/%d" % n, "ERROR: assertion failed in checkout")
+    assert flow.handle(run(1)).action == "created"
+    sink.lose, now[0] = True, 1000.0
+    with pytest.raises(OutcomeUnknown):
+        flow.handle(run(2))
+    now[0] = 1060.0
+    third = flow.handle(run(3))
+    assert (third.action, third.occurrences, len(sink.comments)) == ("counted", 3, 1)

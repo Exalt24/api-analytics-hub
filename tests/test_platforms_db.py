@@ -434,3 +434,21 @@ def test_a_token_renewed_during_a_scheduled_read_is_stored_before_the_read_ends(
     rows(world, "update sync_schedule set next_run_at = now() + interval '1 day' where connection_id <> %s", cid)
     client[0].run_until_complete(client[2].state.run_due())
     assert FakePlatform.mid_run == ["renewed-key"]
+
+
+def test_a_store_that_moved_to_a_new_address_keeps_its_connection_and_its_figures(client, world):
+    body = {"credentials": {"base_url": "https://old-place.odoo.com", "database": "books", "api_key": "one"}}
+    cid = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
+    replace = "/api/platforms/connections/%s/credentials" % cid
+    moved = {"credentials": {"base_url": "https://new-place.odoo.com", "database": "books", "api_key": "one"}}
+    refused = call(client, world, "post", replace, json=moved)
+    assert refused.status_code == 422 and "same store at a new address" in refused.json()["detail"], refused.text
+    assert rows(world, "select external_account from platform_connection where id = %s", cid) == [("https://old-place.odoo.com/books",)]
+    taken = call(client, world, "post", replace, json={**moved, "same_store": True})
+    assert taken.status_code == 200, taken.text
+    assert rows(world, "select external_account, status from platform_connection where id = %s", cid) == [("https://new-place.odoo.com/books", "active")]
+    other = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
+    back = call(client, world, "post", "/api/platforms/connections/%s/credentials" % other, json={**moved, "same_store": True})
+    assert back.status_code == 409 and "its own entry" in back.json()["detail"], back.text
+    listed = call(client, world, "get", "/api/platforms").json()["platforms"]
+    assert [p["platform"] for p in listed if p["movable"]] == ["odoo", "salesforce"]

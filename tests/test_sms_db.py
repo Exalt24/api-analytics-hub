@@ -687,3 +687,44 @@ def test_a_text_given_up_after_one_part_went_is_refunded_for_the_rest_only(clien
     assert given == [("sms-refund:half-gone", 3)]
     row = next(m for m in call(client, world, "get", "/api/sms?find=0044").json()["messages"] if m["key"] == "half-gone")
     assert (row["state"], row["parts_sent"], row["segments"]) == ("dead", 1, 2)
+
+
+def test_a_stop_sent_to_a_number_since_unlinked_still_holds(client, world, smsc):
+    person = "+15550100778"
+    post = lambda url, **body: call(client, world, "post", url, json=body)
+    assert agree(client, world, person).status_code == 201
+    assert send(client, world, "gone-number-before-unlink", to=person).status_code == 202
+    turn(client)
+    assert post("/api/sms/numbers/remove", number=OURS).status_code == 200
+    smsc.send_inbound(person, OURS, "STOP")
+    turn(client)
+    turn(client)
+    assert post("/api/sms/numbers", campaign_id="visits", number=OURS).status_code == 201
+    refused = send(client, world, "gone-number-after-unlink", to=person)
+    assert refused.status_code == 422 and "STOP" in refused.json()["detail"], refused.text
+    assert sql("select body from sms_inbound where from_number = %s", person) == [("STOP",)]
+    smsc.send_inbound(person, OURS, "START")
+    turn(client)
+    assert send(client, world, "gone-number-after-start", to=person).status_code == 202
+    turn(client)
+
+
+def test_sends_at_the_same_moment_do_not_pass_the_daily_cap(client, world, smsc, monkeypatch):
+    from app.smsgate import tendlc
+
+    people = ["+1555010090%d" % n for n in range(8)]
+    for person in people:
+        assert agree(client, world, person).status_code == 201
+    used = sql("select coalesce(sum(segments), 0) from sms_message where tenant_id = %s and to_number like '+1%%' and state <> 'dead' "
+               "and (created_at at time zone 'utc')::date = (now() at time zone 'utc')::date", world["tenants"]["texts"])[0][0]
+    monkeypatch.setattr(tendlc.Registry, "_daily_cap", staticmethod(lambda brand: used + 3))
+    loop, c, _ = client
+    headers = {"Authorization": "Bearer %s" % world["keys"]["operator"]}
+
+    async def at_once():
+        return await asyncio.gather(*[c.post("/api/sms/messages", headers=headers, json={"from_number": OURS, "to_number": person, "text": "Your visit is tomorrow.", "key": "cap-%d" % n})
+                                      for n, person in enumerate(people)])
+
+    codes = sorted(r.status_code for r in loop.run_until_complete(at_once()))
+    assert codes == [202] * 3 + [422] * 5, codes
+    turn(client)

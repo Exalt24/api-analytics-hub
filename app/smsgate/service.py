@@ -121,6 +121,8 @@ async def load_registry(conn, tenant_id: str, now: datetime) -> tendlc.Registry:
 async def queue(conn, tenant_id: str, key: str, from_number: str, to_number: str, text: str, now: datetime) -> dict:
     """Put one text in the outbox, once. A key already there is answered with what became of it, and the gate is not asked again. The key stands for
     one text: the same key with other words or numbers is refused, or that text would be dropped with nobody told."""
+    # one send at a time for an account: the day's count is read and then added to, and sends at the same moment would each read the same count
+    await conn.execute("select pg_advisory_xact_lock(hashtextextended($1, 0))", "sms-queue:" + tenant_id)
     earlier = await conn.fetchrow("select state, segments, from_number, to_number, body from sms_message where tenant_id = $1::uuid and key = $2",
                                   tenant_id, key)
     if earlier is not None:
@@ -403,12 +405,33 @@ class Gateway:
             await conn.execute("update sms_message set state = $3, delivered_ids = $4, detail = $5 where tenant_id = $1 and key = $2",
                                r["tenant_id"], r["key"], message.state, sorted(message.delivered_ids), message.detail)
 
+    async def _unlinked(self, conn, inbound: smpp.Inbound) -> None:
+        """A text to a number no account holds now. One that has been texted from keeps its answers: a STOP sent back to it still binds whoever sent.
+        Which campaign the number stood for is no longer known, so the stop is for every number of the account."""
+        tenant_id = await conn.fetchval("select tenant_id from sms_message where from_number = $1 order by created_at desc limit 1", inbound.destination)
+        if tenant_id is None:
+            log.warning("a text came to a number no account holds", extra={"event": "sms_unowned_inbound"})
+            return
+        tenant = str(tenant_id)
+        word, body = tendlc.said(inbound.text), inbound.text.replace("\x00", "")
+        stopped_now = False
+        if word in tendlc.STOP_WORDS:
+            stopped_now = bool(await conn.fetchval("insert into sms_opt_out (tenant_id, from_number, recipient) values ($1::uuid, $2, $3) on conflict do nothing returning 1",
+                                                   tenant, tendlc.EVERY_NUMBER, inbound.source))
+        elif word in tendlc.START_WORDS:
+            await conn.execute("delete from sms_opt_out where tenant_id = $1::uuid and recipient = $4 and from_number in ($2, $3)",
+                               tenant, inbound.destination, tendlc.EVERY_NUMBER, inbound.source)
+        if not stopped_now and await _said_lately(conn, tenant, inbound, body):
+            return  # the carrier repeating the same text
+        await conn.execute("insert into sms_inbound (tenant_id, from_number, to_number, body) values ($1::uuid, $2, $3, $4)",
+                           tenant, inbound.source, inbound.destination, body)
+
     async def _inbound(self, inbound: smpp.Inbound) -> None:
         now = datetime.now(timezone.utc)
         async with self.db.unscoped() as conn:
             tenant_id = await conn.fetchval("select tenant_id from sms_number where e164 = $1", inbound.destination)
             if tenant_id is None:
-                log.warning("a text came to a number no account holds", extra={"event": "sms_unowned_inbound"})
+                await self._unlinked(conn, inbound)
                 return
             tenant = str(tenant_id)
             registry = await load_registry(conn, tenant, now)

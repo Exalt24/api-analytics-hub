@@ -476,3 +476,16 @@ def test_a_refund_the_wallet_cannot_cover_is_told_to_staff_once_however_often_it
     held, told, stored = with_rig(go)
     assert (held.status, told) == ("held", 1)
     assert "held" not in [s for _, s in stored], "it is still applied once the wallet covers it"
+
+
+def test_an_event_about_another_subscription_of_the_same_customer_changes_nothing(world):
+    async def go(rig):
+        await subscribe(rig, world.a, sub="sub_new")
+        t = NOW
+        gone = await deliver(rig, rig.events.subscription("customer.subscription.deleted", "sub_old", "cus_a", "canceled", created=t))
+        after_deleted = await sub_row(rig, world.a)
+        update = await deliver(rig, rig.events.subscription("customer.subscription.updated", "sub_old", "cus_a", "past_due", created=t + 5))
+        return gone, after_deleted, update, await sub_row(rig, world.a)
+    gone, after_deleted, update, row = with_rig(go)
+    assert gone.status == "ignored" and after_deleted["status"] == "active"
+    assert update.status == "ignored" and row["status"] == "active"

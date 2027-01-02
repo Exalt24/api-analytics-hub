@@ -219,7 +219,7 @@ type Run = (form: HTMLFormElement) => Promise<string>;
  * The boxes of a waiting post. What they were drawn from goes with the save, so that one made from an old screen is refused; the boxes then
  * take what someone else changed and keep what was typed.
  */
-function EditPost({ post, label, accounts, save }: { post: SocialPost; label: string; accounts: Accounts; save: (event: FormEvent<HTMLFormElement>, run: Run) => void }) {
+function EditPost({ post, label, accounts, save, lost }: { post: SocialPost; label: string; accounts: Accounts; save: (event: FormEvent<HTMLFormElement>, run: Run) => void; lost: (words: string) => void }) {
   const [drawn, setDrawn] = useState(() => boxesOf(post));
   return (
     <PostForm
@@ -235,6 +235,8 @@ function EditPost({ post, label, accounts, save }: { post: SocialPost; label: st
           } catch (err) {
             const now = err instanceof ApiError && err.status === 409 ? (await api.social()).posts.find((p) => p.id === post.id) : undefined;
             if (now) {
+              // its row moves and these boxes go with it
+              if (now.state !== "queued" && sent.text !== drawn.text) lost(sent.text ?? "");
               takeNewer(form, shown(drawn), shown(boxesOf(now)));
               setDrawn(boxesOf(now));
             }
@@ -281,6 +283,8 @@ export function PublishPanel() {
   // true once the posts are on the screen, where a press can be answered beside what was pressed
   const drawn = useRef(false);
   /** `again` is a press: a failure that reads as the one on screen is then said. A poll is not one. `beside` takes the failure of a press made on the lists. */
+  // what was typed into the boxes of a post that went before it was saved
+  const [unsaved, setUnsaved] = useState("");
   const load = useCallback(async (again?: boolean, beside?: (words: string) => void) => {
     const mine = ++latest.current;
     if (!window.localStorage.getItem("apiKey")) return setData(null);
@@ -288,6 +292,11 @@ export function PublishPanel() {
       const answer = await (past.current ? api.social(past.current) : api.social());
       if (mine !== latest.current) return;
       const ended = answer.posts.filter((p) => ["queued", "sending"].includes(states.current.get(p.id) ?? "") && (p.state === "published" || p.state === "failed"));
+      // words typed into the edit boxes of a post that has stopped waiting are handed back before the boxes go
+      for (const p of answer.posts.filter((p) => states.current.get(p.id) === "queued" && p.state !== "queued")) {
+        const box = document.querySelector<HTMLTextAreaElement>(`[data-post="${p.id}"] textarea[name="text"]`);
+        if (box && box.value !== box.defaultValue) setUnsaved(box.value);
+      }
       states.current = new Map(answer.posts.map((p) => [p.id, p.state]));
       if (ended.length > 0)
         announce(ended.map((p) => `The post "${shortWords(p.text || p.title, "with no text")}" ${p.state === "published" ? "is published" : `failed${p.detail ? `: ${p.detail.replace(/[.]+$/, "")}` : ""}`}.`).join(" "));
@@ -318,6 +327,7 @@ export function PublishPanel() {
       setUnread(null);
       past.current = 0;
       states.current = new Map();
+      setUnsaved("");
       void load();
     },
     [load, setAnswer],
@@ -329,6 +339,14 @@ export function PublishPanel() {
     const timer = setInterval(() => void load(), 3000);
     return () => clearInterval(timer);
   }, [waitingOnOne, load]);
+  // a post further ahead starts that watching as its time comes near: nothing else draws the page again until then
+  const [, wake] = useState(0);
+  const soonest = Math.min(...(data?.posts.filter((p) => p.state === "queued").map((p) => new Date(p.publish_at).getTime()) ?? []));
+  useEffect(() => {
+    if (waitingOnOne || !Number.isFinite(soonest)) return;
+    const timer = setTimeout(() => wake((n) => n + 1), Math.min(Math.max(soonest - 60_000 - Date.now(), 1000), 3_600_000));
+    return () => clearTimeout(timer);
+  });
 
   /** One change at a time. `at` is where its answer is said. The boxes are emptied once it worked, unless they hold what is now stored (`keep`). */
   function change(event: FormEvent<HTMLFormElement>, at: string, what: string, run: (form: HTMLFormElement) => Promise<string>, place?: Place, keep = false) {
@@ -418,9 +436,9 @@ export function PublishPanel() {
         {p.state === "queued" && maySend ? (
           <>
             {usable.length > 0 ? (
-              <details className="ask">
+              <details className="ask" data-post={p.id}>
                 <summary aria-label={`Edit: ${what}`}>Edit</summary>
-                <EditPost post={p} label={`Edit: ${what}`} accounts={usable} save={(e, run) => change(e, at, "Saving the post", run, place, true)} />
+                <EditPost post={p} label={`Edit: ${what}`} accounts={usable} save={(e, run) => change(e, at, "Saving the post", run, place, true)} lost={setUnsaved} />
               </details>
             ) : null}
             <details className="ask">
@@ -500,6 +518,14 @@ export function PublishPanel() {
 
           <section aria-labelledby="posts-heading">
             <h2 id="posts-heading">Posts</h2>
+            {unsaved ? (
+              <p className="bad small" role="alert">
+                The post is no longer waiting, so your change was not saved. What was in the box: “{unsaved}”{" "}
+                <button type="button" className="linkish" onClick={() => setUnsaved("")}>
+                  Dismiss
+                </button>
+              </p>
+            ) : null}
             {data.posts.length === 0 ? <p className="empty">Nothing has been posted yet.</p> : null}
             {waiting.length > 0 || answer?.list === "waiting" ? (
               <>

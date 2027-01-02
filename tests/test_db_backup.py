@@ -331,3 +331,26 @@ def test_the_password_never_reaches_a_command_line_or_a_log(monkeypatch):
     monkeypatch.setenv("PG_CMD_PREFIX", "docker compose exec -T db")
     argv, _ = db_backup._argv("psql", dsn, "db")
     assert argv[:5] == ["docker", "compose", "exec", "-T", "db"] and "-h" not in argv
+
+
+def test_what_a_stopped_backup_or_proof_left_behind_is_cleared_by_the_next_one(tmp_path, monkeypatch):
+    now = 1_900_000_000.0
+    old, fresh = tmp_path / "hub-20300101T000000Z.dump.partial", tmp_path / "hub-20300102T000000Z.dump.partial"
+    for path, age in ((old, 12 * 3600), (fresh, 60)):
+        path.write_bytes(b"half")
+        os.utime(path, (now - age, now - age))
+    ran = []
+
+    def psql(dsn, db, sql):
+        ran.append(sql)
+        return ["hub_restore_proof_dead0001"] if "from pg_database" in sql else []
+
+    monkeypatch.setattr(db_backup, "psql", psql)
+    monkeypatch.setattr(db_backup, "table_counts", lambda dsn, db: {})
+    monkeypatch.setattr(db_backup, "run_tool", lambda tool, dsn, extra, db=None, stdin=None, stdout=None, timeout=1800: stdout.write(b"dump") if tool == "pg_dump" else "")
+    dsn = db_backup.parse_dsn("postgresql://u@localhost:5432/hub")
+    assert db_backup.do_backup(dsn, tmp_path, 1, now) == 0
+    assert not old.exists() and fresh.exists(), "a partial another run may still be writing is kept"
+    assert db_backup.do_prove(dsn, tmp_path, now) == 0
+    assert 'drop database if exists "hub_restore_proof_dead0001"' in ran
+    assert "datname not in (select datname from pg_stat_activity" in next(s for s in ran if "from pg_database" in s), "a database in use is another run's"

@@ -109,6 +109,15 @@ def _fresh(sub: asyncpg.Record, created: int) -> bool:
     return created >= sub["last_event_created"]
 
 
+def _another(sub: asyncpg.Record, subscription_id: Any) -> bool:
+    """An event about a subscription other than the one held (one replaced since, on the same customer) changes nothing."""
+    return bool(subscription_id and sub["provider_subscription_id"] and subscription_id != sub["provider_subscription_id"])
+
+
+def _billed_for(invoice: Mapping[str, Any]) -> Any:
+    return (((invoice.get("parent") or {}).get("subscription_details") or {}).get("subscription")) or invoice.get("subscription")
+
+
 async def on_invoice_paid(conn: asyncpg.Connection, tenant_id: str, invoice: Mapping[str, Any], created: int, at: datetime | None = None) -> tuple[str, str]:
     sub = await get_subscription(conn, tenant_id)
     paid = int(invoice.get("amount_paid") or 0)
@@ -121,7 +130,7 @@ async def on_invoice_paid(conn: asyncpg.Connection, tenant_id: str, invoice: Map
         detail = "booked %d, %d credits (%s)" % (paid, credits, outcome.status)
     else:
         detail = "nothing was paid on this invoice, nothing booked"
-    if sub["status"] != "canceled" and _fresh(sub, created):
+    if sub["status"] != "canceled" and _fresh(sub, created) and not _another(sub, _billed_for(invoice)):
         await conn.execute("update billing_subscription set status = 'active', past_due_since = null, last_event_created = greatest(last_event_created, $2), updated_at = now() "
                            "where tenant_id = $1::uuid", tenant_id, created)
     return "processed", detail
@@ -131,6 +140,8 @@ async def on_invoice_payment_failed(conn: asyncpg.Connection, tenant_id: str, in
     sub = await get_subscription(conn, tenant_id)
     if sub["status"] == "canceled" or not _fresh(sub, created):
         return "ignored", "older than the state held, or already canceled"
+    if _another(sub, _billed_for(invoice)):
+        return "ignored", "the invoice is for another subscription than the one held"
     await conn.execute("update billing_subscription set status = 'past_due', past_due_since = coalesce(past_due_since, now()), "
                        "last_event_created = greatest(last_event_created, $2), updated_at = now() where tenant_id = $1::uuid", tenant_id, created)
     await payments.notify(conn, tenant_id, "subscription_past_due", invoice.get("id"), "The subscription payment failed; the plan is past due until it is paid.")
@@ -141,6 +152,8 @@ async def on_subscription_updated(conn: asyncpg.Connection, tenant_id: str, subs
     sub = await get_subscription(conn, tenant_id)
     if sub["status"] == "canceled":
         return "ignored", "already canceled, which is final"
+    if _another(sub, subscription.get("id")):
+        return "ignored", "about another subscription than the one held"
     if not _fresh(sub, created):
         return "ignored", "older than the state held"
     raw = subscription.get("status")
@@ -168,6 +181,8 @@ async def on_subscription_deleted(conn: asyncpg.Connection, tenant_id: str, subs
     sub = await get_subscription(conn, tenant_id)
     if sub["status"] == "canceled":
         return "ignored", "already canceled"
+    if _another(sub, subscription.get("id")):
+        return "ignored", "about another subscription than the one held"
     await conn.execute("update billing_subscription set status = 'canceled', provider_status = 'canceled', canceled_at = now(), "
                        "last_event_created = greatest(last_event_created, $2), updated_at = now() where tenant_id = $1::uuid", tenant_id, created)
     await payments.notify(conn, tenant_id, "subscription_canceled", subscription.get("id"), "The subscription ended at the provider.")

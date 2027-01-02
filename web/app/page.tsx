@@ -117,6 +117,8 @@ export default function Page() {
   // true from the moment the period changes until its own answer, or its failure, is in
   const waiting = loading || (answer !== null && data === null);
 
+  // syncs that ended while the page was open
+  const [syncs, setSyncs] = useState(0);
   const load = useCallback(async (again?: boolean) => {
     const mine = ++latest.current;
     // pressed "Try again": the sentence and its button stay until the answer, so the keyboard is not thrown to the top
@@ -395,7 +397,7 @@ export default function Page() {
               </label>
             </>
           ) : null}
-          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} running={runs} onFinished={() => void load()} />}
+          {isViewer(account) || account.state === "refused" ? null : <SyncButton key={keyNumber} targets={syncTargets} days={reach ?? days} scope={selected ?? ""} running={runs} onFinished={() => { setSyncs((n) => n + 1); void load(); }} />}
         </div>
       </header>
 
@@ -526,7 +528,7 @@ export default function Page() {
       ) : null}
       {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} today={today ?? undefined} readTo={readTo} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${span}.csv`} /> : null}
 
-      {apiKey ? <SearchPanel key={`search-${keyNumber}`} /> : null}
+      {apiKey ? <SearchPanel key={`search-${keyNumber}`} synced={syncs} /> : null}
 
       <section hidden={onlyOthers}>
         <h2>By day</h2>

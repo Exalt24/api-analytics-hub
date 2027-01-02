@@ -165,7 +165,13 @@ class FailureTicketFlow:
         if due:
             note = ("Failed again in run %s (%s)." % (report.run_id, report.run_url)) if not reopened else (
                 "Reopened: the same failure came back in run %s (%s)." % (report.run_id, report.run_url))
-            self.sink.comment(ref, note)
+            try:
+                self.sink.comment(ref, note)
+            except OutcomeUnknown:
+                # it may be on the ticket: counted and held to the gap like one that answered, or a lost answer writes it twice
+                self.ledger.ticket_seen_again(fp, commented=True, reopened=reopened)
+                self.ledger.audit("flow", "comment_outcome_unknown", fp, "%s %s" % (self.sink.name, ref))
+                raise
         count = self.ledger.ticket_seen_again(fp, commented=due, reopened=reopened)
         counter = getattr(self.sink, "count", None)
         if counter is not None:

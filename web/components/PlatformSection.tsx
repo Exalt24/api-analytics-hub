@@ -184,13 +184,14 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
     const at = `account:${connection.id}`;
     const values = filled(form, platform, at);
     if (!values) return;
+    const moved: [true?] = new FormData(form).get("same_store") === null ? [] : [true];
     change(
       at,
       form,
       "Checking with the platform",
       async () => {
         const empty = emptier(form);
-        const answer = await api.replaceCredentials(connection.id, values);
+        const answer = await api.replaceCredentials(connection.id, values, ...moved);
         empty();
         return `The credentials of ${connection.account} are replaced, and it is due to be read now.${answer.notice ? ` ${answer.notice}` : ""}`;
       },
@@ -240,6 +241,11 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                     <summary aria-label={`Update credentials of ${c.account}`}>Update credentials</summary>
                     <form ref={editDraft(`replace-${c.id}`)} className="signing-form" onSubmit={(e) => replace(e, platform, c)} noValidate>
                       <Fields platform={platform} keeps />
+                      {platform.movable ? (
+                        <label className="check small">
+                          <input type="checkbox" name="same_store" /> This is the same store at a new address
+                        </label>
+                      ) : null}
                       <button type="submit" className="primary" aria-disabled={busy}>
                         Save credentials
                       </button>
@@ -249,6 +255,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                 <details className="ask">
                   <summary aria-label={`Disconnect ${c.account}`}>Disconnect</summary>
                   <p>Syncing stops and the credentials are removed. Figures already saved are kept.</p>
+                  {platform?.movable ? <p className="muted small">Moved to a new address? Use Update credentials instead: connected again as a new account, its days are counted twice.</p> : null}
                   <button type="button" className="linkish" aria-disabled={busy} aria-label={`Yes, disconnect it: ${c.account}`} onClick={() => disconnect(c, i)}>
                     Yes, disconnect it
                   </button>
