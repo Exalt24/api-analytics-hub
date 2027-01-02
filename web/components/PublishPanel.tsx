@@ -176,15 +176,16 @@ function PostForm({ label, button, accounts, start = {}, send, kept, edits }: { 
           Choose a connected account before posting.
         </p>
       ) : null}
-      <label className="field">
-        Text
-        <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} aria-describedby={length.words ? counter : undefined} />
-      </label>
-      {length.words ? (
+      <div className="field counted">
+        <label className="field">
+          Text
+          <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} aria-describedby={length.words ? counter : undefined} />
+        </label>
+        {/* the line is there before anything is typed, so the count does not push the other boxes along when it appears */}
         <p id={counter} className={length.over ? "bad small" : "muted small"}>
-          {length.words}
+          {length.words || "\u00a0"}
         </p>
-      ) : null}
+      </div>
       <label className="field">
         Title (Pinterest) or image description
         <input type="text" name="title" autoComplete="off" maxLength={100} defaultValue={start.title} />

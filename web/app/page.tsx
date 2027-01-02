@@ -33,7 +33,7 @@ import {
 import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { intoView } from "@/lib/focus";
-import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, rangeWords } from "@/lib/history";
+import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, neverReadWords, rangeWords } from "@/lib/history";
 import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, fileSpan, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { mayReadMonth } from "@/lib/key-limits";
@@ -469,6 +469,7 @@ export default function Page() {
         })}
       </section>
       {data && today && rows.length > 0 && !onlyOthers && (!moved || changed) ? <p className="muted small">{moved ? note : missing}</p> : null}
+      {data && rows.length > 0 && data.unread_stores?.length ? <p className="notice small">{neverReadWords(data.unread_stores)}</p> : null}
       {data && rows.length > 0 && data.disconnected?.length ? (
         <p className="muted small">{data.disconnected.map((s) => `${s.label} is disconnected, so its sales are here to ${dayWords(s.last)} only.`).join(" ")}</p>
       ) : null}

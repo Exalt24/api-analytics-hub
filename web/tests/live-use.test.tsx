@@ -102,6 +102,16 @@ describe("a change and the figure it is of", () => {
     expect(host.textContent).toContain("The last 7 full days: 68, up 21% on the 7 days before");
   });
 
+  it("names a store never read beside the totals that leave it out", async () => {
+    const today = "2026-12-30";
+    server.kpis.mockResolvedValue({
+      window_days: 7, metrics: ["orders"], today, last_synced_at: null,
+      points: [point("2026-12-29", "orders", 10)], earlier_points: [], unread_stores: ["Second shop", "Third shop"],
+    });
+    await mount(<Dashboard />);
+    expect(host.textContent).toContain("Second shop and Third shop are connected but have not been read yet, so these figures do not include them.");
+  });
+
   it("is not worked out across a store disconnected part way, and the page says why", async () => {
     const today = "2026-12-30";
     const days = (from: number, count: number) => Array.from({ length: count }, (_, i) => new Date(Date.UTC(2026, 11, from + i)).toISOString().slice(0, 10));

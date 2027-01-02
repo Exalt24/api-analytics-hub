@@ -30,7 +30,24 @@ const ANSWERS: Record<string, unknown> = {
     can_send: true,
     brands: [{ brand_id: "acme", type: "low_volume_standard", status: "verified", tax_id: "12-345" }],
     campaigns: [{ campaign_id: "visits", brand_id: "acme", use_case: "reminders", marketing: false, status: "approved", opt_out_reply: LONG, help_reply: LONG }],
-    numbers: [], opt_ins: 0, opt_outs: 0, consents: [], messages: [], inbound: [],
+    numbers: [], opt_ins: 0, opt_outs: 0, consents: [], messages: [],
+    inbound: [{ from_number: "+15550000001", to_number: "+15550000002", body: "Thanks", received_at: "2026-12-30T10:00:00Z" }],
+  },
+  access: { keys: [], stores: [], clients: [], connections: [], disconnected: [], portal_url: null, can_connect_store: true, can_add_client: false },
+  platforms: {
+    platforms: [
+      {
+        platform: "amazon",
+        label: "Amazon Selling Partner API",
+        metrics: [],
+        fields: [
+          { key: "refresh_token", label: "Refresh token", secret: true },
+          { key: "client_id", label: "LWA client id", secret: false },
+          { key: "client_secret", label: "LWA client secret", secret: true },
+          { key: "marketplace_ids", label: "Marketplace ids", secret: false },
+        ],
+      },
+    ],
   },
 };
 
@@ -107,4 +124,61 @@ for (const width of [1280, 320]) {
       expect(border, name).toBe(0);
     }
   });
+
+  test(`the character count has its place before anything is typed, so no box moves, at ${width}`, async ({ page }) => {
+    await open(page, "/publish", width);
+    const form = page.getByRole("form", { name: "Write a post" });
+    const title = form.getByLabel("Title (Pinterest) or image description");
+    await expect(title).toBeVisible();
+    // where it stands on the page, not in the window: typing may scroll the window
+    const place = () => title.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.left + window.scrollX, y: r.top + window.scrollY }; });
+    const before = await place();
+    await form.getByRole("textbox", { name: "Text", exact: true }).fill("H");
+    await expect(form.getByText("1 of 300 characters for Bluesky")).toBeVisible();
+    expect(await place()).toEqual(before);
+  });
+
+  test(`after a refusal to connect, the boxes still stand in the order Tab takes them, at ${width}`, async ({ page }) => {
+    await open(page, "/access", width);
+    await page.getByRole("combobox", { name: "Platform", exact: true }).selectOption("amazon");
+    await page.getByRole("button", { name: "Connect account" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Give Refresh token" })).toBeVisible();
+    const boxes = await page.locator('input[name^="field-"]').evaluateAll((all) =>
+      all.map((el) => ({ top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left })),
+    );
+    expect(boxes).toHaveLength(4);
+    for (let i = 1; i < boxes.length; i++) {
+      const [was, now] = [boxes[i - 1], boxes[i]];
+      expect(now.top > was.top + 4 || (Math.abs(now.top - was.top) <= 4 && now.left > was.left), JSON.stringify(boxes)).toBe(true);
+    }
+  });
 }
+
+test("the AI summary switch keeps its knob inside the track, at the left when off and the right when on", async ({ page }) => {
+  await page.goto("/reports");
+  await page.getByLabel("API key").fill(KEY_A_OPERATOR);
+  await page.getByLabel("API key").press("Enter");
+  const track = page.getByRole("switch");
+  for (const on of [false, true]) {
+    await expect(track).toHaveAttribute("aria-checked", String(on));
+    // the knob slides, so the gap to its end is read until it has arrived
+    await expect
+      .poll(async () => {
+        const outer = (await track.boundingBox())!;
+        const knob = (await track.locator("span").boundingBox())!;
+        const gap = on ? outer.x + outer.width - (knob.x + knob.width) : knob.x - outer.x;
+        return gap >= 0 && gap <= 2;
+      })
+      .toBe(true);
+    await track.click();
+  }
+});
+
+test("no subheading is drawn as large as the section heading above it", async ({ page }) => {
+  await open(page, "/texting", 1280);
+  await expect(page.getByRole("heading", { name: "Replies received" })).toBeVisible();
+  const size = (all: Element[]) => all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+  const sections = await page.locator("main h2").evaluateAll(size);
+  const subs = await page.locator("main h3").evaluateAll(size);
+  expect(Math.max(...subs)).toBeLessThan(Math.min(...sections));
+});

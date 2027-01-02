@@ -323,6 +323,8 @@ const MUTANTS = [
     { name: "presets.two_under_one_name", tests: ["tests/replicache-sync.test.ts"], edits: [e("lib/replicache/server.ts", "taken.has(p.name.toLowerCase()); n++", "false; n++")] },
     { name: "wording.leave_called_sending", tests: ["tests/gap8-a.test.tsx"], edits: [e("components/operations/CommentsSection.tsx", 'action === "leave" ? "Taking it off the list" : ', "")] },
     { name: "wording.delete_called_disconnect", tests: ["tests/round46.test.tsx"], edits: [e("components/AccessPanel.tsx", 'remove ? "Deleting the saved figures" : "Disconnecting the store"', '"Disconnecting the store"')] },
+    { name: "stores.never_read_not_said_on_page", tests: ["tests/live-use.test.tsx"], edits: [e("app/page.tsx", "neverReadWords(data.unread_stores)", '""')] },
+    { name: "stores.never_read_not_said_in_report", tests: ["tests/export.test.ts"], edits: [e("lib/report/data.ts", "await readNeverReadNote(trx), ", "")] },
     { name: "retry.says_nothing_while_out", tests: ["tests/gap62-keyboard.test.tsx"], edits: [e("components/TryAgain.tsx", '{asking ? <Waiting what="Loading" /> : null}', "")] },
     { name: "retry.monthly_says_nothing_while_out", tests: ["tests/gap62-keyboard.test.tsx"], edits: [e("components/MonthlyEmail.tsx", "setAsking(true), setAttempt", "setAsking(false), setAttempt")] },
     { name: "ads.daily_tick_not_followed", tests: ["tests/gap8-a.test.tsx"], edits: [e("components/operations/AdsSection.tsx", ", daily: Boolean(data?.daily)", "")] },
