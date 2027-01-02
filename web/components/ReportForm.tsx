@@ -238,7 +238,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
         <CardDescription>Pick a format and a month. The file downloads when it is ready.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={(e) => void held(() => handleSubmit(onSubmit, unfinishedMonthBox)(e))} className="flex flex-col gap-5" noValidate aria-busy={busy}>
+        <form data-forgets="a month and a format picked again in two presses" onSubmit={(e) => void held(() => handleSubmit(onSubmit, unfinishedMonthBox)(e))} className="flex flex-col gap-5" noValidate aria-busy={busy}>
           <div className="flex flex-col gap-2">
             <Label htmlFor="format">Format</Label>
             <Controller

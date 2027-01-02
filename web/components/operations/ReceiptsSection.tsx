@@ -9,7 +9,7 @@ import { csvCell } from "@/lib/report/csv";
 import { saveText } from "@/lib/report/download";
 import { plural } from "@/lib/messages";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
-import { draft } from "@/lib/drafts";
+import { draft, editDraft } from "@/lib/drafts";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const STATUS = { ok: "Adds up", needs_review: "Needs a look", confirmed: "Confirmed" };
@@ -159,7 +159,7 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
           ) : null}
           <details className="ask">
             <summary aria-label={`Correct ${name}`}>Correct</summary>
-            <form className="signing-form" aria-label={`Correct ${name}`} onSubmit={correct} noValidate key={JSON.stringify([r.fields, r.vendor, r.receipt_date, r.currency])}>
+            <form ref={editDraft(`receipt-${r.id}`)} className="signing-form" aria-label={`Correct ${name}`} onSubmit={correct} noValidate key={JSON.stringify([r.fields, r.vendor, r.receipt_date, r.currency])}>
               <label className="field">
                 Paid to
                 <input name="vendor" autoComplete="off" maxLength={120} defaultValue={r.vendor ?? ""} />

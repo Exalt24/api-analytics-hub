@@ -31,6 +31,7 @@ const type = (name: string, value: string) => {
 };
 
 beforeEach(async () => {
+  window.sessionStorage.clear();
   window.localStorage.setItem("apiKey", "test-key-0000000");
   calls.stockSetup.mockResolvedValue(VIEW);
   box = document.body.appendChild(document.createElement("div"));

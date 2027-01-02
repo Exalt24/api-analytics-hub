@@ -14,7 +14,7 @@ import { emptier, linesFor, markBox, takeNewer } from "@/lib/boxes";
 import { moment, plural } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { smsReason, smsState } from "@/lib/sms-words";
-import { draft } from "@/lib/drafts";
+import { draft, editDraft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 /** As many as the server's first answer holds; one press asks for this many more. */
@@ -96,7 +96,7 @@ function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: 
   }
 
   return (
-    <form className="signing-form" aria-label={`Edit brand ${brand.brand_id}`} onSubmit={submit} noValidate>
+    <form ref={editDraft(`brand-${brand.brand_id}`)} className="signing-form" aria-label={`Edit brand ${brand.brand_id}`} onSubmit={submit} noValidate>
       <label className="field">
         Brand type
         <select name="type" defaultValue={drawn.type}>
@@ -141,7 +141,7 @@ function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Sa
   }
 
   return (
-    <form className="signing-form" aria-label={`Edit campaign ${campaign.campaign_id}`} onSubmit={submit} noValidate>
+    <form ref={editDraft(`campaign-${campaign.campaign_id}`)} className="signing-form" aria-label={`Edit campaign ${campaign.campaign_id}`} onSubmit={submit} noValidate>
       <label className="field">
         What it is for
         <input type="text" name="use" autoComplete="off" maxLength={120} defaultValue={drawn.use} />
@@ -344,7 +344,7 @@ export function TextingPanel() {
     return (
       <details className="ask">
         <summary aria-label={`Record as ${goal}: ${id}`}>Record as {goal}</summary>
-        <form className="signing-form" aria-label={`Record ${id} as ${goal}`} onSubmit={submit(`${what}:${id}`, "Recording", async (form) => (await api.ruleRegistration(what, id, goal, read(form, "agency")), `${id} is recorded as ${goal}.`))} noValidate>
+        <form data-forgets="its one box is a password" className="signing-form" aria-label={`Record ${id} as ${goal}`} onSubmit={submit(`${what}:${id}`, "Recording", async (form) => (await api.ruleRegistration(what, id, goal, read(form, "agency")), `${id} is recorded as ${goal}.`))} noValidate>
           <label className="field">
             Agency key
             <input type="password" name="agency" autoComplete="off" maxLength={200} />
@@ -482,7 +482,7 @@ export function TextingPanel() {
             <p className="muted small">
               {data.opt_ins} recorded, {data.opt_outs} stopped. A reply of STOP is obeyed by itself; common ways of asking to stop are marked under Replies received, so read the others too.
             </p>
-            <form className="signing-form" aria-label="Find a number" onSubmit={search} noValidate>
+            <form data-forgets="a search" className="signing-form" aria-label="Find a number" onSubmit={search} noValidate>
               <label className="field">
                 Find a number
                 <input type="search" name="find" autoComplete="off" />
@@ -582,6 +582,7 @@ export function TextingPanel() {
                     <summary>Erase a person</summary>
                     <p className="muted small">The texts to them and their replies are wiped and their agreements removed. A stop on record stays. This cannot be brought back.</p>
                     <form
+                      data-forgets="an erasure is typed again on purpose"
                       className="signing-form"
                       aria-label="Erase a person"
                       onSubmit={submit("erase", "Erasing", async (form) => {

@@ -9,6 +9,7 @@ import { useFailure } from "@/lib/failure";
 import { usePress, type Place } from "@/lib/press";
 import { intoView } from "@/lib/focus";
 import { announce } from "@/lib/announce";
+import { draft, editDraft, useKept } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -89,7 +90,7 @@ function markRefused(form: HTMLFormElement, err: unknown, at: string) {
 /** Every platform the server can read besides Shopify: connect one, give it a new token, or disconnect it. */
 export function PlatformSection({ connections, canKeep, onChanged }: { connections: PlatformAccount[]; canKeep: boolean; onChanged: () => Promise<unknown> }) {
   const [platforms, setPlatforms] = useState(null as Platform[] | null);
-  const [chosen, setChosen] = useState("");
+  const [chosen, setChosen] = useKept("platform-chosen", "");
   const [gap, setGap] = useState("");
   const [unread, setUnread] = useFailure();
   // each answer is said beside the form or button that was pressed
@@ -237,7 +238,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                 {platform && canKeep ? (
                   <details className="ask">
                     <summary aria-label={`Update credentials of ${c.account}`}>Update credentials</summary>
-                    <form className="signing-form" onSubmit={(e) => replace(e, platform, c)} noValidate>
+                    <form ref={editDraft(`replace-${c.id}`)} className="signing-form" onSubmit={(e) => replace(e, platform, c)} noValidate>
                       <Fields platform={platform} keeps />
                       <button type="submit" className="primary" aria-disabled={busy}>
                         Save credentials
@@ -282,7 +283,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
             </select>
           </label>
           {picked ? (
-            <form key={picked.platform} className="signing-form" onSubmit={(e) => connect(e, picked)} noValidate>
+            <form key={picked.platform} ref={draft(`platform-${picked.platform}`)} className="signing-form" onSubmit={(e) => connect(e, picked)} noValidate>
               <Fields platform={picked} above={{ key: gap, node: <Answer answer={answer} at="new-box" /> }} />
               <label className="field">
                 Name (optional)

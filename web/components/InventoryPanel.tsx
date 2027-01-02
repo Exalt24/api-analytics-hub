@@ -25,6 +25,7 @@ import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
 import { recalculated } from "@/lib/inventory/notice";
+import { useKept } from "@/lib/drafts";
 
 function storedKey(): string | undefined {
   try {
@@ -1120,11 +1121,11 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
       here.current = false;
     };
   }, []);
-  const [sku, setSku] = useState("");
-  const [startsOn, setStartsOn] = useState("");
-  const [endsOn, setEndsOn] = useState("");
-  const [factor, setFactor] = useState("1.5");
-  const [note, setNote] = useState("");
+  const [sku, setSku, holdSku] = useKept("promo-sku", "");
+  const [startsOn, setStartsOn, holdStartsOn] = useKept("promo-startsOn", "");
+  const [endsOn, setEndsOn, holdEndsOn] = useKept("promo-endsOn", "");
+  const [factor, setFactor, holdFactor] = useKept("promo-factor", "1.5");
+  const [note, setNote, holdNote] = useKept("promo-note", "");
   const [busy, setBusy] = useState(false);
   // COPY-OK: code, not screen text
   const form = useRef<HTMLFormElement>(null);
@@ -1158,8 +1159,11 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
       return;
     }
     setBusy(true);
+    // on its way: a return to the page must not offer the same promotion for a second press
+    const again = [holdSku(), holdStartsOn(), holdEndsOn(), holdFactor(), holdNote()];
     try {
       const result = await withTimeLimit(() => addPromoAction({ ...checked.data, apiKey }));
+      if (!result.ok) again.forEach((write) => write());
       if (!here.current) return;
       if (!result.ok) {
         const field = Object.keys(result.fieldErrors ?? {})[0];
@@ -1185,7 +1189,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
     <>
       <p className="sub">A factor of 1.5 means half as much again. Leave the SKU empty for all variants.</p>
       <p className="inv-note">The factor is above 0 and at most 20. A promotion runs for at most a year.</p>
-      <form className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
+      <form data-kept="state" className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
         <label>
           SKU
           <input name="sku" value={sku} maxLength={80} onChange={(e) => setSku(e.target.value)} placeholder="all variants" {...marks("sku")} />
@@ -1222,9 +1226,9 @@ type WorkbookProps = {
 
 /** The plan as an Excel workbook with live formulas. The promotion is optional: left empty it starts from the one entered for all variants, if any. */
 function WorkbookForm({ ready, onDownload }: WorkbookProps) {
-  const [factor, setFactor] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [factor, setFactor] = useKept("workbook-factor", "");
+  const [from, setFrom] = useKept("workbook-from", "");
+  const [to, setTo] = useKept("workbook-to", "");
   const [busy, setBusy] = useState(false);
   // COPY-OK: code, not screen text
   const form = useRef<HTMLFormElement>(null);
@@ -1261,7 +1265,7 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
       {/* COPY-OK: two short sentences a planner needs before the button */}
       <p className="sub">Excel with live formulas you can change. Leave all three promotion fields empty to use the one entered for all products. A promotion entered for a single product is not in the workbook.</p>
       <p className="inv-note">A promotion needs a factor above 0 and at most 20, a start date and an end date.</p>
-      <form className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
+      <form data-kept="state" className="inv-form" ref={form} onSubmit={(e) => void held(() => submit(e))} noValidate>
         <label>
           Promotion factor
           <input name="promoFactor" inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} placeholder="as entered" {...marks("promoFactor")} />

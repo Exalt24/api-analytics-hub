@@ -9,6 +9,7 @@ import { orderSeen } from "@/lib/inventory/seen";
 import { plural, UNFINISHED_DATE } from "@/lib/messages";
 import { withTimeLimit } from "@/lib/time-limit";
 import { focusOn, holdPlace, intoView } from "@/lib/focus";
+import { draft, dropDraft, redraft, useKept } from "@/lib/drafts";
 
 /** What a change came to: done, refused by the server, or unanswered, in which case nobody here knows whether it happened. */
 type Outcome = "ok" | "refused" | "stale" | "lost";
@@ -236,7 +237,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   // a date filled in only in part reads as empty: the box itself is asked
   const dateBox = useRef<HTMLInputElement>(null);
   // COPY-OK: code, not screen text
-  const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const [quantities, setQuantities, holdQuantities] = useKept<Record<number, string>>(`receive-${order.id}`, {});
   const [allowOver, setAllowOver] = useState(false);
   // COPY-OK: code, not screen text
   const [asking, setAsking] = useState<Step | undefined>(undefined);
@@ -245,7 +246,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   // the sentence that refuses, and the box it is about: a line of the receipt, or the expected date
   // new quantities typed into a draft, by line
   // COPY-OK: code, not screen text
-  const [edits, setEdits] = useState<Record<number, string>>({});
+  const [edits, setEdits, holdEdits] = useKept<Record<number, string>>(`ordered-${order.id}`, {});
   const editable = writer && order.status === "draft";
   // COPY-OK: code, not screen text
   const [localError, setRefusal] = useState<{ box: number | "date" | `back-${number}`; text: string; time: number } | undefined>(undefined);
@@ -366,9 +367,11 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   async function edit(doing: string, lines: { lineId: number; quantity: number; seen: number }[], done: string) {
     if (!apiKey) return;
     setBusy(doing);
+    const again = holdEdits();
     const outcome = await apply(() => editOrderAction({ apiKey: key, orderId: order.id, lines }), done, "No answer came back. Check the quantities before changing them again.");
     // only what was sent is taken out of the boxes: a quantity typed on another line and not saved stays
-    if (outcome !== "refused") setEdits((typed) => Object.fromEntries(Object.entries(typed).filter(([id]) => !lines.some((l) => l.lineId === Number(id)))));
+    if (outcome === "refused") again();
+    else setEdits((typed) => Object.fromEntries(Object.entries(typed).filter(([id]) => !lines.some((l) => l.lineId === Number(id)))));
     setBusy("");
     setFocus(order.id);
   }
@@ -434,6 +437,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     setLocalError(undefined);
     setBusy(STEPS[step].doing);
     if (step === "receipt") {
+      const again = holdQuantities();
       const outcome = await apply(
         () => receiveOrderAction({ apiKey: key, orderId: order.id, lines: received().map((l) => ({ ...l, received: order.lines.find((x) => x.id === l.lineId)?.received ?? 0 })), allowOver }),
         `${label}: receipt recorded. Press Recalculate plan to update the run-out dates and suggested quantities.`,
@@ -441,6 +445,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
       );
       // cleared after a lost or an out of date answer too: quantities left in the boxes are one press from counting the same stock twice
       if (outcome !== "refused") setQuantities({});
+      else again();
     } else {
       // a placed order may be one the plan counts on, so its suggestions can be short until it is worked out again
       const next = (replanned?: boolean) =>
@@ -576,10 +581,12 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                     <details className="ask">
                       <summary aria-label={named(`Correct the received count of ${l.sku ?? l.description}`)}>Correct</summary>
                       <form
+                        ref={draft(`back-${l.id}`)}
                         onSubmit={(e) => {
                           e.preventDefault();
                           const form = e.currentTarget;
-                          void takeBack(l, String(new FormData(form).get("back") ?? "")).then((done) => done && form.reset());
+                          dropDraft(form);
+                          void takeBack(l, String(new FormData(form).get("back") ?? "")).then((done) => (done ? form.reset() : redraft(form)));
                         }}
                         noValidate
                       >

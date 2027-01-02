@@ -6,6 +6,7 @@ import { boxNote, emptier } from "@/lib/boxes";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { cleanKey } from "@/lib/clean-key";
 import { Said, useChange, useLoaded } from "./shared";
+import { draft } from "@/lib/drafts";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 
@@ -72,7 +73,7 @@ export function ToolsSection() {
                   ))}
                 </ol>
               ) : null}
-              <form className="signing-form" aria-label={tool.label} onSubmit={(e) => connect(e, tool)} noValidate>
+              <form ref={draft(`tool-${tool.tool}`)} className="signing-form" aria-label={tool.label} onSubmit={(e) => connect(e, tool)} noValidate>
                 {tool.fields.map((f) => (
                   <div className="field-box" key={f.key}>
                     <label className="field">

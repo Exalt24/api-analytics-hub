@@ -7,7 +7,7 @@ import { plural } from "@/lib/messages";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 import { WideTable } from "@/components/WideTable";
-import { draft } from "@/lib/drafts";
+import { draft, editDraft } from "@/lib/drafts";
 
 const STATUS: Record<string, string> = {
   pending: "Not finished",
@@ -91,7 +91,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
           ) : null}
           <details className="ask" open={s.needs !== null && s.needs !== undefined}>
             <summary aria-label={`Edit order ${s.order_id}`}>Edit</summary>
-            <form key={s.tracking_number} className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
+            <form key={s.tracking_number} ref={editDraft(`order-${s.order_id}`)} className="signing-form" aria-label={`Edit order ${s.order_id}`} onSubmit={edit} noValidate>
               <label className="field">
                 Tracking number for order {s.order_id}
                 <input name="tracking_number" autoComplete="off" maxLength={64} defaultValue={s.tracking_number} />

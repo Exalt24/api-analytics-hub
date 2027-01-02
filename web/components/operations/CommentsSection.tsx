@@ -6,6 +6,7 @@ import { useChangedElsewhere } from "@/lib/changed";
 import { moment, shortWords } from "@/lib/messages";
 import { linesFor, takeNewer } from "@/lib/boxes";
 import { Said, useChange, useLoaded, type Change } from "./shared";
+import { draft, editDraft } from "@/lib/drafts";
 
 const list = (text: string) =>
   text
@@ -99,7 +100,7 @@ function Queued({ comment, words, change, canRun, reload }: { comment: QueuedCom
             <summary aria-label={`Reply: ${words}`}>Reply</summary>
             <form
               className="signing-form"
-              aria-label={`Reply to comment: ${words}`}
+              aria-label={`Reply to comment: ${words}`} ref={draft(`reply-${comment.comment_id}`)}
               onSubmit={(e) => {
                 e.preventDefault();
                 answer("reply", String(new FormData(e.currentTarget).get("text") ?? ""));
@@ -222,7 +223,7 @@ function RulesForm({ rules, auto, change }: { rules: CommentRules; auto: boolean
   }
 
   return (
-    <form className="signing-form" aria-label="Comment rules" onSubmit={save} noValidate>
+    <form ref={editDraft("comment-rules")} className="signing-form" aria-label="Comment rules" onSubmit={save} noValidate>
       <label className="field">
         Reply rules, one per line: name | keywords | reply
         <textarea name="reply_rules" rows={4} cols={60} defaultValue={boxes.reply_rules} />

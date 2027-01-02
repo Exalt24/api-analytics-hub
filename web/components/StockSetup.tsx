@@ -1,12 +1,13 @@
 "use client";
 
-import { type FormEvent, useRef, useState } from "react";
+import { useCallback, type FormEvent, useRef, useState } from "react";
 import { Said, useChange, useLoaded } from "@/components/operations/shared";
 import { announce } from "@/lib/announce";
 import { clearMarks } from "@/lib/boxes";
 import { amountText, api, ApiError, formatMoney, minorUnits, type StockProduct, type SupplierBody } from "@/lib/api";
 import { focusOn } from "@/lib/focus";
 import { plural } from "@/lib/messages";
+import { draft, redraft, useKept } from "@/lib/drafts";
 
 const productName = (p: StockProduct) => `${p.product_title}${p.variant_title && p.variant_title !== "Default Title" ? `, ${p.variant_title}` : ""}${p.sku ? ` (${p.sku})` : ""}`;
 
@@ -100,8 +101,13 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
   const { data, error, reload } = useLoaded(api.stockSetup);
   const change = useChange(reload);
   const form = useRef<HTMLFormElement>(null);
+  const keptSupplier = useCallback((element: HTMLFormElement | null) => {
+    form.current = element;
+    return draft("supplier")(element);
+  }, []);
   // the supplier the form was filled from by "Change", and what it showed, so that what a person takes away is saved as taken away
-  const drawn = useRef(null as Drawn | null);
+  // what "Change" put in the form, kept with the words in it: a return still saves a change, not a new supplier
+  const [drawn, setDrawn] = useKept("supplier-drawn", null as Drawn | null);
   const [sought, setSought] = useState("");
   const matches = (p: StockProduct, words: string) => productName(p).toLowerCase().includes(words.trim().toLowerCase());
 
@@ -128,7 +134,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
       // the button goes with the last supplied product, so the keyboard is put on the one beside it first
       if (!data?.products.some((p) => p.supplier && !ticked.includes(p.id))) focusOn(form.current?.querySelector<HTMLElement>('button[type="submit"]'), true);
       // an emptied form remembers nothing of what "Change" put in it
-      drawn.current = null;
+      setDrawn(null);
       form.current?.reset();
       setSought("");
       await changed();
@@ -156,13 +162,15 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     const costed = cost !== null && cost !== undefined && currency;
     box("unit_cost").value = costed ? amountText(cost, currency) : "";
     box("currency").value = costed ? currency : "";
-    drawn.current = {
+    setDrawn({
       name,
       lead,
       products: own.map((p) => p.id),
       boxes: { moq: box("moq").value, pack_size: box("pack_size").value, unit_cost: box("unit_cost").value, currency: box("currency").value },
       figures: [...(moq && moq > 1 ? (["moq"] as const) : []), ...(pack && pack > 1 ? (["pack_size"] as const) : []), ...(costed ? (["unit_cost"] as const) : [])],
-    };
+    });
+    // filled without anything being typed, so it is written down here
+    redraft(held);
     focusOn(box("lead_time_days"));
     announce(`${name} is in the form, with its products ticked.`);
   }
@@ -172,7 +180,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
       const { products } = await api.removeSupplier(name);
       // the row and its button go, so the keyboard is put on the block's name first
       focusOn(form.current?.closest("details")?.querySelector<HTMLElement>(":scope > summary"), true);
-      drawn.current = null;
+      setDrawn(null);
       form.current?.reset();
       await changed();
       return `${name} is removed.${products ? ` ${plural(products, "product")} no longer ${products === 1 ? "has" : "have"} a supplier.` : ""}`;
@@ -183,8 +191,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
     event.preventDefault();
     const filled = new FormData(event.currentTarget);
     void change.run("Saving the supplier", async () => {
-      const body = supplierOf(filled, drawn.current);
-      const kept = leftToEach(filled, drawn.current);
+      const body = supplierOf(filled, drawn);
+      const kept = leftToEach(filled, drawn);
       for (const key of kept) {
         if (key === "unit_cost") {
           delete body.unit_cost_minor;
@@ -195,7 +203,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
       const own = kept.length
         ? ` The products you added were not given the ${kept.map((k) => FIGURE_WORDS[k]).join(" and ")} shown in the form. To set one for them, tick only them and type it here: the name and lead time are filled in again.`
         : "";
-      drawn.current = null;
+      setDrawn(null);
       form.current?.reset();
       setSought("");
       await changed();
@@ -245,7 +253,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
               })}
             </ul>
           ) : null}
-          <form ref={form} className="signing-form" aria-label="Add or change a supplier" onSubmit={save} noValidate>
+          <form ref={keptSupplier} className="signing-form" aria-label="Add or change a supplier" onSubmit={save} noValidate>
             <label className="field">
               Supplier name (an existing name changes that supplier)
               <input name="name" autoComplete="off" maxLength={120} />

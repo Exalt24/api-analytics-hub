@@ -5,7 +5,7 @@ import { announce } from "@/lib/announce";
 import { errorText, unanswered } from "@/lib/api";
 import { clearMarks } from "@/lib/boxes";
 import { holdPlace } from "@/lib/focus";
-import { dropDraft, redraft } from "@/lib/drafts";
+import { dropDraft, redraft, settle as settleDraft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -45,7 +45,7 @@ export function usePress(after: () => Promise<unknown>, whose?: string | null) {
       const said = await work();
       if (now.current !== mine) return;
       // emptied by now where it went; a page moved on from keeps nothing
-      if (form?.isConnected) redraft(form);
+      if (form?.isConnected) settleDraft(form);
       setAnswer((shown) => ({ at, done: said, missed: shown?.missed, ...place }));
       announce(said);
     } catch (err) {

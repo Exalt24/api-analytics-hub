@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, type FormEvent } from "react";
 import { amountText, api, ApiError, formatMoney, minorUnits, type AdPlan, type AdsState, type AdWrite } from "@/lib/api";
 import { useChangedElsewhere } from "@/lib/changed";
 import { Said, useChange, useLoaded } from "./shared";
 import { moment } from "@/lib/messages";
 import { emptier, takeNewer } from "@/lib/boxes";
 import { WideTable } from "@/components/WideTable";
-import { draft } from "@/lib/drafts";
+import { draft, editDraft } from "@/lib/drafts";
 
 type Stat = AdPlan["stats"][number];
 
@@ -92,6 +92,10 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
   const starts = Object.fromEntries(AMOUNTS.map(([key, , start]) => [key, amountText(plan?.policy?.[key] ?? start, currency || null)]));
   const planForm = useRef<HTMLFormElement>(null);
   const drawn = useRef(starts);
+  const keptPlan = useCallback((form: HTMLFormElement | null) => {
+    planForm.current = form;
+    return editDraft("ad-plan")(form);
+  }, []);
   // the money or the plan read again changes them: a box left as it was takes the new amount, and a typed one keeps what was typed
   useEffect(() => {
     if (planForm.current) takeNewer(planForm.current, drawn.current, starts);
@@ -152,7 +156,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       <h2 id="ads-heading" tabIndex={-1}>Ad plan</h2>
       <p className="muted small">A plan only reads. Applying it changes the ads.</p>
       {canRun && data ? (
-        <form ref={planForm} className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate>
+        <form ref={keptPlan} className="signing-form" aria-label="Make an ad plan" onSubmit={make} noValidate>
           {AMOUNTS.map(([key, label]) => (
             <label className="field" key={key}>
               {label} ({unit})
@@ -254,6 +258,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
                     </button>
                   ) : null}
                   <form
+                    ref={editDraft(`cap-${c.id}`)}
                     className="signing-form"
                     aria-label={`Spend cap of ${c.name}`}
                     onSubmit={(e) => {

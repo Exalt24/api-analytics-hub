@@ -15,6 +15,7 @@ import { ApiError, api, errorText, unanswered, type Access, type AccessKey, type
 import { emptier } from "@/lib/boxes";
 import { written } from "@/lib/press";
 import { plural, shortDay, stopAfter, UNFINISHED_TIME, moment } from "@/lib/messages";
+import { draft, dropDraft, redraft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const ROLES = { viewer: "Viewer: reads and signs", operator: "Operator: also runs syncs and reports", admin: "Admin: also manages access" };
@@ -299,13 +300,16 @@ export function AccessPanel() {
     setDoing(what);
     setError(null);
     setProblem(null);
+    dropDraft(where?.form);
     try {
       await run(here);
+      if (where?.form?.isConnected) redraft(where.form);
       if (here() && !(await readAgain()) && here()) {
         setPlace({ at: where?.at ?? null, retry: true });
         setError("Done, but the list could not be read again. Press Try again.");
       }
     } catch (err) {
+      redraft(where?.form);
       if (!here()) return;
       if (unanswered(err)) {
         await readAgain();
@@ -550,7 +554,7 @@ export function AccessPanel() {
                 </li>
               ))}
             </ul>
-            <form className="signing-form" onSubmit={makeKey} noValidate>
+            <form ref={draft("key")} className="signing-form" onSubmit={makeKey} noValidate>
               <Box name="label" text="Who the key is for" problem={problem}>
                 {(marks) => <input type="text" name="label" autoComplete="off" maxLength={80} {...marks} />}
               </Box>
@@ -600,7 +604,7 @@ export function AccessPanel() {
                     {data.can_connect_store ? (
                       <details className="ask">
                         <summary aria-label={`Replace token of ${s.shop}`}>Replace token</summary>
-                        <form className="signing-form" aria-label={`New token of ${s.shop}`} onSubmit={(e) => replaceToken(e, s)} noValidate>
+                        <form ref={draft(`token-${s.id}`)} className="signing-form" aria-label={`New token of ${s.shop}`} onSubmit={(e) => replaceToken(e, s)} noValidate>
                           <SignInBoxes names={oldStore(s.id)} token="New access token" problem={problem} />
                           <button type="submit" className="primary" aria-label={`Save token: ${s.shop}`} aria-disabled={busy || undefined}>
                             Save token
@@ -656,7 +660,7 @@ export function AccessPanel() {
             {said("stores")}
             {data.can_connect_store ? (
               <>
-                <form className="signing-form" onSubmit={connect} noValidate>
+                <form ref={draft("store")} className="signing-form" onSubmit={connect} noValidate>
                   <Box name="shop" text="Store address" problem={problem}>
                     {(marks) => <input type="text" name="shop" autoComplete="off" placeholder="example.myshopify.com" maxLength={200} {...marks} />}
                   </Box>
@@ -686,7 +690,7 @@ export function AccessPanel() {
             <h2 id="client-heading">Add a client</h2>
             {data.can_add_client ? (
               <>
-                <form className="signing-form" onSubmit={addClient} noValidate>
+                <form ref={draft("client")} className="signing-form" onSubmit={addClient} noValidate>
                   <Box name="client" text={"Client's name"} problem={problem}>
                     {(marks) => <input type="text" name="client" autoComplete="off" maxLength={120} {...marks} />}
                   </Box>
@@ -711,7 +715,7 @@ export function AccessPanel() {
                 ) : null}
                 <details className="ask">
                   <summary>A client&apos;s admin key is lost</summary>
-                  <form className="signing-form" aria-label="Make a new admin key for a client" onSubmit={newClientKey} noValidate>
+                  <form ref={draft("lost-key")} className="signing-form" aria-label="Make a new admin key for a client" onSubmit={newClientKey} noValidate>
                     <Box name="lost_slug" text="Short name" problem={problem}>
                       {(marks) => <input type="text" name="lost_slug" autoComplete="off" maxLength={63} {...marks} />}
                     </Box>

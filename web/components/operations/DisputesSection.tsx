@@ -7,6 +7,7 @@ import { useChangedElsewhere } from "@/lib/changed";
 import { focusOn } from "@/lib/focus";
 import { moment, shortDay, UNFINISHED_DATE } from "@/lib/messages";
 import { Said, useChange, useLoaded, type Change } from "./shared";
+import { editDraft } from "@/lib/drafts";
 
 const BUCKET: Record<string, string> = { OVERDUE: "Overdue", DUE_SOON: "Due soon", ON_TRACK: "On track", NO_DEADLINE: "No deadline", BAD_DEADLINE: "Deadline unreadable" };
 const STATUS: Record<string, string> = { UNDER_REVIEW: "Under review", WON: "Won", LOST: "Lost", ACCEPTED: "Accepted", PREVENTED: "Prevented", CHARGE_REFUNDED: "Refunded" };
@@ -161,7 +162,7 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       {canRun ? (
         <details className="ask">
           <summary aria-label={`Add or change facts for order ${name}`}>Add or change facts</summary>
-          <form className="signing-form" aria-label={`Facts for order ${name}`} onSubmit={save} noValidate key={JSON.stringify(item.typed)}>
+          <form ref={editDraft(`facts-${name}`)} className="signing-form" aria-label={`Facts for order ${name}`} onSubmit={save} noValidate key={JSON.stringify(item.typed)}>
             {TYPED.map(([key, label, kind]) => (
               // the error is beside the label and not inside it, where it would be read as part of the box's name
               <Fragment key={key}>

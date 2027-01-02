@@ -85,7 +85,7 @@ export function SearchPanel() {
     <section aria-labelledby="search-heading">
       <h2 id="search-heading">Search queries</h2>
       <p className="muted small">{data.since ? `The most clicked since ${dayWords(data.since)}, the first day this key sees.` : `The most clicked of the last ${data.days} days.`}</p>
-      <form className="signing-form" onSubmit={find}>
+      <form data-forgets="a search" className="signing-form" onSubmit={find}>
         <label className="field">
           Queries like
           <input type="search" name="like" maxLength={300} />

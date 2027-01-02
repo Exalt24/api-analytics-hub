@@ -9,7 +9,7 @@ import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks, markBox } from "@/lib/boxes";
 import { useFailure } from "@/lib/failure";
 import { focusOn, holdPlace, moved, uncover } from "@/lib/focus";
-import { dropDraft, redraft } from "@/lib/drafts";
+import { dropDraft, redraft, settle as settleDraft } from "@/lib/drafts";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -135,6 +135,7 @@ export function Finder({ label, older, sought, note, look }: { label: string; ol
     <>
       {sought ? null : <p className="muted small">{note}</p>}
       <form
+        data-forgets="a search"
         className="signing-form"
         aria-label={label}
         onSubmit={(e) => {
@@ -190,7 +191,7 @@ export function useChange(after: () => Promise<unknown>): Change {
     try {
       const said = await work();
       // emptied by now where it went; a page moved on from keeps nothing
-      if (form?.isConnected) redraft(form);
+      if (form?.isConnected) settleDraft(form);
       setDone(said);
       // an empty answer is a refusal the section has already spoken: announcing "" would cancel it before it is heard
       if (said) announce(said);

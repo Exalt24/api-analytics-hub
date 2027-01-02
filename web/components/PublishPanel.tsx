@@ -13,7 +13,7 @@ import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { shortWords, UNFINISHED_TIME } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { newKey } from "@/lib/send-key";
-import { draft } from "@/lib/drafts";
+import { draft, editDraft, useKept } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
@@ -99,7 +99,7 @@ function postFrom(form: HTMLFormElement, start: Start): NewPost {
   };
 }
 
-function PostForm({ label, button, accounts, start = {}, send, kept }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void; kept?: string }) {
+function PostForm({ label, button, accounts, start = {}, send, kept, edits }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void; kept?: string; edits?: string }) {
   const [unfinished, setUnfinished] = useState(false);
   const problem = useId();
   // the post's own account is no longer connected: nothing is picked for them, or a Pin would go out on another network
@@ -119,10 +119,10 @@ function PostForm({ label, button, accounts, start = {}, send, kept }: { label: 
   const ref = useCallback(
     (form: HTMLFormElement | null) => {
       boxes.current = form;
-      // only a new post: an edit and a post made again start from the words of the post
-      return kept ? draft(kept)(form) : undefined;
+      // a new post keeps its words; an edit and a post made again keep what was changed in the words of the post
+      return kept ? draft(kept)(form) : edits ? editDraft(edits)(form) : undefined;
     },
-    [kept],
+    [kept, edits],
   );
   return (
     <form
@@ -268,7 +268,7 @@ export function PublishPanel() {
   const [data, setData] = useState(null as Social | null);
   // a read that failed is kept apart from a refused action: the next read that works clears it
   const [unread, setUnread] = useFailure();
-  const [network, setNetwork] = useState("bluesky");
+  const [network, setNetwork] = useKept("social-network", "bluesky");
   const account = useAccount(apiKey, checkKey, data);
   const latest = useRef(0);
   // how many earlier posts to ask for, once more than the first answer holds were asked for
@@ -425,7 +425,7 @@ export function PublishPanel() {
             ) : null}
             <details className="ask">
               <summary aria-label={`Cancel: ${what}`}>Cancel</summary>
-              <form onSubmit={(e) => change(e, at, "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."), place)}>
+              <form data-forgets="a button with nothing to type" onSubmit={(e) => change(e, at, "Cancelling", async () => (await api.cancelPost(p.id), "The post is cancelled."), place)}>
                 <p className="muted small">It will not go out. It stays under Earlier posts, where it can be posted again.</p>
                 <button type="submit" className="linkish" aria-label={`Yes, cancel it: ${what}`}>
                   Yes, cancel it
@@ -541,7 +541,7 @@ export function PublishPanel() {
                   {admin ? (
                     <details className="ask">
                       <summary aria-label={`Disconnect ${a.account}`}>Disconnect</summary>
-                      <form onSubmit={(e) => change(e, "accounts", "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
+                      <form data-forgets="a button with nothing to type" onSubmit={(e) => change(e, "accounts", "Disconnecting", async () => (await api.removeSocial(a.id), `${a.account} is disconnected.`))}>
                         <p className="muted small">Its waiting posts are cancelled.</p>
                         <button type="submit" className="primary" aria-label={`Disconnect it: ${a.account}`}>
                           Disconnect it
@@ -556,6 +556,7 @@ export function PublishPanel() {
             {!data.can_connect ? <p className="muted">This server cannot keep account passwords yet.</p> : null}
             {admin && data.can_connect ? (
               <form
+                ref={draft("social-connect")}
                 className="signing-form"
                 aria-label="Connect an account"
                 onSubmit={(e) =>

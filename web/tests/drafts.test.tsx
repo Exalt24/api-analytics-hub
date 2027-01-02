@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PublishPanel } from "@/components/PublishPanel";
 import { SigningPanel } from "@/components/SigningPanel";
 import { TextingPanel } from "@/components/TextingPanel";
-import { draft, forgetDrafts } from "@/lib/drafts";
+import { draft, editDraft, forgetDrafts, useKept } from "@/lib/drafts";
 import { recalculated } from "@/lib/inventory/notice";
 
 const server = vi.hoisted(() => ({ me: vi.fn(), texting: vi.fn(), sendText: vi.fn(), countSegments: vi.fn(), social: vi.fn(), signing: vi.fn() }));
@@ -152,5 +152,71 @@ describe("a notice that asks for a recalculation", () => {
     expect(recalculated("Promotion put back. Press Recalculate plan to use it.")).toBe("Promotion put back.");
     expect(recalculated("Saved plan.csv")).toBe("Saved plan.csv");
     expect(recalculated(undefined)).toBeUndefined();
+  });
+});
+
+describe("a form that changes what is already held", () => {
+  const page = (held: string) => (
+    <form ref={editDraft("test-edit")} key={held}>
+      <input name="first" defaultValue={held} />
+      <input name="second" defaultValue="second held" />
+    </form>
+  );
+
+  it("shows what is held now in every box that was not changed", async () => {
+    await visit(page("old"));
+    type(box("second"), "typed");
+    // somebody else changed the first box while the person was away
+    await leaveAndReturn(page("new"));
+    expect(box("first").value).toBe("new");
+    expect(box("second").value).toBe("typed");
+  });
+
+  it("keeps nothing once a box is back to what is held", async () => {
+    await visit(page("old"));
+    type(box("first"), "changed");
+    type(box("first"), "old");
+    await leaveAndReturn(page("newer"));
+    expect(box("first").value).toBe("newer");
+  });
+});
+
+describe("a box React holds", () => {
+  let send: () => () => void;
+  function Held() {
+    const [words, setWords, hold] = useKept("test-held", "");
+    send = hold;
+    return (
+      <form data-kept="state">
+        <input name="words" value={words} onChange={(e) => setWords(e.target.value)} />
+      </form>
+    );
+  }
+  /** React reads its own record of a box, so the value is set the way a keystroke sets it. */
+  const typeInReact = (input: HTMLInputElement, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("is filled again on return, and not while its words are on their way", async () => {
+    await visit(<Held />);
+    typeInReact(box("words"), "half a thought");
+    await leaveAndReturn(<Held />);
+    expect(box("words").value).toBe("half a thought");
+    let refused: () => void = () => undefined;
+    act(() => {
+      refused = send();
+    });
+    await leaveAndReturn(<Held />);
+    expect(box("words").value).toBe("");
+    // a send that was refused writes the words down again
+    typeInReact(box("words"), "again");
+    act(() => {
+      refused = send();
+      refused();
+    });
+    await leaveAndReturn(<Held />);
+    expect(box("words").value).toBe("again");
   });
 });

@@ -10,6 +10,7 @@ import { isViewer, type Account } from "@/lib/account";
 import { createPresetStore, listPresets, syncStore, watchPulls, type PresetStore } from "@/lib/replicache/client";
 import type { Preset } from "@/lib/replicache/preset";
 import { focusOn, held, uncover } from "@/lib/focus";
+import { useKept } from "@/lib/drafts";
 
 const FORMAT_LABELS = { csv: "CSV", xlsx: "Excel", pdf: "PDF" } as const;
 /** Past this many, a box to find one by name appears. */
@@ -33,7 +34,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
   // whether the server has answered here at all, and whether it failed to the last time: until it has, an empty list says nothing of other devices
   const [heard, setHeard] = useState(false);
   const [failing, setFailing] = useState(false);
-  const [name, setName] = useState("");
+  const [name, setName] = useKept("preset-name", "");
   const [find, setFind] = useState("");
   const [problem, setProblem] = useState("");
   // counts the refusals, so that the same sentence said again is a new line and is read out again
@@ -181,7 +182,7 @@ export function PresetsPanel({ account }: { account?: Account }) {
             {reads ? (
               <p className="text-muted-foreground text-sm">A viewer key can use presets. Saving and deleting need an operator or admin key.</p>
             ) : (
-            <form onSubmit={(e) => void held(() => onSave(e))} className="flex flex-col gap-2" noValidate>
+            <form data-kept="state" onSubmit={(e) => void held(() => onSave(e))} className="flex flex-col gap-2" noValidate>
               <Label htmlFor="preset-name">Preset name</Label>
               <div className="flex gap-2">
                 <Input id="preset-name" value={name} maxLength={60} aria-invalid={problem ? true : undefined} aria-describedby={problem ? "preset-refused preset-limit" : "preset-limit"} onChange={(e) => setName(e.target.value)} />

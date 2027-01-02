@@ -280,7 +280,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
         <li>Press Use key.</li>
         <li>{next}</li>
       </ol>
-      <form className="keygate-row" onSubmit={submit} noValidate>
+      <form data-forgets="a key is never written down" className="keygate-row" onSubmit={submit} noValidate>
         <input
           ref={input}
           type="password"

@@ -9,6 +9,7 @@ import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/
 import { lastMonths } from "@/lib/history";
 import { monthName } from "@/lib/report/format";
 import { saveBlob } from "@/lib/report/download";
+import { dropDraft, editDraft, redraft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
@@ -191,6 +192,8 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
       focusOn(event.currentTarget.elements.namedItem("email") as HTMLInputElement);
       return setError("Type one email address.");
     }
+    const form = event.currentTarget;
+    dropDraft(form);
     setBadAddress(false);
     setBusy("Saving");
     setError("");
@@ -204,6 +207,7 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
       announce(said);
     } catch (err) {
       if (keyNow.current === apiKey) setError(errorText(err, UNREACHED));
+      if (!(err instanceof ApiError && err.status === 409)) redraft(form);
       // refused because another tab saved first: what is stored now is read and shown, under the sentence that says why
       if (err instanceof ApiError && err.status === 409) {
         const now = await api.mailSchedule().catch(() => null);
@@ -238,7 +242,7 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
       {!mailSet ? <p className="muted small">This server cannot send mail yet.</p> : null}
       {state.stores === 0 ? <p className="bad small">The deck is made from a store&apos;s sales and none is connected, so a month with no saved sales is not sent until one is. A selling platform is Shopify, Lazada, Shopee or TikTok Shop: payment figures alone make no deck.</p> : null}
       {writer ? (
-        <form key={reread} className="signing-form" onSubmit={(e) => void held(() => save(e))} noValidate>
+        <form key={reread} ref={editDraft("monthly-email")} className="signing-form" onSubmit={(e) => void held(() => save(e))} noValidate>
           <label className="field">
             Send to
             <input type="email" name="email" autoComplete="off" maxLength={254} defaultValue={schedule?.email ?? ""} {...(badAddress ? { "aria-invalid": true, "aria-describedby": "email-refused" } : {})} />
