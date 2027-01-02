@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
+import { KeptSelect } from "@/components/KeptSelect";
 import { KeyGate } from "@/components/KeyGate";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
@@ -141,8 +142,9 @@ function PostForm({ label, button, accounts, start = {}, send, kept, edits }: { 
           return;
         }
         const account = e.currentTarget.elements.namedItem("account") as HTMLSelectElement;
-        setUnpicked(account.value === "");
-        if (account.value === "") {
+        const none = !accounts.some((a) => a.id === account.value);
+        setUnpicked(none);
+        if (none) {
           e.preventDefault();
           focusOn(account);
           return;
@@ -153,24 +155,23 @@ function PostForm({ label, button, accounts, start = {}, send, kept, edits }: { 
     >
       <label className="field">
         Account
-        <select
+        <KeptSelect
           name="account"
+          gone="not connected"
+          choices={[...(lost ? [{ value: "", label: "Choose an account" }] : []), ...accounts.map((a) => ({ value: a.id, label: `${NAMES[a.network] ?? a.network}: ${a.account}` }))]}
           defaultValue={lost ? "" : (start.account_id ?? accounts[0]?.id)}
           onChange={() => setUnpicked(false)}
-          {...(lost ? { "aria-describedby": which } : {})}
+          {...(lost || unpicked ? { "aria-describedby": which } : {})}
           {...(unpicked ? { "aria-invalid": true } : {})}
-        >
-          {lost ? <option value="">Choose an account</option> : null}
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {NAMES[a.network] ?? a.network}: {a.account}
-            </option>
-          ))}
-        </select>
+        />
       </label>
       {lost ? (
         <p id={which} className={unpicked ? "bad small" : "muted small"} role={unpicked ? "alert" : undefined}>
           The account this post was for is not connected. Connect it again, or choose another one before posting.
+        </p>
+      ) : unpicked ? (
+        <p id={which} className="bad small" role="alert">
+          Choose a connected account before posting.
         </p>
       ) : null}
       <label className="field">

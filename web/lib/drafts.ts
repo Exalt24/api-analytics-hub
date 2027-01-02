@@ -87,6 +87,11 @@ export function draft(name: string, lost?: (files: string[]) => void): (form: HT
           if (box.type === "file" || value === undefined) continue;
           if (ticks(box)) box.checked = value === true;
           else if (!(box instanceof HTMLSelectElement) || [...box.options].some((option) => option.value === value)) box.value = String(value);
+          else {
+            // what was picked is gone: left alone, the box would show the first entry as if that had been picked
+            box.selectedIndex = -1;
+            box.dataset.nothing = "1";
+          }
         }
         if (kept.files?.length) lostFiles.get(name)?.(kept.files);
       }

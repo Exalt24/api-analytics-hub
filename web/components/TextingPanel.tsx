@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Answer, answerId, withGap } from "@/components/Answer";
+import { KeptSelect } from "@/components/KeptSelect";
 import { KeyGate } from "@/components/KeyGate";
 import { newKey } from "@/lib/send-key";
 import { Waiting } from "@/components/Waiting";
@@ -405,11 +406,7 @@ export function TextingPanel() {
                 <form ref={draft("text")} className="signing-form" onSubmit={send} noValidate>
                   <label className="field">
                     From
-                    <select name="from">
-                      {data.numbers.map((n) => (
-                        <option key={n.number}>{n.number}</option>
-                      ))}
-                    </select>
+                    <KeptSelect name="from" choices={data.numbers.map((n) => ({ value: n.number, label: n.number }))} />
                   </label>
                   <label className="field">
                     To
@@ -539,11 +536,7 @@ export function TextingPanel() {
                   >
                     <label className="field">
                       Campaign
-                      <select name="campaign">
-                        {data.campaigns.map((c) => (
-                          <option key={c.campaign_id}>{c.campaign_id}</option>
-                        ))}
-                      </select>
+                      <KeptSelect name="campaign" choices={data.campaigns.map((c) => ({ value: c.campaign_id, label: c.campaign_id }))} />
                     </label>
                     <label className="field">
                       Their number
@@ -734,11 +727,7 @@ export function TextingPanel() {
                     </label>
                     <label className="field">
                       Under brand
-                      <select name="brand">
-                        {data.brands.map((b) => (
-                          <option key={b.brand_id}>{b.brand_id}</option>
-                        ))}
-                      </select>
+                      <KeptSelect name="brand" choices={data.brands.map((b) => ({ value: b.brand_id, label: b.brand_id }))} />
                     </label>
                     <label className="field">
                       What it is for
@@ -779,11 +768,7 @@ export function TextingPanel() {
                     </label>
                     <label className="field">
                       For campaign
-                      <select name="campaign">
-                        {data.campaigns.map((c) => (
-                          <option key={c.campaign_id}>{c.campaign_id}</option>
-                        ))}
-                      </select>
+                      <KeptSelect name="campaign" choices={data.campaigns.map((c) => ({ value: c.campaign_id, label: c.campaign_id }))} />
                     </label>
                     <button type="submit" className="primary">
                       Link number
