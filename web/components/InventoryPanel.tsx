@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import Link from "next/link";
 import { accountAction } from "@/app/account-actions";
 import { addPromoAction, createOrderAction, createShortOrderAction, downloadWorkbookAction, exportOrderAction, exportPurchaseOrdersAction, loadPlanAction, recalculatePlanAction, removePromoAction } from "@/app/inventory/actions";
+import { useOnePress } from "@/components/OnePress";
 import { KeyGate } from "@/components/KeyGate";
 import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
@@ -1130,6 +1131,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
   const [factor, setFactor, holdFactor] = useKept("promo-factor", "1.5");
   const [note, setNote, holdNote] = useKept("promo-note", "");
   const [busy, setBusy] = useState(false);
+  const one = useOnePress(busy);
   // COPY-OK: code, not screen text
   const form = useRef<HTMLFormElement>(null);
   const { setProblem, marks, message } = useProblem(form, "promo-problem");
@@ -1142,7 +1144,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (one.turnedAway(JSON.stringify([sku, startsOn, endsOn, factor, note]))) return;
     setError(undefined);
     setNotice(undefined);
     setProblem(undefined);
@@ -1174,12 +1176,12 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
         else setError(result.message, result.code === "failed");
         return;
       }
-      // emptied, so that a second press cannot enter the same promotion again
-      setSku("");
-      setStartsOn("");
-      setEndsOn("");
-      setFactor("1.5");
-      setNote("");
+      // emptied, so that a second press cannot enter the same promotion again; what was typed since is for the next one and stays
+      setSku((now) => (now === sku ? "" : now));
+      setStartsOn((now) => (now === startsOn ? "" : now));
+      setEndsOn((now) => (now === endsOn ? "" : now));
+      setFactor((now) => (now === factor ? "1.5" : now));
+      setNote((now) => (now === note ? "" : now));
       await onSaved(result.promoId, checked.data);
     } catch {
       if (here.current) await onUnknown();
@@ -1217,6 +1219,7 @@ function PromoForm({ apiKey, ready, onSaved, onUnknown, setError, setNotice, lis
           {busy ? "Saving" : "Save promotion"}
         </button>
       </form>
+      {one.note}
       {message}
     </>
   );
@@ -1233,13 +1236,14 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
   const [from, setFrom] = useKept("workbook-from", "");
   const [to, setTo] = useKept("workbook-to", "");
   const [busy, setBusy] = useState(false);
+  const one = useOnePress(busy);
   // COPY-OK: code, not screen text
   const form = useRef<HTMLFormElement>(null);
   const { setProblem, marks, message } = useProblem(form, "workbook-problem");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (one.turnedAway(JSON.stringify([factor, from, to]))) return;
     setProblem(undefined);
     // a date filled in only in part reads as empty, and the file would be made without the promotion
     const half = (["promoFrom", "promoTo"] as const).find((name) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.validity.badInput);
@@ -1285,6 +1289,7 @@ function WorkbookForm({ ready, onDownload }: WorkbookProps) {
           {busy ? "Preparing" : "Download workbook"}
         </button>
       </form>
+      {one.note}
       {message}
     </section>
   );

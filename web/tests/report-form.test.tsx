@@ -351,3 +351,13 @@ describe("a file added while the month is missing or mistyped", () => {
     }
   });
 });
+
+describe("an export pressed while a file is uploading", () => {
+  it("is answered, and nothing is exported", async () => {
+    await mount();
+    await fire("drop", [csv()]);
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    expect(call).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("That press was not taken");
+  });
+});

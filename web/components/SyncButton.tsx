@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useOnePress } from "@/components/OnePress";
 import { api, ApiError, errorText, unanswered, type SyncRun } from "@/lib/api";
 import { runProblem } from "@/lib/sync-words";
 
@@ -57,6 +58,7 @@ function outcome(ended: readonly Ended[]): string {
 
 export function SyncButton({ targets, days, scope = "", onFinished, running }: Props) {
   const [busy, setBusy] = useState(false);
+  const one = useOnePress(busy);
   const [message, setMessage] = useState("");
   const [late, setLate] = useState(false);
   // the newest one: the period on the page may be changed while the sync runs
@@ -142,7 +144,9 @@ export function SyncButton({ targets, days, scope = "", onFinished, running }: P
   }
 
   async function click() {
-    if (working.current || targets.length === 0) return;
+    // another period or store picked while a sync runs is a different press: it is said, not dropped
+    if (targets.length === 0 || one.turnedAway(`${days} ${targets.map((t) => t.id).join(",")}`)) return;
+    if (working.current) return;
     working.current = true;
     setBusy(true);
     setMessage("");
@@ -194,6 +198,7 @@ export function SyncButton({ targets, days, scope = "", onFinished, running }: P
       <span className="sync-msg" role="status">
         {message}
       </span>
+      {one.note}
       {late ? (
         <button type="button" className="linkish" onClick={() => finished.current()}>
           Reload figures

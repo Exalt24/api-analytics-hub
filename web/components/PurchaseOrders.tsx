@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useOnePress } from "@/components/OnePress";
 import { WideTable } from "@/components/WideTable";
 import { correctReceiptAction, editOrderAction, loadOrdersAction, moveOrderAction, receiveOrderAction, setExpectedDateAction } from "@/app/inventory/actions";
 import { ORDER_ACTION_TEXT, ORDER_STATUS_TEXT } from "@/lib/inventory/format";
@@ -244,6 +245,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   const [asking, setAsking] = useState<Step | undefined>(undefined);
   // What is in flight, in the words the button shows. One change at a time, so stock is not counted twice.
   const [busy, setBusy] = useState("");
+  const one = useOnePress(busy !== "");
   // the sentence that refuses, and the box it is about: a line of the receipt, or the expected date
   // new quantities typed into a draft, by line
   // COPY-OK: code, not screen text
@@ -335,7 +337,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   };
 
   async function saveQuantities() {
-    if (busy) return;
+    if (one.turnedAway("save " + JSON.stringify(edits))) return;
     setLocalError(undefined);
     const lines = changed().map((l) => ({ lineId: l.id, quantity: Number(edits[l.id].trim() || "0"), seen: l.ordered }));
     const wrong = lines.find((l) => !Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 1_000_000);
@@ -346,21 +348,21 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   }
 
   async function removeLine(line: OrderView["lines"][number]) {
-    if (busy) return;
+    if (one.turnedAway(`remove ${line.id}`)) return;
     setLocalError(undefined);
     await edit("Removing", [{ lineId: line.id, quantity: 0, seen: line.ordered }], `${label}: ${line.sku ?? line.description} removed. Cancel the order and make it again to get it back.`);
     setDropping(undefined);
   }
 
   function askToDrop(line: OrderView["lines"][number]) {
-    if (busy) return;
+    if (one.turnedAway(`drop ${line.id}`)) return;
     setLocalError(undefined);
     setAsking(undefined);
     setDropping(line);
   }
 
   function keepLine() {
-    if (busy || !dropping) return;
+    if (!dropping || one.turnedAway("keep")) return;
     back.current = `drop-${dropping.id}`;
     setDropping(undefined);
   }
@@ -399,7 +401,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   }
 
   function ask(step: Step) {
-    if (busy) return;
+    if (one.turnedAway(`ask ${step}`)) return;
     setLocalError(undefined);
     // an order is placed with what is on screen, never with quantities typed and not saved
     if (step === "ordered" && editable && changed().length > 0) return setLocalError({ box: changed()[0].id, text: "Save the quantities first, or put them back." });
@@ -410,7 +412,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
 
   /** Everything still open, as one receipt: the boxes are filled and the usual question is asked. */
   function receiveAll() {
-    if (busy) return;
+    if (one.turnedAway("receive all")) return;
     setLocalError(undefined);
     before.current = quantities;
     setQuantities(Object.fromEntries(order.lines.filter((l) => l.open > 0).map((l) => [l.id, String(l.open)])));
@@ -419,7 +421,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   }
 
   function putAway() {
-    if (busy) return;
+    if (one.turnedAway("put away")) return;
     back.current = asking;
     // backed out of "Receive all open": the boxes go back too, so that one line typed over is not recorded with all the others
     if (asking === "receipt" && before.current) {
@@ -431,7 +433,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   }
 
   async function confirm(step: Step) {
-    if (!apiKey || busy) return;
+    if (!apiKey || one.turnedAway(`confirm ${step}`)) return;
     // the boxes stay open while the question stands, so what is in them now is checked again
     if (step === "receipt" && receiptRefused()) return setAsking(undefined);
     before.current = null;
@@ -467,7 +469,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
 
   /** Units recorded on the wrong line, or counted twice, come off again. True when they did. */
   async function takeBack(line: OrderView["lines"][number], typed: string): Promise<boolean> {
-    if (!apiKey || busy) return false;
+    if (!apiKey || one.turnedAway(`take back ${line.id} ${typed}`)) return false;
     setLocalError(undefined);
     const quantity = Number(typed.trim());
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > line.received) {
@@ -487,7 +489,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   }
 
   async function saveDate() {
-    if (busy) return;
+    if (one.turnedAway(`date ${expected}`)) return;
     setLocalError(undefined);
     if (dateBox.current?.validity.badInput) return setLocalError({ box: "date", text: UNFINISHED_DATE });
     if (!DAY.test(expected)) {
@@ -627,6 +629,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
       {order.linesWithoutCost > 0 ? <p className="inv-note">{plural(order.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
       {writer && order.canReceive ? <p className="inv-note">Receive whole numbers, from 1 to 1,000,000.</p> : undefined}
       {editable ? <p className="inv-note">A draft can still be changed. Save new quantities before you place the order.</p> : undefined}
+      {one.note}
       {localError ? (
         <p className="inv-note bad" role="alert" id={`refused-${order.id}`} key={localError.time}>
           {localError.text}

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Waiting } from "@/components/Waiting";
 import { MISSED } from "@/components/Answer";
+import { useOnePress } from "@/components/OnePress";
+import { written } from "@/lib/press";
 import { announce } from "@/lib/announce";
 import { focusOn, held, uncover } from "@/lib/focus";
 import { ApiError, api, errorText, unanswered, type MailScheduleState } from "@/lib/api";
@@ -41,6 +43,7 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
   // what is being done, in the words said while it is waited for
   const [atForm, setAtForm] = useState(false);
   const [busy, setBusy] = useState("");
+  const one = useOnePress(busy !== "");
   const keyNow = useRef(apiKey);
   keyNow.current = apiKey;
   // the key whose read failed, and how often it was asked again
@@ -161,7 +164,7 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
   }
 
   async function test() {
-    if (busy) return;
+    if (one.turnedAway("test")) return;
     const mine = apiKey;
     setAtForm(true);
     setBusy("Sending the test");
@@ -182,7 +185,7 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !apiKey) return;
+    if (!apiKey || one.turnedAway(`save ${written(event.currentTarget)}`)) return;
     setAtForm(true);
     // what came of the last press is not left beside what comes of this one
     setSaved("");
@@ -306,7 +309,7 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
         : null}
       {busy ? <Waiting what={busy} /> : null}
       {/* these are the last lines of the section, which can be below the window the button was pressed in */}
-      {missed ? <p className="bad small" ref={uncover}>{MISSED}</p> : null}
+      {missed ? <p className="bad small" ref={uncover}>{MISSED}</p> : one.note}
       {lastSent ? <p className="muted small">Last sent: {monthName(lastSent)}.</p> : null}
       {problem ? <p className="bad small">{problem}</p> : null}
       {atForm ? null : answers}

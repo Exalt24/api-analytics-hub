@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { createUploadUrlAction } from "@/app/reports/actions";
+import { MISSED } from "@/components/Answer";
+import { useOnePress } from "@/components/OnePress";
 import { ExportResult } from "@/components/ExportResult";
 import { useReports } from "@/components/ReportsProvider";
 import { announce } from "@/lib/announce";
@@ -48,6 +50,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
   });
   const { control, handleSubmit, setValue, getValues, formState } = form;
   const [uploading, setUploading] = useState(false);
+  const one = useOnePress(uploading);
   const [sent, setSent] = useState("");
   const [uploadProblem, setUploadProblem] = useState("");
   // The file of a failed upload, so it can be sent again without choosing it again.
@@ -93,8 +96,8 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
   }, [state.format, state.month, state.includeSummary, state.attachment, getValues, setValue, formState.isSubmitted]);
 
   async function onSubmit(): Promise<void> {
-    // the button stays focusable while busy, so a press then is turned away here
-    if (uploading) return;
+    // the button stays focusable while busy, so a press then is turned away here, and said
+    if (one.turnedAway("export")) return;
     // said on the Month box before anything is asked of the server
     if (state.month && MONTH.test(state.month) && !mayReadMonth(reportsFrom, state.month)) {
       form.setError("month", { type: "manual", message: LATER_MONTH });
@@ -314,7 +317,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
                   id="includeSummary"
                   checked={state.includeSummary}
                   onCheckedChange={(v) => {
-                    if (busy) return;
+                    if (busy) return void announce(MISSED);
                     field.onChange(v);
                     setIncludeSummary(v);
                   }}
@@ -392,6 +395,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
             {busy ? <Waiting what="Making the file" onStop={stopExport} /> : null}
           </div>
         </form>
+        {one.note}
       </CardContent>
     </Card>
   );

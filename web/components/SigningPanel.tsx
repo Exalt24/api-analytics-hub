@@ -87,6 +87,7 @@ export function SigningPanel() {
   // what became of the last press on a row, said on that row
   const [note, setNote] = useState(null as { id: string; text: string; bad: boolean } | null);
   const [withdrawing, setWithdrawing] = useState("");
+  const [missedRow, setMissedRow] = useState("");
   const account = useAccount(apiKey, checkKey, rows);
   // the newest request: an answer to an older one, or to a key since signed out, is dropped
   const latest = useRef(0);
@@ -169,7 +170,7 @@ export function SigningPanel() {
     if (busy) {
       // the same press twice is one press; another document is answered, so that nobody takes it for sent
       const again = JSON.stringify([file?.name, file?.size, file?.lastModified, String(data.get("name") ?? "").trim(), String(data.get("email") ?? "").trim(), Number(data.get("days"))]);
-      if (pending.current.text && again !== pending.current.text) {
+      if (withdrawing || (pending.current.text && again !== pending.current.text)) {
         setMissed(true);
         announce(MISSED);
       }
@@ -257,7 +258,15 @@ export function SigningPanel() {
     });
 
   async function withdraw(row: SigningRow) {
-    if (busy) return;
+    if (busy) {
+      // the same button twice is one press; another request's is answered beside it, so that it is not taken for withdrawn
+      if (withdrawing !== row.id) {
+        setMissedRow(row.id);
+        announce(MISSED);
+      }
+      return;
+    }
+    setMissedRow("");
     setNote(null);
     setBusy(true);
     setWithdrawing(row.id);
@@ -429,6 +438,7 @@ export function SigningPanel() {
                   ) : null}
                   {withdrawing === row.id ? <Waiting what="Withdrawing the request" /> : null}
                   {note?.id === row.id ? <RowNote key={note.text} note={note} /> : null}
+              {missedRow === row.id ? <p className="bad small">{MISSED}</p> : null}
                 </li>
                 );
               })}

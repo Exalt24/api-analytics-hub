@@ -389,6 +389,56 @@ describe("a refused field", () => {
     expect(server.addPromoAction).not.toHaveBeenCalled();
   });
 
+  const notTaken = "That press was not taken";
+  const send = (field: string) => act(async () => host.querySelector(`input[name="${field}"]`)!.closest("form")!.requestSubmit());
+
+  it("answers a second promotion entered while the first saves, and keeps it in its boxes", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    server.addPromoAction.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await mount();
+    await fill('input[name="startsOn"]', "2026-12-10");
+    await fill('input[name="endsOn"]', "2026-12-12");
+    await fill('input[name="sku"]', "CAP");
+    await send("sku");
+    await send("sku");
+    expect(host.textContent).not.toContain(notTaken);
+    await fill('input[name="sku"]', "SOCK");
+    await send("sku");
+    expect(host.textContent).toContain(notTaken);
+    await act(async () => answer({ ok: true, promoId: "p2" }));
+    await act(async () => undefined);
+    expect(server.addPromoAction).toHaveBeenCalledTimes(1);
+    expect(host.querySelector<HTMLInputElement>('input[name="sku"]')?.value).toBe("SOCK");
+  });
+
+  it("answers a second workbook with another factor while the first is prepared", async () => {
+    server.downloadWorkbookAction.mockImplementation(() => new Promise(() => undefined));
+    await mount();
+    await fill('input[name="promoFactor"]', "1.5");
+    await fill('input[name="promoFrom"]', "2026-12-01");
+    await fill('input[name="promoTo"]', "2026-12-05");
+    await send("promoFactor");
+    await send("promoFactor");
+    expect(host.textContent).not.toContain(notTaken);
+    await fill('input[name="promoFactor"]', "3");
+    await send("promoFactor");
+    expect(host.textContent).toContain(notTaken);
+    expect(server.downloadWorkbookAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers another press on a purchase order while its receipt is recorded", async () => {
+    server.receiveOrderAction.mockImplementation(() => new Promise(() => undefined));
+    await mount();
+    await fill(qty, "40");
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    await press("Recording receipt");
+    expect(host.textContent).not.toContain(notTaken);
+    await press("Save date");
+    expect(host.textContent).toContain(notTaken);
+    expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("40");
+  });
+
   it("asks the workbook for all three promotion fields or none", async () => {
     await mount();
     await fill('input[name="promoFrom"]', "2026-12-01");

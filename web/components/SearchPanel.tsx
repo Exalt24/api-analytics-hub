@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useOnePress } from "@/components/OnePress";
 import { WideTable } from "@/components/WideTable";
 import { announce } from "@/lib/announce";
 import { api, errorText, type SearchQueries, type SearchRow } from "@/lib/api";
@@ -43,6 +44,7 @@ export function SearchPanel({ synced = 0 }: { synced?: number }) {
   const [data, setData] = useState(null as SearchQueries | null);
   const [error, setError] = useFailure();
   const [busy, setBusy] = useState(false);
+  const one = useOnePress(busy);
   // the words the second table is the answer to
   const [asked, setAsked] = useState("");
   const running = useRef(false);
@@ -79,6 +81,7 @@ export function SearchPanel({ synced = 0 }: { synced?: number }) {
   function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const like = String(new FormData(event.currentTarget).get("like") ?? "").trim();
+    if (one.turnedAway(`find ${like}`)) return;
     if (like) return void load(like);
     setAsked("");
     held.current = "";
@@ -99,6 +102,7 @@ export function SearchPanel({ synced = 0 }: { synced?: number }) {
           Find
         </button>
       </form>
+      {one.note}
       {error ? (
         <div className="error" role="alert">
           {error}
