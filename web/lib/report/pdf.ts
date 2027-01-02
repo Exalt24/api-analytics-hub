@@ -118,8 +118,11 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
 
   heading("Totals");
   const against = data.comparison;
-  if (against?.previous.length) draw(`Change is against ${against.against}.`, text, 9);
-  if (against?.days && against.previous.length) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
+  const mean = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
+  // what changes are against is said only where some line shows one: earlier days that sold nothing give none
+  const changed = [...data.totals, ...(mean ? [{ metricKey: AOV_KEY, currency: mean.currency }] : [])].some((t) => columnChange(t, against) !== undefined);
+  if (changed && against) draw(`Change is against ${against.against}.`, text, 9);
+  if (changed && against?.days) draw(`It is the change for ${against.days}. That figure is in brackets where the total differs.`, text, 9);
   if (against?.unread) paragraph(against.unread);
   const moved = (metricKey: string, currency: string | null, total: bigint, unit: Unit): string => {
     const change = columnChange({ metricKey, currency }, against);
@@ -139,10 +142,9 @@ export async function buildPdf(data: ReportData, summary?: ReportSummary): Promi
     const value = displayAmount(t.total, t.unit, t.currency);
     figureLine(namedDollar(t.label, t, data.totals), value, `${t.daysWithData} ${t.daysWithData === 1 ? "day" : "days"}${moved(t.metricKey, t.currency, t.total, t.unit)}`);
   }
-  const average = averageOrder(data.totals.map((t) => ({ metricKey: t.metricKey, currency: t.currency, amount: t.total })));
-  if (average) {
-    const value = displayAmount(average.value, "minor_currency", average.currency);
-    figureLine("Avg order value", value, moved(AOV_KEY, average.currency, average.value, "minor_currency").replace(/^, /, ""));
+  if (mean) {
+    const value = displayAmount(mean.value, "minor_currency", mean.currency);
+    figureLine("Avg order value", value, moved(AOV_KEY, mean.currency, mean.value, "minor_currency").replace(/^, /, ""));
   }
 
   const table = wide(data.daily, data.totals);

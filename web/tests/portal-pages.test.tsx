@@ -350,6 +350,24 @@ describe("the figures on the portal", () => {
     expect(html).not.toContain("stored figures,");
   });
 
+  it("says what changes are against, and that a bar is an outline, only where a change and a chart are shown", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nothing = [row("ad_spend", "Ad spend", 0n)];
+    seen.summary.mockResolvedValue({ months: [today.slice(0, 7)], latestDay: today });
+    seen.month.mockResolvedValue({
+      ...REPORT,
+      month: today.slice(0, 7),
+      daily: [{ date: today, metricKey: "ad_spend", label: "Ad spend", unit: "count", currency: null, value: 13n }],
+      totals: [row("ad_spend", "Ad spend", 13n)],
+      comparison: { current: [row("ad_spend", "Ad spend", 13n)], previous: nothing, against: "the first day of last month", days: "1 January", why: "today" },
+      unfinished: { partialDay: today },
+    });
+    const html = (await home()).replaceAll("<!-- -->", "");
+    expect(html).not.toContain("Each change is against");
+    expect(html).not.toContain("It is the change for");
+    expect(html).not.toContain("bar is an outline");
+  });
+
   it("marks the total as not read in full only when a day before today was not", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-20T12:00:00Z"));

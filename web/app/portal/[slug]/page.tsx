@@ -134,6 +134,8 @@ export default async function Page({
   const charted = figures?.columns.flatMap((column, i) => (column.metricKey === "gross_sales" || column.metricKey === "orders" ? [{ column, i }] : [])) ?? [];
   const waiting = signing.ok ? signing.value.filter((r) => r.status === "pending") : [];
   const finished = signing.ok ? signing.value.filter((r) => r.status !== "pending") : [];
+  // what changes are against is said only where some card shows one: earlier days that sold nothing give none
+  const changed = !!figures?.columns.some((column) => columnChange(column, report?.comparison) !== undefined);
   return (
     <main>
       <header className="top">
@@ -212,9 +214,9 @@ export default async function Page({
             {today.startsWith(report.month) ? `${monthName(report.month)} so far, latest day ${summary.latestDay}.` : `${monthName(report.month)}.`}
             {report.partial ? ` This month holds ${report.partial}.` : ""}
             {report.late ? ` ${report.late}` : ""}
-            {report.comparison?.previous.length ? ` Each change is against ${report.comparison.against}.` : ""}
+            {changed && report.comparison ? ` Each change is against ${report.comparison.against}.` : ""}
             {report.comparison?.unread ? ` ${report.comparison.unread}` : ""}
-            {report.comparison?.days && report.comparison.previous.length ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}
+            {changed && report.comparison?.days ? ` It is the change for ${report.comparison.days}${report.comparison.why === "history" ? "" : ", since today is not complete"}.` : ""}
           </p>
           <div className="cards">
             {figures.columns.map((column, i) => {
@@ -257,7 +259,7 @@ export default async function Page({
               />
             ))}
           </div>
-          {report.unfinished?.partialDay ? <p className="muted small">Today&apos;s bar is an outline, since the day is not over.</p> : null}
+          {report.unfinished?.partialDay && charted.length > 0 ? <p className="muted small">Today&apos;s bar is an outline, since the day is not over.</p> : null}
           <h2>Day by day</h2>
           <WideTable label="Daily figures, scrollable" wrap="table-wrap days">
             <table>

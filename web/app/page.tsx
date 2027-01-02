@@ -315,6 +315,8 @@ export default function Page() {
   // a connection that stores none of the sales figures shows its own, without five empty cards over them
   const others = data ? otherPoints(data.points, data.catalog) : [];
   const onlyOthers = others.length > 0 && !hasCore(data?.points ?? []);
+  // the sentence about what each change compares needs a card that shows one
+  const changed = !!moved && METRICS.some((m) => (moved.current[m.key]?.value ?? null) !== null && (moved.previous[m.key]?.value ?? null) !== null);
 
   return (
     <main>
@@ -462,7 +464,7 @@ export default function Page() {
           );
         })}
       </section>
-      {data && today && rows.length > 0 && !onlyOthers ? <p className="muted small">{moved ? note : missing}</p> : null}
+      {data && today && rows.length > 0 && !onlyOthers && (!moved || changed) ? <p className="muted small">{moved ? note : missing}</p> : null}
       {data && rows.length > 0 && data.disconnected?.length ? (
         <p className="muted small">{data.disconnected.map((s) => `${s.label} is disconnected, so its sales are here to ${dayWords(s.last)} only.`).join(" ")}</p>
       ) : null}
@@ -485,7 +487,7 @@ export default function Page() {
         </p>
       ) : null}
 
-      {data && today && rows.length > 0 && !onlyOthers ? (
+      {data && today && rows.length > 0 && !onlyOthers && charts.length > 0 ? (
         <section aria-labelledby="trend">
           <h2 id="trend">Trend</h2>
           <div className="trends">
