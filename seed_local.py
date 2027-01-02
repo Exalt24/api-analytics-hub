@@ -23,14 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import asyncpg
 
+from seed_target import target_dsn
 from app.api.auth import generate_key, hash_key
 from app.secret_files import DEV_TOKEN
 from app.connectors.shopify import ShopifyConnector
 from app.crypto import CredentialCipher, generate_key as gen_crypto_key
 
-DSN = os.environ.get(
-    "ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics"
-)
+DSN = target_dsn()
 ROOT = Path(__file__).resolve().parent
 
 def shopify_creds() -> tuple[str, str]:

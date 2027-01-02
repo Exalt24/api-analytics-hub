@@ -305,6 +305,19 @@ def verify(image: str, summary: list[str]) -> int:
         checks.ok(bool(landed) and landed[0][0] == 3 and landed[0][2] == 5 and landed[0][3] == "webhook", "the pushed batch landed with its collection id as the batch id: 3 new, the rest already known")
         checks.ok(sql(DSN, "select count(*) from job_posting")[0][0] == before_jobs + 3, "three rows were added")
 
+        # a plain list to the other webhook, and two deliveries with no batch header sent at once
+        def grepsr(body, headers=None):
+            return httpx.post("http://127.0.0.1:%d/webhook/jobs-push/grepsr" % cport, json=body, headers=headers or {}, timeout=10)
+
+        def record(n):
+            return {"title": "Delivered Engineer %d" % n, "company_name": "Pushco", "location": "Remote", "url": "https://jobs.lever.co/pushco/5a3b6c7d-1111-4222-8333-%012d" % (700 + n)}
+
+        grepsr([record(1)], {"x-batch-id": "plain-list"})
+        for body in ({"items": [record(2)]}, {"items": [record(3)]}):
+            grepsr(body)
+        stored = poll(lambda: sql(DSN, "select count(*) from job_ingest_run where vendor = 'grepsr' and trigger = 'webhook'")[0][0] >= 3 and True, 40)
+        checks.ok(bool(stored), "a plain JSON list is stored, and two deliveries without a batch header are both stored")
+
         # ------------------------------------------------ 5. apply with a review
         def start_apply(path: str):
             # the webhook can answer 404 for a moment after n8n starts; a 404 is retried, anything else is the answer

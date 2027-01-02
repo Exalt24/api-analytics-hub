@@ -105,7 +105,7 @@ def test_a_job_store_that_does_not_answer_does_not_stop_the_app(stalled):
     reset_schema()
     tenant = add_tenant("tenant-a")
     archive = SimpleNamespace(put_batch=lambda *a: stall("key") if stalled == "the archive" else "key")
-    dedupe = SimpleNamespace(seen_many=lambda tenant_id, members: stall([False] * len(members)) if stalled == "the window" else [False] * len(members))
+    dedupe = SimpleNamespace(seen_many=lambda tenant_id, members, mark=True: stall([False] * len(members)) if stalled == "the window" else [False] * len(members))
     index = SimpleNamespace(add=lambda tenant_id, rows: stall(len(rows)) if stalled == "the index" else len(rows),
                             search=lambda tenant_id, q, k: stall([]))
 

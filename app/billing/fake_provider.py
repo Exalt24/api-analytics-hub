@@ -17,7 +17,7 @@ FAILURES YOU CAN SCRIPT, each used up in order:
     stripe.lose_response_after_execution(1)    the next POST RUNS and is saved, then the client sees a read timeout (the double charge trap); a
                                                replay of a saved answer can be lost the same way
     stripe.search_lag = True                   search finds nothing yet, as the page says it may
-The card tokens are invented: `pm_fake_ok` succeeds, `pm_fake_declined` is refused with card_declined / insufficient_funds. No card number appears anywhere.
+The card tokens are invented: `pm_fake_ok` succeeds, `pm_fake_3ds` asks the buyer to confirm (requires_action), `pm_fake_declined` is refused with card_declined / insufficient_funds. No card number appears anywhere.
 
 BANK DEBIT (ACH), written from Stripe's "ACH Direct Debit" page and checked against stripe-mock's spec: a PaymentIntent for a us_bank_account payment method needs a `customer` and a `mandate` and is in `usd`; the
 intent does NOT succeed when it is confirmed, it goes to `processing` (the debit takes days to clear). The test then plays what the bank does later:
@@ -140,6 +140,13 @@ class FakeStripe:
                                                                "message": "Keys for idempotent requests can only be used with the same parameters they were first used with."}})
                 self._maybe_lose(request)           # a replayed answer can be lost on the way back as well
                 return httpx.Response(saved[1], json=saved[2], headers={"Idempotent-Replayed": "true"})
+        cancel = re.fullmatch(r"/v1/payment_intents/([^/]+)/cancel", path)
+        if cancel:
+            pi = self.payment_intents.get(cancel.group(1))
+            if pi is None:
+                return _not_found(cancel.group(1))
+            pi["status"] = "canceled"
+            return httpx.Response(200, json=pi)
         if path == "/v1/payment_intents":
             status, body = self._create_intent(params)
         elif path == "/v1/refunds":
@@ -172,7 +179,9 @@ class FakeStripe:
         pi_id = self._next("pi")
         pi = {"id": pi_id, "object": "payment_intent", "amount": amount, "currency": currency, "metadata": params.get("metadata") or {},
               "payment_method": params.get("payment_method"), "status": "requires_payment_method", "last_payment_error": None, "latest_charge": None}
-        if params.get("confirm") == "true" and params.get("payment_method") == "pm_fake_ok":
+        if params.get("confirm") == "true" and params.get("payment_method") == "pm_fake_3ds":
+            pi["status"] = "requires_action"
+        elif params.get("confirm") == "true" and params.get("payment_method") == "pm_fake_ok":
             pi["status"] = "succeeded"
             pi["latest_charge"] = self._next("ch")
             self.charges.append({"id": pi["latest_charge"], "payment_intent": pi_id, "amount": amount})
@@ -218,11 +227,16 @@ class FakeStripe:
         pi["last_payment_error"] = {"type": "invalid_request_error", "code": code, "message": message}
         return pi
 
+    def fail_refund(self, refund_id: str) -> dict[str, Any]:
+        """The bank rejects a refund after it was made: its money is back on the charge."""
+        self.refunds[refund_id]["status"] = "failed"
+        return self.refunds[refund_id]
+
     def _create_refund(self, params: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         pi = self.payment_intents.get(params.get("payment_intent", ""))
         if pi is None or pi["status"] != "succeeded":
             return 400, {"error": {"type": "invalid_request_error", "message": "no such successful payment_intent"}}
-        done = sum(r["amount"] for r in self.refunds.values() if r["payment_intent"] == pi["id"])
+        done = sum(r["amount"] for r in self.refunds.values() if r["payment_intent"] == pi["id"] and r["status"] != "failed")
         amount = int(params.get("amount", pi["amount"] - done))
         if done >= pi["amount"]:
             return 400, {"error": {"type": "invalid_request_error", "code": "charge_already_refunded", "message": "The charge has already been refunded."}}

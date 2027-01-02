@@ -299,6 +299,17 @@ describe("the inventory page when things fail", () => {
     expect(host.querySelector('[data-testid="order-o1"] [role="alert"]')?.className).toContain("bad");
   });
 
+  it("says the same refused receipt again as a new line, so it is read out again", async () => {
+    await mount(<InventoryPanel />);
+    await put('input[aria-label="Received for SOCK"]', "0");
+    await press("Record receipt");
+    const first = host.querySelector('[data-testid="order-o1"] [role="alert"]');
+    await press("Record receipt");
+    const second = host.querySelector('[data-testid="order-o1"] [role="alert"]');
+    expect(second?.textContent).toBe(first?.textContent);
+    expect(second).not.toBe(first);
+  });
+
   it("gives a stopped file's request up", async () => {
     let signal: AbortSignal | undefined;
     actions.exportPurchaseOrdersAction.mockImplementation((_raw: unknown, stop: AbortSignal) => {

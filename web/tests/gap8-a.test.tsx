@@ -344,6 +344,18 @@ describe("payment disputes", () => {
     await submit(facts, { ordered_at: "", policy_url: "https://shop.example/refunds" });
     expect(calls.saveDisputeFacts).toHaveBeenLastCalledWith("s", "d1", { ordered_at: "", policy_url: "https://shop.example/refunds", refunded_total: 1200 });
   });
+
+  it("keeps the held date when what was typed over it is not a date", async () => {
+    await operations();
+    const facts = form("Facts for order #1001");
+    const ordered = field(facts, "ordered_at");
+    // 31 November: the browser leaves such a box empty and says its input is bad
+    Object.defineProperty(ordered, "validity", { configurable: true, get: () => ({ badInput: true }) });
+    await submit(facts, { ordered_at: "" });
+    expect(calls.saveDisputeFacts).not.toHaveBeenCalled();
+    expect(ordered.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(ordered.getAttribute("aria-describedby")!)!.textContent).toBe("Order date: Finish the date, or clear it.");
+  });
 });
 
 const RECEIPT = {

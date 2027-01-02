@@ -125,6 +125,13 @@ class StripeSdkProvider:
         data = found.data or []
         return _intent(data[0].to_dict()) if data else None
 
+    async def cancel_payment_intent(self, payment_intent_id: str) -> PaymentIntent:
+        try:
+            pi = await self._client.v1.payment_intents.cancel_async(payment_intent_id)
+        except stripe.StripeError as exc:
+            raise _translate(exc) from exc
+        return _intent(pi.to_dict())
+
     async def create_checkout_session(self, *, amount_minor: int, currency: str, product_name: str, success_url: str, cancel_url: str, metadata: dict[str, str],
                                       idempotency_key: str, customer_email: str | None = None) -> CheckoutSession:
         """A hosted Checkout page for one payment. The same metadata goes on the session AND on the payment intent it will create, so the `checkout.session.completed` event and the

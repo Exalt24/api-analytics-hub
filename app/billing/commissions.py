@@ -39,7 +39,7 @@ async def accrue(conn: asyncpg.Connection, tenant_id: str, invoice: asyncpg.Reco
         return amount
 
 
-async def reverse(conn: asyncpg.Connection, tenant_id: str, invoice: asyncpg.Record, refunded_total_minor: int) -> int:
+async def reverse(conn: asyncpg.Connection, tenant_id: str, invoice: asyncpg.Record, refunded_total_minor: int, turn: str = "") -> int:
     """`refunded_total_minor` is what has been refunded on the invoice so far. Reduce the commission to the commission on what is still paid. Returns the amount reversed (a
     negative number, or 0 when there was no commission or nothing to take back)."""
     async with engine_actor(conn):
@@ -54,7 +54,24 @@ async def reverse(conn: asyncpg.Connection, tenant_id: str, invoice: asyncpg.Rec
             """insert into commission (tenant_id, invoice_id, clinic_id, rep_user_id, kind, amount_minor, basis_minor, rate_bp, currency, ref)
                values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'reversal', $5, $6, $7, $8, $9) on conflict do nothing""",
             tenant_id, invoice["id"], invoice["clinic_id"], accrual["rep_user_id"], delta, refunded_total_minor, accrual["rate_bp"], invoice["currency"].strip(),
-            "refund:%d" % refunded_total_minor)
+            "refund:%d%s" % (refunded_total_minor, turn))
+        return delta
+
+
+async def restore(conn: asyncpg.Connection, tenant_id: str, invoice: asyncpg.Record, failed_minor: int, refund_id: str) -> int:
+    """A refund of `failed_minor` did not go through: `invoice` already holds the smaller refunded total. Give back the commission that was taken for it. Returns the amount."""
+    async with engine_actor(conn):
+        accrual = await conn.fetchrow("select rep_user_id, rate_bp from commission where tenant_id = $1::uuid and invoice_id = $2::uuid and kind = 'accrual'", tenant_id, invoice["id"])
+        if accrual is None:
+            return 0
+        held = await conn.fetchval("select coalesce(sum(amount_minor), 0) from commission where tenant_id = $1::uuid and invoice_id = $2::uuid", tenant_id, invoice["id"])
+        delta = commission_for(invoice["total_minor"] - invoice["refunded_minor"], accrual["rate_bp"]) - held
+        if delta <= 0:
+            return 0
+        await conn.execute(
+            """insert into commission (tenant_id, invoice_id, clinic_id, rep_user_id, kind, amount_minor, basis_minor, rate_bp, currency, ref)
+               values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'restore', $5, $6, $7, $8, $9) on conflict do nothing""",
+            tenant_id, invoice["id"], invoice["clinic_id"], accrual["rep_user_id"], delta, failed_minor, accrual["rate_bp"], invoice["currency"].strip(), "restore:%s" % refund_id)
         return delta
 
 

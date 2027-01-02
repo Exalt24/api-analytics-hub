@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ConfirmWords } from "@/components/ConfirmWords";
 import { FocusKeeper } from "@/components/FocusKeeper";
 import { ANNOUNCER_ID } from "@/lib/announce";
 import "./globals.css";
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* on every page from the start, so what is said in it later is heard (lib/announce.ts) */}
         <div id={ANNOUNCER_ID} className="announcer" aria-live="polite" aria-atomic="true" />
         <FocusKeeper />
+        <ConfirmWords />
       </body>
     </html>
   );

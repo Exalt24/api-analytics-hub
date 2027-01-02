@@ -63,7 +63,7 @@ def set_node(f: Flow, name: str, x: int, y: int, fields: list[dict]) -> str:
 
 
 def http(f: Flow, name: str, x: int, y: int, method: str, url: str, headers: list[tuple[str, str]], body: str | None = None, *, retries: int = 0,
-         on_error: str = "continueErrorOutput") -> str:
+         on_error: str = "continueErrorOutput", wait_ms: int = 3000) -> str:
     params: dict = {"method": method, "url": "=" + url, "options": {"timeout": 120000}}
     if headers:
         params["sendHeaders"] = True
@@ -72,7 +72,7 @@ def http(f: Flow, name: str, x: int, y: int, method: str, url: str, headers: lis
         params.update({"sendBody": True, "specifyBody": "json", "jsonBody": "=" + body})
     extra: dict = {"onError": on_error}
     if retries:
-        extra.update({"retryOnFail": True, "maxTries": retries, "waitBetweenTries": 3000})
+        extra.update({"retryOnFail": True, "maxTries": retries, "waitBetweenTries": wait_ms})
     return f.node(name, "n8n-nodes-base.httpRequest", 4.2, x, y, params, **extra)
 
 
@@ -123,7 +123,11 @@ if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch 
 if (!Array.isArray(payload) && payload && Array.isArray(payload.items)) payload = payload.items;
 const map = input.map || undefined;
 const n = normalizeBatch(vendor, payload, { map });
-const batch = (input.headers && (input.headers['dca-collection-id'] || input.headers['x-batch-id'])) || (vendor + '-push-' + new Date().toISOString().slice(0, 16).replace(/[-T:]/g, ''));
+// with no batch header the id comes from what was delivered: a repeat of the same file is the hub's replay, and a second file is never mistaken for the first
+const digest = (text) => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (b >>> 0).toString(16).padStart(8, '0') + (a >>> 0).toString(16).padStart(8, '0'); };
+const batch = (input.headers && (input.headers['dca-collection-id'] || input.headers['x-batch-id'])) || (vendor + '-push-' + digest(JSON.stringify(payload === undefined ? null : payload)));
 return [{ json: { vendor, batch_id: String(batch), raw: payload, jobs: n.jobs, invalid: n.invalid, received: n.received } }];
 """
 )
@@ -193,12 +197,16 @@ def ingest() -> dict:
         f.node("Webhook: %s" % vendor, "n8n-nodes-base.webhook", 2, -420, y, {"httpMethod": "POST", "path": path, "responseMode": "onReceived", "options": {"rawBody": False}},
                webhookId="job-push-%s" % vendor)
         set_node(f, "Delivery: %s" % vendor, -160, y, [
-            assignment("vendor", "string", vendor), assignment("body", "object" if vendor == "grepsr" else "array", "={{ $json.body }}"),
+            assignment("vendor", "string", vendor), assignment("body", "string", "={{ JSON.stringify($json.body) }}"),
             assignment("headers", "object", "={{ $json.headers }}"), assignment("map", "object", "={{ $env.GREPSR_MAP_JSON ? JSON.parse($env.GREPSR_MAP_JSON) : {} }}" if vendor == "grepsr" else "={{ {} }}")])
         f.node("Normalise: %s" % vendor, "n8n-nodes-base.code", 2, 100, y, {"language": "javaScript", "mode": "runOnceForAllItems", "jsCode": PUSH_CODE})
         http(f, "Ingest: %s" % vendor, 360, y, "POST", "{{ ($env.HUB_BASE_URL || '').replace(/\\/+$/, '') }}/api/jobs/ingest/{{ $json.vendor }}",
              [("Authorization", "{{ 'Bearer ' + $env.HUB_API_KEY }}"), ("Content-Type", "application/json")],
-             "{{ JSON.stringify({ batch_id: $json.batch_id, raw: $json.raw, jobs: $json.jobs, invalid: $json.invalid, trigger: 'webhook' }) }}", retries=3)
+             "{{ JSON.stringify({ batch_id: $json.batch_id, raw: $json.raw, jobs: $json.jobs, invalid: $json.invalid, trigger: 'webhook' }) }}", retries=5, wait_ms=5000)
+        # the vendor was told 200 already: a delivery the hub did not store fails the execution, which keeps it to be retried from n8n
+        f.node("Not stored: %s" % vendor, "n8n-nodes-base.stopAndError", 1, 620, y + 100, {
+            "errorMessage": "={{ 'The hub did not store this %s delivery. Retry this execution once the hub answers: ' + JSON.stringify($json.error || $json).slice(0, 200) }}" % vendor})
+        f.link("Ingest: %s" % vendor, "Not stored: %s" % vendor, 1, 2)
         f.link("Webhook: %s" % vendor, "Delivery: %s" % vendor)
         f.link("Delivery: %s" % vendor, "Normalise: %s" % vendor)
         f.link("Normalise: %s" % vendor, "Ingest: %s" % vendor)

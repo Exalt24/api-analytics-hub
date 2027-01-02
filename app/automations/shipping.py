@@ -262,11 +262,6 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
                             currency=row["currency"], items=json.loads(row["items"]), shipped_at_iso=row["shipped_at"])
         result = await outside.run("parcels", flow.order_shipped, shipment)
         status = "needs_fix" if result.problem else "tracking"
-        # a corrected email or carrier does not take back what 17TRACK has already reported for the same number
-        if status == "tracking" and row["delivered_at"] is not None:
-            status = "delivered"
-        elif status == "tracking" and row["tracking_status"] in PROBLEM_STATUSES:
-            status = "problem"
         note = (_problem_words(result.problem) if result.problem else "; ".join(result.skipped)) or None
         done = {"registered": result.registered, "klaviyo_sent": result.klaviyo_sent, "task_id": result.task_id, "task_created": result.task_created,
                 "problem": result.problem, "skipped": result.skipped}
@@ -283,9 +278,19 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
         for client in clients:
             client.close()
         async with app_db.tenant(tenant_id) as conn:
-            now = await conn.fetchrow("select tracking_number, email, carrier, status, note from shipment where order_id = $1 for update", order_id)
+            now = await conn.fetchrow("select tracking_number, email, carrier, status, note, tracking_status, delivered_at, state ->> 'cancelled' as cancelled "
+                                      "from shipment where order_id = $1 for update", order_id)
             changed = any(now[key] != row[key] for key in _SENT)
-            if changed:
+            # news that arrived while this ran is not written over: a delivery or a failure 17TRACK pushed, and a cancellation Shopify sent
+            if status == "tracking" and now["delivered_at"] is not None:
+                status = "delivered"
+            elif status == "tracking" and now["tracking_status"] in PROBLEM_STATUSES:
+                status = "problem"
+            if now["cancelled"] == "true" and not json.loads(row["state"]).get("cancelled"):
+                state["cancelled"] = True
+                await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
+                kept, changed = now, False
+            elif changed:
                 # saved again while this ran: what was done is kept, and what this run found is not said about what the row holds now
                 await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
                 kept = now

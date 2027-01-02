@@ -149,6 +149,7 @@ export default async function Page({
         // said at the top, since the list itself is below every figure
         <p className="ok-note">
           <a href="#waiting">{waiting.length === 1 ? "1 document is waiting for your signature" : `${waiting.length} documents are waiting for your signature`}</a>
+          {access.principal.downloads === false ? " Downloads are off for this key, so it cannot sign." : null}
         </p>
       ) : null}
       {search.top.length > 0 ? (

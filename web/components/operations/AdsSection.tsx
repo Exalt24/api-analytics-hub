@@ -74,7 +74,7 @@ function written(w: AdWrite, state: AdsState, currency: string): string {
               ? `Removed the spend cap of ${object}`
               : `Created campaign ${campaign ?? w.object_id}, paused`;
   if (w.outcome === "APPLIED") return `${what}.`;
-  if (w.outcome === "ALREADY") return `${what}: it was already so.`;
+  if (w.outcome === "ALREADY") return w.kind === "CREATE_CAMPAIGN" ? `Campaign ${campaign ?? w.object_id} was already there.` : `${what}: it was already so.`;
   if (w.outcome === "UNKNOWN") return `May or may not have been done: ${what.charAt(0).toLowerCase()}${what.slice(1)}.${w.detail ? ` ${w.detail}` : ""}`;
   return `Not done: ${what.charAt(0).toLowerCase()}${what.slice(1)}.${w.detail ? ` ${w.detail}` : ""}`;
 }

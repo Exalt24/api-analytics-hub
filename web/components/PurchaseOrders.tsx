@@ -195,6 +195,20 @@ const STEPS: Record<Step, { name: string; yes: string; no: string; doing: string
   receipt: { name: "Record a receipt for", yes: "Yes, record receipt", no: "Not yet", doing: "Recording receipt" },
 };
 
+/** The lines of a draft a supplier would refuse or re-price: under its minimum, or not in whole packs. */
+export function supplierRules(lines: readonly OrderView["lines"][number][]): string {
+  return lines
+    .map((l) => {
+      const broken = [
+        ...(l.ordered < (l.moq ?? 1) ? [`under the minimum of ${l.moq}`] : []),
+        ...((l.packSize ?? 1) > 1 && l.ordered % (l.packSize ?? 1) !== 0 ? [`not in whole packs of ${l.packSize}`] : []),
+      ];
+      return broken.length === 0 ? "" : `${l.sku ?? l.description}: ${l.ordered} is ${broken.join(" and ")}.`;
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** What the press does that cannot be undone. */
 function question(step: Step, supplier: string, units: number): string {
   switch (step) {
@@ -234,7 +248,10 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   const [edits, setEdits] = useState<Record<number, string>>({});
   const editable = writer && order.status === "draft";
   // COPY-OK: code, not screen text
-  const [localError, setLocalError] = useState<{ box: number | "date" | `back-${number}`; text: string } | undefined>(undefined);
+  const [localError, setRefusal] = useState<{ box: number | "date" | `back-${number}`; text: string; time: number } | undefined>(undefined);
+  // numbered, so that the same sentence said again is a new line and is read out again
+  const refusals = useRef(0);
+  const setLocalError = (refusal: { box: number | "date" | `back-${number}`; text: string } | undefined) => setRefusal(refusal && { ...refusal, time: ++refusals.current });
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!localError) return;
@@ -298,6 +315,8 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     onUnsaved?.(supplier, true);
     return () => onUnsaved?.(supplier, false);
   }, [unsaved, supplier, onUnsaved]);
+
+  const broken = supplierRules(order.lines);
 
   /** A file of this order holds what is stored: with other numbers on screen it is refused, as placing it is. */
   function exportIt(format: PoFormat) {
@@ -588,7 +607,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
       {writer && order.canReceive ? <p className="inv-note">Receive whole numbers, from 1 to 1,000,000.</p> : undefined}
       {editable ? <p className="inv-note">A draft can still be changed. Save new quantities before you place the order.</p> : undefined}
       {localError ? (
-        <p className="inv-note bad" role="alert" id={`refused-${order.id}`}>
+        <p className="inv-note bad" role="alert" id={`refused-${order.id}`} key={localError.time}>
           {localError.text}
         </p>
       ) : undefined}
@@ -662,6 +681,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
           ) : undefined}
         </div>
       ) : undefined}
+      {order.status === "draft" && broken && !asking ? <p className="bad small">{broken}</p> : undefined}
       {dropping ? (
         // a new node for each line asked about, so that its safe answer takes the focus again
         <div key={dropping.id} className="inv-ask" role="alertdialog" aria-label={`Remove a line from the order to ${label}`} aria-describedby={`drop-${order.id}`} onKeyDown={(e) => (e.key === "Escape" ? keepLine() : undefined)}>
@@ -689,7 +709,10 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
           onKeyDown={(e) => (e.key === "Escape" ? putAway() : undefined)}
         >
           {/* COPY-OK: the consequence, said before the press that cannot be undone */}
-          <p id={`ask-${order.id}`}>{question(asking, label, units)}</p>
+          <p id={`ask-${order.id}`}>
+            {question(asking, label, units)}
+            {asking === "ordered" && broken ? ` ${broken}` : ""}
+          </p>
           <div className="inv-actions">
             <button type="button" autoFocus data-again-safe aria-disabled={busy !== "" || undefined} onClick={putAway}>
               {STEPS[asking].no}

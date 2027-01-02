@@ -567,7 +567,7 @@ export function AccessPanel() {
                 {(marks) => <input type="date" name="stops_on" {...marks} />}
               </Box>
               <Box name="reports_from" text="Reports from month (optional)" problem={problem}>
-                {(marks) => <input type="text" name="reports_from" placeholder="2026-03" inputMode="numeric" autoComplete="off" maxLength={7} {...marks} />}
+                {(marks) => <input type="text" name="reports_from" placeholder="2026-03" inputMode="numeric" autoComplete="off" maxLength={10} {...marks} />}
               </Box>
               <label className="check">
                 <input type="checkbox" name="no_downloads" /> No file downloads

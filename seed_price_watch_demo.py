@@ -20,9 +20,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import asyncpg
 
+from seed_target import target_dsn
 from app.price_watch.demo import load_demo
 
-DSN = os.environ.get("ANALYTICS_TEST_DSN", "postgresql://analytics:analytics@127.0.0.1:5433/analytics")
+DSN = target_dsn()
 ROOT = Path(__file__).resolve().parent
 
 

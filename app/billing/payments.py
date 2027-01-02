@@ -26,6 +26,7 @@ reversal.
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,7 +39,7 @@ from app.db import Database
 
 from . import ledger, wallet
 from .errors import BillingError, IdempotencyConflict
-from .provider import CardDeclined, OutcomeUnknown, PaymentIntent, PaymentProvider, ProviderUnavailable, RequestRejected
+from .provider import CardDeclined, OutcomeUnknown, PaymentIntent, PaymentProvider, ProviderError, ProviderUnavailable, RequestRejected
 
 
 class PaymentMismatch(BillingError):
@@ -85,7 +86,12 @@ async def _set_status_as_caller(conn: asyncpg.Connection, payment_id: str, new: 
 
 
 #: Kept on a `created` payment whose call ended with nothing made at the provider: it may be given up, unless it is being asked again.
+log = logging.getLogger("billing.payments")
 NOT_SENT = "provider_unavailable"
+#: A card intent left in one of these waits for the buyer to do something on their own screen (3-D Secure), and this hub has no screen to give them.
+NEEDS_BUYER = ("requires_action", "requires_confirmation", "requires_payment_method")
+#: A payment still unanswered after this long was cut off while it was being sent; the provider is asked whether it ever had it.
+ABANDONED_MINUTES = 15
 
 
 async def _mark_unsent(conn: asyncpg.Connection, payment_id: str, code: str | None) -> asyncpg.Record | None:
@@ -169,9 +175,56 @@ async def start_topup(db: Database, provider: PaymentProvider, tenant_id: str, *
         async with db.tenant(tenant_id) as conn:
             marked = await _mark_unsent(conn, str(row["id"]), NOT_SENT) if row["status"] == "created" else None
         return _result(marked or row, replayed=not created_now)
+    if method_type == "card" and pi.status in NEEDS_BUYER:
+        updated = await _refuse_card(db, provider, tenant_id, row, pi)
+        return _result(updated, replayed=not created_now)
     async with db.tenant(tenant_id) as conn:
         updated = await _set_status(conn, str(row["id"]), "succeeded" if pi.succeeded else "processing", provider_payment_id=pi.id)
     return _result(updated, replayed=not created_now)
+
+
+async def _refuse_card(db: Database, provider: PaymentProvider, tenant_id: str, row: asyncpg.Record, pi: Any) -> asyncpg.Record:
+    """Give up a card that asks the buyer to confirm, so the invoice can be paid another way. The intent is cancelled at the provider as well."""
+    try:
+        await provider.cancel_payment_intent(pi.id)
+    except ProviderError:
+        log.warning("could not cancel %s at the provider", pi.id)
+    message = "This card asks for a confirmation step that cannot be done here. Use another card, a bank debit or the wallet."
+    async with db.tenant(tenant_id) as conn:
+        updated = await _set_status(conn, str(row["id"]), "failed", provider_payment_id=pi.id, code="authentication_required", message=message)
+        if updated["status"] == "failed":
+            await notify(conn, tenant_id, "payment_failed", pi.id, "A payment of %d %s failed: authentication_required" % (row["amount_minor"], row["currency"].strip()))
+    return updated
+
+
+async def settle_abandoned(db: Database, provider: PaymentProvider | None, tenant_id: str, invoice_id: str) -> None:
+    """An invoice's payment that was cut off while being sent (a stopped process) would block it for good. After ABANDONED_MINUTES the provider is asked: one it holds is settled by its
+    answer, one it never had is given up. Nothing is ever created here, so nobody is charged by this."""
+    if provider is None:
+        return
+    try:
+        async with db.tenant(tenant_id) as conn:
+            row = await conn.fetchrow(
+                "select * from billing_payment where invoice_id = $1::uuid and status = 'created' and failure_code is null and updated_at < now() - make_interval(mins => $2)",
+                invoice_id, ABANDONED_MINUTES)
+    except asyncpg.DataError:       # an id that is not a uuid is answered by the caller
+        return
+    if row is None:
+        return
+    try:
+        found = await provider.find_payment_intent("payment_id", str(row["id"]))
+    except ProviderError:
+        return
+    engine = getattr(db, "engine", db)
+    async with engine.tenant(tenant_id) as conn:
+        if found is None:
+            await conn.execute("update billing_payment set status = 'failed', failure_code = 'abandoned', updated_at = now() where id = $1::uuid and status = 'created'", str(row["id"]))
+            return
+        await _set_status(conn, str(row["id"]), "processing", provider_payment_id=found.id)
+    if row["payment_method_type"] == "card" and found.status in NEEDS_BUYER:
+        await _refuse_card(engine, provider, tenant_id, row, found)
+        return
+    await refresh_payment(engine, provider, tenant_id, str(row["id"]))
 
 
 @dataclass(frozen=True)
@@ -332,6 +385,23 @@ async def request_refund(db: Database, provider: PaymentProvider, tenant_id: str
     provider_key = "rf-" + hashlib.sha256(("%s|%s" % (tenant_id, key)).encode()).hexdigest()[:48]
     return await provider.create_refund(payment_intent_id=row["provider_payment_id"], amount_minor=amount_minor, idempotency_key=provider_key,
                                         metadata={"tenant_id": tenant_id, "payment_id": payment_id})
+
+
+async def apply_refund_failed(conn: asyncpg.Connection, tenant_id: str, refund: Mapping[str, Any], at: datetime | None = None) -> tuple[str, str]:
+    """A refund the provider (or the buyer's bank) rejected after it was asked. An invoice's refund is undone in the books; a wallet top-up's was taken from the wallet, so staff are told."""
+    intent_id = refund.get("payment_intent")
+    if not intent_id:
+        return "ignored", "the refund has no payment intent"
+    row = await conn.fetchrow("select * from billing_payment where tenant_id = $1::uuid and provider_payment_id = $2 for update", tenant_id, intent_id)
+    if row is None:
+        return "held", "the failed refund arrived before its payment was recorded"
+    if row["purpose"] == "invoice":
+        from . import invoices
+        return await invoices.apply_refund_failed(conn, tenant_id, row, refund, at=at)
+    await notify(conn, tenant_id, "refund_failed", str(refund["id"]),
+                 "A refund of %d %s of a wallet top-up failed at the payment provider, so the customer has not had the money. Check the wallet and pay them another way."
+                 % (int(refund["amount"]), row["currency"].strip()))
+    return "processed", "told staff about a failed refund"
 
 
 async def apply_refund(conn: asyncpg.Connection, tenant_id: str, charge: Mapping[str, Any], at: datetime | None = None) -> tuple[str, str]:

@@ -23,7 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   }
   const file = await runExport({ db: await getDb(), model: null }, { apiKey: key, month, format, includeSummary: false });
   if (!file.ok) {
-    if (file.code === "no_data") return refusalPage(404, "No figures are stored for that month.", again);
+    if (file.code === "no_data" || (file.code === "invalid_input" && file.fieldErrors?.month)) return refusalPage(404, "No figures are stored for that month.", again);
     // the key's own limit: trying again would not change the answer, so the way on is back to the portal
     if (file.code === "forbidden") return refusalPage(403, file.message, "/");
     return refusalPage(503, "The report could not be made just now.", again);

@@ -80,7 +80,7 @@ MUTATIONS = [
      ["warning_inquiry"], "an inquiry moves no funds at Stripe"),
     ("closed before created is ignored", DISPUTES, 'return "held", "dispute %s closed before its opening was recorded" % dispute_id', 'return "ignored", "dispute %s closed before its opening was recorded" % dispute_id',
      ["closed_that_beats_its_created"], "the closing would be lost for good"),
-    ("held events not retried when a dispute opens", WEBHOOKS, '"invoice.paid", "charge.dispute.created", "checkout.session.completed"', '"invoice.paid", "checkout.session.completed"',
+    ("held events not retried when a dispute opens", WEBHOOKS, '"invoice.paid", "charge.dispute.created", "charge.refunded", "checkout.session.completed"', '"invoice.paid", "charge.refunded", "checkout.session.completed"',
      ["closed_that_beats_its_created"], "a closing that waited would wait for ever"),
     ("closed twice applied twice", DISPUTES, 'if row["outcome"] is not None:\n        return "ignored"', 'if False:\n        return "ignored"',
      ["second_closed_event_object"], "a repeated closing would release or write off the same credit twice"),

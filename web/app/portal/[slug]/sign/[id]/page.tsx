@@ -39,7 +39,7 @@ async function readPreview(key: string, id: string): Promise<Preview> {
   return { kind: "unavailable" };
 }
 
-function Document({ id, name, preview }: { id: string; name: string; preview: Preview }) {
+function Document({ id, name, preview, open }: { id: string; name: string; preview: Preview; open: boolean }) {
   if (preview.kind === "text")
     return (
       <>
@@ -60,7 +60,8 @@ function Document({ id, name, preview }: { id: string; name: string; preview: Pr
         <PdfPages src={`/sign/${id}/document?view=1`} name={name} />
       </>
     );
-  return <p>{preview.kind === "other" ? "This kind of file cannot be shown on the page. Download it and read it before you sign." : "The document could not be shown just now. Download it and read it before you sign."}</p>;
+  const why = preview.kind === "other" ? "This kind of file cannot be shown on the page." : "The document could not be shown just now.";
+  return <p>{`${why} ${open ? "Download it and read it before you sign." : "Download it to read it."}`}</p>;
 }
 
 /**
@@ -172,7 +173,7 @@ export default async function Page({
         </p>
       ) : null}
       <h2>The document</h2>
-      {noFiles ? <p>{DOWNLOADS_OFF}</p> : <Document id={id} name={req.document_name} preview={preview} />}
+      {noFiles ? <p>{DOWNLOADS_OFF}</p> : <Document id={id} name={req.document_name} preview={preview} open={req.status === "pending"} />}
       <p>
         Document fingerprint (SHA-256): <code>{req.document_sha256}</code> ({req.document_bytes} bytes). {noFiles ? null : <a href={`/sign/${id}/document`}>Download the document</a>}
       </p>
@@ -219,7 +220,7 @@ export default async function Page({
             {/* declining cannot be taken back, so it is two presses with the consequence between them; this works with scripts off */}
             <details className="ask" open={draft?.reason !== undefined}>
               <summary>Decline</summary>
-              <p>Declining closes this request. It cannot be undone.</p>
+              <p>{noFiles ? "Declining closes this request without this key having shown you the document. It cannot be undone." : "Declining closes this request. It cannot be undone."}</p>
               <label className="field">
                 Why are you declining? (optional)
                 <textarea name="reason" maxLength={500} rows={3} defaultValue={draft?.reason} />

@@ -664,3 +664,26 @@ describe("a portal search that matches nothing", () => {
     expect(await home()).not.toContain("Nothing like");
   });
 });
+describe("a request that is closed, and a key that cannot read the document", () => {
+  const opened = (status: string) => ({
+    ok: true,
+    value: { id: ID, document_name: "Terms", signer_name: "Dana Whitfield", status, expires_at: "2099-01-01T00:00:00+00:00", document_sha256: "a".repeat(64), document_bytes: 12, consent_version: "v1", consent_text: "I consent.", signature: null },
+  });
+
+  it("asks nothing of the reader of a withdrawn or expired request", async () => {
+    for (const status of ["withdrawn", "expired"]) {
+      seen.open.mockResolvedValue(opened(status));
+      const html = await sign();
+      expect(html).toContain("Download it to read it.");
+      expect(html).not.toContain("before you sign");
+    }
+    seen.open.mockResolvedValue(opened("pending"));
+    expect(await sign()).toContain("before you sign");
+  });
+
+  it("says what declining an unread document does", async () => {
+    seen.access.mockResolvedValue({ ok: true, tenant: { id: "t1", name: "Alpha Outfitters" }, principal: { role: "viewer", downloads: false } });
+    seen.open.mockResolvedValue(opened("pending"));
+    expect(await sign()).toContain("Declining closes this request without this key having shown you the document. It cannot be undone.");
+  });
+});

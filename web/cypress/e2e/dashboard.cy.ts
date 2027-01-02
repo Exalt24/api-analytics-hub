@@ -38,7 +38,7 @@ describe("the dashboard against the real API", () => {
   it("refuses a key that does not exist", () => {
     cy.get('[aria-label="API key"]').type("aah_not_a_real_key");
     cy.contains("button", "Use key").click();
-    cy.get('[role="alert"]').should("have.text", "That API key was not accepted (invalid credentials). Sign out, then enter it again.");
+    cy.get('[role="alert"]').should("have.text", "That API key was not accepted (invalid credentials). Sign out, then enter it again. If it is still refused, it may have expired or been turned off: ask your admin for a new one.");
     card("Orders").should("have.text", "not available");
   });
 

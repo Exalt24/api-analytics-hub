@@ -169,7 +169,7 @@ function Receipt({ r, name, canRun, change, reload }: { r: ReceiptRow; name: str
               </label>
               <label className="field">
                 Currency, like USD
-                <input name="currency" autoComplete="off" maxLength={3} defaultValue={r.currency ?? ""} />
+                <input name="currency" autoComplete="off" maxLength={10} defaultValue={r.currency ?? ""} />
               </label>
               {FIGURES.map(([kind, label]) => (
                 <label className="field" key={kind}>

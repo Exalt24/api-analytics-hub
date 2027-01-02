@@ -131,3 +131,12 @@ describe("a signed request on the Signing page", () => {
     expect(saved.saveText).toHaveBeenCalledWith('{"request_id":"r1"}', "certificate-r1.json", "application/json;charset=utf-8");
   });
 });
+
+describe("the log of a campaign that was already there", () => {
+  it("does not say it was created", async () => {
+    calls.ads.mockResolvedValue({ plan: PLAN, daily: false, currency: "USD", writes: [{ kind: "CREATE_CAMPAIGN", object_id: "c9", before: "", after: "PAUSED cap 5000", outcome: "ALREADY", detail: "", at: "2026-12-31T00:00:00Z" }] });
+    await show(createElement(AdsSection, { canRun: true, canWrite: true }));
+    expect(document.body.textContent).toContain("Campaign c9 was already there.");
+    expect(document.body.textContent).not.toContain("Created campaign c9");
+  });
+});

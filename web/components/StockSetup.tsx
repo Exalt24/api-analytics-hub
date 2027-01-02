@@ -294,7 +294,7 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
             </label>
             <label className="field">
               Currency of the cost (optional)
-              <input name="currency" autoComplete="off" maxLength={3} />
+              <input name="currency" autoComplete="off" maxLength={10} />
             </label>
             <button type="submit" className="primary">
               Save supplier

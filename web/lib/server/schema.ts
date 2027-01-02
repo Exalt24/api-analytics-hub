@@ -123,6 +123,8 @@ export interface InventoryPlanLineTable {
 }
 
 export interface InventoryVariantTable {
+  moq: Generated<number>;
+  pack_size: Generated<number>;
   gone_at: Date | null;
   id: Generated<string>;
   tenant_id: string;

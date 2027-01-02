@@ -5,7 +5,7 @@ import { amountText, api, ApiError, formatMoney, minorUnits, type DisputeItem, t
 import { announce } from "@/lib/announce";
 import { useChangedElsewhere } from "@/lib/changed";
 import { focusOn } from "@/lib/focus";
-import { moment, shortDay } from "@/lib/messages";
+import { moment, shortDay, UNFINISHED_DATE } from "@/lib/messages";
 import { Said, useChange, useLoaded, type Change } from "./shared";
 
 const BUCKET: Record<string, string> = { OVERDUE: "Overdue", DUE_SOON: "Due soon", ON_TRACK: "On track", NO_DEADLINE: "No deadline", BAD_DEADLINE: "Deadline unreadable" };
@@ -105,6 +105,8 @@ function Dispute({ item, name, evidence, change, canRun }: { item: DisputeItem; 
       // only what differs from what is held is sent; an emptied box takes its fact away
       const facts: Record<string, string | number> = {};
       for (const [key, label, kind] of TYPED) {
+        // a date typed in part, or one that does not exist, reads as empty, and an empty box takes the held date away
+        if (kind === "date" && (form.elements.namedItem(key) as HTMLInputElement).validity.badInput) return refuse(form, key, `${label}: ${UNFINISHED_DATE}`);
         const value = String(filled.get(key) ?? "").trim();
         if (value === inBox(kind, item.typed[key], item.currency)) continue;
         if (!value) facts[key] = "";

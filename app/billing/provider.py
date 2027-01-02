@@ -117,6 +117,7 @@ class PaymentProvider(Protocol):
     async def create_payment_intent(self, *, amount_minor: int, currency: str, payment_method: str, metadata: dict[str, str], idempotency_key: str, **bank_debit: str) -> PaymentIntent: ...
     async def retrieve_payment_intent(self, payment_intent_id: str) -> PaymentIntent: ...
     async def find_payment_intent(self, metadata_key: str, metadata_value: str) -> PaymentIntent | None: ...
+    async def cancel_payment_intent(self, payment_intent_id: str) -> PaymentIntent: ...
     async def create_refund(self, *, payment_intent_id: str, amount_minor: int, idempotency_key: str, metadata: dict[str, str] | None = None) -> Refund: ...
 
 
@@ -242,6 +243,10 @@ class StripeStyleClient:
         body, _ = await self._send("GET", "/v1/payment_intents/search", params={"query": 'metadata["%s"]:"%s"' % (metadata_key, metadata_value)})
         data = body.get("data") or []
         return _intent(data[0]) if data else None
+
+    async def cancel_payment_intent(self, payment_intent_id: str) -> PaymentIntent:
+        body, _ = await self._send("POST", "/v1/payment_intents/%s/cancel" % payment_intent_id, params={})
+        return _intent(body)
 
     async def _find_by_all_metadata(self, metadata: dict[str, str]) -> PaymentIntent | None:
         try:
