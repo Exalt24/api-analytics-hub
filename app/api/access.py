@@ -279,7 +279,8 @@ async def replace_token(connection_id: str, body: NewToken, request: Request, pr
                            found, stored.seal(cipher, principal.tenant_id, found, "shopify", values))
     async with request.app.state.worker_db.unscoped() as conn:
         await restart(conn, found, principal.tenant_id)
-    return {"id": found, "kind": way, "kept": shopify_access.KEPT[way]}
+    untried = " It was saved without being tried, so the next sync is its first use." if way == "token" else ""
+    return {"id": found, "kind": way, "kept": shopify_access.KEPT[way] + untried}
 
 
 @router.post("/api/access/connections/{connection_id}/disconnect")

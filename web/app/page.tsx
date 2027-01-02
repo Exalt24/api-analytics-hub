@@ -33,7 +33,7 @@ import {
 import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { intoView } from "@/lib/focus";
-import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords } from "@/lib/history";
+import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, rangeWords } from "@/lib/history";
 import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
@@ -260,8 +260,10 @@ export default function Page() {
   }
   if (!month && readTo && data && today) {
     if (byDays?.through) {
-      compared = `the days read, up to ${dayWords(byDays.through)}`;
-      note = `Each change compares ${compared}, with the same days ${data.window_days} days earlier.${unread}`;
+      const first = shiftDay(today, -data.window_days);
+      compared = rangeWords(first, byDays.through);
+      against = rangeWords(shiftDay(first, -data.window_days), shiftDay(byDays.through, -data.window_days));
+      note = `Each change compares ${compared} with ${against}, the same days ${data.window_days} days earlier.${unread}`;
     } else if (!byDays && readTo < shiftDay(today, -Math.floor(data.window_days / 2))) {
       missing = `There is no change to show.${unread}`;
     }
@@ -519,7 +521,7 @@ export default function Page() {
           {othersOff.map(nameOf).join(", ")} {othersOff.length === 1 ? "is" : "are"} disconnected, so nothing new is read from {othersOff.length === 1 ? "it" : "them"}.
         </p>
       ) : null}
-      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
+      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} today={today ?? undefined} readTo={readTo} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
 
       {apiKey ? <SearchPanel key={`search-${keyNumber}`} /> : null}
 

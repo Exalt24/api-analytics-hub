@@ -85,8 +85,8 @@ const point = (day: string, metric: string, value: number, currency: string | nu
 
 describe("a change and the figure it is of", () => {
   it("says which days and which figure it is of when that is not the one on the card", () => {
-    expect(changeText(547, 504, "1 to 29 November", { days: "1 to 29 December", text: "547" })).toBe("Up 9% on 1 to 29 November for 1 to 29 December (547)");
-    expect(changeText(5, 5, 7, { days: "the last 7 full days", text: "5" })).toBe("No change on the 7 days before for the last 7 full days (5)");
+    expect(changeText(547, 504, "1 to 29 November", { days: "1 to 29 December", text: "547" })).toBe("1 to 29 December: 547, up 9% on 1 to 29 November");
+    expect(changeText(5, 5, 7, { days: "the last 7 full days", text: "5" })).toBe("The last 7 full days: 5, no change on the 7 days before");
     expect(changeText(5, 4, 7)).toBe("Up 25% on the 7 days before");
   });
 
@@ -99,7 +99,7 @@ describe("a change and the figure it is of", () => {
       earlier_points: days(16, 8).map((d) => point(d, "orders", 8)),
     });
     await mount(<Dashboard />);
-    expect(host.textContent).toContain("Up 21% on the 7 days before for the last 7 full days (68)");
+    expect(host.textContent).toContain("The last 7 full days: 68, up 21% on the 7 days before");
   });
 
   it("is not worked out across a store disconnected part way, and the page says why", async () => {

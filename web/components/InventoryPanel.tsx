@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { accountAction } from "@/app/account-actions";
 import { addPromoAction, createOrderAction, createShortOrderAction, downloadWorkbookAction, exportOrderAction, exportPurchaseOrdersAction, loadPlanAction, recalculatePlanAction, removePromoAction } from "@/app/inventory/actions";
@@ -9,6 +9,7 @@ import { KpiCard } from "@/components/KpiCard";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { StockSetup } from "@/components/StockSetup";
 import { Waiting } from "@/components/Waiting";
+import { WideTable } from "@/components/WideTable";
 import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { FILTERS, LABEL_TEXT, NO_PLAN, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
@@ -19,7 +20,6 @@ import type { OrderView } from "@/lib/inventory/orders";
 import type { LineView, PlanView } from "@/lib/inventory/view";
 import { plural, UNFINISHED_DATE, withFix } from "@/lib/messages";
 import { announce } from "@/lib/announce";
-import { padPinned } from "@/lib/pinned";
 import { keep, recall } from "@/lib/remember";
 import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
@@ -147,34 +147,6 @@ function SortHead({ label, column, sort, onSort }: { label: string; column: Sort
         <span aria-hidden="true">{on ? (sort.descending ? " ▼" : " ▲") : ""}</span>
       </button>
     </th>
-  );
-}
-
-/** A table that may be wider than its box. It says so whenever it is, on any screen. */
-function WideTable({ label, children }: { label: string; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState(false);
-  useEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    const look = () => {
-      setOver(element.scrollWidth > element.clientWidth + 1);
-      padPinned(element);
-    };
-    look();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(look);
-    watch.observe(element);
-    if (element.firstElementChild) watch.observe(element.firstElementChild);
-    return () => watch.disconnect();
-  }, []);
-  return (
-    <>
-      <p className={over ? "inv-note inv-cue on" : "inv-note inv-cue"}>Scroll the table sideways for more columns.</p>
-      <div ref={box} className="table-wrap inv-wide" tabIndex={0} role="region" aria-label={label}>
-        {children}
-      </div>
-    </>
   );
 }
 
@@ -622,7 +594,8 @@ export function InventoryPanel() {
   /** Take an answer pinned at the top of the window away: it can cover much of a short or zoomed screen. */
   function dismiss(which: "error" | "notice" | "both") {
     const inside = answers.current?.contains(document.activeElement);
-    if (which !== "notice") setError(undefined);
+    // a failed first read stays: with no plan on screen, taking it away would leave an empty page and no way to try again
+    if (which !== "notice" && !(error?.retry && !plan)) setError(undefined);
     if (which !== "error") say(undefined);
     if (inside) goBack();
   }
@@ -689,9 +662,11 @@ export function InventoryPanel() {
                 Try again
               </button>
             ) : null}
-            <button type="button" className="linkish" onClick={() => dismiss("error")}>
-              Dismiss
-            </button>
+            {error.retry && !plan ? null : (
+              <button type="button" className="linkish" onClick={() => dismiss("error")}>
+                Dismiss
+              </button>
+            )}
           </div>
         ) : undefined}
         {/* the words live in a region that is always there, so a screen reader hears them arrive */}
@@ -813,7 +788,7 @@ export function InventoryPanel() {
               <p className="empty">{plan.noStore ? "No stock to check." : "Nothing is short against its lead time."}</p>
             ) : (
               <>
-                <WideTable label="Short variants, scrollable">
+                <WideTable label="Short variants, scrollable" cue="inv-note inv-cue" wrap="table-wrap inv-wide">
                   <table>
                     <thead>
                       <tr>
@@ -990,7 +965,7 @@ export function InventoryPanel() {
                 </button>
               </p>
             ) : undefined}
-            <WideTable label="All variants, scrollable">
+            <WideTable label="All variants, scrollable" cue="inv-note inv-cue" wrap="table-wrap inv-wide">
               <table>
                 <thead>
                   <tr>

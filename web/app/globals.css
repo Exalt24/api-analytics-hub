@@ -127,6 +127,8 @@ select { max-width: 100%; }
 
 /* Wide tables scroll inside their own box; the page body never scrolls sideways. */
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.wide-cue { display: none; margin: 0 0 4px; }
+.wide-cue.on { display: block; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { font-size: 12px; color: var(--muted); font-weight: 500; }

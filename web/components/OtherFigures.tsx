@@ -2,7 +2,7 @@
 
 import { KpiCard } from "@/components/KpiCard";
 import { formatCount, formatMoney, type KpiPoint, type MetricInfo } from "@/lib/api";
-import { METRICS } from "@/lib/kpis";
+import { dayNote, METRICS } from "@/lib/kpis";
 import { plainAmount } from "@/lib/report/format";
 import { saveText } from "@/lib/report/download";
 
@@ -70,17 +70,19 @@ function plainValue(value: number, unit: MetricInfo["unit"], currency: string | 
   return String(value);
 }
 
-export function otherCsv(columns: readonly Column[], days: readonly string[]): string {
+export function otherCsv(columns: readonly Column[], days: readonly string[], today?: string, readTo: string | null = null): string {
   const name = (c: Column) => `${c.label}${c.currency && !c.label.endsWith(`(${c.currency})`) ? ` ${c.currency}` : ""}${c.info.unit === "seconds" ? " (hours)" : ""}`;
-  const head = ["day", ...columns.map((c) => quoted(name(c)))].join(",");
+  // a note column only when some day is not over or not read in full
+  const noted = days.some((day) => dayNote(day, today, readTo));
+  const head = ["day", ...columns.map((c) => quoted(name(c))), ...(noted ? ["note"] : [])].join(",");
   const rows = days.map((day) => [day, ...columns.map((c) => {
     const value = cell(c, day);
     return value === null ? "" : plainValue(value, c.info.unit, c.currency);
-  })].join(","));
+  }), ...(noted ? [dayNote(day, today, readTo)] : [])].join(","));
   return "\uFEFF" + [head, ...rows].join("\n") + "\n";
 }
 
-export function OtherFigures({ points, catalog, fileName, download = true }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string; download?: boolean }) {
+export function OtherFigures({ points, catalog, fileName, download = true, today, readTo = null }: { points: readonly KpiPoint[]; catalog: Record<string, MetricInfo>; fileName: string; download?: boolean; today?: string; readTo?: string | null }) {
   const columns = columnsOf(points, catalog);
   const days = [...new Set(points.map((p) => p.observed_on))].sort().reverse();
   return (
@@ -101,7 +103,7 @@ export function OtherFigures({ points, catalog, fileName, download = true }: { p
       </div>
       {download ? (
         <p className="table-tools">
-          <button type="button" className="linkish" onClick={() => saveText(otherCsv(columns, days), fileName, "text/csv; charset=utf-8")}>
+          <button type="button" className="linkish" onClick={() => saveText(otherCsv(columns, days, today, readTo), fileName, "text/csv; charset=utf-8")}>
             Download platform CSV
           </button>
         </p>
@@ -119,7 +121,10 @@ export function OtherFigures({ points, catalog, fileName, download = true }: { p
           <tbody>
             {days.map((day) => (
               <tr key={day}>
-                <th scope="row">{day}</th>
+                <th scope="row">
+                  {day}
+                  {dayNote(day, today, readTo) ? <span className="muted so-far"> {day === today ? "today, so far" : "not read in full"}</span> : null}
+                </th>
                 {columns.map((c) => {
                   const value = cell(c, day);
                   return value === null ? (

@@ -246,6 +246,15 @@ describe("the inventory page when things fail", () => {
     expect(named("Create order for Acme Goods")).toBeDefined();
   });
 
+  it("keeps the failed first read and its Try again on screen when Escape is pressed, since nothing else is there", async () => {
+    actions.loadPlanAction.mockResolvedValue({ ok: false, code: "failed", message: "The plan could not be read. Try again." });
+    await mount(<InventoryPanel />);
+    expect(named("Dismiss")).toBeUndefined();
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(host.textContent).toContain("The plan could not be read.");
+    expect(named("Try again")).toBeDefined();
+  });
+
   it("sends one removal for a double click", async () => {
     actions.removePromoAction.mockReturnValue(new Promise(() => undefined));
     await mount(<InventoryPanel />);

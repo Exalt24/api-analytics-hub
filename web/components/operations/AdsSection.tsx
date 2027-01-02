@@ -6,6 +6,7 @@ import { useChangedElsewhere } from "@/lib/changed";
 import { Said, useChange, useLoaded } from "./shared";
 import { moment } from "@/lib/messages";
 import { emptier, takeNewer } from "@/lib/boxes";
+import { WideTable } from "@/components/WideTable";
 
 type Stat = AdPlan["stats"][number];
 
@@ -173,7 +174,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
             {plan.trigger === "clock" ? ", made by the daily run" : ""}
             {plan.applied_at ? ", applied" : ""}.
           </p>
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Ads ranked, scrollable">
+          <WideTable label="Ads ranked, scrollable">
             <table aria-label="Ads ranked">
               <thead>
                 <tr>
@@ -198,7 +199,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
                 ))}
               </tbody>
             </table>
-          </div>
+          </WideTable>
           {plan.actions.length === 0 ? <p className="empty">The plan changes nothing.</p> : null}
           {plan.notes?.filter((n) => n.startsWith("Raised already")).map((n) => (
             <p className="muted small" key={n}>

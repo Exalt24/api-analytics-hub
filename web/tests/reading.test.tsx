@@ -146,7 +146,7 @@ describe("a month the stored figures begin in", () => {
     await mount(<Dashboard />);
     await put(monthBox(), "2026-10");
     expect(text()).toContain("Each change compares 2 to 30 October with 2 to 30 September. The stored figures begin on 2 September 2026.");
-    expect(text()).toContain("No change on 2 to 30 September");
+    expect(text()).toContain("2 to 30 October: 29, no change on 2 to 30 September");
     await put(monthBox(), "2026-09");
     expect(text()).toContain("September 2026 holds 2 to 30 September only: the stored figures begin on 2 September 2026.");
   });

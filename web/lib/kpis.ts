@@ -346,8 +346,7 @@ export function monthBefore(month: string): string {
 export function changeText(current: number | null | undefined, previous: number | null | undefined, earlier: number | string, figure?: { days: string; text: string }): string | undefined {
   if (current === null || current === undefined || previous === null || previous === undefined) return undefined;
   const period = typeof earlier === "number" ? `the ${earlier} days before` : earlier;
-  const of = figure ? ` for ${figure.days} (${figure.text})` : "";
-  if (previous === 0) return current === 0 ? `No change on ${period}${of}` : `None in ${period}`;
-  if (current === previous) return `No change on ${period}${of}`;
-  return `${current > previous ? "Up" : "Down"} ${percentMoved(current - previous, previous)} on ${period}${of}`;
+  const moved = current === previous ? `No change on ${period}` : previous === 0 ? `None in ${period}` : `${current > previous ? "Up" : "Down"} ${percentMoved(current - previous, previous)} on ${period}`;
+  // the figure comes with its days in front of it: after the words "the 7 days before" it reads as the earlier total
+  return figure ? `${figure.days[0].toUpperCase()}${figure.days.slice(1)}: ${figure.text}, ${moved[0].toLowerCase()}${moved.slice(1)}` : moved;
 }

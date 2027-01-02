@@ -6,6 +6,7 @@ import { emptier } from "@/lib/boxes";
 import { plural } from "@/lib/messages";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
+import { WideTable } from "@/components/WideTable";
 
 const STATUS: Record<string, string> = {
   pending: "Not finished",
@@ -180,7 +181,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
       {data ? <Finder label="Find an order" older={data.older} sought={sought} note="Older delivered orders are not listed; find one by its order or tracking number." look={look} /> : null}
       {data && data.shipments.length === 0 ? <p className="empty">{sought ? "No order or tracking number like that." : "No order is followed yet."}</p> : null}
       {data && data.shipments.length > 0 ? (
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Followed orders, scrollable">
+        <WideTable label="Followed orders, scrollable">
           <table aria-label="Followed orders">
             <thead>
               <tr>
@@ -199,7 +200,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </WideTable>
       ) : null}
       <Said change={change} loadError={error} />
     </section>
