@@ -250,7 +250,7 @@ async def listed(app_db, tenant_id: str, find: str = "") -> list[dict[str, Any]]
 async def everything(app_db, tenant_id: str) -> list[dict[str, Any]]:
     """Every receipt held, for the books: the list on the screen shows only the newest."""
     async with app_db.tenant(tenant_id) as conn:
-        return [_row(r) for r in await conn.fetch("select * from receipt where removed_at is null order by details ->> 'receipt_date' nulls last, created_at limit 10000")]
+        return [_row(r) for r in await conn.fetch("select * from receipt where removed_at is null order by details ->> 'receipt_date' nulls last, created_at")]      # no cap: a cut list loses the newest
 
 
 async def confirm(app_db, tenant_id: str, receipt_id: str, seen: dict[str, str] | None = None) -> bool:

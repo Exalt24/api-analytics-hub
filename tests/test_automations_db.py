@@ -517,6 +517,13 @@ def test_every_receipt_is_exported_and_a_repeat_or_a_folder_in_the_folder_read_i
     exported = world.call("GET", "/api/receipts/export").json()["receipts"]
     assert "a.png" in {r["name"] for r in exported}
     assert world.call("GET", "/api/receipts/export", key="other").json()["receipts"] == []
+    held = len(exported)
+    world.rows("insert into receipt (tenant_id, sha256, name, source, status) select tenant_id, 'bulk-' || n, 'bulk-' || n || '.png', 'upload', 'needs_review' "
+               "from receipt, generate_series(1, 10001) n where name = 'a.png'")
+    try:
+        assert len(world.call("GET", "/api/receipts/export").json()["receipts"]) == held + 10001, "the books get every receipt, however many there are"
+    finally:
+        world.rows("delete from receipt where sha256 like 'bulk-%%'")
 
 
 def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks(world, connected):
