@@ -425,9 +425,11 @@ export function InventoryPanel() {
     setError(undefined);
     say(undefined);
     setRecalculating(true);
-    announce("Recalculating the plan.");
+    // taken back once the answer is here: an answer quicker than the announcer would otherwise be followed by "Recalculating"
+    const unsaid = announce("Recalculating the plan.");
     try {
       const result = await withTimeLimit(() => recalculatePlanAction({ apiKey: key }));
+      unsaid();
       if (key !== current.current) return;
       if (!result.ok) {
         setError(result.message, result.code === "failed");
@@ -437,6 +439,7 @@ export function InventoryPanel() {
       setOrdersToken((n) => n + 1);
       await load(key);
     } catch {
+      unsaid();
       if (key === current.current) setError("No answer came back. Check the plan's date before trying again.", true);
     } finally {
       setRecalculating(false);

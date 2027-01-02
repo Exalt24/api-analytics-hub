@@ -122,6 +122,9 @@ async def connect_tool(name: str, body: ToolFields, request: Request, principal:
             return connected
         except tools.Unanswered as exc:
             raise HTTPException(424, str(exc)) from None
+        except UnicodeEncodeError:  # before ValueError, which it is a kind of: the words of a codec say nothing to a person
+            typed = [key for key, value in body.fields.items() if not str(value).isascii()]
+            raise Refused("A key holds a character that cannot be part of one, such as a curly quote. Paste it again.", typed) from None
         except ValueError as exc:  # a client refused its own arguments
             raise Refused(str(exc), getattr(exc, "fields", None) or named(str(exc), tools.TOOLS[name].fields)) from None
         except AuthError:

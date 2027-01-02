@@ -160,7 +160,7 @@ async def apply(body: ApplyBody, request: Request, principal: Principal = Depend
                 # only a run still being filled: one already saved as waiting or ended keeps what it says
                 waiting = await conn.fetchval("update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() "
                                               "where id=$1::uuid and state in ('queued', 'filling') returning coalesce(resume_url, '')", run_id, why[:500])
-            await hitl.notify_resume_url(waiting, {"run_id": run_id, "state": "failed"})
+            await hitl.wake(db, principal.tenant_id, run_id, waiting, "failed")
 
     task = asyncio.create_task(work())
     rt.tasks.add(task)

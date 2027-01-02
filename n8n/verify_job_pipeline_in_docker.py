@@ -178,7 +178,7 @@ def verify(image: str, summary: list[str]) -> int:
     try:
         with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
             cur.execute("drop schema if exists public cascade; create schema public")
-            for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql"):
+            for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "019_job_pipeline.sql", "082_removed_stores_and_turns.sql", "085_run_callbacks.sql"):
                 cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
             tenant = str(uuid.uuid4())
             cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))

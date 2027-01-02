@@ -412,7 +412,8 @@ class SmppClient:
             req = parse_submit(pdu.body)
             if req.esm_class & 0x3C == ESM_CLASS_DELIVERY_RECEIPT:
                 try:
-                    event = parse_receipt(req.short_message.decode("ascii", "replace"))
+                    # some links carry the receipt in message_payload and leave short_message empty, as they do a reply
+                    event = parse_receipt((req.short_message or req.tlvs.get(TLV_MESSAGE_PAYLOAD, b"")).decode("ascii", "replace"))
                 except ProtocolError:
                     event = None  # a receipt that cannot be read is acknowledged and dropped
             else:

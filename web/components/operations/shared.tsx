@@ -158,7 +158,7 @@ export function Finder({ label, older, sought, note, look }: { label: string; ol
   );
 }
 
-export type Change = { doing: string; error: string | null; done: string; missed?: boolean; errorId?: string; run: (what: string, work: () => Promise<string>) => Promise<boolean>; quiet: () => void };
+export type Change = { doing: string; error: string | null; done: string; missed?: boolean; errorId?: string; run: (what: string, work: () => Promise<string>, reads?: boolean) => Promise<boolean>; quiet: () => void };
 
 /** One change at a time. The list is read again after it, and after an answer that never came, since the change may have been made. */
 export function useChange(after: () => Promise<unknown>): Change {
@@ -169,7 +169,7 @@ export function useChange(after: () => Promise<unknown>): Change {
   // the press on its way, told apart from another by its words, its button and what its form held
   const running = useRef(null as string | null);
   const errorId = useId();
-  async function run(what: string, work: () => Promise<string>): Promise<boolean> {
+  async function run(what: string, work: () => Promise<string>, reads?: boolean): Promise<boolean> {
     // the form this was pressed in, if it was a form, so that a refusal can mark its box
     const form = document.activeElement?.closest("form") ?? null;
     const press = JSON.stringify([what, document.activeElement?.getAttribute("aria-label"), form ? [...new FormData(form)].map(([k, v]) => (typeof v === "string" ? [k, v] : [k, v.name, v.size, v.lastModified])) : null]);
@@ -208,7 +208,8 @@ export function useChange(after: () => Promise<unknown>): Change {
       redraft(form);
       // read before the list is read again, which can take the row and its boxes away
       const typed = wordsTyped(form, err);
-      if (unanswered(err)) {
+      // a download changes nothing and the list cannot show whether a file arrived: it is only said that none did
+      if (unanswered(err) && !reads) {
         await after();
         setError("No answer came back, so it may have been done. Look at the list before trying again.");
       } else {

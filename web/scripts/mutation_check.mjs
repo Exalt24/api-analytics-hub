@@ -318,6 +318,8 @@ const MUTANTS = [
     { name: "gone_on.tab_not_noticed", tests: ["tests/gap60-live.test.tsx"], edits: [e("lib/focus.ts", 'if (event.key === "Tab") elsewhere = true;', "")] },
     { name: "gone_on.enter_is_not_a_press", tests: ["tests/gap60-live.test.tsx"], edits: [e("lib/focus.ts", "wandered = elsewhere = false;\n      if", "wandered = false;\n      if")] },
     { name: "gone_on.tab_out_of_the_answers_ignored", tests: ["tests/inventory-panel.test.tsx"], edits: [e("components/InventoryPanel.tsx", "    askedNow();\n", "")] },
+    { name: "downloads.failure_said_as_maybe_done", tests: ["tests/gap61-keyboard.test.tsx"], edits: [e("components/operations/shared.tsx", "if (unanswered(err) && !reads) {", "if (unanswered(err)) {")] },
+    { name: "recalculate.said_after_its_answer", tests: ["tests/inventory-panel.test.tsx"], edits: [e("components/InventoryPanel.tsx", "      unsaid();\n      if (key !== current.current) return;", "      if (key !== current.current) return;")] },
     { name: "replies.not_looked_for_once_texts_are_final", tests: ["tests/gap61-live.test.tsx"], edits: [e("components/TextingPanel.tsx", "waitingOnOne ? 5000 : 30_000", "waitingOnOne ? 5000 : 3_000_000")] },
     { name: "replies.not_looked_for_on_coming_back", tests: ["tests/gap61-live.test.tsx"], edits: [e("components/TextingPanel.tsx", 'document.addEventListener("visibilitychange", seen);', "")] },
     { name: "replies.hidden_tab_keeps_reading", tests: ["tests/gap61-live.test.tsx"], edits: [e("components/TextingPanel.tsx", 'if (document.visibilityState === "visible") void load();', "void load();")] },

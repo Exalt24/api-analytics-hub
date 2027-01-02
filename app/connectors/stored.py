@@ -15,6 +15,7 @@ from functools import partial
 from urllib.parse import urlparse
 
 from app import holds
+from app.pasted import pasted
 from app.connectors import renewal, shopify_access
 from app.connectors.base import Connector, ConnectorError
 from app.connectors.renewal import BadCredentials
@@ -57,7 +58,7 @@ def clean_fields(platform: str, typed: dict[str, str]) -> dict[str, str]:
     unknown = sorted(set(typed) - set(known))
     if unknown:
         raise BadCredentials("%s has no field named %s." % (spec.label, ", ".join(unknown)))
-    values = {key: str(typed.get(key, "")).strip() for key in known}
+    values = {key: pasted(typed.get(key, "")) for key in known}
     missing = [f.label for f in spec.credential_fields if not values[f.key] and not f.optional]
     if missing:
         raise BadCredentials("Give %s." % ", ".join(missing))

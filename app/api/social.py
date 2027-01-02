@@ -10,6 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import outside
+from app.pasted import pasted
 from app.api.access import _cipher
 from app.api.auth import Principal, requires
 from app.api.refused import Refused
@@ -96,7 +97,7 @@ async def overview(request: Request, past: int = Query(default=PAST, ge=1, le=50
 @router.post("/accounts", status_code=status.HTTP_201_CREATED)
 async def connect(body: NewAccount, request: Request, principal: Principal = Depends(requires("write:connections"))):
     wanted = [k for k, *_ in service.FIELDS[body.network]]
-    values = {k: str(body.fields.get(k, "")).strip() for k in wanted}
+    values = {k: pasted(body.fields.get(k, "")) for k in wanted}
     if set(body.fields) - set(wanted) or not all(values.values()) or any(len(v) > 1000 for v in values.values()):
         raise Refused("Fill in every field for this network.", [k for k, v in values.items() if not v or len(v) > 1000])
     if _cipher() is None:

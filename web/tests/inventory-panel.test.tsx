@@ -647,6 +647,17 @@ describe("what was added after a week of real use", () => {
     expect(host.textContent).toContain("Plan recalculated for 2026-11-25.");
   });
 
+  it.each([
+    ["answered", () => server.recalculatePlanAction.mockResolvedValue({ ok: true, asOf: "2026-11-25" })],
+    ["not answered", () => server.recalculatePlanAction.mockRejectedValue(new Error("offline"))],
+  ])("does not say it is still recalculating after a quick press was %s", async (_, answer) => {
+    answer();
+    await mount();
+    await press("Recalculate plan");
+    await act(async () => new Promise((done) => setTimeout(done, 80)));
+    expect(document.getElementById("announcer")?.textContent ?? "").not.toContain("Recalculating");
+  });
+
   it("receives everything open with one press and the usual question, and labels each figure for a narrow screen", async () => {
     server.receiveOrderAction.mockResolvedValue({ ok: true, orders: [order({})] });
     await mount();

@@ -149,8 +149,9 @@ class SyncRunner:
             # An unexpected error must still close the run. Leaving it 'running'
             # is the exact silent-stall this design exists to prevent, so the
             # bare except is deliberate and it re-raises after recording.
+            # Only the kind is stored: the words of an unexpected error can hold the key that was being sent, and every key of the account reads this log.
             await self._finish(run_id, token, "failed", rows, calls, waits,
-                               "unexpected", repr(exc)[:500])
+                               "unexpected", "an unexpected %s; the server log has the rest" % type(exc).__name__)
             raise
 
         finally:

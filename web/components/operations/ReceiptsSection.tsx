@@ -157,7 +157,7 @@ function Receipt({ r, name, canRun, files, change, reload }: { r: ReceiptRow; na
             type="button"
             className="linkish"
             aria-label={`Download the file: ${name}`}
-            onClick={() => void change.run("Getting the file", async () => (saveBlob(await api.receiptFile(r.id), r.name), `${name} is downloaded.`))}
+            onClick={() => void change.run("Getting the file", async () => (saveBlob(await api.receiptFile(r.id), r.name), `${name} is downloaded.`), true)}
           >
             Download the file
           </button>
@@ -291,7 +291,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
                 const { receipts } = await api.exportReceipts();
                 saveText(receiptsCsv(receipts), "receipts.csv", "text/csv; charset=utf-8");
                 return `${plural(receipts.length, "receipt")} written to receipts.csv.`;
-              })
+              }, true)
             }
           >
             Download the receipts as CSV

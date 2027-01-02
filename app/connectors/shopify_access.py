@@ -17,6 +17,7 @@ from typing import Mapping
 
 import httpx
 
+from app.pasted import pasted
 from . import env_access
 from .renewal import BadCredentials, Grant, Vendor
 from .shopify import ShopifyConnector
@@ -92,7 +93,9 @@ def kind(values: dict[str, str]) -> str:
 
 def typed(given: dict[str, str | None]) -> dict[str, str]:
     """What a person typed, as the fields of one kind. What renews wins over an access token given beside it."""
-    values = {key: str(given.get(key) or "").strip() for key in ("access_token", "client_id", "client_secret", "refresh_token")}
+    values = {key: pasted(given.get(key) or "") for key in ("access_token", "client_id", "client_secret", "refresh_token")}
+    if not all(value.isascii() for value in values.values()):
+        raise BadCredentials("That holds a character that cannot be part of a Shopify key, such as a curly quote. Copy it again and paste it.")
     token, ident, secret, refresh = values.values()
     if ident or secret or refresh:
         if not (ident and secret):

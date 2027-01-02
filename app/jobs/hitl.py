@@ -155,6 +155,15 @@ async def notify_resume_url(url: str | None, payload: dict[str, Any]) -> bool:
     return bool(woken) and all(woken)
 
 
+async def wake(db: Database, tenant_id: str, run_id: str, url: str | None, state: str) -> None:
+    """Tell whoever waits on this run how it ended. An address that does not answer stays owed (migration 085), and `sweep` tries it again."""
+    if not url:
+        return
+    unheard = [one for one in url.split() if not await _post_resume(one, {"run_id": run_id, "state": state})]
+    async with db.tenant(tenant_id) as conn:
+        await conn.execute("update application_run set callback_owed = $2 where id = $1::uuid", run_id, " ".join(unheard) or None)
+
+
 async def _post_resume(url: str, payload: dict[str, Any]) -> bool:
     try:
         async with httpx.AsyncClient(timeout=10) as c:
@@ -211,8 +220,8 @@ async def run_application(db: Database, tenant_id: str, run_id: str, *, browser:
             await broker.publish(REVIEW_QUEUE, {"tenant_id": tenant_id, "run_id": run_id, "needs_review": len(outcome.reviews)}, message_id="review:%s:%s" % (run_id, token))
         except Exception as exc:
             log.warning("the review notice could not be queued: %s", str(exc)[:200], extra={"event": "jobs_review_notice_failed"})
-    if outcome.state in ("submitted", "failed"):
-        await notify_resume_url(waiting, {"run_id": run_id, "state": outcome.state})
+    if outcome.state in ("submitted", "failed", "filled"):
+        await wake(db, tenant_id, run_id, waiting, outcome.state)
     return outcome
 
 
@@ -277,7 +286,7 @@ async def send_to_manual(db: Database, tenant_id: str, run_id: str, who: str, re
         await conn.execute("update review_task set status='manual', answer=$2, resolved_by=$3, resolved_at=now() where run_id=$1::uuid and status='pending'", run_id, reason[:300], who[:100])
         row = await conn.fetchrow("update application_run set state='manual', resume_token=null, detail=$2, updated_at=now() where id=$1::uuid and state='waiting_review' returning resume_url", run_id, reason[:300])
     if row is not None:
-        await notify_resume_url(row["resume_url"], {"run_id": run_id, "state": "manual"})
+        await wake(db, tenant_id, run_id, row["resume_url"], "manual")
 
 
 async def take_resume_token(db: Database, tenant_id: str, run_id: str, token: str) -> bool:
@@ -314,7 +323,7 @@ async def _put_back(db: Database, message: dict[str, Any], *, maybe_sent: bool, 
             await conn.execute(
                 "update application_run set state='waiting_review', resume_token=$2, detail=$3, updated_at=now() where id=$1::uuid and state='filling'",
                 message["run_id"], message["token"], ("it could not be filled: %s. If it is not tried again, send it to manual review." % why)[:500])
-    await notify_resume_url(url, {"run_id": message["run_id"], "state": "failed"})
+    await wake(db, message["tenant_id"], message["run_id"], url, "failed")
 
 
 #: A run still filling after this long belongs to a server that stopped.
@@ -328,7 +337,26 @@ async def give_up_stale(db: Database, tenant_id: str, run_id: str) -> None:
             "update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() "
             "where id=$1::uuid and state='filling' and updated_at < now() - make_interval(mins => $3) returning coalesce(resume_url, '')",
             run_id, "the server stopped while filling it, so it %s: check before applying again" % formfill.MAYBE_SENT, FILL_LIMIT_MINUTES)
-    await notify_resume_url(url, {"run_id": run_id, "state": "failed"})
+    await wake(db, tenant_id, run_id, url, "failed")
+
+
+#: A caller that has not answered is tried again for this long after its run ended.
+OWED_HOURS = 24
+
+
+async def sweep(worker_db: Database, db: Database) -> None:
+    """What nothing else would move: runs a stopped server left filling, and callers that did not hear how their run ended."""
+    async with worker_db.unscoped() as conn:
+        stale = await conn.fetch("select tenant_id::text, id::text from application_run where state = 'filling' "
+                                 "and updated_at < now() - make_interval(mins => $1) limit 50", FILL_LIMIT_MINUTES)
+        # not one that ended a moment ago: the process that ended it is telling it now
+        owed = await conn.fetch("select tenant_id::text, id::text, state, callback_owed from application_run where callback_owed is not null "
+                                "and updated_at between now() - make_interval(hours => $1) and now() - interval '30 seconds' "
+                                "order by updated_at desc limit 50", OWED_HOURS)
+    for row in stale:
+        await give_up_stale(db, row["tenant_id"], row["id"])
+    for row in owed:
+        await wake(db, row["tenant_id"], row["id"], row["callback_owed"], row["state"])
 
 
 def outcome_summary(o: formfill.Outcome) -> dict[str, Any]:
@@ -343,4 +371,4 @@ async def drain(broker: Broker, queue: str, handler, *, limit: int = 50) -> int:
 
 
 __all__ = ["Broker", "REVIEW_QUEUE", "RESUME_QUEUE", "DEAD_QUEUE", "create_run", "run_application", "pending_tasks", "resolve_task", "send_to_manual",
-           "take_resume_token", "resume_run", "outcome_summary", "drain", "load_kb", "set_fact", "notify_resume_url"]
+           "take_resume_token", "sweep", "wake", "resume_run", "outcome_summary", "drain", "load_kb", "set_fact", "notify_resume_url"]

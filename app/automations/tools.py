@@ -19,6 +19,7 @@ import asyncpg
 import httpx
 
 from app import outside
+from app.pasted import pasted
 from app.automations.words import META_ADS_TOKEN, META_PAGE_TOKEN, passing, why
 from app.connectors.registry import CredentialField
 from app.crypto import CredentialCipher, CryptoError
@@ -229,7 +230,7 @@ def clean(tool: Tool, typed: dict[str, str]) -> dict[str, str]:
     unknown = sorted(set(typed) - set(known))
     if unknown:
         raise BadFields("%s has no field named %s." % (tool.label, ", ".join(unknown)))
-    values = {key: str(typed.get(key, "")).strip() for key in known}
+    values = {key: pasted(typed.get(key, "")) for key in known}
     missing = [f for f in tool.fields if not values[f.key] and not f.optional]
     if missing:
         raise BadFields("Give %s." % ", ".join(f.label for f in missing), *(f.key for f in missing))

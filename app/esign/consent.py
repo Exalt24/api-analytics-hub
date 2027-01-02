@@ -12,6 +12,7 @@ import unicodedata
 
 CURRENT_VERSION = "2026-11-14.1"
 
+from app.pasted import pasted
 from app.words import APOSTROPHES
 
 CONSENT_TEXTS = {
@@ -50,12 +51,12 @@ def consent_text_sha256(version: str) -> str:
 def normalise_name(value: str) -> str:
     """One apostrophe, NFKC, runs of whitespace collapsed to one space, the ends trimmed, case folded."""
     # before NFKC, which would turn the acute accent into a space and a mark
-    return " ".join(unicodedata.normalize("NFKC", value.translate(APOSTROPHES)).split()).casefold()
+    return " ".join(pasted(unicodedata.normalize("NFKC", value.translate(APOSTROPHES))).split()).casefold()
 
 
 def names_match(typed: str, signer: str) -> bool:
     """THE NAME RULE. The typed name equals the named signer's name after both are normalised (normalise_name): upper and lower case do not matter,
-    extra spaces do not matter, straight and curly apostrophes are one mark, and nothing else is forgiven. A different spelling, a missing surname, an initial or an empty name is a mismatch.
+    extra spaces and marks nobody can see do not matter, straight and curly apostrophes are one mark, and nothing else is forgiven. A different spelling, a missing surname, an initial or an empty name is a mismatch.
     The rule is deliberately strict and simple, so a signer who types the name on the request has signed on purpose; it does not prove who typed it."""
     a = normalise_name(typed)
     return bool(a) and a == normalise_name(signer)

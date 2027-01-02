@@ -29,6 +29,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Sequence
 
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -126,6 +127,15 @@ class WorkbookInputs:
 
 
 # ------------------------------------------------------------------------------------------------------- the formulas
+
+def _put(cell, value: Any) -> None:
+    """A store's own words in a cell: the file format refuses control characters, and text that starts with = is text here, never a formula."""
+    if isinstance(value, str):
+        value = ILLEGAL_CHARACTERS_RE.sub("", value)
+    cell.value = value
+    if isinstance(value, str) and value.startswith("="):
+        cell.data_type = "s"
+
 
 def _ref(key: str, row: int) -> str:
     """An absolute-column reference to a Plan cell, as written in a formula on the same sheet."""
@@ -240,12 +250,14 @@ def _inputs_sheet(wb: Workbook, data: WorkbookInputs) -> int:
     for n, s in enumerate(data.suppliers):
         r = SUPPLIER_FIRST_ROW + n
         for col, value in enumerate((s.name, s.lead_time_days, s.lead_time_sd_days, s.moq, s.pack_size), start=1):
-            cell = ws.cell(row=r, column=col, value=value)
+            cell = ws.cell(row=r, column=col)
+            _put(cell, value)
             cell.fill = INPUT_FILL
     last = SUPPLIER_FIRST_ROW + max(len(data.suppliers), 1) - 1
     note_row = last + 2
     for n, text in enumerate(data.notes):
-        ws.cell(row=note_row + n, column=1, value=text).font = NOTE_FONT
+        _put(ws.cell(row=note_row + n, column=1), text)
+        ws.cell(row=note_row + n, column=1).font = NOTE_FONT
     ws.column_dimensions["A"].width = 26
     for col in "BCDE":
         ws.column_dimensions[col].width = 18
@@ -263,7 +275,7 @@ def _plan_sheet(wb: Workbook, data: WorkbookInputs, last_supplier_row: int) -> i
         values = {"sku": v.sku, "name": v.name, "supplier": v.supplier, "abc": v.abc, "label": v.label, "revenue": v.revenue, "velocity": v.velocity, "sd": v.sd,
                   "onhand": v.onhand, "inbound": v.inbound, "arrives": v.arrives, "moq_own": v.moq_own, "pack_own": v.pack_own}
         for key in VALUE_KEYS:
-            ws["%s%d" % (COL[key], r)] = values[key]
+            _put(ws["%s%d" % (COL[key], r)], values[key])
         for key, formula in plan_formulas(r, last_supplier_row).items():
             ws["%s%d" % (COL[key], r)] = formula
         ws["%s%d" % (COL["arrives"], r)].number_format = "yyyy-mm-dd"

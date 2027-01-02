@@ -127,6 +127,9 @@ async def try_out(platform: str, account: str, values: dict[str, str], *, traded
             # a renewal that went through has spent the token that was typed: the new one is kept, and the first sync checks the rest
             if not renewed() and not traded:
                 raise HTTPException(424, "The platform is busy or down, so nothing was saved. Try again in a moment.") from None
+        except UnicodeEncodeError:  # a curly quote or an accented letter in a key: it cannot be sent at all, so the platform was never asked
+            raise Refused("A key holds a character that cannot be part of one, such as a curly quote. Paste it again.",
+                          [key for key, value in values.items() if not value.isascii()]) from None
         except Exception:  # noqa: BLE001  a network or parse failure here is the platform not answering, and nothing is kept
             log.exception("could not check a new connection", extra={"event": "connect_check_failed", "platform": platform})
             if not renewed() and not traded:

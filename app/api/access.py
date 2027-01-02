@@ -241,7 +241,12 @@ async def connect_store(body: NewConnection, request: Request, principal: Princi
             planned = await _planned(conn)
         if planned:
             await _replan(request, principal.tenant_id)
-    return {"id": connection_id, "shop": shop, "kind": way, "kept": shopify_access.KEPT[way]}
+    return {"id": connection_id, "shop": shop, "kind": way, "kept": _kept(way)}
+
+
+def _kept(way: str) -> str:
+    """What is said of the credential just saved. A token on its own is not tried, and a mistyped one would otherwise read as connected."""
+    return shopify_access.KEPT[way] + (" It was saved without being tried, so the next sync is its first use." if way == "token" else "")
 
 
 async def _planned(conn) -> bool:
@@ -289,8 +294,7 @@ async def replace_token(connection_id: str, body: NewToken, request: Request, pr
                            found, stored.seal(cipher, principal.tenant_id, found, "shopify", values))
     async with request.app.state.worker_db.unscoped() as conn:
         await restart(conn, found, principal.tenant_id)
-    untried = " It was saved without being tried, so the next sync is its first use." if way == "token" else ""
-    return {"id": found, "kind": way, "kept": shopify_access.KEPT[way] + untried}
+    return {"id": found, "kind": way, "kept": _kept(way)}
 
 
 @router.post("/api/access/connections/{connection_id}/disconnect")

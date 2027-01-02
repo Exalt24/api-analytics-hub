@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import access_rules
+from app.jobs import hitl
 from app.api.access import router as access_router
 from app.api.automations import router as automations_router
 from app.api.auth import Authenticator, Principal, requires
@@ -203,6 +204,11 @@ async def lifespan(app: FastAPI):
                 await app.state.sms.run()
             except Exception:  # noqa: BLE001  a texting fault must not stop the syncs
                 log.exception("sms pass failed", extra={"event": "sms_pass_failed"})
+        if app.state.jobs is not None:
+            try:
+                await hitl.sweep(worker_db, db)
+            except Exception:  # noqa: BLE001  a stale application run must not stop the syncs
+                log.exception("jobs sweep failed", extra={"event": "jobs_sweep_failed"})
         return outcomes
 
     app.state.run_due = turn
