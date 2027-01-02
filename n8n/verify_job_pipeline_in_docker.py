@@ -343,6 +343,12 @@ def verify(image: str, summary: list[str]) -> int:
         later = poll(lambda: len([p for p in sink.posts if p.get("outcome") == "submitted"]) >= 3, 90)
         checks.ok(bool(later), "the same question on the next form filled itself from the person's earlier answer")
         checks.ok(c.status_code == 200, "the third apply was accepted")
+
+        # the same request again, after it was submitted: nothing will call a Wait node for it, so the workflow reads the run at once
+        before = len([p for p in sink.posts if p.get("outcome") == "submitted"])
+        d = start_apply("/gh/jobs/2")
+        repeat = poll(lambda: len([p for p in sink.posts if p.get("outcome") == "submitted"]) > before, 90)
+        checks.ok(d.status_code == 200 and bool(repeat), "a request for an application already submitted is reported at once and does not wait")
         summary.append("  outcomes reported by the workflow: %s" % [p.get("outcome") for p in sink.posts])
 
         summary.append("")
