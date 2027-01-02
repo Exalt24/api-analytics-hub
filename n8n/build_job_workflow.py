@@ -260,10 +260,17 @@ def apply_flow() -> dict:
          "{{ JSON.stringify({ run_id: $json.run_id, outcome: $json.outcome }) }}", on_error="continueRegularOutput")
     f.link("Webhook: apply", "Start the run on the hub")
     f.link("Start the run on the hub", "Already submitted?", 0, 2)
+    # the webhook has already answered, so a hub that refuses or is down shows only as an execution that ends in error
+    f.node("Not started", "n8n-nodes-base.stopAndError", 1, 60, 200, {
+        "errorMessage": "={{ 'The hub did not start this application. Post it to the webhook again once the hub answers: ' + JSON.stringify($json.error || $json).slice(0, 200) }}"})
+    f.link("Start the run on the hub", "Not started", 1, 2)
     f.link("Already submitted?", "Read the run", 0, 2)
     f.link("Already submitted?", "Wait for the run to finish", 1, 2)
     f.link("Wait for the run to finish", "Read the run")
-    f.link("Read the run", "Run submitted?")
+    f.link("Read the run", "Run submitted?", 0, 2)
+    f.node("Not read", "n8n-nodes-base.stopAndError", 1, 520, 200, {
+        "errorMessage": "={{ 'Application run ' + $('Start the run on the hub').item.json.run_id + ' could not be read from the hub. It may have been sent: check it there before applying again. ' + JSON.stringify($json.error || $json).slice(0, 200) }}"})
+    f.link("Read the run", "Not read", 1, 2)
     f.link("Run submitted?", "Done: submitted", 0, 2)
     f.link("Run submitted?", "Manual review?", 1, 2)
     f.link("Manual review?", "Done: manual review", 0, 2)

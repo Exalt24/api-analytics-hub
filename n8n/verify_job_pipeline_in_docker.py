@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,20 @@ def n8n_execute(image: str, staged: Path, env: dict[str, str], workflow: Path, w
     execution, _ = json.JSONDecoder().raw_decode(text[start + 1:])
     execution["_exit_code"] = done.returncode
     return execution
+
+
+def apply_executions(container: str, tmp: Path) -> list[tuple[int, str]]:
+    """The apply workflow's executions as n8n itself keeps them, (id, status), read from a copy of its database."""
+    into = tmp / "n8n-db"
+    shutil.rmtree(into, ignore_errors=True)
+    into.mkdir()
+    for name in ("database.sqlite", "database.sqlite-wal", "database.sqlite-shm"):
+        subprocess.run(["docker", "cp", "%s:/home/node/.n8n/%s" % (container, name), str(into / name)], capture_output=True, timeout=60)
+    db = sqlite3.connect(into / "database.sqlite")
+    try:
+        return [(int(i), s) for i, s in db.execute("select id, status from execution_entity where workflowId = ? order by id", (APPLY_ID,))]
+    finally:
+        db.close()
 
 
 def describe(execution: dict) -> list[str]:
@@ -385,6 +400,17 @@ def verify(image: str, summary: list[str]) -> int:
         summary += ["== 7. submission off", "  the workflow reported: %s" % (filled[0] if filled else None)]
         checks.ok(e.status_code == 200 and bool(filled), "with submission off a filled run is reported as filled and does not end as an error")
         checks.ok(len(ats.submissions) == sent, "and nothing was submitted")
+
+        # ------------------------------------------------ 8. the hub is down: the webhook has answered, so the execution itself has to say it
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait(timeout=30)
+        before_down = apply_executions(container, tmp)
+        e = start_apply("/gh/jobs/1?posting=hub-down")
+        down = poll(lambda: [s for i, s in apply_executions(container, tmp) if i > max([i for i, _ in before_down] or [0]) and s not in ("new", "running", "waiting")] or None, 90, step=2)
+        summary += ["== 8. the hub is down", "  the execution ended as: %s" % (down[0] if down else None)]
+        checks.ok(e.status_code == 200 and down == ["error"], "with the hub down the apply execution ends as an error, not as a success")
 
         summary.append("")
         summary.append("checks passed: %d, failed: %d" % (checks.passed, len(checks.failures)))

@@ -12,17 +12,17 @@ status success, finished True
   Summary                        outputs (items) 1
   Any failed?                    outputs (items) 0+1
   All done                       outputs (items) 1
-    theirstack | ingested | new 12, duplicates 2, embedded 12, status ok
+    theirstack | ingested | new 3, duplicates 11, embedded 3, status ok
     hirebase | ingested | new 0, duplicates 14, embedded 0, status ok
-    crustdata | ingested | new 0, duplicates 12, embedded 0, status ok
+    crustdata | ingested | new 10, duplicates 2, embedded 10, status ok
     coresignal | ingested | new 0, duplicates 8, embedded 0, status ok
     jobdataapi | ingested | new 0, duplicates 12, embedded 0, status ok
-    linkdapi | ingested | new 10, duplicates 0, embedded 10, status ok
-    techmap | ingested | new 8, duplicates 0, embedded 8, status ok
-    predictleads | ingested | new 0, duplicates 8, embedded 0, status ok
+    linkdapi | ingested | new 2, duplicates 8, embedded 2, status ok
+    techmap | ingested | new 0, duplicates 8, embedded 0, status ok
+    predictleads | ingested | new 8, duplicates 0, embedded 8, status ok
     brightdata | ingested | new 0, duplicates 6, embedded 0, status ok
-    apify | ingested | new 0, duplicates 7, embedded 0, status ok
-  ingest runs (vendor received new duplicates embedded): apify 7 0 7 0; brightdata 6 0 6 0; coresignal 8 0 8 0; crustdata 12 0 12 0; hirebase 14 0 14 0; jobdataapi 12 0 12 0; linkdapi 10 10 0 10; predictleads 8 0 8 0; techmap 8 8 0 8; theirstack 14 12 2 12
+    apify | ingested | new 7, duplicates 0, embedded 7, status ok
+  ingest runs (vendor received new duplicates embedded): apify 7 7 0 7; brightdata 6 0 6 0; coresignal 8 0 8 0; crustdata 12 10 2 10; hirebase 14 0 14 0; jobdataapi 12 0 12 0; linkdapi 10 2 8 2; predictleads 8 8 0 8; techmap 8 0 8 0; theirstack 14 3 11 3
 == 2. the same hour again
 status success, finished True
   Schedule, every hour           outputs (items) 1
@@ -37,16 +37,16 @@ status success, finished True
   Summary                        outputs (items) 1
   Any failed?                    outputs (items) 0+1
   All done                       outputs (items) 1
-    theirstack | ingested | new 12, duplicates 2, embedded 12, status ok, replay
+    theirstack | ingested | new 3, duplicates 11, embedded 3, status ok, replay
     hirebase | ingested | new 0, duplicates 14, embedded 0, status ok, replay
-    crustdata | ingested | new 0, duplicates 12, embedded 0, status ok, replay
+    crustdata | ingested | new 10, duplicates 2, embedded 10, status ok, replay
     coresignal | ingested | new 0, duplicates 8, embedded 0, status ok, replay
     jobdataapi | ingested | new 0, duplicates 12, embedded 0, status ok, replay
-    linkdapi | ingested | new 10, duplicates 0, embedded 10, status ok, replay
-    techmap | ingested | new 8, duplicates 0, embedded 8, status ok, replay
-    predictleads | ingested | new 0, duplicates 8, embedded 0, status ok, replay
+    linkdapi | ingested | new 2, duplicates 8, embedded 2, status ok, replay
+    techmap | ingested | new 0, duplicates 8, embedded 0, status ok, replay
+    predictleads | ingested | new 8, duplicates 0, embedded 8, status ok, replay
     brightdata | ingested | new 0, duplicates 6, embedded 0, status ok, replay
-    apify | ingested | new 0, duplicates 7, embedded 0, status ok, replay
+    apify | ingested | new 7, duplicates 0, embedded 7, status ok, replay
 == 3. theirstack with a wrong key
 status error, finished None
   Schedule, every hour           outputs (items) 1
@@ -63,25 +63,27 @@ status error, finished None
   Any failed?                    outputs (items) 1+0
   Stop and Error                 outputs (items) 
     hirebase | ingested | new 0, duplicates 14, embedded 0, status ok, replay
-    crustdata | ingested | new 0, duplicates 12, embedded 0, status ok, replay
+    crustdata | ingested | new 10, duplicates 2, embedded 10, status ok, replay
     coresignal | ingested | new 0, duplicates 8, embedded 0, status ok, replay
     jobdataapi | ingested | new 0, duplicates 12, embedded 0, status ok, replay
-    linkdapi | ingested | new 10, duplicates 0, embedded 10, status ok, replay
-    techmap | ingested | new 8, duplicates 0, embedded 8, status ok, replay
-    predictleads | ingested | new 0, duplicates 8, embedded 0, status ok, replay
+    linkdapi | ingested | new 2, duplicates 8, embedded 2, status ok, replay
+    techmap | ingested | new 0, duplicates 8, embedded 0, status ok, replay
+    predictleads | ingested | new 8, duplicates 0, embedded 8, status ok, replay
     brightdata | ingested | new 0, duplicates 6, embedded 0, status ok, replay
-    apify | ingested | new 0, duplicates 7, embedded 0, status ok, replay
-    theirstack | failed | the pull failed: POST http://host.docker.internal:52245/v1/jobs/search answered 401: {"error":"invalid token","message":"invalid token"}
-  execution error: Job ingest: theirstack (the pull failed: POST http://host.docker.internal:52245/v1/jobs/search answered 401: {"error":"invalid token","message":"invalid token"})
+    apify | ingested | new 7, duplicates 0, embedded 7, status ok, replay
+    theirstack | failed | the pull failed: POST http://host.docker.internal:65343/v1/jobs/search answered 401: {"error":"invalid token","message":"invalid token"}
+  execution error: Job ingest: theirstack (the pull failed: POST http://host.docker.internal:65343/v1/jobs/search answered 401: {"error":"invalid token","message":"invalid token"})
 == 4. a Bright Data style push to the webhook
   run row (new, duplicates, received, trigger): (3, 2, 5, 'webhook')
 == 5. apply with a review
   review question: Why do you want to work here? *
-  the workflow reported: {'run_id': '4424d83a-f27d-4cde-bdb3-eb677486eddb', 'outcome': 'submitted'}
+  the workflow reported: {'run_id': '1eeb94fa-ae23-470e-a1d3-f87ca0cd803a', 'outcome': 'submitted'}
   the application system received q_why: I like pipelines other people depend on.
   second apply (/gh/jobs/1, every answer stored): hub state filling
   outcomes reported by the workflow: ['submitted', 'submitted', 'submitted', 'submitted']
 == 7. submission off
-  the workflow reported: {'run_id': 'e42d2433-3579-4280-a628-6a8f8926783d', 'outcome': 'filled'}
+  the workflow reported: {'run_id': '72114a2c-8c86-465a-9dea-be930f816bb6', 'outcome': 'filled'}
+== 8. the hub is down
+  the execution ended as: error
 
-checks passed: 37, failed: 0
+checks passed: 38, failed: 0

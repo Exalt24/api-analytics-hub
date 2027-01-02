@@ -15,6 +15,8 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "n8n"))
 
@@ -102,6 +104,19 @@ def test_a_failed_branch_is_always_wired_to_something_so_a_failure_is_never_drop
     assert "$json.accepted.length > 0" in NODES["Email sent?"]["parameters"]["conditions"]["conditions"][0]["leftValue"]
     assert WF["connections"]["Email sent?"]["main"][1] == [{"node": "Result: email failed", "type": "main", "index": 0}]
     assert WF["connections"]["Build the report"]["main"][1] == [{"node": "Result: build failed", "type": "main", "index": 0}]
+
+
+@pytest.mark.parametrize("flow", ["job_ingest", "job_apply"])
+def test_no_job_workflow_leaves_an_error_output_going_nowhere(flow):
+    sys.path.insert(0, str(ROOT / "n8n"))
+    import build_job_workflow as builder
+
+    built = builder.ingest() if flow == "job_ingest" else builder.apply_flow()
+    caught = [n for n in built["nodes"] if n.get("onError") == "continueErrorOutput"]
+    assert caught
+    for node in caught:
+        outs = built["connections"].get(node["name"], {"main": []})["main"]
+        assert len(outs) == 2 and outs[1], "%s has an error output that goes nowhere" % node["name"]
 
 
 def test_a_failed_tenant_ends_the_execution_as_an_error_after_every_tenant_was_tried():

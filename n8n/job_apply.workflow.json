@@ -386,6 +386,32 @@
         -20
       ],
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'The hub did not start this application. Post it to the webhook again once the hub answers: ' + JSON.stringify($json.error || $json).slice(0, 200) }}"
+      },
+      "id": "150e3b1a-5c7d-4e2f-9a10-00006a6f627e",
+      "name": "Not started",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        60,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Application run ' + $('Start the run on the hub').item.json.run_id + ' could not be read from the hub. It may have been sent: check it there before applying again. ' + JSON.stringify($json.error || $json).slice(0, 200) }}"
+      },
+      "id": "160e3b1a-5c7d-4e2f-9a10-00006a6f627f",
+      "name": "Not read",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        520,
+        200
+      ]
     }
   ],
   "connections": {
@@ -409,7 +435,13 @@
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "Not started",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Already submitted?": {
@@ -446,6 +478,13 @@
         [
           {
             "node": "Run submitted?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not read",
             "type": "main",
             "index": 0
           }
