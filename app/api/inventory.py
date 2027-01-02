@@ -75,6 +75,8 @@ class ExpectedBody(Strict):
 class ReceiptLine(Strict):
     line_id: int
     quantity: int
+    #: how many the line showed as received when the caller read it: with it, the same request sent twice is refused the second time
+    received: int | None = None
 
 
 class ReceiptBody(Strict):
@@ -147,7 +149,8 @@ async def receive(order_id: str, body: ReceiptBody, request: Request, principal:
     """Record units received on one or more lines, all or none. More than ordered is refused (409) unless `allow_over` is true, and then the line is flagged."""
     try:
         async with request.app.state.db.tenant(principal.tenant_id) as conn:
-            await order_store.receive(conn, _order_id(order_id), [(l.line_id, l.quantity) for l in body.lines], _who(principal), allow_over=body.allow_over, on=body.on)
+            await order_store.receive(conn, _order_id(order_id), [(l.line_id, l.quantity) for l in body.lines], _who(principal), allow_over=body.allow_over, on=body.on,
+                                      seen={l.line_id: l.received for l in body.lines if l.received is not None})
             return await order_store.get_order(conn, order_id, as_of=_today())
     except orders.OrderError as exc:
         raise refuse(exc) from None

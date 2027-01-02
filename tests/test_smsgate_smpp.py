@@ -394,3 +394,14 @@ def test_property_random_texts_arrive_whole_and_each_part_once(seed):
             decoded = [segments.decode_gsm7(r.short_message) if r.data_coding == 0 else r.short_message.decode("utf-16-be") for r in got]
             assert "".join(decoded) == text
         c.close()
+
+
+@pytest.mark.parametrize("esm_class, data_coding, data, text", [
+    (0x00, 0x03, "Sí, gracias".encode("latin-1"), "Sí, gracias"),
+    (0x00, 0x00, "Sí".encode("latin-1"), "Sí"),  # said to be the default alphabet, and is not
+    (0x40, 0x00, bytes([5, 0x00, 0x03, 0xAB, 2, 1]) + b"STOP", "STOP"),  # the numbering of a long text is not part of it
+    (0x00, 0x08, "ok".encode("utf-16-be") + b"x", "ok\ufffd"),
+])
+def test_whatever_a_reply_holds_it_is_read_and_never_stops_the_send(esm_class, data_coding, data, text):
+    assert smpp.inbound_text(smpp.SubmitRequest("+1", "+2", esm_class, 0, data_coding, data, {})) == text
+

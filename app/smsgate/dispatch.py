@@ -177,6 +177,15 @@ class Dispatcher:
         tried: set[str] = set()
         while True:
             usable = self._usable(n, tried)
+            # a text partly accepted by one link is finished on that link: another would send the person the first part again
+            holder = next((s for s in self._slots.values() if getattr(s.provider, "holds", lambda _: False)(msg.key)), None)
+            if holder:
+                usable = [s for s in usable if s is holder]
+                if not usable:
+                    # later than now, so this pass moves on to the texts behind it
+                    msg.not_before = max(holder.paused_until, holder.down_until, self._clock() + 1.0)
+                    heapq.heappush(self._heap, (msg.not_before, next(self._counter), msg.key))
+                    return "retry"
             if not usable:
                 return "wait" if not tried else self._after_all_tried(msg)
             slot = usable[0]
@@ -292,9 +301,16 @@ class SmppProvider:
             # the link dropped after a submit_sm was written: the SMSC may hold the text, so it is never sent again by itself
             self.client.close()
             return Result("unknown", detail="the link dropped (%s)" % type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001  one text that fails in an unforeseen way does not leave the ones behind it unsent
+            self.client.close()
+            return Result("unknown", detail="the send failed (%s)" % type(exc).__name__)
         everything = sorted(done + accepted, key=lambda s: s.part)
         self._progress.pop(message.key, None)
         return Result("accepted", tuple(s.message_id for s in everything))
+
+    def holds(self, key: str) -> bool:
+        """True when this link has accepted part of that text already."""
+        return bool(self._progress.get(key, (None, []))[1])
 
     def _remember(self, key: str, done: list[smpp.Submitted], new: list[smpp.Submitted]) -> None:
         self._progress[key] = (self.client.last_sar_reference, done + new)

@@ -52,6 +52,9 @@ TLV_MESSAGE_PAYLOAD, TLV_MESSAGE_STATE = 0x0424, 0x0427
 
 DATA_CODING_DEFAULT, DATA_CODING_UCS2 = 0x00, 0x08
 ESM_CLASS_DELIVERY_RECEIPT = 0x04
+#: The short_message begins with a header of its own (the numbering of a long text), which is not part of what was written.
+ESM_CLASS_UDHI = 0x40
+DATA_CODING_IA5, DATA_CODING_LATIN1 = 0x01, 0x03
 SEQUENCE_MAX = 0x7FFFFFFF
 MAX_SHORT_MESSAGE = 254
 
@@ -237,6 +240,22 @@ def parse_submit(body: bytes) -> SubmitRequest:
                          esm_class, registered_delivery, data_coding, short, parse_tlvs(body[i + sm_length:]))
 
 
+def inbound_text(req: SubmitRequest) -> str:
+    """What a person texted. Whatever the bytes hold, something readable comes back: a reply is read between two submits, so an error here would
+    stop the texts still waiting to go out."""
+    data = req.short_message
+    if req.esm_class & ESM_CLASS_UDHI and data:
+        data = data[data[0] + 1:]
+    if req.data_coding == DATA_CODING_UCS2:
+        return data.decode("utf-16-be", "replace")
+    if req.data_coding not in (DATA_CODING_IA5, DATA_CODING_LATIN1):
+        try:
+            return segments.decode_gsm7(data)
+        except ValueError:
+            pass
+    return data.decode("latin-1")
+
+
 @dataclass(frozen=True)
 class Receipt:
     message_id: str
@@ -379,11 +398,14 @@ class SmppClient:
         if pdu.command_id == DELIVER_SM:
             req = parse_submit(pdu.body)
             if req.esm_class & 0x3C == ESM_CLASS_DELIVERY_RECEIPT:
-                event = parse_receipt(req.short_message.decode("ascii", "replace"))
+                try:
+                    event = parse_receipt(req.short_message.decode("ascii", "replace"))
+                except ProtocolError:
+                    event = None  # a receipt that cannot be read is acknowledged and dropped
             else:
-                text = req.short_message.decode("utf-16-be") if req.data_coding == DATA_CODING_UCS2 else segments.decode_gsm7(req.short_message)
-                event = Inbound(req.source, req.destination, text)
-            self.events.append(replace(event, sequence=pdu.sequence, session=self._session))
+                event = Inbound(req.source, req.destination, inbound_text(req))
+            if event is not None:
+                self.events.append(replace(event, sequence=pdu.sequence, session=self._session))
             if self.ack_on_receive:
                 self._send(encode(DELIVER_SM | RESPONSE_BIT, pdu.sequence, b"\x00", ESME_ROK))
         elif pdu.command_id == ENQUIRE_LINK:

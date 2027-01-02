@@ -74,16 +74,17 @@ async def _keep_shipment(worker_db, app_db, shop: str, webhook_id: str, fulfillm
     before the delivery is recorded: a server stopped after that would never be sent it again, while a row already written is run by the clock. Returns what to run."""
     async with worker_db.unscoped() as conn:
         tenant_ids = sorted({str(r["tenant_id"]) for r in await conn.fetch(_NOT_YET_GIVEN, shop, webhook_id)})
-    order = shipping.from_fulfillment(fulfillment)
+    parcels = shipping.boxes(fulfillment)
     to_run: list[tuple[str, str]] = []
     for tenant_id in tenant_ids:
         try:
             if str(fulfillment.get("status") or "") == "cancelled":
                 await shipping.cancelled(app_db, tenant_id, str(fulfillment.get("id") or ""), shipping.when(fulfillment.get("updated_at")))
-            elif order is not None and await tools.load(worker_db, tenant_id, "track17"):
-                order_id, changed = await shipping.save(app_db, tenant_id, order)
-                if changed:
-                    to_run.append((tenant_id, order_id))
+            elif parcels and await tools.load(worker_db, tenant_id, "track17"):
+                for order in parcels:
+                    order_id, changed = await shipping.save(app_db, tenant_id, order)
+                    if changed:
+                        to_run.append((tenant_id, order_id))
         except (asyncpg.DataError, shipping.Refused, shipping.Stale):  # sending it again would not change it
             log.warning("shipment not followed", extra={"event": "shipment_failed"})
     return to_run

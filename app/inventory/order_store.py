@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 import asyncpg
 
@@ -63,14 +63,18 @@ async def set_expected(conn: asyncpg.Connection, order_id: str, expected_on: dat
     return row["expected_on"]
 
 
-async def receive(conn: asyncpg.Connection, order_id: str, receipts: Sequence[tuple[int, int]], by: str, *, allow_over: bool = False, on: date | None = None) -> str:
+async def receive(conn: asyncpg.Connection, order_id: str, receipts: Sequence[tuple[int, int]], by: str, *, allow_over: bool = False, on: date | None = None,
+                  seen: Mapping[int, int] | None = None) -> str:
     """Record units received: `receipts` is (line id, quantity) pairs, applied together (one that is refused leaves the others unrecorded when the caller's transaction rolls back).
     Returns the order's status afterwards: received when every line is in full, otherwise partly received."""
     if not receipts:
         raise orders.BadQuantity("name at least one line and a quantity")
     status = ""
     for line_id, quantity in receipts:
-        row = await _call(conn, "select (inventory_po_receive($1::uuid, $2, $3, $4, $5, $6)).status as status", order_id, line_id, quantity, allow_over, by, on)
+        if seen and line_id in seen:
+            row = await _call(conn, "select (inventory_po_receive_seen($1::uuid, $2, $3, $4, $5, $6, $7)).status as status", order_id, line_id, quantity, seen[line_id], allow_over, by, on)
+        else:
+            row = await _call(conn, "select (inventory_po_receive($1::uuid, $2, $3, $4, $5, $6)).status as status", order_id, line_id, quantity, allow_over, by, on)
         status = row["status"]
     return status
 

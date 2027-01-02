@@ -410,3 +410,21 @@ def test_property_random_worlds_keep_every_invariant_and_finish(seed):
     for p in providers:
         if p.calls:
             assert len(p.calls) <= p.burst + p.mps * p.calls[-1][1] + 1e-6
+
+
+def test_end_to_end_a_text_partly_accepted_is_finished_on_that_link_and_the_other_link_is_not_given_it():
+    """The second link used to send the whole text, so the person received the first part twice."""
+    with StandInSmsc(system_id="outbound", password=PASSWORD) as first, StandInSmsc(system_id="outbound", password=PASSWORD) as second:
+        clients = [smpp.SmppClient("127.0.0.1", s.port, "outbound", PASSWORD, timeout=2.0) for s in (first, second)]
+        providers = [dispatch.SmppProvider("smsc-%d" % i, c, cost_per_segment_minor=i, mps=50, burst=50) for i, c in enumerate(clients, start=1)]
+        clock = Clock()
+        d = Dispatcher(providers, clock=clock, rng=random.Random(2), default_pause=5.0)
+        first.refuse_parts = {2}
+        d.enqueue(Message("k1", "t1", FROM, TO, "e" * 200))
+        assert d.run_once() == 0 and second.received == [], "held for the link that has part 1"
+        clock.t += 6
+        assert d.run_once() == 1 and d.messages["k1"].provider == "smsc-1"
+        assert second.received == []
+        assert sorted(r.tlvs[smpp.TLV_SAR_SEGMENT_SEQNUM][0] for r in first.received) == [1, 2]
+        for c in clients:
+            c.close()

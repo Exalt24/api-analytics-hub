@@ -183,6 +183,11 @@ def test_a_receipt_moves_the_order_and_more_than_ordered_needs_to_be_accepted(cl
     assert call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": [{"line_id": line, "quantity": 0}]}).status_code == 422
     assert call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": []}).status_code == 422
     assert call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": [{"line_id": line + 9999, "quantity": 1}]}).status_code == 404
+    # with what the caller saw on the line, the same request sent twice is counted once
+    seen, url = {"lines": [{"line_id": line, "quantity": 5, "received": 25}]}, "/api/inventory/orders/%s/receipts" % order["id"]
+    assert call(client, "post", url, key, json=seen).status_code == 200
+    again = call(client, "post", url, key, json=seen)
+    assert again.status_code == 409 and "30 are received now" in again.json()["detail"], again.text
     done = call(client, "post", "/api/inventory/orders/%s/receipts" % order["id"], key, json={"lines": [{"line_id": line, "quantity": 38}], "allow_over": True})
     d = done.json()
     assert done.status_code == 200 and d["status"] == "received" and d["lines"][0]["over_received"] is True and d["lines"][0]["quantity_open"] == 0 and d["can_receive"] is False

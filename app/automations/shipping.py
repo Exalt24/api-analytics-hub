@@ -101,6 +101,21 @@ def from_fulfillment(body: Mapping[str, Any]) -> dict[str, Any] | None:
             "updated_at": when(body.get("updated_at"))}
 
 
+def boxes(body: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """One parcel to follow for each tracking number of a fulfillment, so that a second box that is stuck or lost is raised like the first."""
+    first = from_fulfillment(body)
+    if first is None:
+        return []
+    listed = body.get("tracking_numbers")
+    numbers = [first["tracking_number"], *(str(n).strip()[:64] for n in (listed if isinstance(listed, list) else []) if n)]
+    found = [first]
+    for at, number in enumerate([n for n in dict.fromkeys(numbers) if n][1:], start=2):
+        found.append({**first, "tracking_number": number, "order_id": ("%s box %d" % (first["order_id"], at))[:64],
+                      "full_name": ("%s box %d" % (first["full_name"] or first["order_id"], at))[:64],
+                      "shop_fulfillment_id": first["shop_fulfillment_id"] and "%s:%d" % (first["shop_fulfillment_id"], at)})
+    return found
+
+
 def _plain(order_id: str) -> str:
     """An order number as it is compared: without the "#" the shop writes before it, in one case."""
     return order_id.strip().lstrip("#").lower()
@@ -389,7 +404,7 @@ async def cancelled(app_db, tenant_id: str, fulfillment_id: str, said: datetime 
     """Shopify cancelled a fulfillment: its parcel is not coming, so nothing more is asked or told about it. An older message sent again does not revive it."""
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute("update shipment set status = 'stopped', note = $2, state = state || jsonb_build_object('cancelled', true), shop_updated_at = coalesce($3, shop_updated_at), "
-                           "updated_at = now() where shop_fulfillment_id = $1 and removed_at is null and status <> 'delivered' "
+                           "updated_at = now() where split_part(shop_fulfillment_id, ':', 1) = $1 and removed_at is null and status <> 'delivered' "
                            "and ($3::timestamptz is null or shop_updated_at is null or shop_updated_at <= $3)", fulfillment_id, _CANCELLED, said)
 
 
