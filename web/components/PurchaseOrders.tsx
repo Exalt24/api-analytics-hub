@@ -373,29 +373,33 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     setFocus(order.id);
   }
 
+  /** Says why the receipt typed cannot be recorded, and marks the box it is about. */
+  function receiptRefused(): boolean {
+    const lines = received();
+    const wrong = lines.find((l) => !Number.isInteger(l.quantity) || l.quantity <= 0);
+    if (lines.length === 0 || wrong) {
+      setLocalError({ box: wrong?.lineId ?? (order.lines.find((l) => l.open > 0) ?? order.lines[0]).id, text: "Enter a whole quantity above 0 on at least one line." });
+      return true;
+    }
+    // the database refuses this too: said here, the box it is about can be marked and the way through named
+    for (const { lineId, quantity } of allowOver ? [] : lines) {
+      const line = order.lines.find((l) => l.id === lineId);
+      if (!line || line.received + quantity <= line.ordered) continue;
+      setLocalError({
+        box: lineId,
+        text: `${line.sku ?? line.description} has ${line.open} still to come, so ${quantity} is too many. To record it anyway, tick "Accept more than ordered" and press Record receipt again.`,
+      });
+      return true;
+    }
+    return false;
+  }
+
   function ask(step: Step) {
     if (busy) return;
     setLocalError(undefined);
     // an order is placed with what is on screen, never with quantities typed and not saved
     if (step === "ordered" && editable && changed().length > 0) return setLocalError({ box: changed()[0].id, text: "Save the quantities first, or put them back." });
-    if (step === "receipt") {
-      const lines = received();
-      const wrong = lines.find((l) => !Number.isInteger(l.quantity) || l.quantity <= 0);
-      if (lines.length === 0 || wrong) {
-        setLocalError({ box: wrong?.lineId ?? (order.lines.find((l) => l.open > 0) ?? order.lines[0]).id, text: "Enter a whole quantity above 0 on at least one line." });
-        return;
-      }
-      // the database refuses this too: said here, the box it is about can be marked and the way through named
-      for (const { lineId, quantity } of allowOver ? [] : lines) {
-        const line = order.lines.find((l) => l.id === lineId);
-        if (!line || line.received + quantity <= line.ordered) continue;
-        setLocalError({
-          box: lineId,
-          text: `${line.sku ?? line.description} has ${line.open} still to come, so ${quantity} is too many. To record it anyway, tick "Accept more than ordered" and press Record receipt again.`,
-        });
-        return;
-      }
-    }
+    if (step === "receipt" && receiptRefused()) return;
     setDropping(undefined);
     setAsking(step);
   }
@@ -424,7 +428,10 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
 
   async function confirm(step: Step) {
     if (!apiKey || busy) return;
+    // the boxes stay open while the question stands, so what is in them now is checked again
+    if (step === "receipt" && receiptRefused()) return setAsking(undefined);
     before.current = null;
+    setLocalError(undefined);
     setBusy(STEPS[step].doing);
     if (step === "receipt") {
       const outcome = await apply(
@@ -535,7 +542,10 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                         aria-label={named(`Quantity of ${l.sku ?? l.description} to order`)}
                         value={edits[l.id] ?? String(l.ordered)}
                         disabled={busy !== ""}
-                        onChange={(e) => setEdits({ ...edits, [l.id]: e.target.value })}
+                        onChange={(e) => {
+                          setLocalError(undefined); // what was refused is not what the boxes hold now
+                          setEdits({ ...edits, [l.id]: e.target.value });
+                        }}
                         onKeyDown={onEnter(() => void saveQuantities())}
                         {...marks(l.id)}
                       />

@@ -285,6 +285,28 @@ describe("a draft order", () => {
     expect(actions.editOrderAction).toHaveBeenCalledTimes(2);
   });
 
+  it("takes the refusal back once the quantity is typed as it was", async () => {
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [DRAFT] });
+    await show();
+    await put(box("Quantity of SOCK to order"), "250");
+    await press("Place order");
+    await put(box("Quantity of SOCK to order"), "204");
+    expect(text()).not.toContain("Save the quantities first");
+  });
+
+  it("checks the receipt again at Yes, with what the box holds by then", async () => {
+    actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [{ ...DRAFT, status: "ordered", canReceive: true } as unknown as OrderView] });
+    await show();
+    await put(box("Received for SOCK"), "2");
+    await press("Record receipt");
+    await put(box("Received for SOCK"), "900");
+    const yes = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Yes")) as HTMLButtonElement;
+    await act(async () => yes.click());
+    await settle();
+    expect(actions.receiveOrderAction).not.toHaveBeenCalled();
+    expect(text()).toContain("so 900 is too many");
+  });
+
   it("saves on Enter, and gives no file of a quantity that was not saved", async () => {
     actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [DRAFT] });
     actions.editOrderAction.mockResolvedValue({ ok: true, orders: [DRAFT] });

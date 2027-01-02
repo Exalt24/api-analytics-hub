@@ -11,7 +11,18 @@ export function mayReadMonth(reportsFrom: string | null | undefined, month: stri
   return !reportsFrom || month >= reportsFrom;
 }
 
-/** True once the key's last day (YYYY-MM-DD) is over, by the server's clock in UTC. */
-export function expired(stopsOn: string | null | undefined, now: Date = new Date()): boolean {
-  return Boolean(stopsOn) && now.toISOString().slice(0, 10) > (stopsOn as string);
+/** The date (YYYY-MM-DD) it is now in a time zone; in UTC when none is named or the name is unknown. */
+function today(zone: string | null | undefined, now: Date): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+    const part = (type: string) => parts.find((p) => p.type === type)?.value;
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+/** True once the key's last day (YYYY-MM-DD) is over where it was chosen (`zone`; UTC for a key made without one). */
+export function expired(stopsOn: string | null | undefined, now: Date = new Date(), zone?: string | null): boolean {
+  return Boolean(stopsOn) && today(zone, now) > (stopsOn as string);
 }

@@ -59,7 +59,7 @@ def world():
         cur.execute("drop schema if exists public cascade; create schema public")
         for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "009_report_runs.sql", "016_esign.sql", "036_report_schedule.sql",
                      "020_inventory_planning.sql", "021_purchase_orders.sql",
-                     "033_ordered_since_plan.sql", "053_key_limits.sql", "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql", "066_variant_listed_on.sql"):
+                     "033_ordered_since_plan.sql", "053_key_limits.sql", "081_api_key_zone.sql", "053_receipt_correction.sql", "060_inventory_from_store.sql", "061_order_line_store.sql", "066_variant_listed_on.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'limits', 'Limits Co')", (tenant,))
@@ -140,3 +140,27 @@ def test_a_key_without_downloads_cannot_have_the_deck_mailed_somewhere(call):
         refused = call("post", path, screen, **({"json": payload} if payload else {}))
         assert refused.status_code == 403 and refused.json()["detail"] == "Downloads are off for this key.", refused.text
     assert call("post", "/api/reports/schedule", json=body).status_code == 200
+
+def _evening_in_los_angeles(monkeypatch):
+    """Friday 1 January 2027, 20:07 in Los Angeles, which is already the 2nd in UTC."""
+    class Evening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 1, 2, 4, 7, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(access_rules, "datetime", Evening)
+
+
+@pytest.mark.parametrize("zone,allowed", [("America/Los_Angeles", True), ("Asia/Manila", False), (None, False), ("Not/AZone", False)])
+def test_a_keys_last_day_is_the_day_of_the_zone_it_was_chosen_in(zone, allowed, monkeypatch):
+    _evening_in_los_angeles(monkeypatch)
+    assert access_rules.check(key(stops_on="2027-01-01", stops_zone=zone), access_rules.USE).allowed is allowed
+
+
+def test_a_key_ending_today_where_it_is_made_can_be_made_and_works_that_evening(call, monkeypatch):
+    _evening_in_los_angeles(monkeypatch)
+    assert call("post", "/api/access/keys", json={"label": "utc today", "stops_on": "2027-01-01"}).status_code == 422
+    made = make(call, "tonight", stops_on="2027-01-01", time_zone="America/Los_Angeles")
+    assert call("get", "/api/me", made).status_code == 200
+    listed = {k["label"]: k for k in call("get", "/api/access").json()["keys"]}
+    assert listed["tonight"]["expired"] is False

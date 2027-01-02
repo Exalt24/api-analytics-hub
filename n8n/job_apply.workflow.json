@@ -91,9 +91,18 @@
                 "type": "string",
                 "operation": "equals"
               }
+            },
+            {
+              "id": "c-ended",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
-          "combinator": "and"
+          "combinator": "or"
         },
         "options": {}
       },

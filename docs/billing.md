@@ -87,9 +87,9 @@ The ledger is double entry and append only, so a figure is never edited: a mista
 - **429 and 5xx** are retried with exponential backoff (a `Retry-After` is honoured, capped at 30 seconds) and the same idempotency key. If the attempts run out and only 429s were seen nothing was created, so the payment stays `created` and can be asked again; if a 5xx or a timeout was seen the outcome is unknown and is settled with the same key.
 - **Another 4xx** (a bad parameter, an `idempotency_error`) is recorded as a failed payment and not retried.
 - **A card that asks the buyer to confirm** (3-D Secure, `requires_action`) is refused with `authentication_required` and its intent cancelled: the hub has no screen for that step. Another card, a bank debit or the wallet can pay.
-- **A payment cut off while being sent** (a stopped process) holds its invoice for 15 minutes; the next payment or void then asks the provider, settles one it holds and gives up one it never had, creating nothing.
+- **A payment cut off while being sent** (a stopped process) holds its invoice for 15 minutes; the next payment or void then asks the provider, settles one it holds and gives up one it never had, creating nothing. One whose answer was lost (`unknown`) is treated the same after two hours, longer because the provider's search can run behind.
 - **A subscription invoice that fails** moves the plan to `past_due` and queues a notice; it never credits.
-- **A refund the wallet cannot cover** (the customer already spent the money) is stored as held with a notice and applied by `reprocess_held` when the balance allows. The wallet cannot go negative, so the provider's refunded total may exceed ours only while such an event is held.
+- **A refund the wallet cannot cover** (the customer already spent the money) is stored as held with one notice, however often it is tried, and applied by `reprocess_held` when the balance allows. The wallet cannot go negative, so the provider's refunded total may exceed ours only while such an event is held.
 
 ## The webhook receiver
 

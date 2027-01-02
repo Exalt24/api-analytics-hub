@@ -28,13 +28,13 @@ The dashboard's Texting page and `app/api/sms.py` are the way in; `app/smsgate/s
 | A refusal that retrying cannot fix (bad destination, bad message length) | The message is dead at once. |
 | A timeout or dropped link after the PDU was written | `unknown`. Nothing is resent, because the SMSC may have taken it and a second send is a second text to a person. |
 | A temporary failure | Retried with a doubling delay and jitter on the cheapest provider that is up, a dead letter after the fifth attempt, and three failures in a row open the breaker for that provider for half a minute. |
-| No provider can be connected to or bound | Nothing was submitted, so the text keeps its attempts and waits, for up to twelve hours. After that it is given up as `held_too_long` and its charge paid back. |
+| No provider can be connected to or bound | Nothing was submitted, so the text keeps its attempts and waits, for up to twelve hours. After that it is given up as `held_too_long` and its charge paid back; a refund that fails stays owed (`refund_due`) and is made on a later pass. |
 | A text that waited | Before it goes it is checked again: a STOP, a recorded request or a removed agreement ends it, and a marketing text whose recipient is now in quiet hours waits for the morning. |
 | The database cannot take an inbound text or a receipt | The `deliver_sm` is not acknowledged and is kept in order; nothing is sent while a reply is unstored, since it may be a STOP. If the process stops, the SMSC delivers it again. |
 | A request to stop by phone or mail | Staff record it (`POST /api/sms/opt-outs`); it covers every number of the account, and staff can take it back if it was a mistake. The person's own STOP is lifted only by their START. |
 | The same request key twice | One message. |
 | A receipt for a joined message | Delivered only when all its segments are, undelivered on the first final failure, and a repeat of a receipt changes nothing. |
-| A STOP | Recorded against the tenant, the sending number and the person, so another tenant's number is not affected and the next send is refused with its reason. |
+| A STOP | Recorded against the tenant, the sending number and the person, so another tenant's number is not affected and the next send is refused with its reason. It is confirmed once: a later STOP from someone already opted out is not answered, and the same text delivered again is not listed twice. |
 
 ## Ten million a month
 

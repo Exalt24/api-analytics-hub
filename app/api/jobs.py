@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from app import outside
 from app.api.auth import Principal, requires
-from app.jobs import documents, hitl, tailor
+from app.jobs import documents, formfill, hitl, tailor
 from app.jobs.pipeline import JobPipeline
 
 log = logging.getLogger("hub")
@@ -104,6 +104,8 @@ class ApplyBody(BaseModel):
     apply_url: str = Field(pattern="^https?://", max_length=2000)
     job_id: uuid.UUID | None = None
     resume_url: str | None = Field(default=None, pattern=r"^https?://\S+$", max_length=2000)
+    #: Said after looking: an earlier try whose submit got no answer did not arrive, so this one is to be sent.
+    again: bool = False
 
 
 @router.post("/api/jobs/apply", status_code=status.HTTP_202_ACCEPTED)
@@ -115,15 +117,24 @@ async def apply(body: ApplyBody, request: Request, principal: Principal = Depend
             if not await conn.fetchval("select 1 from job_posting where id = $1::uuid", job_id):
                 raise HTTPException(status_code=404, detail="no such job")
     rt = runtime(request)
+    # a run a stopped server left filling is ended first, so that it is answered below as one that may have gone
+    async with db.tenant(principal.tenant_id) as conn:
+        stale = await conn.fetch("select id::text from application_run where apply_url = $1 and state = 'filling' and updated_at < now() - make_interval(mins => $2)",
+                                 body.apply_url, hitl.FILL_LIMIT_MINUTES)
+    for row in stale:
+        await hitl.give_up_stale(db, principal.tenant_id, row["id"])
     async with db.tenant(principal.tenant_id) as conn:
         # the same request sent twice (a retried webhook, a second press) is answered with the application already under way or sent
         await conn.execute("select pg_advisory_xact_lock(hashtextextended($1, 0))", "%s %s" % (principal.tenant_id, body.apply_url))
         first = await conn.fetchrow(
-            "select id::text, state from application_run where apply_url = $1 and (state in ('waiting_review', 'submitted') "
-            "or state in ('queued', 'filling') and updated_at > now() - make_interval(mins => $2)) order by created_at desc limit 1",
-            body.apply_url, hitl.FILL_LIMIT_MINUTES)
+            "select id::text, state, detail from application_run where apply_url = $1 and (state in ('waiting_review', 'submitted') "
+            "or state in ('queued', 'filling') and updated_at > now() - make_interval(mins => $2) "
+            "or not $3 and state = 'failed' and position($4 in coalesce(detail, '')) > 0) order by created_at desc limit 1",
+            body.apply_url, hitl.FILL_LIMIT_MINUTES, body.again, formfill.MAYBE_SENT)
         if first:
             state = first["state"]
+            if state == "failed":
+                return {"run_id": first["id"], "state": state, "already": True, "detail": first["detail"]}
             if body.resume_url and state != "submitted":
                 # this caller waits too, so its address is kept beside the first one; no row comes back when the run has just ended
                 kept = await conn.fetchval(
@@ -144,7 +155,7 @@ async def apply(body: ApplyBody, request: Request, principal: Principal = Depend
             log.exception("application run crashed", extra={"event": "jobs_apply_crashed", "run": run_id})
             why = str(exc)
             if progress.get("filling") and rt.submit:
-                why = "it stopped while filling the form, so it may have been submitted: check before applying again. " + why
+                why = "it stopped while filling the form, so it %s: check before applying again. %s" % (formfill.MAYBE_SENT, why)
             async with db.tenant(principal.tenant_id) as conn:
                 # only a run still being filled: one already saved as waiting or ended keeps what it says
                 waiting = await conn.fetchval("update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() "

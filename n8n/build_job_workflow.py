@@ -225,7 +225,9 @@ def apply_flow() -> dict:
          "{{ JSON.stringify({ apply_url: $json.body.apply_url, job_id: $json.body.job_id || null, resume_url: $execution.resumeUrl }) }}", retries=2)
     f.node("Already submitted?", "n8n-nodes-base.if", 2.2, 0, 0, {"conditions": {
         "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 2},
-        "conditions": [{"id": "c-already", "leftValue": "={{ $json.state }}", "rightValue": "submitted", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}, "options": {}})
+        "conditions": [{"id": "c-already", "leftValue": "={{ $json.state }}", "rightValue": "submitted", "operator": {"type": "string", "operation": "equals"}},
+                   # a run that already ended without an answer to its submit is read too: nothing will ever wake a wait for it
+                   {"id": "c-ended", "leftValue": "={{ $json.state }}", "rightValue": "failed", "operator": {"type": "string", "operation": "equals"}}], "combinator": "or"}, "options": {}})
     f.node("Wait for the run to finish", "n8n-nodes-base.wait", 1.1, 120, 0, {"resume": "webhook", "httpMethod": "POST", "options": {}}, webhookId="job-apply-resume")
     http(f, "Read the run", 380, 0, "GET", hub + "/api/jobs/runs/{{ $('Start the run on the hub').item.json.run_id }}", [auth])
     f.node("Run submitted?", "n8n-nodes-base.if", 2.2, 640, 0, {"conditions": {

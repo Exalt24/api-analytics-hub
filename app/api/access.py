@@ -59,6 +59,8 @@ class NewKey(Strict):
     role: str = Field(default="viewer", pattern="^(viewer|operator|admin)$")
     #: Limits on this key (app/access_rules.py). Left out, the key has none.
     stops_on: date | None = None
+    #: Where `stops_on` was chosen, as an IANA name: the key works to the end of that day there. Left out, the day is UTC's.
+    time_zone: str | None = Field(default=None, max_length=64)
     downloads: bool = True
     reports_from: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
 
@@ -129,7 +131,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
         slug = await conn.fetchval("select slug from tenant")
         rows = await conn.fetch(
-            "select id, label, role, created_at, revoked_at, stops_on, downloads, reports_from, last_used_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
+            "select id, label, role, created_at, revoked_at, stops_on, stops_zone, downloads, reports_from, last_used_at from api_key where tenant_id = $1::uuid order by revoked_at is not null, created_at, id", principal.tenant_id)
         stores = await conn.fetch(
             "select id, external_account, display_name from platform_connection where platform = 'shopify' and status <> 'revoked' order by external_account")
         others = await conn.fetch(
@@ -152,7 +154,7 @@ async def access(request: Request, principal: Principal = Depends(requires("writ
                   "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None, "current": str(r["id"]) == principal.key_id,
                   "stops_on": r["stops_on"].isoformat() if r["stops_on"] else None, "downloads": r["downloads"], "reports_from": r["reports_from"], "last_used_at": r["last_used_at"].isoformat() if r["last_used_at"] else None,
                   # by the same clock that refuses the key at sign in (app/access_rules.py)
-                  "expired": bool(r["stops_on"] and r["stops_on"] < datetime.now(timezone.utc).date())} for r in rows],
+                  "expired": bool(r["stops_on"] and r["stops_on"] < access_rules.today_in(r["stops_zone"]))} for r in rows],
     }
 
 
@@ -161,15 +163,19 @@ async def create_key(body: NewKey, request: Request, principal: Principal = Depe
     label = body.label.strip()
     if not label:
         raise _refuse(422, "Say who the key is for.")
-    if body.stops_on and body.stops_on < datetime.now(timezone.utc).date():
+    zone = access_rules.known_zone(body.time_zone)
+    if principal.stops_on and body.stops_on and body.stops_on.isoformat() == principal.stops_on:
+        zone = principal.stops_zone  # the same last day as the maker's ends at the same moment, never later
+    if body.stops_on and body.stops_on < access_rules.today_in(zone):
         raise _refuse(422, "That last day has already passed.")
     too_wide = access_rules.wider(principal, body.stops_on, body.downloads, body.reports_from)
     if too_wide:
         raise _refuse(422, too_wide)
     raw = generate_key()
     async with request.app.state.db.tenant(principal.tenant_id) as conn:
-        key_id = await conn.fetchval("insert into api_key (tenant_id, key_hash, label, role, stops_on, downloads, reports_from) values ($1::uuid, $2, $3, $4, $5, $6, $7) returning id",
-                                     principal.tenant_id, hash_key(raw), label, body.role, body.stops_on, body.downloads, body.reports_from)
+        key_id = await conn.fetchval("insert into api_key (tenant_id, key_hash, label, role, stops_on, downloads, reports_from, stops_zone) "
+                                     "values ($1::uuid, $2, $3, $4, $5, $6, $7, $8) returning id",
+                                     principal.tenant_id, hash_key(raw), label, body.role, body.stops_on, body.downloads, body.reports_from, zone if body.stops_on else None)
     return {"id": str(key_id), "label": label, "role": body.role, "key": raw}
 
 

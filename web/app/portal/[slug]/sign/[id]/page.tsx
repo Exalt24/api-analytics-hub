@@ -191,35 +191,30 @@ export default async function Page({
           <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a></>}
         </p>
       ) : null}
-      {req.status === "pending" ? (
+      {/* a signature or a refusal says the signer could read the document first, so a key that cannot open it is offered neither */}
+      {req.status === "pending" && noFiles ? <p>This key cannot open the document, so it cannot sign or decline it. Ask your agency for a key that can.</p> : null}
+      {req.status === "pending" && !noFiles ? (
         <div className="keygate">
           <form method="post" action={`/sign/${id}/submit`}>
             <input type="hidden" name="consent_version" value={req.consent_version} />
             <input type="hidden" name="document_sha256" value={req.document_sha256} />
-            {/* a signature says the signer could read the document first, so a key that cannot open it is offered none; declining needs no file */}
-            {noFiles ? (
-              <p>This key cannot open the document, so it cannot sign it. Ask your agency for a key that can.</p>
-            ) : (
-              <>
-                {refusal("name")}
-                <label className="field">
-                  Type your full name
-                  <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
-                </label>
-                <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
-                {refusal("consent")}
-                <label className="check">
-                  <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
-                </label>
-                <button type="submit" name="intent" value="sign" className="primary">
-                  Sign
-                </button>
-              </>
-            )}
+            {refusal("name")}
+            <label className="field">
+              Type your full name
+              <input name="typed_name" autoComplete="off" required maxLength={TYPED_NAME_MAX} defaultValue={draft?.name} {...marked("name")} />
+            </label>
+            <p className="muted small">Type it as it appears above: {req.signer_name}.</p>
+            {refusal("consent")}
+            <label className="check">
+              <input type="checkbox" name="consent" required defaultChecked={draft?.agreed} {...marked("consent")} /> I agree to sign electronically and to use electronic records, as written above.
+            </label>
+            <button type="submit" name="intent" value="sign" className="primary">
+              Sign
+            </button>
             {/* declining cannot be taken back, so it is two presses with the consequence between them; this works with scripts off */}
             <details className="ask" open={draft?.reason !== undefined}>
               <summary>Decline</summary>
-              <p>{noFiles ? "Declining closes this request without this key having shown you the document. It cannot be undone." : "Declining closes this request. It cannot be undone."}</p>
+              <p>Declining closes this request. It cannot be undone.</p>
               <label className="field">
                 Why are you declining? (optional)
                 <textarea name="reason" maxLength={500} rows={3} defaultValue={draft?.reason} />

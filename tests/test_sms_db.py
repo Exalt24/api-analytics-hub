@@ -52,7 +52,7 @@ def world():
     keys, tenants = {}, {}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql", "067_sms_stop_campaign.sql", "077_sms_partial_send.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "012_billing.sql", "028_billing_disputes.sql", "050_sms.sql", "060_sms_consent.sql", "067_sms_stop_campaign.sql", "077_sms_partial_send.sql", "080_sms_refund_due.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         for slug in ("texts", "other"):
             tenants[slug] = str(uuid.uuid4())
@@ -591,3 +591,46 @@ def test_a_restart_in_the_middle_of_a_pass_leaves_all_but_the_texts_in_hand_queu
         found = dict(conn.execute("select state, count(*) from sms_message where key like 'many-%%' group by state").fetchall())
         assert found == {"sending": 10, "queued": 15}
         conn.execute("update sms_message set state = 'dead' where key like 'many-%%'")
+
+
+def test_a_stop_delivered_again_is_kept_once_and_answered_once(client, world, smsc):
+    """The link dropped before the acknowledgement, so the SMSC sends the same text again."""
+    person = "+15550100031"
+    assert agree(client, world, person).status_code == 201
+    turn(client)
+    before = len(smsc.received)
+    for _ in range(2):
+        smsc.send_inbound(person, OURS, "STOP")
+        turn(client)
+        turn(client)
+    assert sql("select count(*) from sms_inbound where from_number = %s", person) == [(1,)]
+    assert [m.destination for m in smsc.received[before:]] == [person]
+    smsc.send_inbound(person, OURS, 'Stop')
+    turn(client)
+    turn(client)
+    assert sql('select count(*) from sms_inbound where from_number = %s', person) == [(2,)], 'another reply is kept'
+    assert [m.destination for m in smsc.received[before:]] == [person], 'and one confirmation was enough'
+
+
+def test_a_refund_that_fails_is_made_on_a_later_pass_and_does_not_hold_up_the_others(client, world, smsc, monkeypatch):
+    from app.billing import wallet
+
+    loop, _, app = client
+    tenant = world["tenants"]["texts"]
+    real, calls = wallet.refund_usage, []
+
+    async def once(conn, tenant_id, **kw):
+        calls.append(kw["key"])
+        if len(calls) == 1:
+            raise ConnectionError("connection was closed in the middle of operation")
+        return await real(conn, tenant_id, **kw)
+
+    monkeypatch.setattr(wallet, "refund_usage", once)
+    for key in ("owed-1", "owed-2"):
+        sql("insert into sms_message (tenant_id, key, from_number, to_number, body, segments, created_at, charged_minor, charged_currency) "
+            "values (%s, %s, %s, %s, 'hello', 1, now() - interval '13 hours', 3, 'USD')", tenant, key, OURS, "+15550100032")
+    turn(client)
+    assert sql("select count(*) from sms_message where key like 'owed-%%' and refund_due") == [(1,)], "one failed and is still owed, the other was made"
+    turn(client)
+    assert sql("select count(*) from sms_message where key like 'owed-%%' and refund_due") == [(0,)]
+    assert sorted(calls) == ["sms-refund:owed-1", "sms-refund:owed-1", "sms-refund:owed-2"]

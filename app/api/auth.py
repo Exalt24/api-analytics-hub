@@ -99,6 +99,8 @@ class Principal:
     stops_on: str | None = None
     downloads: bool = True
     reports_from: str | None = None
+    #: The time zone `stops_on` was chosen in; None is UTC.
+    stops_zone: str | None = None
 
     def may(self, permission: str) -> bool:
         return permission in PERMISSIONS[self.role]
@@ -134,7 +136,8 @@ class Authenticator:
                 select id, tenant_id, role, revoked_at,
                        to_jsonb(api_key) ->> 'stops_on' as stops_on,
                        coalesce((to_jsonb(api_key) ->> 'downloads')::boolean, true) as downloads,
-                       to_jsonb(api_key) ->> 'reports_from' as reports_from
+                       to_jsonb(api_key) ->> 'reports_from' as reports_from,
+                       to_jsonb(api_key) ->> 'stops_zone' as stops_zone
                   from api_key
                  where key_hash = $1
                 """,
@@ -160,7 +163,7 @@ class Authenticator:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail="unknown role"
             )
-        principal = Principal(str(row["tenant_id"]), role, str(row["id"]), row["stops_on"], row["downloads"], row["reports_from"])
+        principal = Principal(str(row["tenant_id"]), role, str(row["id"]), row["stops_on"], row["downloads"], row["reports_from"], row["stops_zone"])
         if not access_rules.check(principal, access_rules.USE).allowed:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials"

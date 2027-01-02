@@ -167,11 +167,12 @@ describe("the signing page", () => {
     expect(html.match(/value="decline"/g)).toHaveLength(1);
   });
 
-  it("warns a key with downloads off that it declines a document it was never shown", async () => {
-    expect(await sign()).not.toContain("without this key having shown you the document");
+  it("offers a key with downloads off neither a signature nor a refusal, since it cannot read the document", async () => {
     seen.access.mockResolvedValue({ ok: true, tenant: { id: "t1", name: "Alpha Outfitters" }, principal: { role: "viewer", downloads: false } });
     const html = await sign();
-    expect(html.slice(html.indexOf("<details"), html.indexOf("</details>"))).toContain("Declining closes this request without this key having shown you the document.");
+    expect(html).toContain("This key cannot open the document, so it cannot sign or decline it.");
+    expect(html).not.toContain('value="decline"');
+    expect(html).not.toContain('value="sign"');
   });
 });
 
@@ -650,16 +651,24 @@ describe("a portal key with limits of its own", () => {
     expect(await answer.text()).toContain("Downloads are off for this key.");
   });
 
-  it("is offered no signature on a document it cannot open, and can still decline it", async () => {
+  it("is offered no signature on a document it cannot open, and no refusal of it either", async () => {
     limited({ downloads: false });
     seen.open.mockResolvedValue({ ok: true, value: { ...request, status: "pending", signature: null, expires_at: "2099-01-01T00:00:00+00:00" } });
     const page = await sign();
-    expect(page).toContain("This key cannot open the document, so it cannot sign it.");
+    expect(page).toContain("This key cannot open the document, so it cannot sign or decline it.");
     expect(page).not.toContain('name="typed_name"');
     expect(page).not.toContain('value="sign"');
-    expect(page).toContain('value="decline"');
+    expect(page).not.toContain('value="decline"');
     limited({});
     expect(await sign()).toContain('value="sign"');
+  });
+});
+
+describe("the portal's daily table", () => {
+  it("can say that it scrolls sideways", async () => {
+    const page = renderToStaticMarkup(await PortalPage({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Day by day");
+    expect(page).toContain("Scroll the table sideways for more columns.</p><div class=\"table-wrap days\"");
   });
 });
 
@@ -686,11 +695,5 @@ describe("a request that is closed, and a key that cannot read the document", ()
     }
     seen.open.mockResolvedValue(opened("pending"));
     expect(await sign()).toContain("before you sign");
-  });
-
-  it("says what declining an unread document does", async () => {
-    seen.access.mockResolvedValue({ ok: true, tenant: { id: "t1", name: "Alpha Outfitters" }, principal: { role: "viewer", downloads: false } });
-    seen.open.mockResolvedValue(opened("pending"));
-    expect(await sign()).toContain("Declining closes this request without this key having shown you the document. It cannot be undone.");
   });
 });

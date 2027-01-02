@@ -105,6 +105,15 @@ const dialog = () => host.querySelector('[role="alertdialog"]');
 const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
 const qty = 'input[aria-label="Received for SOCK"]';
 
+describe("a viewer key with downloads off", () => {
+  it("is not told it downloads", async () => {
+    server.accountAction.mockResolvedValue({ state: "ok", role: "viewer", downloads: false });
+    await mount();
+    expect(host.textContent).toContain("A viewer key reads only;");
+    expect(host.textContent).not.toContain("reads and downloads");
+  });
+});
+
 describe("a viewer key", () => {
   it("is told its role and offered the downloads and no button that would be refused", async () => {
     server.accountAction.mockResolvedValue({ state: "ok", role: "viewer" });

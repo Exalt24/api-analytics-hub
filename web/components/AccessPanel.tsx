@@ -352,7 +352,8 @@ export function AccessPanel() {
     const reportsFrom = String(filled.get("reports_from") ?? "").trim();
     if (reportsFrom && !/^\d{4}-(0[1-9]|1[0-2])$/.test(reportsFrom)) return refuse(form, "reports_from", "Write the month as year and month, like 2026-03.");
     const limits: KeyLimits = {
-      ...(stopsOn ? { stops_on: stopsOn } : {}),
+      // the day ends where the person choosing it is, not in UTC
+      ...(stopsOn ? { stops_on: stopsOn, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}),
       ...(reportsFrom ? { reports_from: reportsFrom } : {}),
       ...(filled.get("no_downloads") ? { downloads: false } : {}),
     };

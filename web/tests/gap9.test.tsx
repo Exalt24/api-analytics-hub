@@ -202,7 +202,7 @@ describe("publish", () => {
   });
 
   it("offers a failed post to be corrected and posted again", async () => {
-    calls.social.mockResolvedValue({ ...SOCIAL, posts: [post({ state: "failed", detail: "the image address did not answer" })] });
+    calls.social.mockResolvedValue({ ...SOCIAL, posts: [post({ state: "failed", detail: "the image address did not answer", publish_at: "2026-01-05T10:00:00+00:00" })] });
     calls.queuePost.mockResolvedValue({ id: "p9" });
     await mount(<PublishPanel />);
     const again = form(/^Correct and post again: /);

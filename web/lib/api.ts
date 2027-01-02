@@ -147,7 +147,7 @@ export type SigningRow = {
 
 export type AccessKey = { id: string; label: string; role: "viewer" | "operator" | "admin" | "collector"; created_at: string; revoked_at: string | null; current: boolean; stops_on?: string | null; downloads?: boolean; reports_from?: string | null; expired?: boolean; last_used_at?: string | null };
 /** What a new key may be limited to (app/access_rules.py). Left out, it has no limit. */
-export type KeyLimits = { stops_on?: string; downloads?: boolean; reports_from?: string };
+export type KeyLimits = { stops_on?: string; time_zone?: string; downloads?: boolean; reports_from?: string };
 
 /** What an admin sees of the account's access (app/api/access.py). */
 export type Access = { portal_url: string | null; can_connect_store: boolean; can_add_client: boolean; keys: AccessKey[]; stores?: Store[]; connections?: PlatformAccount[]; disconnected?: Disconnected[] };

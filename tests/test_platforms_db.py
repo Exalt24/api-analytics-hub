@@ -139,7 +139,7 @@ def world():
     tenant, keys = str(uuid.uuid4()), {"admin": generate_key(), "operator": generate_key(), "viewer": generate_key()}
     with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute("drop schema if exists public cascade; create schema public")
-        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "053_key_limits.sql", "068_sync_failure_spacing.sql"):
+        for name in ("001_init.sql", "002_control_plane.sql", "003_api_keys.sql", "004_observability.sql", "053_key_limits.sql", "081_api_key_zone.sql", "068_sync_failure_spacing.sql"):
             cur.execute((ROOT / "migrations" / name).read_text(encoding="utf-8"))
         cur.execute("select set_config('app.tenant_id', %s, false)", (tenant,))
         cur.execute("insert into tenant (id, slug, name) values (%s, 'many', 'many')", (tenant,))

@@ -43,6 +43,7 @@ export async function resolvePrincipal(db: Db, rawKey: string): Promise<Principa
         sql<string | null>`to_jsonb(api_key) ->> 'stops_on'`.as("stopsOn"),
         sql<boolean>`coalesce((to_jsonb(api_key) ->> 'downloads')::boolean, true)`.as("downloads"),
         sql<string | null>`to_jsonb(api_key) ->> 'reports_from'`.as("reportsFrom"),
+        sql<string | null>`to_jsonb(api_key) ->> 'stops_zone'`.as("stopsZone"),
       ])
       .where("key_hash", "=", digest)
       .executeTakeFirst(),
@@ -51,7 +52,7 @@ export async function resolvePrincipal(db: Db, rawKey: string): Promise<Principa
   if (row.revoked_at !== null) throw new AuthError(401, "API key revoked");
   if (!MAY_READ_REPORT.has(row.role)) throw new AuthError(403, "unknown role");
   // said as an unknown key is, the way the Python API answers it
-  if (expired(row.stopsOn)) throw new AuthError(401, "invalid API key");
+  if (expired(row.stopsOn, new Date(), row.stopsZone)) throw new AuthError(401, "invalid API key");
   return { tenantId: row.tenant_id, role: row.role, keyId: row.id, downloads: row.downloads, reportsFrom: row.reportsFrom };
 }
 

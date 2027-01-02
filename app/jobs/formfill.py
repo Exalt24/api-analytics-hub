@@ -57,6 +57,8 @@ CONSENT = re.compile(r"\b(agree|consent|acknowledge|accept|terms|privacy|policy|
 SELF_ID = re.compile(r"\b(gender|race|ethnic|veteran|disabilit|sexual orientation|pronoun|hispanic|latino|transgender|lgbt)\b", re.I)
 RESUME = re.compile(r"\b(resume|résumé|cv|curriculum vitae)\b", re.I)
 COVER = re.compile(r"\bcover letter\b", re.I)
+#: In a failed run's detail: Submit was pressed and no answer was seen, so asking again must not send a second application by itself.
+MAYBE_SENT = "may have been submitted"
 SUCCESS = re.compile(r"(thank you for applying|application (has been )?(received|submitted)|we(?:'ve| have) received your application|successfully submitted)", re.I)
 NEXT_BUTTON = re.compile(r"^\s*(next|continue|save and continue|next step)\s*$", re.I)
 SUBMIT_BUTTON = re.compile(r"^\s*(submit( application)?|apply( now)?|send application|finish)\s*$", re.I)
@@ -347,7 +349,8 @@ async def fill_form(page: Page, kb: dict[str, str], *, threshold: float = THRESH
         out.state = "submitted"
         return out
     errs = await _errors(page)
-    out.state, out.detail = "failed", "the page did not reach a success state" + ("; it says: " + " | ".join(errs) if errs else "")
+    # Submit was pressed. A page that says why it refused did not take it; one that says nothing may still be sending it (a slow careers site answering a fetch).
+    out.state, out.detail = "failed", "the page did not reach a success state" + ("; it says: " + " | ".join(errs) if errs else ", so it %s: check before applying again" % MAYBE_SENT)
     for e in errs:
         out.reviews.append(Review(e[:200], None, None, None, 0.0, "the form rejected the submission"))
     return out

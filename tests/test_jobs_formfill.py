@@ -171,6 +171,17 @@ def test_a_page_that_answers_with_an_error_banner_is_failed_never_submitted_in_t
     with FakeATS() as ats:
         out = drive(ats.url + "/gh/jobs/3", kb_with(resume_file=resume), submit=True)
     assert out.state == "failed" and "Something went wrong" in out.detail and ats.submissions == []
+    assert formfill.MAYBE_SENT not in out.detail, "a page that says why it refused did not take it"
+
+
+def test_a_submit_that_gets_no_answer_says_the_application_may_have_gone(resume, monkeypatch):
+    async def silent(page):
+        return False
+
+    monkeypatch.setattr(formfill, "_success", silent)
+    with FakeATS() as ats:
+        out = drive(ats.url + "/lever/jobs/1", kb_with(resume_file=resume), submit=True)
+    assert out.state == "failed" and formfill.MAYBE_SENT in out.detail and len(ats.submissions) == 1
 
 
 def test_a_lever_style_form_with_one_full_name_field_and_a_yes_no_radio_group_is_filled_and_submitted(resume):

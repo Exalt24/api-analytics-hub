@@ -323,7 +323,7 @@ async def give_up_stale(db: Database, tenant_id: str, run_id: str) -> None:
         url = await conn.fetchval(
             "update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() "
             "where id=$1::uuid and state='filling' and updated_at < now() - make_interval(mins => $3) returning coalesce(resume_url, '')",
-            run_id, "the server stopped while filling it: check whether it was submitted before applying again", FILL_LIMIT_MINUTES)
+            run_id, "the server stopped while filling it, so it %s: check before applying again" % formfill.MAYBE_SENT, FILL_LIMIT_MINUTES)
     await notify_resume_url(url, {"run_id": run_id, "state": "failed"})
 
 

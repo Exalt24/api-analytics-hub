@@ -12,6 +12,8 @@ import { monthDays, shiftDay } from "@/lib/kpis";
 import { dayWords } from "@/lib/history";
 import { displayAmount, monthName, namedDollar } from "@/lib/report/format";
 import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wide";
+import { WideTable } from "@/components/WideTable";
+import { plural } from "@/lib/messages";
 
 export const metadata: Metadata = { title: "Client portal" };
 export const dynamic = "force-dynamic";
@@ -159,7 +161,7 @@ export default async function Page({
           <ul>
             {search.top.map((row) => (
               <li key={row.query}>
-                {row.query} <span className="muted small">{row.clicks} clicks from {row.impressions} showings {searchedSince}</span>
+                {row.query} <span className="muted small">{plural(row.clicks, "click")} from {plural(row.impressions, "showing")} {searchedSince}</span>
               </li>
             ))}
           </ul>
@@ -257,7 +259,7 @@ export default async function Page({
           </div>
           {report.unfinished?.partialDay ? <p className="muted small">Today&apos;s bar is an outline, since the day is not over.</p> : null}
           <h2>Day by day</h2>
-          <div className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+          <WideTable label="Daily figures, scrollable" wrap="table-wrap days">
             <table>
               <thead>
                 <tr>
@@ -285,7 +287,7 @@ export default async function Page({
                 ))}
               </tbody>
             </table>
-          </div>
+          </WideTable>
         </>
       )}
       <h2>Documents to sign</h2>

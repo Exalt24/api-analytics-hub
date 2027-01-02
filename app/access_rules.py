@@ -6,6 +6,7 @@ contractor whose key ends with the month, a screen on a wall that shows numbers 
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 
@@ -30,10 +31,27 @@ POLICIES = (
 )
 
 
+def known_zone(name: str | None) -> str | None:
+    """The time zone name when this server knows it, else None, which is UTC."""
+    if not name:
+        return None
+    try:
+        ZoneInfo(name)
+    except (KeyError, ValueError, OSError):
+        return None
+    return name
+
+
+def today_in(zone: str | None) -> date:
+    """The date it is now where a key's last day was chosen."""
+    name = known_zone(zone)
+    return datetime.now(ZoneInfo(name) if name else timezone.utc).date()
+
+
 def check(principal, action: str, today: date | None = None, **resource) -> Decision:
     subject = {"tenant_id": principal.tenant_id, "stops_on": principal.stops_on or NEVER, "downloads": principal.downloads,
                "reports_from": principal.reports_from or ALL_MONTHS}
-    return decide(POLICIES, action, subject, {"tenant_id": principal.tenant_id, **resource}, {"today": (today or datetime.now(timezone.utc).date()).isoformat()})
+    return decide(POLICIES, action, subject, {"tenant_id": principal.tenant_id, **resource}, {"today": (today or today_in(getattr(principal, "stops_zone", None))).isoformat()})
 
 
 def first_day(principal) -> date | None:

@@ -784,3 +784,29 @@ def test_a_lost_refund_that_its_event_books_no_longer_holds_back_the_next_one(wo
     again, sent_for_the_repeat, second, fake = with_portal(go)
     assert (again.status, again.replayed, sent_for_the_repeat) == ("refunded", True, 1)
     assert (second.status, second.replayed, len(fake.refunds)) == ("requested", False, 2)
+
+
+def test_a_card_payment_whose_answer_was_lost_is_given_up_once_the_providers_search_can_be_believed(world):
+    """The provider answered 500 to every try and never made it: the invoice was locked for good, by card, by wallet and against a void."""
+    async def go(rig):
+        db = rig.acting(world.a, "admin")
+        inv = await open_invoice(rig, world)
+        rig.fake.fail_before_execution(*[500] * 20)
+        first = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p1", actor="admin")
+        rig.fake._before.clear()
+        with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+            cur.execute("select status from billing_payment")
+            assert cur.fetchall() == [("unknown",)]
+
+        def aged(interval):
+            with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+                cur.execute("update billing_payment set updated_at = now() - interval '%s'" % interval)
+
+        aged("30 minutes")
+        with pytest.raises(InvoicePaymentPending):       # its search can still be behind
+            await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p2", actor="admin")
+        aged("3 hours")
+        paid = await invoices.pay(db, rig.provider, world.a.tenant, inv["id"], method="card", payment_method="pm_fake_ok", key="p3", actor="admin")
+        return first, paid, len(rig.fake.payment_intents)
+    first, paid, intents = with_portal(go)
+    assert (first.status, paid.status, intents) == ("processing", "paid", 1)

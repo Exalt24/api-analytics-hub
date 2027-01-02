@@ -345,7 +345,7 @@ def test_a_new_request_comes_with_the_link_for_the_client_when_the_portals_are_c
 def test_a_key_with_downloads_off_cannot_sign_what_it_cannot_open(client, seeded):
     view = create(client, seeded).json()
     with psycopg.connect(DSN, autocommit=True) as conn:
-        conn.execute((ROOT / "migrations" / "053_key_limits.sql").read_text(encoding="utf-8"))
+        conn.execute("".join((ROOT / "migrations" / name).read_text(encoding="utf-8") for name in ("053_key_limits.sql", "081_api_key_zone.sql")))
         conn.execute("update api_key set downloads = false where key_hash = %s", (hash_key(seeded["keys"]["a_viewer"]),))
     try:
         refused = sign(client, seeded, view, who="a_viewer")
@@ -373,3 +373,20 @@ def test_the_same_boxes_after_a_withdrawal_make_a_new_request(client, seeded):
     again = create(client, seeded, key="web-again-2").json()
     assert again["id"] != first["id"] and again["status"] == "pending"
     assert create(client, seeded, key="web-again-2").json()["id"] == again["id"]
+
+def test_a_key_that_cannot_open_the_document_cannot_decline_it(client, seeded):
+    view = create(client, seeded).json()
+    made = call(client, "post", "/api/access/keys", seeded["keys"]["a_operator"] if "a_admin" not in seeded["keys"] else seeded["keys"]["a_admin"],
+                json={"label": "no files", "role": "viewer", "downloads": False})
+    if made.status_code != 201:
+        admin = generate_key()
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("select set_config('app.tenant_id', (select tenant_id::text from api_key where key_hash = %s), false)", (hash_key(seeded["keys"]["a_viewer"]),))
+            conn.execute("insert into api_key (tenant_id, key_hash, label, role, downloads) select tenant_id, %s, 'no files', 'viewer', false from api_key where key_hash = %s",
+                         (hash_key(admin), hash_key(seeded["keys"]["a_viewer"])))
+        key = admin
+    else:
+        key = made.json()["key"]
+    refused = call(client, "post", "/api/esign/requests/%s/decline" % view["id"], key)
+    assert refused.status_code == 403 and "cannot open the document it would decline" in refused.json()["detail"]
+    assert call(client, "get", "/api/esign/requests/%s" % view["id"], seeded["keys"]["a_viewer"]).json()["status"] == "pending"

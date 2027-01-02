@@ -401,7 +401,8 @@ export function PublishPanel() {
               label={`${again}: ${what}`}
               button="Post"
               accounts={usable}
-              start={{ account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link }}
+              // a time still ahead is kept, so that a cancelled post brought back does not go out at once
+              start={{ account_id: p.account_id, text: p.text, title: p.title, image_url: p.image_url, link: p.link, publish_at: p.publish_at && Date.parse(p.publish_at) > Date.now() ? p.publish_at : undefined }}
               send={(e) => change(e, at, "Queueing the post", queue, place)}
             />
           </details>

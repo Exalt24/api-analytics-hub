@@ -638,7 +638,7 @@ export function InventoryPanel() {
         onSet={(k) => onKey(k ?? undefined)}
         next="Read the exceptions first, then make orders from the drafts."
         account={account}
-        readOnly="A viewer key reads and downloads only; an operator or admin key makes orders and promotions."
+        readOnly={account.state === "ok" && account.downloads === false ? "A viewer key reads only; an operator or admin key makes orders and promotions." : "A viewer key reads and downloads only; an operator or admin key makes orders and promotions."}
       />
 
       {/* stays at the top of the window while the page scrolls, so the answer to a button far down is still seen */}

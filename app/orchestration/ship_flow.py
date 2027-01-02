@@ -167,17 +167,26 @@ class ShipFlow:
     def _forget_delivered(st: dict[str, Any]) -> None:
         """The customer is to be told of an arrival again. The count stays, so the new event is not taken for the old one sent twice."""
         st.pop("delivered_to", None)
+        st.pop("telling_delivered", None)
         if st.pop("delivered_sent", None):
             st.setdefault("delivered_sends", 1)
+
+    def _sending(self, st: dict[str, Any], told: str, count: str, what: list) -> int:
+        """Which event of its kind this one is, counted from 0. The count moves when WHAT is told changes and is saved before it is sent: an answer can be lost after
+        the event was taken, and a corrected number sent under the same id would be dropped as a repeat."""
+        if st.get(told) != what:
+            st[told], st[count] = what, st.get(count, 0) + 1
+            self.state.save()
+        return st[count] - 1
 
     def _tell_delivered(self, order_id: str, number: str, st: dict[str, Any]) -> None:
         email = st.get("email")
         if not email or self.klaviyo is None:
             return
-        sends = st.get("delivered_sends", 0)
+        sends = self._sending(st, "telling_delivered", "delivered_sends", [number, email])
         self.klaviyo.track_event("Order Delivered", {"email": email}, properties={"order_id": order_id, "tracking_number": number},
                                  unique_id="delivered:%s:%d" % (order_id, sends) if sends else "delivered:%s" % order_id)
-        st["delivered_sent"], st["delivered_to"], st["delivered_sends"] = True, email, sends + 1
+        st["delivered_sent"], st["delivered_to"] = True, email
 
     def _task(self, st: dict[str, Any]) -> dict[str, Any] | None:
         """The order's task as ClickUp holds it now. One a person deleted there is forgotten, so that nothing waits on it again."""
@@ -237,11 +246,11 @@ class ShipFlow:
         if not s.email:
             result.skipped.append("The customer is not told: the order has no email.")
             return
-        sends = st.get("sends", 0)
+        sends = self._sending(st, "telling", "sends", [s.tracking_number, s.email])
         self.klaviyo.track_event("Order Shipped", {"email": s.email}, properties={"order_id": s.order_id, "tracking_number": s.tracking_number, "carrier": s.carrier, "items": s.items},
                                  value=s.value, value_currency=s.currency, time_iso=s.shipped_at_iso,
                                  unique_id="shipped:%s:%d" % (s.order_id, sends) if sends else "shipped:%s" % s.order_id)
-        st["klaviyo_sent"], st["told_number"], st["told_email"], st["sends"] = True, s.tracking_number, s.email, sends + 1
+        st["klaviyo_sent"], st["told_number"], st["told_email"] = True, s.tracking_number, s.email
         result.klaviyo_sent = True
 
     def _ensure_task(self, s: Shipment, st: dict[str, Any], result: RunResult) -> None:

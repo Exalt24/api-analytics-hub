@@ -370,3 +370,40 @@ def test_a_shop_without_clickup_is_still_tracked_and_its_customer_still_told(wor
     assert flow.on_tracking_event({**push, "status": "Exception", "sub_status": "Exception_Other"}) == "problem"
     assert flow.on_tracking_event({**push, "status": "Delivered", "sub_status": "Delivered_Other"}) == "delivered"
     assert flow.on_tracking_event({**push, "event": "TRACKING_STOPPED", "status": None, "sub_status": None}) == "stale"
+
+
+def _answers_lost(monkeypatch, klaviyo):
+    """Klaviyo takes the request and the answer never comes back."""
+    real, losing = klaviyo._handle, [True]
+    monkeypatch.setattr(klaviyo, "_handle", lambda seen: (lambda got: (*got[:3], got[3] or losing[0]))(real(seen)))
+    return losing
+
+
+def test_a_number_corrected_after_a_lost_answer_is_told_as_a_new_event(world, monkeypatch):
+    losing = _answers_lost(monkeypatch, world.kl)
+    with pytest.raises(OrchestrationError):
+        world.flow.order_shipped(order(number="RR111111111CN"))
+    losing[0] = False
+    result = world.flow.order_shipped(order(number="RR222222222CN"))
+    assert result.klaviyo_sent
+    assert [(e["unique_id"], e["properties"]["tracking_number"]) for e in world.shipped_events()] == [
+        ("shipped:A1001", "RR111111111CN"), ("shipped:A1001:1", "RR222222222CN")]
+
+
+def test_the_same_number_tried_again_after_a_lost_answer_is_the_same_event(world, monkeypatch):
+    losing = _answers_lost(monkeypatch, world.kl)
+    with pytest.raises(OrchestrationError):
+        world.flow.order_shipped(order())
+    losing[0] = False
+    assert world.flow.order_shipped(order()).klaviyo_sent
+    assert [e["unique_id"] for e in world.shipped_events()] == ["shipped:A1001"]
+
+
+def test_an_arrival_told_under_a_lost_answer_does_not_swallow_the_corrected_number(world, monkeypatch):
+    losing = _answers_lost(monkeypatch, world.kl)
+    st = {"email": "sarah@example.com"}
+    with pytest.raises(OrchestrationError):
+        world.flow._tell_delivered("A1001", "RR111111111CN", st)
+    losing[0] = False
+    world.flow._tell_delivered("A1001", "RR222222222CN", st)
+    assert [e["unique_id"] for e in world.shipped_events("Order Delivered")] == ["delivered:A1001", "delivered:A1001:1"]

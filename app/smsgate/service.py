@@ -31,6 +31,15 @@ CHUNK = 10
 STALE_CLAIM = timedelta(minutes=10)
 #: A text no provider has taken is kept this long, over a provider outage, and then given up as not sent: an old reminder does more harm than none.
 HOLD = timedelta(hours=12)
+def refund_reason(detail: str) -> str:
+    """The words a refund is booked with, from the row alone: the same on every try, since the ledger refuses one key sent with other words."""
+    if detail == "held_too_long":
+        return "it could not be sent in time"
+    if detail in ("opted_out", "asked_to_stop", "agreement_removed", "campaign_not_approved"):
+        return "it was not allowed to be sent any more"
+    return (detail or "it was never accepted by a carrier")[:200]
+
+
 #: An automatic answer to STOP or HELP. It goes even to a number that just opted out, which the carriers expect of the confirmation.
 AUTO = "auto:"
 #: The wallet price a tenant is charged by, per segment. A tenant with no price for it is not charged.
@@ -191,13 +200,13 @@ class Gateway:
         for provider in self.providers:
             await outside.run("smsc", provider.client.unbind)
 
-    async def _claim(self, limit: int = CHUNK) -> tuple[list, list]:
-        """The texts given up as too old, and those claimed to be sent now, each with what may have changed since it was queued."""
+    async def _claim(self, limit: int = CHUNK) -> list:
+        """Give up the texts that are too old, and claim those to be sent now, each with what may have changed since it was queued."""
         async with self.db.unscoped() as conn:
             await conn.execute(
                 "update sms_message set state = 'unknown', detail = 'the sender stopped while sending it' where state = 'sending' and sent_at < now() - $1::interval",
                 STALE_CLAIM)
-            old = await conn.fetch("update sms_message set state = 'dead', detail = 'held_too_long' where state = 'queued' and created_at < now() - $1::interval returning *", HOLD)
+            await conn.execute("update sms_message set state = 'dead', detail = 'held_too_long', refund_due = charged_minor > 0 where state = 'queued' and created_at < now() - $1::interval", HOLD)
             rows = await conn.fetch(
                 "update sms_message set state = 'sending', sent_at = now() where (tenant_id, key) in "
                 "(select tenant_id, key from sms_message where state = 'queued' and not_before <= now() order by not_before, created_at limit $1 for update skip locked) "
@@ -216,7 +225,7 @@ class Gateway:
                 "join sms_brand b on b.tenant_id = c.tenant_id and b.brand_id = c.brand_id "
                 "where n.tenant_id = sms_message.tenant_id and n.e164 = sms_message.from_number and c.status = 'approved' and b.status = 'verified') as approved",
                 limit)
-        return old, rows
+        return rows
 
     async def _send_due(self) -> int:
         """What is due, a few at a time, up to one pass's worth."""
@@ -230,9 +239,8 @@ class Gateway:
 
     async def _send_some(self) -> tuple[int, bool, int]:
         """One claim: how many texts it took, whether a provider made any of them wait, and how many went."""
-        old, rows = await self._claim()
-        for r in old:
-            await self._refund(r, "it could not be sent in time")
+        rows = await self._claim()
+        await self._refund_due()
         self.dispatcher.clear()
         claimed = []
         for r in rows:
@@ -246,7 +254,7 @@ class Gateway:
                     why = "campaign_not_approved"
             if why:
                 await self._write(tenant, r["key"], state="dead", detail=why)
-                await self._refund(r, "it was not allowed to be sent any more")
+                await self._refund(r, why)
                 continue
             # a text that waited may have waited into the recipient's night
             wait = quiet_for(r["marketing_zone"], datetime.now(timezone.utc))
@@ -271,22 +279,37 @@ class Gateway:
                 tenant, key, partial=partial, state=message.state, attempts=message.attempts, provider=message.provider, part_ids=list(message.part_ids),
                 detail=message.detail, cost_minor=message.cost_minor, wait=max(0.0, message.not_before - self._clock()) if message.state == "queued" else 0.0)
             if message.state == "dead" and not message.part_ids:
-                await self._refund(row, message.detail or "it was never accepted by a carrier")
+                await self._refund(row, message.detail)
         return len(rows), any(message.state == "queued" for _, _, message, _ in claimed), sent
 
-    async def _refund(self, row, why: str) -> None:
+    async def _refund_due(self) -> None:
+        """Refunds not made yet: texts given up as too old, and any whose refund failed or whose sender stopped before making it."""
+        async with self.db.unscoped() as conn:
+            owed = await conn.fetch("select * from sms_message where refund_due order by created_at limit $1", BATCH)
+        for row in owed:
+            await self._refund(row, row["detail"])
+
+    async def _refund(self, row, detail: str) -> None:
         if not row["charged_minor"] or self.accounts is None:
             return
         tenant = str(row["tenant_id"])
-        async with self.accounts.tenant(tenant) as conn:
-            await wallet.refund_usage(conn, tenant, amount_minor=row["charged_minor"], currency=row["charged_currency"], key="sms-refund:%s" % row["key"],
-                                      actor="texting", reason=why[:200])
+        try:
+            async with self.accounts.tenant(tenant) as conn:
+                await wallet.refund_usage(conn, tenant, amount_minor=row["charged_minor"], currency=row["charged_currency"], key="sms-refund:%s" % row["key"],
+                                          actor="texting", reason=refund_reason(detail))
+        except Exception as exc:  # noqa: BLE001  it stays owed and the next pass tries it again; the others are not held up by it
+            log.warning("a text's charge could not be given back yet", extra={"event": "sms_refund_failed", "error": type(exc).__name__})
+            return
+        async with self.db.unscoped() as conn:
+            await conn.execute("update sms_message set refund_due = false where tenant_id = $1 and key = $2", row["tenant_id"], row["key"])
 
     async def _write(self, tenant: str, key: str, *, state: str, detail: str = "", attempts: int = 0, provider: str | None = None,
                      part_ids: list | None = None, cost_minor: int = 0, wait: float = 0.0, partial: dict | None = None) -> None:
         async with self.db.unscoped() as conn:
             await conn.execute(
                 "update sms_message set state = $3, detail = $4, attempts = $5, provider = $6, part_ids = $7, cost_minor = $8, "
+                # given up before any carrier took it: the charge is owed back until the refund is made
+                "refund_due = $3 = 'dead' and cardinality($7::text[]) = 0 and coalesce(charged_minor, 0) > 0, "
                 "not_before = now() + make_interval(secs => $9), "
                 # a text still queued keeps what a carrier took of it; any other state is the end of it
                 "partial = case when $3 = 'queued' then coalesce($10::text::jsonb, partial) end where tenant_id = $1::uuid and key = $2",
@@ -365,16 +388,25 @@ class Gateway:
             tenant = str(tenant_id)
             registry = await load_registry(conn, tenant, now)
             reply = registry.handle_inbound(tenant, inbound.destination, inbound.source, inbound.text)
-            row = await conn.fetchval("insert into sms_inbound (tenant_id, from_number, to_number, body) values ($1::uuid, $2, $3, $4) returning id",
-                                      tenant, inbound.source, inbound.destination, inbound.text.replace("\x00", ""))
-            word = tendlc.said(inbound.text)
+            word, body = tendlc.said(inbound.text), inbound.text.replace("\x00", "")
+            stopped_now = False
             if word in tendlc.STOP_WORDS:
                 campaign = registry.numbers[inbound.destination][1]
-                await conn.execute(
+                stopped_now = bool(await conn.fetchval(
                     "insert into sms_opt_out (tenant_id, from_number, recipient, campaigns) values ($1::uuid, $2, $3, array[$4::text]) "
                     "on conflict (tenant_id, from_number, recipient) do update set campaigns = sms_opt_out.campaigns || excluded.campaigns "
-                    "where not sms_opt_out.campaigns @> excluded.campaigns",
-                    tenant, inbound.destination, inbound.source, campaign)
+                    "where not sms_opt_out.campaigns @> excluded.campaigns returning 1",
+                    tenant, inbound.destination, inbound.source, campaign))
+                if not stopped_now:
+                    # already opted out: one confirmation was enough, and the carrier delivering the same text again is not a second reply
+                    reply = None
+                    if await conn.fetchval("select exists (select 1 from sms_inbound where tenant_id = $1::uuid and from_number = $2 and to_number = $3 and body = $4 "
+                                           "and received_at > now() - interval '10 minutes')", tenant, inbound.source, inbound.destination, body):
+                        return
+            row = await conn.fetchval("insert into sms_inbound (tenant_id, from_number, to_number, body) values ($1::uuid, $2, $3, $4) returning id",
+                                      tenant, inbound.source, inbound.destination, body)
+            if word in tendlc.STOP_WORDS:
+                pass
             elif word in tendlc.START_WORDS:
                 # their own word also lifts what staff recorded for them
                 await conn.execute(

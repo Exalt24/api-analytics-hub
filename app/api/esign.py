@@ -176,6 +176,7 @@ async def document(request_id: str, request: Request, principal: Principal = Dep
 
 
 NO_FILE_NO_SIGNATURE = "Downloads are off for this key, so it cannot open the document it would sign. Ask your agency for a key that can."
+NO_FILE_NO_DECLINE = "Downloads are off for this key, so it cannot open the document it would decline. Ask your agency for a key that can."
 
 
 @router.post("/api/esign/requests/{request_id}/sign")
@@ -194,6 +195,9 @@ async def sign(request_id: str, body: SignBody, request: Request, principal: Pri
 
 @router.post("/api/esign/requests/{request_id}/decline")
 async def decline(request_id: str, request: Request, body: DeclineBody | None = None, principal: Principal = Depends(requires("sign:esign"))):
+    # declining closes the request for good, so it too is left to a key that could read the document
+    if not access_rules.check(principal, access_rules.DOWNLOAD_FILE).allowed:
+        raise HTTPException(403, NO_FILE_NO_DECLINE)
     try:
         return {"status": await service.decline(request.app.state.db, principal.tenant_id, request_id, actor=principal.key_id, reason=body.reason if body else None)}
     except EsignError as exc:

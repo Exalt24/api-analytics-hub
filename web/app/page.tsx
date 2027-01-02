@@ -34,13 +34,13 @@ import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { intoView } from "@/lib/focus";
 import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, rangeWords } from "@/lib/history";
-import { usePinned } from "@/lib/pinned";
 import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { mayReadMonth } from "@/lib/key-limits";
 import { keep, recall } from "@/lib/remember";
 import { saveText } from "@/lib/report/download";
 import { runProblem } from "@/lib/sync-words";
+import { WideTable } from "@/components/WideTable";
 
 /**
  * The dashboard.
@@ -69,7 +69,6 @@ async function checkKey(): Promise<Account> {
 }
 
 export default function Page() {
-  const days_table = usePinned();
   const [days, setDays] = useState(7);
   // a calendar month when one is chosen, which then stands in place of the last N days
   const [month, setMonth] = useState<string | null>(null);
@@ -587,7 +586,7 @@ export default function Page() {
                 </button>
               ) : null}
             </p>
-            <div ref={days_table} className="table-wrap days" tabIndex={0} role="region" aria-label="Daily figures, scrollable">
+            <WideTable label="Daily figures, scrollable" wrap="table-wrap days">
               <table>
                 <thead>
                   <tr>
@@ -635,7 +634,7 @@ export default function Page() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </WideTable>
           </>
         )}
       </section>
@@ -662,7 +661,7 @@ export default function Page() {
             </button>
           </p>
         ) : null}
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Sync log, scrollable" hidden={!signedIn}>
+        <WideTable label="Sync log, scrollable" hidden={!signedIn}>
           <table>
             <thead>
               <tr>
@@ -699,7 +698,7 @@ export default function Page() {
               )}
             </tbody>
           </table>
-        </div>
+        </WideTable>
       </section>
     </main>
   );
