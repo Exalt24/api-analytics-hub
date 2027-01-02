@@ -123,6 +123,8 @@ export function PresetsPanel({ account }: { account?: Account }) {
   async function onDelete(preset: Preset): Promise<void> {
     if (!store) return;
     setDone("");
+    // a refusal about this name is over once the preset that held the name is gone
+    setProblem("");
     toRemoved.current = true;
     await store.mutate.deletePreset({ id: preset.id });
     setRemoved(preset);
