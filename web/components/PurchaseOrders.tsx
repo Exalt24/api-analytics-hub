@@ -240,6 +240,9 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   const dateBox = useRef<HTMLInputElement>(null);
   // COPY-OK: code, not screen text
   const [quantities, setQuantities, holdQuantities] = useKept<Record<number, string>>(`receive-${order.id}`, {});
+  // the Received count each of those was typed against, which goes with it: the count on screen may be a newer one
+  // COPY-OK: code, not screen text
+  const [typedOn, setTypedOn] = useKept<Record<number, number>>(`receive-seen-${order.id}`, {});
   const [allowOver, setAllowOver] = useState(false);
   // COPY-OK: code, not screen text
   const [asking, setAsking] = useState<Step | undefined>(undefined);
@@ -250,6 +253,9 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   // new quantities typed into a draft, by line
   // COPY-OK: code, not screen text
   const [edits, setEdits, holdEdits] = useKept<Record<number, string>>(`ordered-${order.id}`, {});
+  // and the quantity each of those was typed against
+  // COPY-OK: code, not screen text
+  const [editedOn, setEditedOn] = useKept<Record<number, number>>(`ordered-seen-${order.id}`, {});
   const editable = writer && order.status === "draft";
   // COPY-OK: code, not screen text
   const [localError, setRefusal] = useState<{ box: number | "date" | `back-${number}`; text: string; time: number } | undefined>(undefined);
@@ -279,7 +285,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   // COPY-OK: code, not screen text
   const [dropping, setDropping] = useState<OrderView["lines"][number] | undefined>(undefined);
   // what the Receive boxes held before "Receive all open" filled them
-  const before = useRef<Record<number, string> | null>(null);
+  const before = useRef<{ quantities: Record<number, string>; typedOn: Record<number, number> } | null>(null);
   // The step whose question was put away unanswered: its own button takes the focus back.
   // COPY-OK: code, not screen text
   const back = useRef<string | undefined>(undefined);
@@ -313,6 +319,9 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   const changed = () => order.lines.filter((l) => edits[l.id] !== undefined && edits[l.id].trim() !== String(l.ordered));
 
   const unsaved = editable && changed().length > 0;
+  /** Lines whose record moved under what is typed: sending it is refused, and it is said before anyone presses. */
+  const movedDraft = editable ? changed().filter((l) => (editedOn[l.id] ?? l.ordered) !== l.ordered) : [];
+  const movedReceipt = writer && order.canReceive ? order.lines.filter((l) => (quantities[l.id] ?? "") !== "" && (typedOn[l.id] ?? l.received) !== l.received) : [];
   const supplier = order.supplier;
   useEffect(() => {
     if (!unsaved) return;
@@ -339,7 +348,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   async function saveQuantities() {
     if (one.turnedAway("save " + JSON.stringify(edits))) return;
     setLocalError(undefined);
-    const lines = changed().map((l) => ({ lineId: l.id, quantity: Number(edits[l.id].trim() || "0"), seen: l.ordered }));
+    const lines = changed().map((l) => ({ lineId: l.id, quantity: Number(edits[l.id].trim() || "0"), seen: editedOn[l.id] ?? l.ordered }));
     const wrong = lines.find((l) => !Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 1_000_000);
     if (lines.length === 0) return setLocalError({ box: order.lines[0].id, text: "Change a quantity first." });
     // COPY-OK: two short sentences, the second says what to press
@@ -414,7 +423,8 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
   function receiveAll() {
     if (one.turnedAway("receive all")) return;
     setLocalError(undefined);
-    before.current = quantities;
+    before.current = { quantities, typedOn };
+    setTypedOn(Object.fromEntries(order.lines.map((l) => [l.id, l.received])));
     setQuantities(Object.fromEntries(order.lines.filter((l) => l.open > 0).map((l) => [l.id, String(l.open)])));
     setDropping(undefined);
     setAsking("receipt");
@@ -425,7 +435,8 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     back.current = asking;
     // backed out of "Receive all open": the boxes go back too, so that one line typed over is not recorded with all the others
     if (asking === "receipt" && before.current) {
-      setQuantities(before.current);
+      setQuantities(before.current.quantities);
+      setTypedOn(before.current.typedOn);
       back.current = "all";
       before.current = null;
     }
@@ -442,7 +453,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
     if (step === "receipt") {
       const again = holdQuantities();
       const outcome = await apply(
-        () => receiveOrderAction({ apiKey: key, orderId: order.id, lines: received().map((l) => ({ ...l, received: order.lines.find((x) => x.id === l.lineId)?.received ?? 0 })), allowOver }),
+        () => receiveOrderAction({ apiKey: key, orderId: order.id, lines: received().map((l) => ({ ...l, received: typedOn[l.lineId] ?? order.lines.find((x) => x.id === l.lineId)?.received ?? 0 })), allowOver }),
         `${label}: receipt recorded. Press Recalculate plan to update the run-out dates and suggested quantities.`,
         "No answer came back. Check the Received column before entering the receipt again.",
       );
@@ -483,6 +494,8 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         `${file}: ${plural(quantity, "unit")} of ${line.sku ?? line.description} taken back.${replanned ? " The plan is recalculated without them." : " Press Recalculate plan to update the suggested quantities."}`,
       "No answer came back. Check the Received column before correcting again.",
     );
+    // their own correction moved the count, which is no reason to refuse what they had typed for this line
+    if (outcome === "ok") setTypedOn(({ [line.id]: _, ...rest }) => rest);
     setBusy("");
     setFocus(order.id);
     return outcome !== "refused";
@@ -556,6 +569,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                         onChange={(e) => {
                           setLocalError(undefined); // what was refused is not what the boxes hold now
                           setEdits({ ...edits, [l.id]: e.target.value });
+                          setEditedOn({ ...editedOn, [l.id]: l.ordered });
                         }}
                         onKeyDown={onEnter(() => void saveQuantities())}
                         {...marks(l.id)}
@@ -615,7 +629,10 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                       aria-label={named(`Received for ${l.sku ?? l.description}`)}
                       value={quantities[l.id] ?? ""}
                       readOnly={busy !== ""}
-                      onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
+                      onChange={(e) => {
+                        setQuantities({ ...quantities, [l.id]: e.target.value });
+                        setTypedOn({ ...typedOn, [l.id]: l.received });
+                      }}
                       onKeyDown={onEnter(() => ask("receipt"))}
                       {...marks(l.id)}
                     />
@@ -628,7 +645,17 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
       </WideTable>
       {order.linesWithoutCost > 0 ? <p className="inv-note">{plural(order.linesWithoutCost, "line")} without a unit cost, left out of the total.</p> : undefined}
       {writer && order.canReceive ? <p className="inv-note">Receive whole numbers, from 1 to 1,000,000.</p> : undefined}
-      {editable ? <p className="inv-note">A draft can still be changed. Save new quantities before you place the order.</p> : undefined}
+      {editable ? <p className="inv-note">{unsaved ? "Not saved yet. " : ""}A draft can still be changed. Save new quantities before you place the order.</p> : undefined}
+      {movedDraft.map((l) => (
+        <p className="inv-note bad" key={l.id}>
+          {l.sku ?? l.description} was changed by someone else since you typed here. It is now {l.ordered}.
+        </p>
+      ))}
+      {movedReceipt.map((l) => (
+        <p className="inv-note bad" key={l.id}>
+          Received for {l.sku ?? l.description} has changed since you typed here. It is now {l.received}.
+        </p>
+      ))}
       {one.note}
       {localError ? (
         <p className="inv-note bad" role="alert" id={`refused-${order.id}`} key={localError.time}>

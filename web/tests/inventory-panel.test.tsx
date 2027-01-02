@@ -26,6 +26,7 @@ const server = vi.hoisted(() => ({
   exportOrderAction: vi.fn(),
   recalculatePlanAction: vi.fn(),
   downloadWorkbookAction: vi.fn(),
+  editOrderAction: vi.fn(),
 }));
 vi.mock("@/app/inventory/actions", () => server);
 vi.mock("@/app/account-actions", () => ({ accountAction: server.accountAction }));
@@ -509,6 +510,54 @@ describe("what was ordered since the plan", () => {
     await press("Yes, record receipt");
     expect(server.receiveOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 40, received: 0 }] }));
     expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("");
+  });
+});
+
+describe("a number typed before someone else changed the record", () => {
+  const again = async () => {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount();
+  };
+  const stock = (over: Record<string, number>) => order({ lines: [{ id: 1, sku: "SOCK", description: "Wool Sock", ordered: 100, received: 0, open: 100, overReceived: false, ...over } as OrderView["lines"][number]] });
+
+  it("sends the count a receipt was typed against, and says that it has moved", async () => {
+    server.receiveOrderAction.mockResolvedValue({ ok: false, code: "stale", message: "a receipt for SOCK was recorded while this page was open" });
+    await mount();
+    await fill(qty, "50");
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [stock({ received: 50, open: 50 })] });
+    await again();
+    expect(host.textContent).toContain("Received for SOCK has changed since you typed here. It is now 50.");
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 50, received: 0 }] }));
+  });
+
+  it("sends the quantity a draft was typed against, and says that it has moved", async () => {
+    const draft = (ordered: number) => order({ status: "draft", orderedOn: null, expectedOn: null, canReceive: false, nextStatuses: ["ordered", "cancelled"], lines: [{ id: 1, sku: "SOCK", description: "Wool Sock", ordered, received: 0, open: ordered, overReceived: false } as OrderView["lines"][number]] });
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [draft(156)] });
+    server.editOrderAction.mockResolvedValue({ ok: false, code: "stale", message: "SOCK was changed while this page was open" });
+    await mount();
+    await fill('input[aria-label="Quantity of SOCK to order"]', "200");
+    expect(host.textContent).toContain("Not saved yet.");
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [draft(90)] });
+    await again();
+    expect(host.textContent).toContain("SOCK was changed by someone else since you typed here. It is now 90.");
+    await press("Save quantities");
+    expect(server.editOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 200, seen: 156 }] }));
+  });
+
+  it("takes the new count once the person's own correction is what moved it", async () => {
+    server.loadOrdersAction.mockResolvedValue({ ok: true, orders: [stock({ received: 50, open: 50 })] });
+    server.correctReceiptAction.mockResolvedValue({ ok: true, orders: [stock({ received: 45, open: 55 })] });
+    server.receiveOrderAction.mockResolvedValue({ ok: true, orders: [stock({ received: 55, open: 45 })] });
+    await mount();
+    await fill(qty, "10");
+    await fill('input[name="back"]', "5");
+    await act(async () => host.querySelector('input[name="back"]')!.closest("form")!.requestSubmit());
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 1, quantity: 10, received: 45 }] }));
   });
 });
 

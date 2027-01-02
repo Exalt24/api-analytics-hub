@@ -77,16 +77,21 @@ const campaignBoxes = (c: Campaign) => ({ use: c.use_case, marketing: c.marketin
  */
 function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: () => Promise<Brand | undefined> }) {
   const [drawn, setDrawn] = useState(() => brandBoxes(brand));
+  const [warned, setWarned] = useState("");
   const words = (boxes: typeof drawn) => ({ type: boxes.type, tax_id: boxes.tax || null });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const sent = { type: read(form, "type"), tax: read(form, "tax") };
+    // approval is lost by this change and only the agency can give it back: it is said, and saved on the second press
+    const asking = JSON.stringify(sent);
+    if (brand.status === "verified" && (sent.type !== drawn.type || sent.tax !== drawn.tax) && warned !== asking) return setWarned(asking);
     save(form, async () => {
-      const sent = { type: read(form, "type"), tax: read(form, "tax") };
       try {
         const answer = await api.changeBrand(brand.brand_id, { type: sent.type, ...(sent.tax ? { tax_id: sent.tax } : {}), seen: words(drawn) });
         setDrawn(sent);
+        setWarned("");
         return `Brand ${brand.brand_id} is saved and ${answer.status}.`;
       } catch (err) {
         const now = err instanceof ApiError && err.status === 409 ? await latest() : undefined;
@@ -112,8 +117,13 @@ function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: 
         Tax id
         <input type="text" name="tax" autoComplete="off" maxLength={32} defaultValue={drawn.tax} />
       </label>
+      {warned ? (
+        <p className="bad small" role="alert">
+          Saving this change sets the brand back to pending: its campaigns send no texts to US numbers until the agency records it as verified again. Press Save anyway to go on.
+        </p>
+      ) : null}
       <button type="submit" className="primary">
-        Save brand
+        {warned ? "Save anyway" : "Save brand"}
       </button>
     </form>
   );
@@ -122,16 +132,21 @@ function BrandForm({ brand, save, latest }: { brand: Brand; save: Save; latest: 
 /** As BrandForm, for one campaign. */
 function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Save; latest: () => Promise<Campaign | undefined> }) {
   const [drawn, setDrawn] = useState(() => campaignBoxes(campaign));
+  const [warned, setWarned] = useState("");
   const words = (boxes: typeof drawn) => ({ use_case: boxes.use, marketing: boxes.marketing, opt_out_reply: boxes.stop, help_reply: boxes.help });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const sent = { use: read(form, "use"), marketing: new FormData(form).get("marketing") === "on", stop: read(form, "stop"), help: read(form, "help") };
+    // approval is lost by this change and only the agency can give it back: it is said, and saved on the second press
+    const asking = JSON.stringify(sent);
+    if (campaign.status === "approved" && (sent.use !== drawn.use || sent.marketing !== drawn.marketing) && warned !== asking) return setWarned(asking);
     save(form, async () => {
-      const sent = { use: read(form, "use"), marketing: new FormData(form).get("marketing") === "on", stop: read(form, "stop"), help: read(form, "help") };
       try {
         const answer = await api.changeCampaign(campaign.campaign_id, { ...words(sent), seen: words(drawn) });
         setDrawn(sent);
+        setWarned("");
         return `Campaign ${campaign.campaign_id} is saved and ${answer.status}.`;
       } catch (err) {
         const now = err instanceof ApiError && err.status === 409 ? await latest() : undefined;
@@ -158,8 +173,13 @@ function CampaignForm({ campaign, save, latest }: { campaign: Campaign; save: Sa
         Answer to HELP
         <textarea className="grows" name="help" rows={linesFor(drawn.help)} maxLength={320} defaultValue={drawn.help} />
       </label>
+      {warned ? (
+        <p className="bad small" role="alert">
+          Saving this change sets the campaign back to pending: its numbers send no texts to US numbers until the agency records the approval again. Press Save anyway to go on.
+        </p>
+      ) : null}
       <button type="submit" className="primary">
-        Save campaign
+        {warned ? "Save anyway" : "Save campaign"}
       </button>
     </form>
   );
