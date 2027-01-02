@@ -43,6 +43,8 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
   const form = useForm<ExportForm>({
     resolver: zodResolver(exportFormSchema),
     defaultValues: { format: state.format, month: state.month, includeSummary: state.includeSummary },
+    // checked on leaving a box or on Export: a year typed digit by digit is not refused at its first digit
+    reValidateMode: "onBlur",
   });
   const { control, handleSubmit, setValue, getValues, formState } = form;
   const [uploading, setUploading] = useState(false);
@@ -85,7 +87,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
   useEffect(() => {
     const revalidate = { shouldValidate: formState.isSubmitted };
     if (getValues("format") !== state.format) setValue("format", state.format, revalidate);
-    if (getValues("month") !== state.month) setValue("month", state.month, revalidate);
+    if (getValues("month") !== state.month) setValue("month", state.month, { shouldValidate: formState.isSubmitted && document.activeElement?.id !== "month" });
     if (getValues("includeSummary") !== state.includeSummary) setValue("includeSummary", state.includeSummary, revalidate);
     if (getValues("attachment")?.objectKey !== state.attachment?.objectKey) setValue("attachment", state.attachment, revalidate);
   }, [state.format, state.month, state.includeSummary, state.attachment, getValues, setValue, formState.isSubmitted]);

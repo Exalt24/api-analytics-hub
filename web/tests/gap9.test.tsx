@@ -74,7 +74,7 @@ beforeEach(() => {
   calls.ads.mockResolvedValue({ plan: null, daily: false, writes: [] });
   calls.comments.mockResolvedValue({ rules: {}, auto: false, done: [], queue: [] });
   calls.disputes.mockResolvedValue({ queue: [], others: [], stats: { total: 0, win_rate_pct: null, at_stake: {} }, evidence: {}, stores: [] });
-  calls.platforms.mockResolvedValue({ platforms: [{ platform: "ga4", label: "Google Analytics 4", metrics: [], fields: [{ key: "property_id", label: "GA4 property id", secret: false, hint: "", optional: false }] }] });
+  calls.platforms.mockResolvedValue({ platforms: [{ platform: "ga4", label: "Google Analytics 4", metrics: [], fields: [{ key: "property_id", label: "GA4 property id", secret: true, hint: "", optional: false }] }] });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

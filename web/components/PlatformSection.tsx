@@ -4,15 +4,16 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from "reac
 import { Answer, answerId, withGap } from "@/components/Answer";
 import { cleanKey } from "@/lib/clean-key";
 import { api, ApiError, errorText, unanswered, type PlatformAccount, type Platform } from "@/lib/api";
-import { clearMarks, emptier, markBox } from "@/lib/boxes";
+import { boxNote, clearMarks, emptier, markBox } from "@/lib/boxes";
 import { useFailure } from "@/lib/failure";
 import { usePress, type Place } from "@/lib/press";
 import { intoView } from "@/lib/focus";
+import { announce } from "@/lib/announce";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
 /** What a person does at the vendor and the boxes one platform asks for, drawn from what the server says, so a platform added there needs nothing here. */
-function Fields({ platform , above }: { platform: Platform ; above?: { key: string; node: ReactNode } }) {
+function Fields({ platform , above, keeps }: { platform: Platform ; above?: { key: string; node: ReactNode }; keeps?: boolean }) {
   const hints = useId();
   const link = platform.link;
   // what is typed in the box the vendor's page is addressed with
@@ -31,7 +32,7 @@ function Fields({ platform , above }: { platform: Platform ; above?: { key: stri
           {above?.key === f.key ? above.node : null}
           <label className="field">
             {f.label}
-            {f.optional ? " (optional)" : ""}
+            {boxNote(f, keeps)}
             <input
               type={f.secret ? "password" : "text"}
               name={`field-${f.key}`}
@@ -65,7 +66,8 @@ function Fields({ platform , above }: { platform: Platform ; above?: { key: stri
   );
 }
 
-function typed(form: HTMLFormElement, platform: Platform) {
+/** `keeps` is a replace: a plain box left empty stays as the server holds it. A secret is always typed again. */
+function typed(form: HTMLFormElement, platform: Platform, keeps: boolean) {
   const filled = new FormData(form);
   const values: Record<string, string> = {};
   const missing: Platform["fields"] = [];
@@ -73,7 +75,7 @@ function typed(form: HTMLFormElement, platform: Platform) {
     const raw = String(filled.get(`field-${f.key}`) ?? "");
     const value = f.secret ? cleanKey(raw) : raw.trim();
     if (value) values[f.key] = value;
-    else if (!f.optional) missing.push(f);
+    else if (!f.optional && (f.secret || !keeps)) missing.push(f);
   }
   return { values, missing };
 }
@@ -139,12 +141,15 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
 
   /** What is typed, or nothing after saying which boxes are empty. */
   function filled(form: HTMLFormElement, platform: Platform, at: string) {
-    const { values, missing } = typed(form, platform);
+    const { values, missing } = typed(form, platform, at !== "new");
     if (!missing.length) return values;
     clearMarks(form);
     // on the connect form the sentence goes right above the first empty box: under the form it was below a phone's window
     const where = at === "new" ? "new-box" : at;
-    setAnswer({ at: where, error: `Give ${missing.map((f) => f.label).join(", ")}.` });
+    const words = `Give ${missing.map((f) => f.label).join(", ")}.`;
+    // the same sentence again is the same line on screen, which is not read out a second time by itself
+    if (answer?.at === where && answer.error === words) announce(words);
+    setAnswer({ at: where, error: words });
     markBox(form, `field-${missing[0].key}`, answerId(where));
     if (at !== "new") return;
     setGap(missing[0].key);
@@ -233,7 +238,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                   <details className="ask">
                     <summary aria-label={`Update credentials of ${c.account}`}>Update credentials</summary>
                     <form className="signing-form" onSubmit={(e) => replace(e, platform, c)} noValidate>
-                      <Fields platform={platform} />
+                      <Fields platform={platform} keeps />
                       <button type="submit" className="primary" aria-disabled={busy}>
                         Save credentials
                       </button>

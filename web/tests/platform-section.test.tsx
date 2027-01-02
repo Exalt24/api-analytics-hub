@@ -92,6 +92,22 @@ describe("connecting a platform", () => {
     expect(alert()).toContain("the key was refused");
   });
 
+  it("takes a new key alone on a replace, since the server holds the address", async () => {
+    server.replaceCredentials.mockResolvedValue({ id: "c1" });
+    await shown([{ id: "c1", platform: "odoo", account: "books.example.com", name: null }]);
+    expect(host.querySelector("li form")?.textContent).toContain("Server address (leave empty to keep it)");
+    await put('li form [name="field-api_key"]', "new-key-000");
+    await press("Save credentials");
+    expect(server.replaceCredentials).toHaveBeenCalledWith("c1", { api_key: "new-key-000" });
+    await press("Save credentials");
+    // the key itself is never kept: it is asked for, beside the form
+    expect(host.querySelector('li [role="alert"]')?.textContent).toBe("Give API key.");
+    // pressed again the line on screen does not change, so it is said aloud
+    await press("Save credentials");
+    await act(async () => new Promise((done) => setTimeout(done, 120)));
+    expect(document.getElementById("announcer")?.textContent).toBe("Give API key.");
+  });
+
   it("replaces the credentials of a connected account and disconnects it", async () => {
     server.replaceCredentials.mockResolvedValue({ id: "c1" });
     server.disconnectStore.mockResolvedValue({ figures_kept: true });

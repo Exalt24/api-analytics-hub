@@ -2,7 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { api, ApiError, type Tool } from "@/lib/api";
-import { emptier } from "@/lib/boxes";
+import { boxNote, emptier } from "@/lib/boxes";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { cleanKey } from "@/lib/clean-key";
 import { Said, useChange, useLoaded } from "./shared";
@@ -32,7 +32,8 @@ export function ToolsSection() {
       const raw = String(filled.get(f.key) ?? "");
       const value = f.secret ? cleanKey(raw) : raw.trim();
       if (value) values[f.key] = value;
-      else if (!f.optional) {
+      // connected again, a plain box left empty stays as the server holds it
+      else if (!f.optional && (f.secret || !tool.connected)) {
         missing.push(f.label);
         unfilled.push(f.key);
       }
@@ -76,7 +77,7 @@ export function ToolsSection() {
                   <div className="field-box" key={f.key}>
                     <label className="field">
                       {f.label}
-                      {f.optional ? " (optional)" : ""}
+                      {boxNote(f, Boolean(tool.connected))}
                       <input
                         type={f.secret ? "password" : "text"}
                         name={f.key}

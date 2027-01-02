@@ -64,3 +64,10 @@ export function clearMarks(within: ParentNode, messageId?: string): void {
     else box.removeAttribute("aria-describedby");
   }
 }
+
+/** What a box's label adds. `held` is a replace or a connect again, where the server keeps a plain setting whose box is left empty. */
+export function boxNote(field: { optional?: boolean; secret: boolean }, held?: boolean): string {
+  if (field.optional) return " (optional)";
+  if (held && !field.secret) return " (leave empty to keep it)";
+  return "";
+}
