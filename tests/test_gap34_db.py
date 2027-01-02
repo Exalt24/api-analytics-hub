@@ -376,6 +376,9 @@ def test_half_of_a_character_pair_in_any_body_is_refused_in_words_and_never_answ
             url = re.sub(r"\{\w+\}", str(uuid.uuid4()), path)
             answer = world.call(method.upper(), url, content=body, headers={"Content-Type": "application/json"})
             tried.append(path)
+            if path == "/api/events":    # the collector checks its own body, event by event, so a shop page can read the answer (test_events_api_db.py)
+                assert answer.status_code == 400 and "write_key" in answer.text, (path, answer.status_code, answer.text)
+                continue
             assert answer.status_code == 422 and "cannot be saved" in answer.text, (path, answer.status_code, answer.text)
     assert len(tried) > 30, tried
 

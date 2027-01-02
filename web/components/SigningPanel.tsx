@@ -20,6 +20,8 @@ import { draft, dropDraft, redraft } from "@/lib/drafts";
 /** The backend's bounds (app/esign/service.py), met here before a large file is read and sent. */
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const NAME_MAX = 200;
+/** The end of a long file name, never starting on half a character: the hub cannot save that. */
+const endOf = (name: string): string => name.slice(-NAME_MAX).replace(/^\p{Surrogate}/u, "");
 const EMAIL_MAX = 254;
 const DAYS_MAX = 365;
 
@@ -206,7 +208,7 @@ export function SigningPanel() {
     try {
       const what = JSON.stringify([file.name, file.size, file.lastModified, name, email, days]);
       if (pending.current.text !== what) pending.current = { text: what, key: newKey() };
-      const row = await api.createSigning({ document_b64, document_name: file.name.slice(-NAME_MAX), signer_name: name, signer_email: email, expires_in_hours: days * 24, key: pending.current.key });
+      const row = await api.createSigning({ document_b64, document_name: endOf(file.name), signer_name: name, signer_email: email, expires_in_hours: days * 24, key: pending.current.key });
       pending.current = { text: "", key: "" };
       if (mine !== session.current) return;
       setMade(row);

@@ -227,6 +227,16 @@ def test_the_sdk_batch_goes_in_and_the_attribution_report_credits_the_click(clie
     assert len(stored) == 4
 
 
+
+def test_half_an_emoji_costs_its_own_event_only_and_a_shop_page_can_read_the_answer(client, world):
+    shop = {"origin": "https://shop.example.test"}
+    events = [event(901, "purchase", value_minor=12900, currency="USD"), event(902, props={"q": "a\ud800"}), event(903, props={"q": "a\x00"})]
+    r = post(client, world["keys"]["a_collector"], events, headers=shop)
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == shop["origin"]
+    assert r.json()["stored"] == 1 and [x["index"] for x in r.json()["rejected"]] == [1, 2]
+    bad_key = post(client, "x\ud800", [event(904)], headers=shop)
+    assert bad_key.status_code == 400 and bad_key.headers["access-control-allow-origin"] == shop["origin"]
+
 def test_the_report_routes_check_their_inputs(client, world):
     viewer = world["keys"]["a_viewer"]
     assert get(client, "/api/events/attribution?model=position&days=7", viewer).status_code == 422

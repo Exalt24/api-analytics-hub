@@ -368,3 +368,48 @@ test("the id is handed out only after consent, and is the one the events carry",
   r.client.setConsent("denied");
   assert.equal(r.client.id(), null);
 });
+
+test("a send still out when the page is hidden does not take the events tracked after it", async () => {
+  let answer = (_: { ok: boolean; status: number }) => {};
+  const bodies: string[] = [];
+  const r = rig({
+    fetch: (_u, init) => {
+      bodies.push(init.body);
+      return bodies.length === 1 ? new Promise((done) => (answer = done)) : Promise.resolve({ ok: true, status: 200 });
+    },
+    sendBeacon: () => true,
+  });
+  r.client.track("page_view");
+  const first = r.client.flush();
+  r.client.flushOnHide();
+  r.client.track("purchase");
+  answer({ ok: true, status: 200 });
+  await first;
+  assert.equal(bodies.length, 2, "the purchase was never sent");
+  assert.equal(JSON.parse(bodies[1]).batch[0].name, "purchase");
+});
+
+test("a batch stays under what a browser will carry, and everything still goes out in order", async () => {
+  const r = rig();
+  const long = Object.fromEntries(Array.from({ length: 19 }, (_, i) => ["p" + i, "\u00e9".repeat(200)]));
+  for (let i = 0; i < 30; i++) r.client.track("product_viewed", { n: i, ...long });
+  await r.client.flush();
+  for (const call of r.calls) assert.ok(Buffer.byteLength(call.init.body) < 64 * 1024, "a body of " + Buffer.byteLength(call.init.body) + " bytes");
+  assert.deepEqual(r.calls.flatMap((c) => body(c).batch.map((e: { props: { n: number } }) => e.props.n)), Array.from({ length: 30 }, (_, i) => i));
+  assert.equal(r.client.queueSize(), 0);
+});
+
+test("text is cut between whole characters, and a character the hub cannot save is left out", async () => {
+  const long = (letter: string) => letter.repeat(199) + "\u{1F600}";
+  const r = rig({ location: { pathname: "/", search: "?utm_campaign=" + encodeURIComponent(long("c")) + "&utm_source=news%00letter", hostname: "shop.example.test" } });
+  r.client.identify("user-\u00007");
+  r.client.track("searched", { q: long("q"), broken: "a\ud800b", whole: "ok \u{1F600}" });
+  await r.client.flush();
+  const sent = body(r.calls[0]).batch.at(-1);
+  assert.equal(sent.props.q, "q".repeat(199));
+  assert.equal(sent.props.broken, "ab");
+  assert.equal(sent.props.whole, "ok \u{1F600}");
+  assert.equal(sent.touch.campaign, "c".repeat(199));
+  assert.equal(sent.touch.source, "newsletter");
+  assert.equal(sent.user_id, "user-7");
+});

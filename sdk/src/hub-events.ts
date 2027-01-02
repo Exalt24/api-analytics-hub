@@ -4,7 +4,7 @@
 //   - Nothing is stored and nothing is sent before consent. Events tracked while consent is pending are held in memory (50 at most), sent on grant and dropped on deny.
 //   - A visitor is a random id kept after consent, never a fingerprint. The page path is sent without its query string or fragment.
 //   - Campaign values (utm_source, utm_medium, utm_campaign and the ad click ids gclid, fbclid, ttclid, msclkid) are read from the landing URL once and carried on later events of the visit.
-//   - Events are queued in storage, so a closed tab does not lose them, and sent in batches of 50 as text/plain JSON (a simple cross origin request: no preflight, and sendBeacon can send it).
+//   - Events are queued in storage, so a closed tab does not lose them, and sent in batches of 50 at most (fewer when they are long) as text/plain JSON (a simple cross origin request: no preflight, and sendBeacon can send it).
 //   - A lost answer is retried with backoff and jitter; the event id makes the retry safe because the server stores each id once. A 4xx other than 429 is a "never": the batch is dropped.
 //   - A property whose key looks like personal data is dropped before it is queued, and the same rule runs again on the server.
 //   - The library never throws into the host page: a bad call returns false.
@@ -50,6 +50,8 @@ const PROP_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 const PII_WORDS = ["email", "phone", "password", "passwd", "passcode", "card", "cvv", "ssn", "iban", "address", "firstname", "lastname", "fullname", "birthdate", "dob", "token", "secret"];
 const CLICK_IDS = ["gclid", "fbclid", "ttclid", "msclkid"];
 const BATCH = 50;
+// under the hub's 64 KB, which is also all a browser lets keepalive requests carry at once, with room left for the page's own
+const BATCH_BYTES = 48_000;
 const HELD_MAX = 50;
 const K_ANON = "he_aid";
 const K_USER = "he_uid";
@@ -72,10 +74,15 @@ function defaultHex(bytes: number): string {
   return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// whole characters only: half an emoji (a text cut through one) or a NUL cannot be saved by the hub
+function whole(v: string, n: number): string {
+  return v.slice(0, n).replace(/[\0\p{Surrogate}]/gu, "");
+}
+
 function clip(v: string | null | undefined, n: number): string | undefined {
   if (!v) return undefined;
   const t = v.trim();
-  return t ? t.slice(0, n) : undefined;
+  return t ? whole(t, n) : undefined;
 }
 
 export function readTouch(search: string, referrer: string, ownHost: string): Touch {
@@ -98,7 +105,7 @@ export function readTouch(search: string, referrer: string, ownHost: string): To
   if (!Object.keys(touch).length && referrer) {
     try {
       const host = new URL(referrer).hostname;
-      if (host && host !== ownHost) touch.referrer_host = host.slice(0, 253);
+      if (host && host !== ownHost) touch.referrer_host = whole(host, 253);
     } catch {
       // a referrer that is not a URL is no touch
     }
@@ -185,7 +192,7 @@ export function createClient(options: Options) {
         continue;
       }
       if (v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) out[k] = v;
-      else if (typeof v === "string") out[k] = v.slice(0, 200);
+      else if (typeof v === "string") out[k] = whole(v, 200);
       else dropped++;
     }
     return Object.keys(out).length ? out : undefined;
@@ -232,7 +239,7 @@ export function createClient(options: Options) {
       lastTs = Math.max(now(), lastTs + 1);
       const h: (typeof held)[number] = { name, ts: new Date(lastTs).toISOString(), touch: currentTouch() };
       const path = options.location?.pathname;
-      if (path) h.page_path = path.split("?")[0].split("#")[0].slice(0, 512);
+      if (path) h.page_path = whole(path.split("?")[0].split("#")[0], 512);
       if (clean) h.props = clean;
       if (money) {
         if (!Number.isInteger(money.valueMinor) || money.valueMinor < 0 || !/^[A-Z]{3}$/.test(money.currency)) return false;
@@ -270,7 +277,7 @@ export function createClient(options: Options) {
 
   function identify(userId: string): boolean {
     if (consent !== "granted" || typeof userId !== "string" || !userId.trim() || userId.length > 128) return false;
-    local.setItem(K_USER, userId.trim());
+    local.setItem(K_USER, whole(userId.trim(), 128));
     return track("identify");
   }
 
@@ -281,6 +288,24 @@ export function createClient(options: Options) {
 
   function payload(batch: QueuedEvent[]): string {
     return JSON.stringify({ write_key: options.writeKey, sent_at: new Date(now()).toISOString(), batch });
+  }
+
+  /** The next batch: 50 at most, and fewer when they are long. */
+  function next(): QueuedEvent[] {
+    let bytes = 0;
+    let n = 0;
+    while (n < queue.length && n < BATCH) {
+      bytes += new TextEncoder().encode(JSON.stringify(queue[n])).length + 1;
+      if (n && bytes > BATCH_BYTES) break;
+      n++;
+    }
+    return queue.slice(0, n);
+  }
+
+  // by id and not by count: while a send was out, the front of the queue may have left another way (the page was hidden, the cap trimmed it)
+  function done(batch: QueuedEvent[]): void {
+    const gone = new Set(batch.map((e) => e.event_id));
+    queue = queue.filter((e) => !gone.has(e.event_id));
   }
 
   // One send loop at a time. A call made while one is running waits for it and then sends what was queued meanwhile, so `await flush()` means "everything queued so far has been answered".
@@ -297,7 +322,7 @@ export function createClient(options: Options) {
 
   async function run(): Promise<void> {
     while (queue.length) {
-      const batch = queue.slice(0, BATCH);
+      const batch = next();
       let status = 0;
       try {
         status = (await send(options.endpoint, payload(batch))).status;
@@ -306,7 +331,7 @@ export function createClient(options: Options) {
       }
       if ((status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 429)) {
         if (status >= 400) dropped += batch.length;
-        queue = queue.slice(batch.length);
+        done(batch);
         saveQueue();
         failures = 0;
         continue;
@@ -321,9 +346,9 @@ export function createClient(options: Options) {
   function flushOnHide(): void {
     if (consent !== "granted" || !options.sendBeacon) return;
     while (queue.length) {
-      const batch = queue.slice(0, BATCH);
-      if (!options.sendBeacon(options.endpoint, payload(batch))) return;
-      queue = queue.slice(batch.length);
+      const batch = next();
+      if (!options.sendBeacon(options.endpoint, payload(batch))) break;
+      done(batch);
     }
     saveQueue();
   }

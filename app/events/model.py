@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.api.unsavable import holds_unsavable
+
 MAX_BODY_BYTES = 64 * 1024
 MAX_EVENTS = 50
 MAX_PROPS = 20
@@ -172,6 +174,8 @@ def parse_event(raw: Any, *, now: datetime) -> Event:
     """One event or a ValueError saying what is wrong with it."""
     if not isinstance(raw, dict):
         raise ValueError("an event must be an object")
+    if holds_unsavable(raw):
+        raise ValueError("holds a character that cannot be saved")
     event_id = raw.get("event_id")
     if not isinstance(event_id, str) or not EVENT_ID_RE.match(event_id):
         raise ValueError("event_id must be 16 to 64 letters, digits, - or _")
@@ -224,6 +228,8 @@ def parse_body(body: bytes, *, now: datetime) -> tuple[str, BatchResult]:
     key = doc.get("write_key")
     if not isinstance(key, str) or not key:
         raise BatchRefused("write_key is missing")
+    if holds_unsavable(key):
+        raise BatchRefused("write_key holds a character that cannot be saved")
     batch = doc.get("batch")
     if not isinstance(batch, list) or not batch:
         raise BatchRefused("batch must be a list with at least one event")

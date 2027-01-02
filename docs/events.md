@@ -2,7 +2,7 @@
 
 The hub also collects its own events: a small browser SDK on a customer's site, a collector route in the API, one table per tenant behind row level security, and four reports on what was stored (attribution, funnel, churn and revenue per person). The other connectors read what a vendor already holds; this is the part a customer deploys on their own pages and, in a real engagement, the part that gets debugged on their site.
 
-What is real and what is not: the collector, the table and the reports ran against Postgres as the request role, and the SDK was driven with Node's real `fetch` against a running collector (a run is in [test-runs/2026-12-12-events-tests.txt](test-runs/2026-12-12-events-tests.txt)). The SDK has not been loaded into a browser page, and no third party site sends to it. The browser's storage, `fetch`, `sendBeacon` and clock are fakes in the SDK's own tests.
+What is real and what is not: the collector, the table and the reports ran against Postgres as the request role, and the SDK was driven with Node's real `fetch` against a running collector (a run is in [test-runs/2026-12-12-events-tests.txt](test-runs/2026-12-12-events-tests.txt)). It has also been loaded into a real headless Chromium page on another origin, sending to a local collector: a send cut short by hiding the page, a backlog over 64 KB and a text cut through an emoji each ended with every event stored. No third party site sends to it. The browser's storage, `fetch`, `sendBeacon` and clock are fakes in the SDK's own tests.
 
 ## Putting it on a site
 
@@ -41,7 +41,7 @@ What is real and what is not: the collector, the table and the reports ran again
 ## What the collector does (`POST /api/events`, `app/api/events.py`, `app/events/model.py`)
 
 - The key resolves through the same `Authenticator` as every other route; the tenant comes from the key row and nowhere else, so a `tenant_id` in the body is ignored.
-- Each event is checked on its own. The answer lists `stored`, `duplicates` and the index and reason of each refused event; a refused event never costs its neighbours their place. 422 when every event was refused, 400 when the body is unusable (not JSON, no key, over 64 KB or 50 events), 401 for an unknown or revoked key, 403 for a key whose role may not send.
+- Each event is checked on its own. The answer lists `stored`, `duplicates` and the index and reason of each refused event; a refused event never costs its neighbours their place. The SDK keeps a batch under 48,000 bytes and cuts long text between whole characters, and an event holding half a character or a NUL is refused on its own. 422 when every event was refused, 400 when the body is unusable (not JSON, no key, over 64 KB or 50 events), 401 for an unknown or revoked key, 403 for a key whose role may not send.
 - Refused: an event time more than five minutes ahead of the server or older than 30 days, a non snake_case name, a nested or personal data property, a click id without its kind, a value that is not a whole number of minor units or has no currency.
 - `(tenant_id, event_id)` is the primary key and the insert is `on conflict do nothing`, so a batch sent twice stores each event once and the second answer says `duplicates`.
 - The channel (`paid_search`, `paid_social`, `email`, `organic_social`, `organic_search`, `referral`, `direct`, `other`) is worked out once at ingest from the click id, medium, source and referrer, and stored.

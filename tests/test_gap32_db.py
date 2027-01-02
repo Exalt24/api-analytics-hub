@@ -330,6 +330,9 @@ def test_a_nul_in_any_body_is_refused_in_words_and_never_answers_500(world):
                 url = url[:url.index("{")] + str(uuid.uuid4()) + url[url.index("}") + 1:]
             answer = world.call(method.upper(), url, json={"label": NUL, "anything": [{"deep": NUL}]})
             tried.append(path)
+            if path == "/api/events":    # the collector checks its own body, event by event, so a shop page can read the answer (test_events_api_db.py)
+                assert answer.status_code == 400 and "write_key" in answer.text, (path, answer.status_code, answer.text)
+                continue
             assert answer.status_code == 422 and "cannot be saved" in answer.text, (path, answer.status_code, answer.text)
     assert len(tried) > 30, tried
 
