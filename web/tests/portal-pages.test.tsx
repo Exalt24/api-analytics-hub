@@ -166,6 +166,13 @@ describe("the signing page", () => {
     expect(ask).toContain('value="decline"');
     expect(html.match(/value="decline"/g)).toHaveLength(1);
   });
+
+  it("warns a key with downloads off that it declines a document it was never shown", async () => {
+    expect(await sign()).not.toContain("without this key having shown you the document");
+    seen.access.mockResolvedValue({ ok: true, tenant: { id: "t1", name: "Alpha Outfitters" }, principal: { role: "viewer", downloads: false } });
+    const html = await sign();
+    expect(html.slice(html.indexOf("<details"), html.indexOf("</details>"))).toContain("Declining closes this request without this key having shown you the document.");
+  });
 });
 
 describe("what the sign page takes from its address", () => {
