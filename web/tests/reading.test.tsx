@@ -161,6 +161,15 @@ describe("the first screen and a store that serves less far back", () => {
     expect(link?.getAttribute("href")).toBe("/access");
   });
 
+  it("does not tell a viewer with no figures to run a sync", async () => {
+    server.me.mockResolvedValue({ role: "viewer", account: "Alpha Outfitters", slug: "alpha" });
+    actions.accountAction.mockResolvedValue({ state: "ok", role: "viewer" });
+    server.kpis.mockResolvedValue({ ...kpis([]), history_from: null });
+    await mount(<Dashboard />);
+    expect(text()).toContain("Ask your agency when the figures will be there, or widen the range.");
+    expect(text()).not.toContain("Run a sync, or widen the range.");
+  });
+
   it("says that earlier days were left as they were", async () => {
     vi.useFakeTimers();
     try {

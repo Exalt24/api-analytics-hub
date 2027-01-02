@@ -749,7 +749,8 @@ export function InventoryPanel() {
           ) : null}
           {plan.noStore ? (
             <p className="inv-note bad">
-              {plan.noStore === "disconnected" ? "The store is disconnected" : "No store is connected"}, so there is no stock to plan. <Link href="/access">Connect a store</Link>
+              {plan.noStore === "disconnected" ? "The store is disconnected" : "No store is connected"}, so there is no stock to plan.{" "}
+              {account.state === "ok" && account.role === "admin" ? <Link href="/access">Connect a store</Link> : "An admin connects one."}
             </p>
           ) : null}
           {plan.alerts.length > 0 ? (

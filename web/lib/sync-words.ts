@@ -16,7 +16,7 @@ const WORDS: Record<string, string> = {
   unexpected: "Something went wrong on the server. Try again, and tell whoever runs it if it happens again.",
 };
 
-const UNREACHED = "The store could not be reached. Check the store address on the Access page, or try again in a few minutes.";
+const UNREACHED = "The store could not be reached. Try again in a few minutes, or ask an admin to check the store address on the Access page.";
 
 const FAULTY = "The store had a fault of its own and could not answer. Try again in a few minutes.";
 

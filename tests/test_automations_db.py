@@ -544,6 +544,12 @@ def test_a_store_s_disputes_are_queued_by_what_is_due_with_what_the_packet_lacks
     # a date and a count are notes about the documents, which are still to be attached
     assert after["missing"] == item["missing"] and after["noted"] == ["order_confirmation", "customer_messages"], after
     said("after the typed facts", after["noted"])
+    for wrong, why in (({"customer_ip": "999.1.1.1"}, "IP address"), ({"delivered_at": "2026-11-01"}, "before the order date"),
+                       ({"refunded_total": 999999900}, "more than the whole order")):
+        refused = world.call("POST", "/api/disputes/facts", key="operator", json={**facts, "facts": wrong})
+        assert refused.status_code != 200 and why in refused.text, (wrong, refused.text)
+    fine = {**facts, "facts": {"customer_ip": "2001:db8::7", "delivered_at": "2026-12-03", "refunded_total": 100}}
+    assert world.call("POST", "/api/disputes/facts", key="operator", json=fine).status_code == 200
     assert world.call("GET", "/api/disputes", key="other").json()["queue"] == []
 
     world.shopify.add_dispute(order, amount="20.00", type="INQUIRY", evidence_due_by=due)

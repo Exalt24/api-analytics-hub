@@ -324,7 +324,7 @@ export function typable(key: string): boolean {
 export function errorText(err: unknown, otherwise: string): string {
   if (!(err instanceof ApiError)) return otherwise;
   // COPY-OK: the dashboard already calls it an API key
-  if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again.`;
+  if (err.status === 401) return `That API key was not accepted (${err.message}). Sign out, then enter it again. If it is still refused, it may have expired or been turned off: ask your admin for a new one.`;
   if (err.status >= 500) return `The server could not answer (error ${err.status}). Try again in a moment.`;
   // already a whole sentence: wrapping it would double the brackets and full stops, and tell an admin to find a higher role
   if (/[.?!]$/.test(err.message)) return err.message;

@@ -15,7 +15,7 @@ import { columnChange, comparedFigure, wide, type Column } from "@/lib/report/wi
 export const metadata: Metadata = { title: "Client portal" };
 export const dynamic = "force-dynamic";
 
-const WRONG_KEY = "That key does not open this portal. Paste the whole key your agency sent.";
+const WRONG_KEY = "That key does not open this portal. Paste the whole key your agency sent. If you did, it may have expired or been turned off: ask your agency for a new one.";
 // COPY-OK: two short sentences, so that nobody throws away a good key
 const NOT_CHECKED = "The key could not be checked just now. Try again in a moment.";
 const SIGN_IN_ERRORS: Record<string, string> = {

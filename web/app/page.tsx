@@ -546,7 +546,9 @@ export default function Page() {
                   ? "This connection is disconnected, so nothing new is read for it: widen the range or pick an earlier month to see its saved figures."
                   : storesOff
                     ? `${storesGone}, so no new orders or sales are read: widen the range or pick an earlier month to see the saved figures.`
-                    : "Run a sync, or widen the range."}
+                    : isViewer(account)
+                      ? "Ask your agency when the figures will be there, or widen the range."
+                      : "Run a sync, or widen the range."}
               </p>
             )}
             {connections.length === 0 && !connectionsUnread ? (

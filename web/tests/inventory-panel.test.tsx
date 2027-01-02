@@ -167,6 +167,19 @@ describe("a store that was disconnected", () => {
     expect(host.textContent).not.toContain("Nothing is short against its lead time.");
     expect(host.textContent).not.toContain("Nothing needs ordering from a supplier.");
   });
+
+  it("sends only an admin to Access: the other roles are told who connects a store", async () => {
+    const offered = () => [...host.querySelectorAll("a")].some((a) => a.textContent === "Connect a store");
+    server.loadPlanAction.mockResolvedValue({ ok: true, plan: { ...empty, noStore: "disconnected" } });
+    await mount();
+    expect(offered()).toBe(true);
+    act(() => root.unmount());
+    root = createRoot(host);
+    server.accountAction.mockResolvedValue({ state: "ok", role: "viewer" });
+    await mount();
+    expect(offered()).toBe(false);
+    expect(host.textContent).toContain("so there is no stock to plan. An admin connects one.");
+  });
 });
 
 describe("what the planner reads", () => {

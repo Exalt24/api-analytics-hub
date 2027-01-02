@@ -6,6 +6,7 @@ holds about an order (its tracking numbers and delivery, from `shipment`) goes i
 from __future__ import annotations
 
 import dataclasses
+import ipaddress
 import json
 import logging
 import re
@@ -50,10 +51,24 @@ def _wrong(key: str, value: Any) -> str | None:
             return "%s: write a date, like 2026-12-24." % label
         # a day ahead of UTC is today somewhere
         return "%s: that day has not come yet." % label if day > datetime.now(timezone.utc).date() + timedelta(days=1) else None
+    if key == "customer_ip":
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            return "%s: write an IP address, like 203.0.113.7." % label
     if key == "policy_url":
         parts = urlsplit(value)
         if parts.scheme not in ("http", "https") or "." not in parts.netloc or re.search(r"\s", value):
             return "%s: write a web address that starts with https://." % label
+    return None
+
+
+def _clash(held: dict[str, Any], typed: dict[str, Any], order_total: int | None) -> str | None:
+    """Why what is being typed contradicts the order or the other facts. Only a fact typed now is judged, so an older slip does not block the rest."""
+    if ("ordered_at" in typed or "delivered_at" in typed) and held.get("ordered_at") and held.get("delivered_at") and str(held["delivered_at"])[:10] < str(held["ordered_at"])[:10]:
+        return "%s: it is before the order date." % LABELS["delivered_at"]
+    if order_total is not None and typed.get("refunded_total", 0) > order_total:
+        return "%s: that is more than the whole order." % LABELS["refunded_total"]
     return None
 
 
@@ -77,11 +92,11 @@ async def refresh(app_db, worker_db, connector_for, tenant_id: str, connection_i
     async with app_db.tenant(tenant_id) as conn:
         for d in found:
             await conn.execute(
-                "insert into shopify_dispute (connection_id, dispute_id, tenant_id, order_id, type, status, amount, currency, initiated_at, evidence_due_by, finalized_on, reason, order_name) "
-                "values ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (connection_id, dispute_id) do update set order_name = excluded.order_name, "
+                "insert into shopify_dispute (connection_id, dispute_id, tenant_id, order_id, type, status, amount, currency, initiated_at, evidence_due_by, finalized_on, reason, order_name, order_total) "
+                "values ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (connection_id, dispute_id) do update set order_name = excluded.order_name, "
                 "type = excluded.type, status = excluded.status, amount = excluded.amount, currency = excluded.currency, evidence_due_by = excluded.evidence_due_by, "
-                "finalized_on = excluded.finalized_on, reason = excluded.reason, order_id = excluded.order_id, refreshed_at = now()",
-                connection_id, d.id, tenant_id, d.order_id, d.type, d.status, d.amount, d.currency, d.initiated_at, d.evidence_due_by, d.finalized_on, d.reason, d.order_name)
+                "finalized_on = excluded.finalized_on, reason = excluded.reason, order_id = excluded.order_id, order_total = excluded.order_total, refreshed_at = now()",
+                connection_id, d.id, tenant_id, d.order_id, d.type, d.status, d.amount, d.currency, d.initiated_at, d.evidence_due_by, d.finalized_on, d.reason, d.order_name, d.order_total)
         await conn.execute(
             "insert into shopify_dispute_read (connection_id, tenant_id, read_at, problem) values ($1::uuid, $2::uuid, case when $3::text is null then now() end, $3) "
             "on conflict (connection_id) do update set tried_at = now(), problem = excluded.problem, read_at = coalesce(excluded.read_at, shopify_dispute_read.read_at)",
@@ -174,9 +189,14 @@ async def add_facts(app_db, tenant_id: str, connection_id: str, dispute_id: str,
         if wrong:
             raise Refused(wrong)
     async with app_db.tenant(tenant_id) as conn:
-        if not await conn.fetchval("update shopify_dispute set facts = (facts - $3::text[]) || $4::jsonb where connection_id = $1::uuid and dispute_id = $2 returning 1",
-                                   connection_id, dispute_id, gone, json.dumps(kept)):
+        row = await conn.fetchrow("select facts, order_total from shopify_dispute where connection_id = $1::uuid and dispute_id = $2 for update", connection_id, dispute_id)
+        if row is None:
             raise LookupError("no such dispute")
+        clash = _clash({**{k: v for k, v in json.loads(row["facts"]).items() if k not in gone}, **kept}, kept, row["order_total"])
+        if clash:
+            raise Refused(clash)
+        await conn.execute("update shopify_dispute set facts = (facts - $3::text[]) || $4::jsonb where connection_id = $1::uuid and dispute_id = $2",
+                           connection_id, dispute_id, gone, json.dumps(kept))
 
 
 async def refresh_due(app_db, worker_db, connector_for, limit: int = 5) -> int:

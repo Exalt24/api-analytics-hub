@@ -366,7 +366,7 @@ describe("Sync now", () => {
     await look();
     expect(said()).toContain("Syncing.");
     await look();
-    expect(said()).toBe("The sync of north.example failed. The store could not be reached. Check the store address on the Access page, or try again in a few minutes.");
+    expect(said()).toBe("The sync of north.example failed. The store could not be reached. Try again in a few minutes, or ask an admin to check the store address on the Access page.");
   });
 
   it("syncs every connection when all are chosen, and names the one that failed beside the one that did not", async () => {

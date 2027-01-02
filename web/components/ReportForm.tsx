@@ -137,7 +137,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
       // One time limit for both steps: asking for the upload address, then sending the file to it.
       const outcome = await withTimeLimit(async (signal) => {
         const signed = await createUploadUrlAction(request, controller.signal);
-        if (!signed.ok) return { error: signed.message };
+        if (!signed.ok) return { error: signed.code === "not_configured" ? `${signed.message} Reports are made without a source file.` : signed.message, never: signed.code === "not_configured" };
         if (controller.signal.aborted) return { error: "" };
         signal.addEventListener("abort", () => controller.abort(), { once: true });
         const arrived = await putFile(signed.url, file, type, controller.signal, (done, total) => setSent(sentText(done, total)));
@@ -146,7 +146,8 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
       if (upload.current !== controller || controller.signal.aborted) return;
       if (!outcome.objectKey) {
         setUploadProblem(withFix(outcome.error ?? "The upload failed. Try again."));
-        setUnsent(picked);
+        // nothing to retry on a server that takes no files
+        setUnsent(outcome.never ? undefined : picked);
         return;
       }
       setAttachment({ objectKey: outcome.objectKey, filename: file.name });

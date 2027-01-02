@@ -52,7 +52,7 @@ query CustomerProfiles($first: Int!, $after: String, $q: String) {
 }
 """
 
-_DISPUTE_FIELDS = "id status type initiatedAt evidenceDueBy finalizedOn amount { amount currencyCode } reasonDetails { reason networkReasonCode } order { id name }"
+_DISPUTE_FIELDS = "id status type initiatedAt evidenceDueBy finalizedOn amount { amount currencyCode } reasonDetails { reason networkReasonCode } order { id name totalPriceSet { shopMoney { amount currencyCode } } }"
 
 DISPUTES_QUERY = """
 query Disputes($first: Int!, $after: String) {
@@ -91,6 +91,7 @@ class Dispute:
     finalized_on: str | None
     reason: str | None
     order_name: str | None = None  #: the order number as the shop writes it, "#1001"
+    order_total: int | None = None  #: minor units, only when the order is in the dispute's currency
 
     @property
     def is_chargeback(self) -> bool:
@@ -204,7 +205,9 @@ def parse_dispute(node: Mapping[str, Any]) -> Dispute:
     amount, currency = _money(node.get("amount"), "dispute %s amount" % node["id"])
     order = node.get("order") if isinstance(node.get("order"), Mapping) else None
     reason = node.get("reasonDetails") if isinstance(node.get("reasonDetails"), Mapping) else {}
-    return Dispute(id=str(node["id"]), order_id=str(order["id"]) if order and order.get("id") else None, type=str(node.get("type") or ""), status=str(node.get("status") or ""),
+    priced = ((order or {}).get("totalPriceSet") or {}).get("shopMoney")
+    total, total_currency = _money(priced, "dispute %s order total" % node["id"]) if priced else (None, None)
+    return Dispute(order_total=total if total_currency == currency else None, id=str(node["id"]), order_id=str(order["id"]) if order and order.get("id") else None, type=str(node.get("type") or ""), status=str(node.get("status") or ""),
                    amount=amount, currency=currency, initiated_at=node.get("initiatedAt"), evidence_due_by=node.get("evidenceDueBy"), finalized_on=node.get("finalizedOn"),
                    reason=reason.get("reason") if isinstance(reason, Mapping) else None, order_name=str(order["name"]) if order and order.get("name") else None)
 
