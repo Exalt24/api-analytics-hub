@@ -399,8 +399,9 @@ async def refresh_payment(db: Database, provider: PaymentProvider, tenant_id: st
 
 
 async def request_refund(db: Database, provider: PaymentProvider, tenant_id: str, payment_id: str, *, amount_minor: int, key: str) -> Any:
-    """Ask the provider to refund part or all of a succeeded payment. The provider key is derived from ours, so asking twice refunds once. The wallet is
-    not touched here: it moves when the provider's charge.refunded event arrives (apply_refund)."""
+    """Ask the provider to refund part or all of a succeeded payment. The provider key is derived from ours and kept on the refund, which is looked for first:
+    asking twice refunds once, also after the provider has forgotten the key. The wallet is not touched here: it moves when the provider's charge.refunded
+    event arrives (apply_refund)."""
     if not isinstance(amount_minor, int) or isinstance(amount_minor, bool) or amount_minor <= 0:
         raise ValueError("an amount is a positive integer in minor units, got %r" % (amount_minor,))
     async with db.tenant(tenant_id) as conn:
@@ -412,8 +413,13 @@ async def request_refund(db: Database, provider: PaymentProvider, tenant_id: str
     if amount_minor > row["credited_minor"] - row["refunded_minor"]:
         raise BillingError("%d is more than the %d still refundable on this payment" % (amount_minor, row["credited_minor"] - row["refunded_minor"]))
     provider_key = "rf-" + hashlib.sha256(("%s|%s" % (tenant_id, key)).encode()).hexdigest()[:48]
+    made = await provider.find_refund(payment_intent_id=row["provider_payment_id"], metadata_key="refund_key", metadata_value=provider_key)
+    if made is not None:
+        if made.amount != amount_minor:
+            raise IdempotencyConflict(key)
+        return made
     return await provider.create_refund(payment_intent_id=row["provider_payment_id"], amount_minor=amount_minor, idempotency_key=provider_key,
-                                        metadata={"tenant_id": tenant_id, "payment_id": payment_id})
+                                        metadata={"tenant_id": tenant_id, "payment_id": payment_id, "refund_key": provider_key})
 
 
 async def apply_refund_failed(conn: asyncpg.Connection, tenant_id: str, refund: Mapping[str, Any], at: datetime | None = None) -> tuple[str, str]:

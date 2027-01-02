@@ -295,3 +295,16 @@ def test_a_payment_of_one_tenant_cannot_be_refunded_by_another(world):
             await payments.request_refund(rig.db, rig.provider, world.b, res.payment_id, amount_minor=100, key="steal")
         return len(rig.fake.refunds)
     assert with_rig(go) == 0
+
+
+def test_a_refund_asked_again_after_the_provider_forgot_the_key_is_not_made_twice(world):
+    async def go(rig):
+        res, _ = await topup_via_provider(rig, world.a, 2000, "pay-late-refund")
+        first = await payments.request_refund(rig.db, rig.provider, world.a, res.payment_id, amount_minor=500, key="late-1")
+        rig.fake._saved.clear()                       # a day later the provider knows no key any more
+        again = await payments.request_refund(rig.db, rig.provider, world.a, res.payment_id, amount_minor=500, key="late-1")
+        with pytest.raises(IdempotencyConflict):
+            await payments.request_refund(rig.db, rig.provider, world.a, res.payment_id, amount_minor=700, key="late-1")
+        return first, again, rig.fake
+    first, again, fake = with_rig(go)
+    assert first.id == again.id and len(fake.refunds) == 1
