@@ -21,12 +21,13 @@ import { PublishPanel } from "@/components/PublishPanel";
 import { PurchaseOrders } from "@/components/PurchaseOrders";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SigningPanel } from "@/components/SigningPanel";
+import { StockSetup } from "@/components/StockSetup";
 import { TextingPanel } from "@/components/TextingPanel";
 import { ApiError } from "@/lib/api";
 
 const server = vi.hoisted(() => ({
   me: vi.fn(), kpis: vi.fn(), connections: vi.fn(), runs: vi.fn(), signing: vi.fn(), texting: vi.fn(), social: vi.fn(), access: vi.fn(), platforms: vi.fn(),
-  mailSchedule: vi.fn(), searchQueries: vi.fn(), storeDeliveries: vi.fn(),
+  mailSchedule: vi.fn(), searchQueries: vi.fn(), storeDeliveries: vi.fn(), stockSetup: vi.fn(),
 }));
 const actions = vi.hoisted(() => ({ loadPlanAction: vi.fn(), loadOrdersAction: vi.fn(), accountAction: vi.fn(), recalculatePlanAction: vi.fn() }));
 vi.mock("@/lib/api", async (original) => {
@@ -59,6 +60,7 @@ beforeEach(() => {
   server.platforms.mockResolvedValue({ platforms: [] });
   server.searchQueries.mockResolvedValue({ days: 30, top: [], like: null });
   server.storeDeliveries.mockResolvedValue({ deliveries: [] });
+  server.stockSetup.mockResolvedValue({ suppliers: [], products: [] });
   actions.accountAction.mockResolvedValue({ state: "ok", role: "admin" });
   actions.loadOrdersAction.mockResolvedValue({ ok: true, orders: [] });
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("no server here")));
@@ -221,6 +223,12 @@ describe("a Try again that fails again", () => {
     await mount(<MonthlyEmail apiKey="aah_admin_key_1" writer />);
     expect(said()).toBe("The monthly email could not be loaded.");
     await pressAndFailAgain("Try again to load the monthly email", read, "The monthly email could not be loaded.");
+  });
+
+  it("the suppliers on Inventory", async () => {
+    const read = failing(server.stockSetup);
+    await mount(<StockSetup changed={() => undefined} />);
+    await pressAndFailAgain("Try again to load the suppliers", read, "The server could not answer (error 503). Try again in a moment.");
   });
 
   it("the stock plan", async () => {

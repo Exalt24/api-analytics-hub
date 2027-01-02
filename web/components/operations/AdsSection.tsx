@@ -174,52 +174,58 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
             {plan.trigger === "clock" ? ", made by the daily run" : ""}
             {plan.applied_at ? ", applied" : ""}.
           </p>
-          <WideTable label="Ads ranked, scrollable">
-            <table aria-label="Ads ranked">
-              <thead>
-                <tr>
-                  <th>Ad</th>
-                  <th>Verdict</th>
-                  <th>Spend</th>
-                  <th>Sales</th>
-                  <th>Return</th>
-                  <th>Why</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.stats.map((s) => (
-                  <tr key={s.ad_id}>
-                    <th scope="row">{plan.names?.ads?.[s.ad_id] ?? s.ad_id}</th>
-                    <td>{LABEL[s.label] ?? s.label}</td>
-                    <td>{money(s.spend, plan.currency)}</td>
-                    <td>{s.purchases}</td>
-                    <td>{s.roas_bp === null ? "" : `${times(s.roas_bp)}x`}</td>
-                    <td>{plan.policy ? why(s, plan) : s.reason}</td>
-                  </tr>
+          {plan.withheld ? (
+            <p className="empty">{plan.withheld}</p>
+          ) : (
+            <>
+              <WideTable label="Ads ranked, scrollable">
+                <table aria-label="Ads ranked">
+                  <thead>
+                    <tr>
+                      <th>Ad</th>
+                      <th>Verdict</th>
+                      <th>Spend</th>
+                      <th>Sales</th>
+                      <th>Return</th>
+                      <th>Why</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plan.stats.map((s) => (
+                      <tr key={s.ad_id}>
+                        <th scope="row">{plan.names?.ads?.[s.ad_id] ?? s.ad_id}</th>
+                        <td>{LABEL[s.label] ?? s.label}</td>
+                        <td>{money(s.spend, plan.currency)}</td>
+                        <td>{s.purchases}</td>
+                        <td>{s.roas_bp === null ? "" : `${times(s.roas_bp)}x`}</td>
+                        <td>{plan.policy ? why(s, plan) : s.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </WideTable>
+              {plan.actions.length === 0 ? <p className="empty">The plan changes nothing.</p> : null}
+              {plan.notes?.filter((n) => n.startsWith("Raised already")).map((n) => (
+                <p className="muted small" key={n}>
+                  {n}
+                </p>
+              ))}
+              <ul aria-label="Planned changes">
+                {plan.actions.map((a) => (
+                  <li key={a.key}>{words(a, plan)}</li>
                 ))}
-              </tbody>
-            </table>
-          </WideTable>
-          {plan.actions.length === 0 ? <p className="empty">The plan changes nothing.</p> : null}
-          {plan.notes?.filter((n) => n.startsWith("Raised already")).map((n) => (
-            <p className="muted small" key={n}>
-              {n}
-            </p>
-          ))}
-          <ul aria-label="Planned changes">
-            {plan.actions.map((a) => (
-              <li key={a.key}>{words(a, plan)}</li>
-            ))}
-          </ul>
-          {plan.actions.length > 0 && canWrite && !plan.applied_at ? (
-            <details className="ask">
-              <summary>Apply this plan</summary>
-              <p>This changes the ad account as listed above.</p>
-              <button type="button" className="linkish" onClick={() => apply(plan.id)}>
-                Yes, apply it
-              </button>
-            </details>
-          ) : null}
+              </ul>
+              {plan.actions.length > 0 && canWrite && !plan.applied_at ? (
+                <details className="ask">
+                  <summary>Apply this plan</summary>
+                  <p>This changes the ad account as listed above.</p>
+                  <button type="button" className="linkish" onClick={() => apply(plan.id)}>
+                    Yes, apply it
+                  </button>
+                </details>
+              ) : null}
+            </>
+          )}
         </>
       ) : null}
       {campaigns.length > 0 ? (

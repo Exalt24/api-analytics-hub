@@ -115,15 +115,30 @@ async def apply(body: ApplyBody, request: Request, principal: Principal = Depend
             if not await conn.fetchval("select 1 from job_posting where id = $1::uuid", job_id):
                 raise HTTPException(status_code=404, detail="no such job")
     rt = runtime(request)
-    run_id = await hitl.create_run(db, principal.tenant_id, body.apply_url, job_id=job_id, resume_url=body.resume_url)
+    async with db.tenant(principal.tenant_id) as conn:
+        # the same request sent twice (a retried webhook, a second press) is answered with the application already under way or sent
+        await conn.execute("select pg_advisory_xact_lock(hashtextextended($1, 0))", "%s %s" % (principal.tenant_id, body.apply_url))
+        first = await conn.fetchrow(
+            "select id::text, state from application_run where apply_url = $1 and (state in ('waiting_review', 'submitted') "
+            "or state in ('queued', 'filling') and updated_at > now() - make_interval(mins => $2)) order by created_at desc limit 1",
+            body.apply_url, hitl.FILL_LIMIT_MINUTES)
+        if first:
+            return {"run_id": first["id"], "state": first["state"], "already": True}
+        run_id = str(await conn.fetchval("insert into application_run (tenant_id, job_id, apply_url, resume_url) values ($1::uuid, $2::uuid, $3, $4) returning id",
+                                         principal.tenant_id, job_id, body.apply_url, body.resume_url))
 
     async def work() -> None:
+        progress: dict[str, bool] = {}
         try:
-            await hitl.run_application(db, principal.tenant_id, run_id, browser=rt.browser, files=rt.files, submit=rt.submit, broker=rt.broker, board=rt.board)
+            await hitl.run_application(db, principal.tenant_id, run_id, browser=rt.browser, files=rt.files, submit=rt.submit, broker=rt.broker, board=rt.board,
+                                       progress=progress)
         except Exception as exc:  # the run row must never be left in `filling` by a crash
             log.exception("application run crashed", extra={"event": "jobs_apply_crashed", "run": run_id})
+            why = str(exc)
+            if progress.get("filling") and rt.submit:
+                why = "it stopped while filling the form, so it may have been submitted: check before applying again. " + why
             async with db.tenant(principal.tenant_id) as conn:
-                await conn.execute("update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() where id=$1::uuid", run_id, str(exc)[:300])
+                await conn.execute("update application_run set state='failed', resume_token=null, detail=$2, updated_at=now() where id=$1::uuid", run_id, why[:500])
             await hitl.notify_resume_url(body.resume_url, {"run_id": run_id, "state": "failed"})
 
     task = asyncio.create_task(work())
@@ -235,6 +250,17 @@ async def answer_task(task_id: str, body: AnswerBody, request: Request, principa
 
 class ManualBody(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/api/jobs/runs/{run_id}/resume")
+async def resume(run_id: uuid.UUID, request: Request, principal: Principal = Depends(requires("write:jobs"))):
+    """Queue a run again whose answers are all in and whose tries ran out."""
+    rt = runtime(request)
+    if rt.broker is None:
+        raise HTTPException(status_code=503, detail="the queue is not configured, so nothing can be queued")
+    if not await hitl.queue_again(request.app.state.db, principal.tenant_id, str(run_id), rt.broker):
+        raise HTTPException(status_code=409, detail="that run is not waiting to be resumed: it has a question open, or it has ended")
+    return {"run_id": str(run_id), "queued": True}
 
 
 @router.post("/api/jobs/runs/{run_id}/manual")

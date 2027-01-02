@@ -211,8 +211,8 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
   }
 
   return (
-    <div className="stock-setup">
-      <button type="button" className="primary" onClick={readStock}>
+    <div className="stock-setup" data-focus-home>
+      <button type="button" className="primary" onClick={readStock} data-focus-target>
         Read stock from the store
       </button>
       {data && data.products.length > 0 ? (
@@ -308,6 +308,12 @@ export function StockSetup({ changed, read: said }: { changed: () => unknown; re
         </details>
       ) : null}
       <Said change={change} loadError={error} />
+      {/* without the suppliers there is no form, so a read that failed is offered again here and not only by reloading the page */}
+      {error && !data ? (
+        <button type="button" className="linkish" onClick={() => void reload(true)}>
+          Try again to load the suppliers
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -6,6 +6,7 @@ message that keeps failing ends up in the dead letter queue; another tenant can 
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -87,7 +88,7 @@ async def session(w: World, fn):
     await db.connect()
     broker = await hitl.Broker(AMQP_URL).connect()
     ch = broker._ch  # noqa: SLF001
-    for name in (hitl.REVIEW_QUEUE, hitl.RESUME_QUEUE, hitl.DEAD_QUEUE):
+    for name in (hitl.REVIEW_QUEUE, hitl.RESUME_QUEUE, hitl.DEAD_QUEUE, hitl.WAIT_QUEUE):
         await (await ch.declare_queue(name, passive=True)).purge()
     try:
         async with db.tenant(w.a) as conn:
@@ -272,16 +273,23 @@ def test_a_message_that_keeps_failing_goes_to_the_dead_letter_queue_after_three_
         async def flow(db, broker):
             await broker.publish(hitl.RESUME_QUEUE, {"tenant_id": w.a, "run_id": "x", "token": "t"}, message_id="boom")
             calls = []
+            broker._retry_delay = 0.6  # noqa: SLF001
 
             async def handler(msg):
                 calls.append(1)
                 raise RuntimeError("the browser would not start")
 
             await hitl.drain(broker, hitl.RESUME_QUEUE, handler)
-            return len(calls), await broker.depth(hitl.RESUME_QUEUE), await broker.depth(hitl.DEAD_QUEUE)
+            at_once = len(calls)  # the next try waits: a site that is down for a moment is not asked again in the same moment
+            for _ in range(60):
+                if await broker.depth(hitl.DEAD_QUEUE):
+                    break
+                await asyncio.sleep(0.2)
+                await hitl.drain(broker, hitl.RESUME_QUEUE, handler)
+            return at_once, len(calls), await broker.depth(hitl.RESUME_QUEUE), await broker.depth(hitl.DEAD_QUEUE)
 
-        calls, main, dead = go(w, flow)
-        assert calls == hitl.MAX_ATTEMPTS and main == 0 and dead == 1
+        at_once, calls, main, dead = go(w, flow)
+        assert (at_once, calls, main, dead) == (1, hitl.MAX_ATTEMPTS, 0, 1)
     finally:
         finish(w)
 
@@ -296,5 +304,28 @@ def test_a_token_cannot_exist_on_a_run_that_is_not_waiting():
                     await conn.execute("update application_run set resume_token = 'x' where id = $1::uuid", rid)
 
         go(w, flow)
+    finally:
+        finish(w)
+
+
+def test_a_run_whose_tries_ran_out_can_be_queued_again_and_one_with_a_question_open_cannot(resume):
+    w = world()
+    try:
+        async def flow(db, broker):
+            rid = await hitl.create_run(db, w.a, w.ats.url + "/gh/jobs/2")
+            await hitl.run_application(db, w.a, rid, browser=BROWSER, files=resume, submit=True, broker=broker)
+            early = await hitl.queue_again(db, w.a, rid, broker)
+            for task in await hitl.pending_tasks(db, w.a, rid):
+                await hitl.resolve_task(db, w.a, task["id"], WHY, "daniel")  # no broker: the message that should have resumed it is gone
+            other = await hitl.queue_again(db, w.b, rid, broker)
+            again = await hitl.queue_again(db, w.a, rid, broker)
+
+            async def handler(msg):
+                await hitl.resume_run(db, msg, browser=BROWSER, files=resume, submit=True, broker=broker)
+
+            await hitl.drain(broker, hitl.RESUME_QUEUE, handler)
+            return early, other, again, (await row(db, w.a, "select state from application_run"))[0]["state"]
+
+        assert go(w, flow) == (False, False, True, "submitted")
     finally:
         finish(w)

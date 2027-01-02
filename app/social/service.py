@@ -27,6 +27,7 @@ BATCH = 20
 STALE_CLAIM = timedelta(minutes=10)
 #: A post of which nothing reached the network, because it did not answer or was busy, is tried again this often for this long past its time.
 RETRY_EVERY = timedelta(minutes=5)
+IMAGE_UNREACHED = "the image address did not answer"
 RETRY_FOR = timedelta(hours=1)
 
 #: What each network asks for when it is connected: (field, label, secret, where the value comes from).
@@ -92,6 +93,8 @@ def _image(url: str, limit: int | None = MAX_IMAGE_BYTES) -> tuple[bytes, str]:
                 if limit is None and response.is_redirect:
                     return b"", ""
                 mime = response.headers.get("content-type", "").split(";")[0]
+                if response.status_code >= 500:
+                    raise PublishError(IMAGE_UNREACHED)
                 if response.status_code != 200 or not mime.startswith("image/"):
                     raise PublishError("the image address did not answer with an image")
                 data = b""
@@ -103,7 +106,7 @@ def _image(url: str, limit: int | None = MAX_IMAGE_BYTES) -> tuple[bytes, str]:
         # the address rules are a connector's, and their sentences name a server
         raise PublishError(str(exc).replace("A server address", "the image address").replace("That server address", "the image address").rstrip(".")) from None
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-        raise PublishError("the image address did not answer") from None
+        raise PublishError(IMAGE_UNREACHED) from None
     return data, mime
 
 
@@ -172,7 +175,7 @@ def _in_words(network: str, exc: PublishError) -> str:
 
 def _passing(exc: PublishError) -> bool:
     """A failure that says nothing against the post or the sign-in: the network was not reached, was busy or had a fault of its own."""
-    return exc.status == 429 or (exc.status or 0) >= 500 or (exc.status is None and "no answer" in str(exc))
+    return exc.status == 429 or (exc.status or 0) >= 500 or (exc.status is None and ("no answer" in str(exc) or str(exc) == IMAGE_UNREACHED))
 
 
 async def next_due(db) -> datetime | None:

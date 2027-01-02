@@ -17,6 +17,7 @@ Object storage down: the batch is refused before anything is written, because a 
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -59,7 +60,7 @@ DEADLOCK_TRIES = 4
 
 
 class JobPipeline:
-    async def _store(self, tenant_id: str, vendor: str, fresh: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, list[Any]]:
+    async def _store(self, tenant_id: str, vendor: str, fresh: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, list[Any], list[dict[str, Any]]]:
         """The upserts for one batch in ONE transaction, in a fixed order, retried when Postgres picks this transaction to break a deadlock.
 
         Two batches that report some of the same jobs, handled at the same moment (n8n sends the vendors in parallel), would otherwise take the row locks of the
@@ -70,11 +71,18 @@ class JobPipeline:
         ordered = sorted(fresh, key=lambda j: fingerprint(j["dedupe_key"]))
         for attempt in range(DEADLOCK_TRIES):
             inserted_rows: list[dict[str, Any]] = []
+            refused: list[dict[str, Any]] = []
             repeats = 0
             try:
                 async with self._db.tenant(tenant_id) as conn:
                     for j in ordered:
-                        job_id, inserted = (await store.upsert_jobs(conn, tenant_id, vendor, [j]))[0]
+                        try:
+                            async with conn.transaction():  # a savepoint: a record the database cannot hold is left out, its neighbours are not
+                                job_id, inserted = (await store.upsert_jobs(conn, tenant_id, vendor, [j]))[0]
+                        except (ValueError, TypeError, asyncpg.exceptions.DataError, asyncpg.exceptions.IntegrityConstraintViolationError) as exc:
+                            log.warning("a job could not be stored: %s", str(exc)[:200], extra={"event": "jobs_record_refused", "vendor": vendor})
+                            refused.append(j)
+                            continue
                         if inserted:
                             inserted_rows.append({**j, "id": job_id})
                         else:
@@ -82,7 +90,7 @@ class JobPipeline:
                     # a batch retried after an embedding failure: rows of this vendor stored but not yet embedded
                     pending = await conn.fetch("select id::text as id, title, company_name, location, remote, technologies, description, ats from job_posting "
                                                "where embedded_at is null and first_vendor = $1 limit 500", vendor)
-                return inserted_rows, repeats, pending
+                return inserted_rows, repeats, pending, refused
             except asyncpg.exceptions.DeadlockDetectedError:
                 if attempt + 1 == DEADLOCK_TRIES:
                     raise
@@ -133,14 +141,28 @@ class JobPipeline:
         seen = [False] * len(good)
         if self._dedupe is not None and good:
             try:
-                seen = await outside.run("dedupe", self._dedupe.seen_many, tenant_id, members)
+                # asked only: a job marked before its row is committed is skipped by the retry of a write that failed
+                known = await outside.run("dedupe", functools.partial(self._dedupe.seen_many, tenant_id, members, mark=False))
+                earlier: set[str] = set()
+                for at, member in enumerate(members):
+                    seen[at] = known[at] or member in earlier
+                    earlier.add(member)
             except DedupeUnavailable as exc:
                 res.notes.append("dedupe_unavailable")
                 log.warning("dedupe window unavailable, the database dedupes alone: %s", str(exc)[:200], extra={"event": "jobs_dedupe_unavailable"})
 
         fresh = [j for j, s in zip(good, seen) if not s]
         res.duplicates = len(good) - len(fresh)
-        inserted_rows, repeats, pending = await self._store(tenant_id, vendor, fresh)
+        inserted_rows, repeats, pending, refused = await self._store(tenant_id, vendor, fresh)
+        res.invalid += len(refused)
+        if self._dedupe is not None and good:
+            stored = [m for j, m in zip(good, members) if j not in refused]
+            try:
+                await outside.run("dedupe", self._dedupe.seen_many, tenant_id, stored)
+            except DedupeUnavailable as exc:
+                if "dedupe_unavailable" not in res.notes:
+                    res.notes.append("dedupe_unavailable")
+                log.warning("the jobs stored could not be marked as seen: %s", str(exc)[:200], extra={"event": "jobs_dedupe_unavailable"})
         res.new_jobs = len(inserted_rows)
         res.duplicates += repeats
         have = {r["id"] for r in inserted_rows}

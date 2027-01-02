@@ -381,9 +381,19 @@ def _object(object_id: str) -> str:
     return object_id
 
 
+def _from_first_month(plan: dict[str, Any] | None, principal: Principal) -> dict[str, Any] | None:
+    """A plan adds up the days of its window, so one that starts before a limited key's first month is shown without its figures."""
+    floor = access_rules.first_day(principal)
+    if plan is None or floor is None or plan["since"] >= floor.isoformat():
+        return plan
+    withheld = "This plan reads days before %s, which this key does not see." % floor.strftime("%B %Y")
+    return {**plan, "stats": [], "actions": [], "notes": [], "withheld": withheld}
+
+
 @router.get("/api/ads")
 async def ads_overview(request: Request, principal: Principal = Depends(requires("read:work"))):
-    return await ads.overview(request.app.state.db, principal.tenant_id, request.app.state.worker_db)
+    out = await ads.overview(request.app.state.db, principal.tenant_id, request.app.state.worker_db)
+    return {**out, "plan": _from_first_month(out["plan"], principal)}
 
 
 @router.post("/api/ads/plans", status_code=201)
@@ -393,13 +403,18 @@ async def new_plan(body: NewPlan, request: Request, principal: Principal = Depen
         policy = ads.policy_from(dict(body.policy))
         plan = await ads.make_plan(app_db, worker_db, principal.tenant_id, policy, body.days, "person")
         await ads.set_daily(app_db, principal.tenant_id, policy, body.days, body.daily)
-    return plan
+    return _from_first_month(plan, principal)
 
 
 @router.post("/api/ads/plans/{plan_id}/apply")
 async def apply_plan(plan_id: str, body: Confirmed, request: Request, principal: Principal = Depends(requires("write:ads"))):
     app_db, worker_db = _dbs(request)
     with answered("Meta"):
+        # applying a plan means reading it, and a key limited to later months is not shown one that reads earlier days
+        if access_rules.first_day(principal):
+            shown = (await ads.overview(app_db, principal.tenant_id))["plan"]
+            if shown and shown["id"] == plan_id and "withheld" in _from_first_month(shown, principal):
+                raise HTTPException(403, _from_first_month(shown, principal)["withheld"] + " It cannot be applied with this key.")
         return await ads.apply(app_db, worker_db, principal.tenant_id, _uuid(plan_id, "plan"), "key %s" % principal.key_id, body.confirm)
 
 

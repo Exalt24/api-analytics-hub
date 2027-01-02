@@ -223,3 +223,37 @@ def test_a_tailored_resume_and_letter_are_made_stored_and_listed_through_the_rou
     assert call(env, "get", "/api/jobs/%s/documents" % jid, env["keys"]["b_operator"]).json() == {"documents": []}
     assert call(env, "post", "/api/jobs/%s/tailor" % jid, a, json={"profile": {"name": "x"}}).status_code == 422
     assert call(env, "post", "/api/jobs/not-a-uuid/tailor", a, json={"profile": profile}).status_code == 404
+
+
+def test_the_same_apply_request_twice_is_one_application(env):
+    k = env["keys"]["a_operator"]
+    body = {"apply_url": env["ats"].url + "/gh/jobs/1?twice=1"}
+    before = len(env["ats"].submissions)
+    first = call(env, "post", "/api/jobs/apply", k, json=body).json()
+    second = call(env, "post", "/api/jobs/apply", k, json=body).json()
+    assert second["run_id"] == first["run_id"] and second["already"]
+    state = poll(env, k, first["run_id"], {"submitted", "waiting_review", "failed"})
+    third = call(env, "post", "/api/jobs/apply", k, json=body).json()
+    assert (third["run_id"], third["state"]) == (first["run_id"], state)
+    assert len(env["ats"].submissions) - before <= 1
+
+
+def test_a_first_fill_that_stopped_after_the_form_may_have_gone_says_so(env, monkeypatch):
+    k = env["keys"]["a_operator"]
+
+    async def stops(*a, progress=None, **kw):
+        progress["filling"] = True
+        raise TimeoutError("Locator.click: Timeout 30000ms exceeded")
+
+    monkeypatch.setattr(hitl, "run_application", stops)
+    run_id = call(env, "post", "/api/jobs/apply", k, json={"apply_url": env["ats"].url + "/gh/jobs/1?slow=1"}).json()["run_id"]
+    assert poll(env, k, run_id, {"failed"}) == "failed"
+    assert "may have been submitted" in call(env, "get", "/api/jobs/runs/%s" % run_id, k).json()["detail"]
+
+
+def test_queueing_a_run_again_is_refused_unless_it_waits_with_every_question_answered(env):
+    k = env["keys"]["b_operator"]
+    run_id = call(env, "post", "/api/jobs/apply", k, json={"apply_url": env["ats"].url + "/gh/jobs/2?open=1"}).json()["run_id"]
+    assert poll(env, k, run_id, {"waiting_review"}) == "waiting_review"
+    assert call(env, "post", "/api/jobs/runs/%s/resume" % run_id, k).status_code == 409
+    assert call(env, "post", "/api/jobs/runs/%s/resume" % run_id, env["keys"]["a_viewer"]).status_code == 403

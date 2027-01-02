@@ -37,14 +37,18 @@ log = logging.getLogger("hub.jobs")
 REVIEW_QUEUE = "apply.review"
 RESUME_QUEUE = "apply.resume"
 DEAD_QUEUE = "apply.resume.dead"
+WAIT_QUEUE = "apply.resume.wait"
 MAX_ATTEMPTS = 3
+#: Between tries of a resumed run: an employer site that is briefly down is back in minutes, not in a second.
+RETRY_DELAY_SECONDS = 120.0
 
 
 class Broker:
     """The three queues and the two operations the pipeline needs: publish, and consume with a retry limit."""
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, *, retry_delay: float = RETRY_DELAY_SECONDS):
         self._url = url
+        self._retry_delay = retry_delay
         self._conn: aio_pika.abc.AbstractRobustConnection | None = None
         self._ch: aio_pika.abc.AbstractChannel | None = None
 
@@ -56,6 +60,8 @@ class Broker:
         dead = await self._ch.declare_queue(DEAD_QUEUE, durable=True)
         await dead.bind(dlx, routing_key=RESUME_QUEUE)
         await self._ch.declare_queue(REVIEW_QUEUE, durable=True)
+        # a message waits here until its own expiry, then goes back to the resume queue
+        await self._ch.declare_queue(WAIT_QUEUE, durable=True, arguments={"x-dead-letter-exchange": "", "x-dead-letter-routing-key": RESUME_QUEUE})
         await self._ch.declare_queue(RESUME_QUEUE, durable=True, arguments={"x-dead-letter-exchange": "apply.dlx", "x-dead-letter-routing-key": RESUME_QUEUE})
         return self
 
@@ -63,10 +69,10 @@ class Broker:
         if self._conn is not None:
             await self._conn.close()
 
-    async def publish(self, queue: str, body: dict[str, Any], *, message_id: str | None = None, attempts: int = 0) -> None:
+    async def publish(self, queue: str, body: dict[str, Any], *, message_id: str | None = None, attempts: int = 0, after: float = 0.0) -> None:
         assert self._ch is not None
         msg = aio_pika.Message(json.dumps(body).encode("utf-8"), delivery_mode=aio_pika.DeliveryMode.PERSISTENT, content_type="application/json",
-                               message_id=message_id, headers={"attempts": attempts})
+                               message_id=message_id, headers={"attempts": attempts}, expiration=after or None)
         await self._ch.default_exchange.publish(msg, routing_key=queue)
 
     async def consume_one(self, queue: str, handler: Callable[[dict[str, Any]], Awaitable[None]], *, timeout: float = 5.0) -> bool:
@@ -86,7 +92,8 @@ class Broker:
             if attempts + 1 >= MAX_ATTEMPTS:
                 await msg.reject(requeue=False)
             else:
-                await self.publish(queue, json.loads(msg.body), message_id=msg.message_id, attempts=attempts + 1)
+                later = self._retry_delay if queue == RESUME_QUEUE else 0.0
+                await self.publish(WAIT_QUEUE if later else queue, json.loads(msg.body), message_id=msg.message_id, attempts=attempts + 1, after=later)
                 await msg.ack()
         return True
 
@@ -210,6 +217,18 @@ async def resolve_task(db: Database, tenant_id: str, task_id: str, answer: str, 
     if ready and broker is not None:
         await broker.publish(RESUME_QUEUE, {"tenant_id": tenant_id, "run_id": row["run_id"], "token": token}, message_id="resume:%s:%s" % (row["run_id"], token))
     return {"run_id": row["run_id"], "pending_left": int(left), "queued_to_resume": bool(ready and broker is not None)}
+
+
+async def queue_again(db: Database, tenant_id: str, run_id: str, broker: Broker) -> bool:
+    """Queue a run that waits with every question answered: its tries ran out, and nothing else would move it. False when it is not such a run."""
+    async with db.tenant(tenant_id) as conn:
+        token = await conn.fetchval(
+            "select resume_token from application_run r where id = $1::uuid and state = 'waiting_review' "
+            "and not exists (select 1 from review_task t where t.run_id = r.id and t.status = 'pending')", run_id)
+    if token is None:
+        return False
+    await broker.publish(RESUME_QUEUE, {"tenant_id": tenant_id, "run_id": run_id, "token": token}, message_id="resume:%s:%s" % (run_id, token))
+    return True
 
 
 async def send_to_manual(db: Database, tenant_id: str, run_id: str, who: str, reason: str) -> None:

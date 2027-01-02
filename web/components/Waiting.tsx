@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ANNOUNCER_ID, announce } from "@/lib/announce";
 
+/** Where a failure is written on these pages (the same places lib/focus.ts looks for an answer). */
+const FAILURES = '.error, [role="alert"], p.bad, span.bad';
+const standing = () => new Map([...document.querySelectorAll(FAILURES)].map((node) => [node, node.textContent]));
+
 /**
  * Shown while something takes time. It names the work at once; after two seconds it says it is still working and
  * how long it has been, so a slow answer never looks like a dead button. `onStop` adds a way to give up on it. `quiet` draws the line without
@@ -22,14 +26,16 @@ export function Waiting({ what, onStop, quiet = false }: { what: string; onStop?
   useEffect(() => {
     last.current = words;
   }, [words]);
-  // once it was said to be still working, its end is said too; a result or a refusal that has words of its own keeps them
-  useEffect(
-    () => () => {
+  // once it was said to be still working, its end is said too; a result with words of its own keeps them, and work that ended in a
+  // failure now on the page is never called done
+  useEffect(() => {
+    const before = standing();
+    return () => {
       const heard = document.getElementById(ANNOUNCER_ID)?.textContent;
-      if (heard === last.current && last.current.endsWith("Still working")) announce("Done.", true);
-    },
-    [],
-  );
+      const failed = [...standing()].some(([node, text]) => text && before.get(node) !== text);
+      if (!failed && heard === last.current && last.current.endsWith("Still working")) announce("Done.", true);
+    };
+  }, []);
   return (
     <p className="waiting">
       <span>

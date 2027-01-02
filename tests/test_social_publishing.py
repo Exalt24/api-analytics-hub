@@ -129,3 +129,13 @@ def test_only_a_create_call_that_reached_the_network_may_have_made_the_post(erro
         with pytest.raises(PublishError) as e:
             make()
         assert e.value.may_exist is may_exist and "no answer" in str(e.value)
+
+
+@pytest.mark.parametrize("text,linked", [
+    ("see https://en.wikipedia.org/wiki/Mercury_(planet)", "https://en.wikipedia.org/wiki/Mercury_(planet)"),
+    ("see https://en.wikipedia.org/wiki/Mercury_(planet).", "https://en.wikipedia.org/wiki/Mercury_(planet)"),
+    ("(see https://example.test/a)", "https://example.test/a"),
+    ("(see https://example.test/a).", "https://example.test/a"),
+])
+def test_a_bracket_the_address_opened_stays_part_of_the_link(text, linked):
+    assert link_facets(text)[0]["features"][0]["uri"] == linked

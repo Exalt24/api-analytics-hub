@@ -53,6 +53,11 @@ def _salary(job: dict[str, Any]) -> tuple[Any, Any]:
         lo = None
     if hi is not None and (hi <= 0):
         hi = None
+    # two amounts run together by a normaliser make a figure no column holds: dropped, and the job is kept
+    if lo is not None and lo >= 10 ** 11:
+        lo = None
+    if hi is not None and hi >= 10 ** 11:
+        hi = None
     if lo is not None and hi is not None and lo > hi:
         lo, hi = hi, lo
     return lo, hi

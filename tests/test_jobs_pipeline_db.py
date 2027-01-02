@@ -295,3 +295,42 @@ def test_eight_vendors_reporting_overlapping_jobs_at_the_same_moment_never_deadl
     reporters = {i: sum(1 for _, picks in plans if i in picks) for i in want}
     by_title = {s["title"]: s for s in stored}
     assert all(by_title["Data Engineer %d" % i]["seen_count"] == n and len(by_title["Data Engineer %d" % i]["vendors"]) == n for i, n in reporters.items())
+
+
+def test_a_batch_whose_write_failed_is_stored_by_the_retry(r, monkeypatch):
+    """The jobs were marked as seen before their rows were written, so n8n's retry answered "25 duplicates" and stored none."""
+    from app.jobs import store
+
+    real = store.upsert_jobs
+
+    async def cut(*a, **k):
+        raise ConnectionError("the database connection was lost")
+
+    async def go(db, pipe):
+        monkeypatch.setattr(store, "upsert_jobs", cut)
+        with pytest.raises(ConnectionError):
+            await pipe.ingest_batch(r.a, "theirstack", "x1", {}, [job(1), job(2)])
+        monkeypatch.setattr(store, "upsert_jobs", real)
+        res = await pipe.ingest_batch(r.a, "theirstack", "x1", {}, [job(1), job(2)])
+        later = await pipe.ingest_batch(r.a, "theirstack", "x2", {}, [job(1), job(2), job(2)])
+        return res, later, len(await rows(db, r.a))
+
+    res, later, stored = with_pipe(r, go)
+    assert (res.new_jobs, res.duplicates, stored) == (2, 0, 2)
+    assert (later.new_jobs, later.duplicates) == (0, 3)
+
+
+def test_one_record_the_database_cannot_hold_costs_only_itself(r):
+    odd_pay = {**job(2), "salary_min": 800000012000000, "salary_max": 800000012000000}
+    bad_date = {**job(3), "posted_at": "last Tuesday"}
+    bad_text = {**job(4), "description": "a\x00b"}
+
+    async def go(db, pipe):
+        res = await pipe.ingest_batch(r.a, "theirstack", "x1", {}, [job(1), odd_pay, bad_date, bad_text])
+        again = await pipe.ingest_batch(r.a, "theirstack", "x2", {}, [job(1), bad_date])
+        return res, again, await rows(db, r.a)
+
+    res, again, stored = with_pipe(r, go)
+    assert (res.new_jobs, res.invalid, res.received) == (2, 2, 4)
+    assert sorted(x["salary_min"] is None for x in stored) == [False, True] or all(x["salary_min"] is None for x in stored)
+    assert (again.duplicates, again.invalid) == (1, 1)  # a record never stored is not marked as seen

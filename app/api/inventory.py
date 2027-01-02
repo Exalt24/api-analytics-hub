@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
@@ -369,6 +370,8 @@ async def plan_workbook(request: Request, as_of: date | None = None, service_lev
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    if access_rules.first_day(principal):
+        data = replace(data, revenue_hidden=True)
     try:
         content = workbook.build_workbook(data)
     except ValueError as exc:

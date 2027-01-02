@@ -423,7 +423,7 @@ def test_a_picture_too_large_or_not_answering_is_refused_when_post_is_pressed(cl
     assert (plain.status_code, plain.json()["detail"]) == (422, "The image address must be a plain https address.")
 
 
-def test_an_address_that_stops_answering_before_the_time_is_named_in_the_reason(client, networks):
+def test_an_address_that_stops_answering_at_the_time_is_tried_again_and_named_in_the_reason(client, networks):
     account_id = theirs(client, "gone.bsky.social")
     address = networks.url + "/img/small.png"
     post_id = queue(client, account_id=account_id, text="sale day", image_url=address, publish_at=ahead(days=4)).json()["id"]
@@ -435,7 +435,16 @@ def test_an_address_that_stops_answering_before_the_time_is_named_in_the_reason(
     finally:
         networks.images_down = False
     failed = next(p for p in listed(client)["posts"] if p["id"] == post_id)
-    assert (failed["state"], failed["detail"], failed["image_url"]) == ("failed", "the image address did not answer", address)
+    assert (failed["state"], failed["detail"], failed["image_url"]) == ("queued", "the image address did not answer; it is tried again in a few minutes", address)
+    with psycopg.connect(DSN, autocommit=True) as conn:  # the picture never came back inside the time a post is retried for
+        conn.execute("update social_post set publish_at = now() - interval '2 days', claimed_at = null where id = %s", (post_id,))
+    networks.images_down = True
+    try:
+        client.turn()
+    finally:
+        networks.images_down = False
+    ended = next(p for p in listed(client)["posts"] if p["id"] == post_id)
+    assert (ended["state"], ended["detail"]) == ("failed", "the image address did not answer")
 
 
 def test_an_account_with_nothing_to_sign_in_with_is_said_so_and_takes_no_post(client, world):

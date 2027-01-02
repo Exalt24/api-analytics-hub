@@ -21,7 +21,10 @@ MAX_IMAGE_BYTES = 1_000_000
 def link_facets(text: str) -> list[dict]:
     facets = []
     for match in LINK.finditer(text.encode("utf-8")):
-        url = match.group().rstrip(b".,;:!?)")
+        url = match.group()
+        # the punctuation of the sentence is not part of the address; a closing bracket is, when the address opened one
+        while url[-1:] and url[-1:] in b".,;:!?)" and not (url.endswith(b")") and url.count(b"(") >= url.count(b")")):
+            url = url[:-1]
         facets.append({"index": {"byteStart": match.start(), "byteEnd": match.start() + len(url)},
                        "features": [{"$type": "app.bsky.richtext.facet#link", "uri": url.decode("utf-8")}]})
     return facets

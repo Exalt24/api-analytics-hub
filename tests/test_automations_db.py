@@ -888,3 +888,16 @@ def test_a_claimed_reply_waits_its_time_before_it_counts_as_cut_off(world, conne
     assert world.call("POST", "/api/comments/sweep", key="operator").status_code == 200
     assert queued(world)[asked]["reason"] == "an earlier reply attempt has no visible result" and not world.page.replies_by_page(asked)
     world.call("POST", "/api/comments/rules", json={"rules": {}, "auto": False})
+
+
+def test_a_key_limited_to_later_months_is_not_shown_an_ad_plan_that_reads_earlier_days(world, connected):
+    first_next_year = "%d-01" % (datetime.now(timezone.utc).year + 1)
+    made = world.call("POST", "/api/access/keys", json={"label": "later months", "role": "viewer", "reports_from": first_next_year})
+    assert made.status_code == 201, made.text
+    world.keys["later"] = made.json()["key"]
+    policy = {"min_spend": 5000, "dead_spend": 3000, "budget_ceiling": 20000}
+    assert world.call("POST", "/api/ads/plans", json={"policy": policy, "daily": False}).status_code == 201
+    shown = world.call("GET", "/api/ads").json()["plan"]
+    held = world.call("GET", "/api/ads", key="later").json()["plan"]
+    assert "withheld" not in shown and held["id"] == shown["id"]
+    assert (held["stats"], held["actions"], held["notes"]) == ([], [], []) and "does not see" in held["withheld"]

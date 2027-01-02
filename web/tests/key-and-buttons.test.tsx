@@ -465,6 +465,32 @@ describe("the date range and the waiting line", () => {
     expect(live()).toBe(first);
     expect(host.textContent).toContain("7 s.");
   });
+
+  it.each([
+    ["done", false, "Done."],
+    ["a failure now on the page", true, "Making the file. Still working"],
+  ])("says how long work ended: %s", async (_name, failed, heard) => {
+    vi.useFakeTimers();
+    const region = document.getElementById("announcer");
+    function Work() {
+      const [state, setState] = useState("working");
+      return (
+        <>
+          {state === "working" ? <Waiting what="Making the file" /> : null}
+          {state === "ended" && failed ? <p role="alert">The file could not be made.</p> : null}
+          <button type="button" onClick={() => setState("ended")}>
+            End
+          </button>
+        </>
+      );
+    }
+    await mount(<Work />);
+    await act(async () => vi.advanceTimersByTime(2100));
+    await act(async () => vi.advanceTimersByTime(60));
+    await act(async () => host.querySelector("button")!.click());
+    await act(async () => vi.advanceTimersByTime(60));
+    expect(region?.textContent).toBe(heard);
+  });
 });
 
 describe("a wrong address", () => {

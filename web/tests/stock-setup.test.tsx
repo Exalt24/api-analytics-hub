@@ -272,3 +272,18 @@ describe("adding a product to a supplier from its record", () => {
     expect(sent).not.toHaveProperty("clear");
   });
 });
+
+describe("suppliers that could not be read", () => {
+  it("can be asked for again without reloading the page", async () => {
+    await act(async () => root.unmount());
+    calls.stockSetup.mockReset();
+    calls.stockSetup.mockRejectedValueOnce(new Error("Could not reach the server. Try again.")).mockResolvedValue(VIEW);
+    root = createRoot(box);
+    await act(async () => root.render(createElement(StockSetup, { changed })));
+    await act(async () => new Promise((done) => setTimeout(done, 0)));
+    expect(box.textContent).not.toContain("Suppliers and lead times");
+    await press("Try again to load the suppliers");
+    expect(box.textContent).toContain("Suppliers and lead times");
+    expect([...box.querySelectorAll("button")].some((b) => b.textContent === "Try again to load the suppliers")).toBe(false);
+  });
+});

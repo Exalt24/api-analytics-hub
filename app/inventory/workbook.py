@@ -107,6 +107,8 @@ class WorkbookInputs:
     notes: Sequence[str] = field(default_factory=tuple)
     #: The hub's variant id of each row of `variants`, when the rows came from the store (so a check can pair each row with the same variant's inputs).
     variant_ids: Sequence[str] = field(default_factory=tuple)
+    #: Revenue is every stored month added together, so a key limited to reports from one month is handed none of it.
+    revenue_hidden: bool = False
 
     def validate(self) -> None:
         if not 0.5 <= self.service_level < 1:
@@ -448,8 +450,24 @@ def build_workbook(data: WorkbookInputs) -> bytes:
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
     buf = io.BytesIO()
+    if data.revenue_hidden:
+        withhold_revenue(wb)
     wb.save(buf)
     return buf.getvalue()
+
+
+HIDDEN = "Not shown for this key"
+
+
+def withhold_revenue(wb: Workbook) -> None:
+    """Write HIDDEN over every cell under a Revenue or Sales share heading: on Plan, and on the sheets that add it up."""
+    for sheet, header_row in (("Plan", 1), ("Classes", 3), ("Pivot", PIVOT_FIRST_ROW - 1)):
+        ws = wb[sheet]
+        for column in [c.column for c in ws[header_row] if c.value in ("Revenue", "Sales share")]:
+            for row in range(header_row + 1, ws.max_row + 1):
+                cell = ws.cell(row=row, column=column)
+                if cell.value is not None:
+                    cell.value = HIDDEN
 
 
 def filename(as_of: date) -> str:

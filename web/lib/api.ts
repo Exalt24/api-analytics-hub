@@ -227,6 +227,8 @@ export type AdPlan = {
   trigger: "person" | "clock";
   created_at: string;
   applied_at: string | null;
+  /** Why the figures are left out for this key; absent when they are shown. */
+  withheld?: string;
 };
 export type AdWrite = { kind: string; object_id: string; before: string; after: string; outcome: string; detail: string; at: string };
 /** `campaigns` are as they are now. `currency` is the ad account's money; both are left out when there is nothing to say. */
