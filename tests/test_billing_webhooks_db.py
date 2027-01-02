@@ -187,6 +187,17 @@ def test_a_payment_failed_event_is_recorded_and_noticed_and_credits_nothing(worl
     assert note["kind"] == "payment_failed" and c["spendable"] == 0 and c["billing_transaction"] == 0
 
 
+def test_one_failed_top_up_refund_is_told_once_and_in_money_a_person_reads(world):
+    async def go(rig):
+        res, _ = await topup_via_provider(rig, world.a, 5000, "pay-rf")
+        refund = {"id": "re_told_once", "object": "refund", "amount": 2000, "currency": "usd", "status": "failed", "payment_intent": res.provider_payment_id}
+        got = [await deliver(rig, rig.events.event(kind, refund)) for kind in ("refund.failed", "refund.updated", "charge.refund.updated")]
+        async with rig.db.tenant(world.a) as conn:
+            return got, [r["message"] for r in await conn.fetch("select message from billing_notification")]
+    got, notes = with_rig(go)
+    assert len(notes) == 1 and notes[0].startswith("A refund of 20.00 %s of a wallet top-up failed" % CURRENCY), (notes, [g.status for g in got])
+
+
 def test_a_failure_event_that_arrives_after_the_payment_succeeded_changes_nothing(world):
     async def go(rig):
         res, _ = await topup_via_provider(rig, world.a, 2000, "pay-late")

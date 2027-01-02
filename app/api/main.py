@@ -144,6 +144,8 @@ class KpiResponse(BaseModel):
     late: list[LateFigure] = []
     #: Disconnected stores whose sales end inside the days shown, beside a store that is still connected.
     disconnected: list[DisconnectedStore] = []
+    #: Connected stores never read yet, on all connections beside stores that have figures: the totals do not include them.
+    unread_stores: list[str] = []
 
 
 class SyncRequest(BaseModel):
@@ -206,7 +208,7 @@ async def lifespan(app: FastAPI):
                 log.exception("sms pass failed", extra={"event": "sms_pass_failed"})
         if app.state.jobs is not None:
             try:
-                await hitl.sweep(worker_db, db)
+                await hitl.sweep(worker_db, db, submit=app.state.jobs.submit)
             except Exception:  # noqa: BLE001  a stale application run must not stop the syncs
                 log.exception("jobs sweep failed", extra={"event": "jobs_sweep_failed"})
         return outcomes
@@ -436,6 +438,11 @@ async def kpis(
             "and exists (select 1 from metric_snapshot m where m.connection_id = c.id and m.observed_on >= $2::date and m.value_numeric <> 0) group by c.id "
             "having max(least(r.finished_at::date, r.window_end + 1)) - 1 >= $2::date and max(least(r.finished_at::date, r.window_end + 1)) - 1 < $3::date - 1 order by 1",
             list(SALES_PLATFORMS), compared_from, shown_to, connection_id)
+        # a store connected and never read has no day to name, so nothing above says the totals leave it out
+        never = [] if connection_id or not rows else await conn.fetch(
+            "select coalesce(c.display_name, c.external_account) as label from platform_connection c where c.platform = any($1::text[]) and c.status <> 'revoked' "
+            "and not exists (select 1 from sync_run r where r.connection_id = c.id and r.status in ('succeeded', 'partial')) "
+            "and not exists (select 1 from metric_snapshot m where m.connection_id = c.id) order by 1", list(SALES_PLATFORMS))
         # a key that sees reports from a later month is given nothing of the days before it, in the period or behind it
         floor = access_rules.first_day(principal)
         if floor is not None:
@@ -470,6 +477,7 @@ async def kpis(
         read_to_names=read_to_names,
         late=late,
         disconnected=[DisconnectedStore(label=r["label"], last=r["last"]) for r in gone],
+        unread_stores=[r["label"] for r in never],
     )
 
 

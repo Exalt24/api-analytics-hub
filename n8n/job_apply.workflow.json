@@ -5,7 +5,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Apply with review\nPOST `{apply_url, job_id}` to this workflow's webhook. The hub starts the run and this execution waits at the Wait node until the hub calls its resume URL (the run reached submitted, failed or manual review). The Wait holds no browser: the run state lives in the hub.",
+        "content": "## Apply with review\nPOST `{apply_url, job_id}` to this workflow's webhook. The hub starts the run and this execution waits at the Wait node until the hub calls its resume URL (the run reached submitted, filled, failed or manual review). The Wait holds no browser: the run state lives in the hub.",
         "height": 160,
         "width": 620,
         "color": 4
@@ -284,15 +284,77 @@
     },
     {
       "parameters": {
-        "errorMessage": "={{ 'The application run ended as ' + $json.state + ': ' + ($json.detail || 'no detail') }}"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-filled",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "filled",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
       "id": "110e3b1a-5c7d-4e2f-9a10-00006a6f627a",
+      "name": "Filled only?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1160,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a-run_id",
+              "name": "run_id",
+              "type": "string",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "id": "a-outcome",
+              "name": "outcome",
+              "type": "string",
+              "value": "filled"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "120e3b1a-5c7d-4e2f-9a10-00006a6f627b",
+      "name": "Done: filled",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1420,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'The application run ended as ' + $json.state + ': ' + ($json.detail || 'no detail') }}"
+      },
+      "id": "130e3b1a-5c7d-4e2f-9a10-00006a6f627c",
       "name": "Stop and Error",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        1160,
-        180
+        1420,
+        320
       ]
     },
     {
@@ -315,15 +377,41 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ run_id: $json.run_id, outcome: $json.outcome }) }}"
       },
-      "id": "120e3b1a-5c7d-4e2f-9a10-00006a6f627b",
+      "id": "140e3b1a-5c7d-4e2f-9a10-00006a6f627d",
       "name": "Report the outcome",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1420,
+        1680,
         -20
       ],
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'The hub did not start this application. Post it to the webhook again once the hub answers: ' + JSON.stringify($json.error || $json).slice(0, 200) }}"
+      },
+      "id": "150e3b1a-5c7d-4e2f-9a10-00006a6f627e",
+      "name": "Not started",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        60,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Application run ' + $('Start the run on the hub').item.json.run_id + ' could not be read from the hub. It may have been sent: check it there before applying again. ' + JSON.stringify($json.error || $json).slice(0, 200) }}"
+      },
+      "id": "160e3b1a-5c7d-4e2f-9a10-00006a6f627f",
+      "name": "Not read",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        520,
+        200
+      ]
     }
   ],
   "connections": {
@@ -347,7 +435,13 @@
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "Not started",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Already submitted?": {
@@ -387,6 +481,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Not read",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -419,6 +520,24 @@
         ],
         [
           {
+            "node": "Filled only?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filled only?": {
+      "main": [
+        [
+          {
+            "node": "Done: filled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Stop and Error",
             "type": "main",
             "index": 0
@@ -438,6 +557,17 @@
       ]
     },
     "Done: manual review": {
+      "main": [
+        [
+          {
+            "node": "Report the outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Done: filled": {
       "main": [
         [
           {

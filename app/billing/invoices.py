@@ -377,8 +377,8 @@ async def apply_refund_failed(conn: asyncpg.Connection, tenant_id: str, payment:
         # a held event comes round again: staff are told once
         if not await conn.fetchval("select 1 from billing_notification where tenant_id = $1::uuid and kind = 'refund_failed' and subject_ref = $2", tenant_id, refund_id):
             await payments.notify(conn, tenant_id, "refund_failed", refund_id,
-                                  "A refund of %d %s on invoice INV-%06d failed at the payment provider, so the customer has not had the money. Refund it again or pay them another way."
-                                  % (amount, currency, inv["number"]))
+                                  "A refund of %s on invoice INV-%06d failed at the payment provider, so the customer has not had the money. Refund it again or pay them another way."
+                                  % (payments.said_money(amount, currency), inv["number"]))
         others = await conn.fetchval("select coalesce(sum(amount_minor), 0) from billing_invoice_refund where invoice_id = $1::uuid and failed_at is null and method <> 'wallet'", str(inv["id"]))
         if inv["refunded_minor"] < others + amount:
             return "held", "the refund it undoes is not booked yet"

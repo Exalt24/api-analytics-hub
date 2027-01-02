@@ -102,6 +102,42 @@ describe("a change and the figure it is of", () => {
     expect(host.textContent).toContain("The last 7 full days: 68, up 21% on the 7 days before");
   });
 
+  it("is read again when the tab is come back to, and a failed reading leaves what is shown", async () => {
+    const figures = (orders: number) => ({
+      window_days: 7, metrics: ["orders"], today: "2026-12-30", last_synced_at: null,
+      points: [point("2026-12-29", "orders", orders)], earlier_points: [],
+    });
+    let shown: "visible" | "hidden" = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown);
+    const back = (as: "visible" | "hidden") =>
+      act(async () => {
+        shown = as;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    server.kpis.mockResolvedValue(figures(133));
+    await mount(<Dashboard />);
+    server.kpis.mockResolvedValue(figures(140));
+    await back("hidden");
+    expect(server.kpis).toHaveBeenCalledTimes(1);
+    await back("visible");
+    expect(host.textContent).toContain("140");
+    server.kpis.mockRejectedValue(new Error("offline"));
+    await back("visible");
+    expect(server.kpis).toHaveBeenCalledTimes(3);
+    expect(host.textContent).toContain("140");
+    expect(host.textContent).not.toContain("Could not reach the server");
+  });
+
+  it("names a store never read beside the totals that leave it out", async () => {
+    const today = "2026-12-30";
+    server.kpis.mockResolvedValue({
+      window_days: 7, metrics: ["orders"], today, last_synced_at: null,
+      points: [point("2026-12-29", "orders", 10)], earlier_points: [], unread_stores: ["Second shop", "Third shop"],
+    });
+    await mount(<Dashboard />);
+    expect(host.textContent).toContain("Second shop and Third shop are connected but have not been read yet, so these figures do not include them.");
+  });
+
   it("is not worked out across a store disconnected part way, and the page says why", async () => {
     const today = "2026-12-30";
     const days = (from: number, count: number) => Array.from({ length: count }, (_, i) => new Date(Date.UTC(2026, 11, from + i)).toISOString().slice(0, 10));

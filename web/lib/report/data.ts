@@ -5,7 +5,7 @@
  */
 import { sql } from "kysely";
 import type { TenantTx } from "@/lib/server/db";
-import { HALF_A_MONTH, dayWords, daysIn, firstDayStored, lateWords, listWords, spanWords } from "@/lib/history";
+import { HALF_A_MONTH, dayWords, daysIn, firstDayStored, lateWords, listWords, neverReadWords, spanWords } from "@/lib/history";
 import { mayReadMonth } from "@/lib/key-limits";
 import { SALES_PLATFORMS } from "@/lib/platforms";
 import { monthBounds, monthName, type Unit } from "@/lib/report/format";
@@ -203,7 +203,7 @@ export async function readMonthlySnapshot(trx: TenantTx, month: string, today?: 
   const unfinished = unfinishedMonth(month, daily, today, began);
   const latest = daily.reduce((max, r) => (r.date > max ? r.date : max), daily[0].date);
   const partial = partMonth(month, today, began, until, latest, stopped);
-  const lateNote = [gone, await readLateNote(trx, month, began)].filter(Boolean).join(" ");
+  const lateNote = [await readNeverReadNote(trx), gone, await readLateNote(trx, month, began)].filter(Boolean).join(" ");
   return {
     tenantName: tenant.name, tenantSlug: tenant.slug, month, daily, totals: computeTotals(daily),
     ...(comparison ? { comparison } : {}), ...(unfinished ? { unfinished } : {}), ...(partial ? { partial } : {}), ...(lateNote ? { late: lateNote } : {}),
@@ -282,6 +282,18 @@ async function readUntil(trx: TenantTx, month: string): Promise<{ until: string 
   `.execute(trx);
   const until = found.rows.map((r) => r.until).sort()[0] ?? null;
   return { until, names: found.rows.length > 1 ? found.rows.filter((r) => r.until === until).map((r) => r.label) : [] };
+}
+
+/** The connected stores never read at all, which every total here leaves out. The dashboard says the same (app/api/main.py). */
+async function readNeverReadNote(trx: TenantTx): Promise<string | undefined> {
+  const found = await sql<{ label: string }>`
+    select coalesce(c.display_name, c.external_account) as label from platform_connection c
+    where c.platform in (${sql.join(SALES_PLATFORMS)}) and c.status <> 'revoked'
+      and not exists (select 1 from sync_run r where r.connection_id = c.id and r.status in ('succeeded', 'partial'))
+      and not exists (select 1 from metric_snapshot m where m.connection_id = c.id)
+    order by 1
+  `.execute(trx);
+  return found.rows.length ? neverReadWords(found.rows.map((r) => r.label)) : undefined;
 }
 
 /** The disconnected stores whose sales end inside `month` or the month before it, when another store is connected. */

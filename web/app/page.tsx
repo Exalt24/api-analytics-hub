@@ -33,7 +33,7 @@ import {
 import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { intoView } from "@/lib/focus";
-import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, rangeWords } from "@/lib/history";
+import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, neverReadWords, rangeWords } from "@/lib/history";
 import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, fileSpan, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { mayReadMonth } from "@/lib/key-limits";
@@ -97,6 +97,8 @@ export default function Page() {
   const [failedOnly, setFailedOnly] = useState(false);
   // The newest request. An answer to an older one (another window, or a key since signed out) is dropped.
   const latest = useRef(0);
+  // a reading the person asked for is under way: one made on coming back to the tab waits its turn
+  const reading = useRef(false);
 
   useEffect(() => {
     const kept = recall(VIEW, isView);
@@ -119,10 +121,11 @@ export default function Page() {
 
   // syncs that ended while the page was open
   const [syncs, setSyncs] = useState(0);
-  const load = useCallback(async (again?: boolean) => {
+  /** `quiet` is a reading nobody asked for: it says nothing, and a failed one leaves what is on screen. */
+  const load = useCallback(async (again?: boolean, quiet?: boolean) => {
     const mine = ++latest.current;
     // pressed "Try again": the sentence and its button stay until the answer, so the keyboard is not thrown to the top
-    if (!again) setError(null);
+    if (!again && !quiet) setError(null);
     const stored = window.localStorage.getItem("apiKey");
     const hasKey = Boolean(stored);
     setSignedIn(hasKey);
@@ -135,7 +138,10 @@ export default function Page() {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!quiet) {
+      reading.current = true;
+      setLoading(true);
+    }
     try {
       const [k, c, r] = await Promise.all([
         api.kpis(days, selected ?? undefined, month ?? undefined),
@@ -149,27 +155,41 @@ export default function Page() {
       const period = month ? monthName(month) : `the last ${days} days`;
       // a side list that could not be read is said with them, or "loaded" is all that a press of its Try again answers
       const missed = [c ? "" : " The connection list could not be loaded.", r ? "" : " The sync log could not be loaded."].join("");
-      announce(`${k.points.length > 0 ? `Figures loaded for ${period}.` : `No stored data for ${period}.`}${missed}`);
+      if (!quiet) announce(`${k.points.length > 0 ? `Figures loaded for ${period}.` : `No stored data for ${period}.`}${missed}`);
       // a list read before stays when it cannot be read again
       if (c) setConnections(c.connections);
-      setConnectionsUnread(c === null);
-      setRuns(r?.runs ?? []);
-      setRunsUnread(r === null);
+      if (c || !quiet) setConnectionsUnread(c === null);
+      if (r || !quiet) {
+        setRuns(r?.runs ?? []);
+        setRunsUnread(r === null);
+      }
       // A remembered connection this key does not have is let go.
       if (selected && c && !c.connections.some((x) => x.id === selected)) setSelected(null);
     } catch (err) {
-      if (mine !== latest.current) return;
+      if (mine !== latest.current || quiet) return;
       // Figures from an earlier window must not stay on screen under an error.
       setData(null);
       setRuns([]);
       setError(errorText(err, "Could not reach the server. Check your connection, then try again."), again);
     } finally {
-      if (mine === latest.current) setLoading(false);
+      if (mine === latest.current) {
+        reading.current = false;
+        setLoading(false);
+      }
     }
   }, [days, selected, month, setError]);
 
   useEffect(() => {
     if (ready) void load();
+  }, [ready, load]);
+
+  // a sync may have ended while the tab was out of sight, and the age of the last one would go on counting from the old reading
+  useEffect(() => {
+    const seen = () => {
+      if (ready && document.visibilityState === "visible" && !reading.current) void load(false, true);
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
   }, [ready, load]);
 
   // every reading follows a press or the opening of the page, and its failure is said above what was pressed, which can be screens down
@@ -469,6 +489,7 @@ export default function Page() {
         })}
       </section>
       {data && today && rows.length > 0 && !onlyOthers && (!moved || changed) ? <p className="muted small">{moved ? note : missing}</p> : null}
+      {data && rows.length > 0 && data.unread_stores?.length ? <p className="notice small">{neverReadWords(data.unread_stores)}</p> : null}
       {data && rows.length > 0 && data.disconnected?.length ? (
         <p className="muted small">{data.disconnected.map((s) => `${s.label} is disconnected, so its sales are here to ${dayWords(s.last)} only.`).join(" ")}</p>
       ) : null}

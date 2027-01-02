@@ -68,8 +68,9 @@ async def _escalate(conn: asyncpg.Connection, tenant_id: str, row: Mapping[str, 
     await conn.execute("update billing_dispute set status = $3, held_minor = $4, shortfall_minor = $5 where tenant_id = $1::uuid and provider_dispute_id = $2",
                        tenant_id, dispute_id, status, held, shortfall)
     await payments.notify(conn, tenant_id, "dispute_opened", "%s:funds" % dispute_id,
-                          "The inquiry %s became a chargeback of %d %s; %d held from the wallet%s." % (
-                              dispute_id, amount, currency, held, (", %d already spent" % shortfall) if shortfall else ""))
+                          "The inquiry %s became a chargeback of %s; %s held from the wallet%s." % (
+                              dispute_id, payments.said_money(amount, currency), payments.said_money(held, currency),
+                              (", %s already spent" % payments.said_money(shortfall, currency)) if shortfall else ""))
     return held, shortfall
 
 
@@ -110,8 +111,9 @@ async def apply_created(conn: asyncpg.Connection, tenant_id: str, dispute: Mappi
            values ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10)""",
         tenant_id, dispute_id, str(pay["id"]), intent_id, amount, currency, str(dispute.get("reason") or "")[:200] or None, status, held, shortfall)
     await payments.notify(conn, tenant_id, "dispute_opened", dispute_id,
-                          "A dispute of %d %s was opened on payment %s (%s); %d held from the wallet%s." % (
-                              amount, currency, intent_id, status, held, (", %d already spent" % shortfall) if shortfall else ""))
+                          "A dispute of %s was opened on payment %s (%s); %s held from the wallet%s." % (
+                              payments.said_money(amount, currency), intent_id, status, payments.said_money(held, currency),
+                              (", %s already spent" % payments.said_money(shortfall, currency)) if shortfall else ""))
     return "processed", "opened %s: held %d of %d %s%s" % (dispute_id, held, amount, currency, (" (shortfall %d)" % shortfall) if shortfall else "")
 
 
@@ -157,5 +159,5 @@ async def apply_closed(conn: asyncpg.Connection, tenant_id: str, dispute: Mappin
     await conn.execute("update billing_dispute set status = $3, outcome = $4, closed_at = coalesce($5::timestamptz, now()) where tenant_id = $1::uuid and provider_dispute_id = $2",
                        tenant_id, dispute_id, status, outcome, at)
     if outcome == "lost":
-        await payments.notify(conn, tenant_id, "dispute_lost", dispute_id, "Dispute %s was lost: %d %s written off." % (dispute_id, held, currency))
+        await payments.notify(conn, tenant_id, "dispute_lost", dispute_id, "Dispute %s was lost: %s written off." % (dispute_id, payments.said_money(held, currency)))
     return "processed", "closed %s as %s (%d %s %s)" % (dispute_id, outcome, held, currency, "returned to the wallet" if outcome == "won" else "written off" if outcome == "lost" else "nothing moved")

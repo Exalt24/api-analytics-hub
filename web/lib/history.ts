@@ -32,6 +32,12 @@ export function spanWords(month: string, from: number, through: number): string 
 }
 
 /** "A", "A and B", "A, B and C". */
+/** What is said of stores connected and never read, beside figures that therefore leave them out. */
+export function neverReadWords(names: readonly string[]): string {
+  const one = names.length === 1;
+  return `${listWords(names)} ${one ? "is" : "are"} connected but ${one ? "has" : "have"} not been read yet, so these figures do not include ${one ? "it" : "them"}.`;
+}
+
 export function listWords(names: readonly string[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }

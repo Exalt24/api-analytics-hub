@@ -118,10 +118,17 @@ MUTATIONS = [
     ('runs: the caller not owed an answer', 'migrations/085_run_callbacks.sql', 'new.callback_owed := new.resume_url;', 'new.callback_owed := null;', ['tests/test_gap61_db.py'], 'a restarting n8n never hears'),
     ('runs: an unheard caller forgotten', 'app/jobs/hitl.py', 'run_id, " ".join(unheard) or None)', 'run_id, None)', ['tests/test_gap61_db.py'], 'one try only'),
     ('runs: a heard caller told again', 'app/jobs/hitl.py', 'unheard = [one for one in url.split() if not await _post_resume(one, {"run_id": run_id, "state": state})]', 'unheard = [one for one in url.split() if not await _post_resume(one, {"run_id": run_id, "state": state}) or True]', ['tests/test_gap61_db.py'], 'the same answer posted every minute'),
-    ('runs: the sweep leaves stale runs', 'app/jobs/hitl.py', '    for row in stale:\n        await give_up_stale(db, row["tenant_id"], row["id"])\n    for row in owed:', '    for row in owed:', ['tests/test_gap61_db.py'], 'a run stays filling for good'),
-    ('runs: the worker does not look', 'app/jobs/worker.py', 'await hitl.sweep(sweeper, db)', 'pass', ['tests/test_gap61_db.py'], 'nothing ends a stale run'),
-    ('runs: the API clock does not look', 'app/api/main.py', 'await hitl.sweep(worker_db, db)', 'pass', ['tests/test_gap61_db.py'], 'nothing ends a stale run without a worker'),
+    ('runs: the sweep leaves stale runs', 'app/jobs/hitl.py', '    for row in stale:\n        await give_up_stale(db, row["tenant_id"], row["id"], submit=submit)\n    for row in owed:', '    for row in owed:', ['tests/test_gap61_db.py'], 'a run stays filling for good'),
+    ('runs: the worker does not look', 'app/jobs/worker.py', 'await hitl.sweep(sweeper, db, submit=rt.submit)', 'pass', ['tests/test_gap61_db.py'], 'nothing ends a stale run'),
+    ('runs: the API clock does not look', 'app/api/main.py', 'await hitl.sweep(worker_db, db, submit=app.state.jobs.submit)', 'pass', ['tests/test_gap61_db.py'], 'nothing ends a stale run without a worker'),
     ("pull: the Bright Data snapshot is read before it is ready", "n8n/jobs/pull.js", "if (status === 'ready') {", "if (status === 'ready' || status === 'running') {", [T_JS], "poll until ready"),
+    ('gap64: a refused start ends as a success', 'n8n/build_job_workflow.py', 'f.link("Start the run on the hub", "Not started", 1, 2)', 'pass', ['tests/test_n8n_workflow.py'], 'an application is lost without a word'),
+    ('gap63: a store never read is not named', 'app/api/main.py', 'unread_stores=[r["label"] for r in never],', 'unread_stores=[],', ['tests/test_live_use_db.py'], 'totals are read as every store'),
+    ('gap63: a failed refund is told thrice', 'app/billing/payments.py', 'if not await conn.fetchval("select 1 from billing_notification where tenant_id = $1::uuid and kind = \'refund_failed\' and subject_ref = $2", tenant_id, str(refund["id"])):', 'if True:', ['tests/test_billing_webhooks_db.py'], 'staff pay the customer three times'),
+    ('gap63: a notice says cents as whole money', 'app/billing/payments.py', 'return "%s %s" % (format_minor(int(minor), currency), currency)', 'return "%s %s" % (int(minor), currency)', ['tests/test_gap63_ordinary_days.py'], 'a figure a hundred times too large'),
+    ('gap63: a discount keeps its sign', 'app/orchestration/textract.py', '                    amount = abs(amount)', '                    pass', ['tests/test_gap63_ordinary_days.py'], 'a good receipt is flagged'),
+    ('gap63: a pasted report address keeps its marks', 'app/api/reports.py', 'return pasted(value) if isinstance(value, str) else value', 'return value', ['tests/test_gap63_ordinary_days.py'], 'the monthly email never arrives'),
+    ('gap63: an unsent run says it may have gone', 'app/jobs/hitl.py', 'formfill.MAYBE_SENT if submit', 'formfill.MAYBE_SENT if True', ['tests/test_gap63_ordinary_days.py'], 'a person checks for an application that was never sent'),
 ]
 
 

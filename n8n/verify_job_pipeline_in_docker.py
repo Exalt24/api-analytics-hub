@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,20 @@ def n8n_execute(image: str, staged: Path, env: dict[str, str], workflow: Path, w
     execution, _ = json.JSONDecoder().raw_decode(text[start + 1:])
     execution["_exit_code"] = done.returncode
     return execution
+
+
+def apply_executions(container: str, tmp: Path) -> list[tuple[int, str]]:
+    """The apply workflow's executions as n8n itself keeps them, (id, status), read from a copy of its database."""
+    into = tmp / "n8n-db"
+    shutil.rmtree(into, ignore_errors=True)
+    into.mkdir()
+    for name in ("database.sqlite", "database.sqlite-wal", "database.sqlite-shm"):
+        subprocess.run(["docker", "cp", "%s:/home/node/.n8n/%s" % (container, name), str(into / name)], capture_output=True, timeout=60)
+    db = sqlite3.connect(into / "database.sqlite")
+    try:
+        return [(int(i), s) for i, s in db.execute("select id, status from execution_entity where workflowId = ? order by id", (APPLY_ID,))]
+    finally:
+        db.close()
 
 
 def describe(execution: dict) -> list[str]:
@@ -369,6 +384,33 @@ def verify(image: str, summary: list[str]) -> int:
         repeat = poll(lambda: len([p for p in sink.posts if p.get("outcome") == "submitted"]) > before, 90)
         checks.ok(d.status_code == 200 and bool(repeat), "a request for an application already submitted is reported at once and does not wait")
         summary.append("  outcomes reported by the workflow: %s" % [p.get("outcome") for p in sink.posts])
+
+        # ------------------------------------------------ 7. submission off, the default: a good run ends as filled
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait(timeout=30)
+        off_env = {k: v for k, v in hub_env.items() if k != "JOBS_SUBMIT"}
+        procs[:] = [start_proc([sys.executable, "-m", "uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", str(port)], off_env, tmp / "hub-off.log",
+                               "http://127.0.0.1:%d/ready" % port, 60),
+                    start_proc([sys.executable, "-m", "app.jobs.worker"], off_env, tmp / "worker-off.log")]
+        sent = len(ats.submissions)
+        e = start_apply("/gh/jobs/1?posting=fill-only")
+        filled = poll(lambda: [p for p in sink.posts if p.get("outcome") == "filled"] or None, 90)
+        summary += ["== 7. submission off", "  the workflow reported: %s" % (filled[0] if filled else None)]
+        checks.ok(e.status_code == 200 and bool(filled), "with submission off a filled run is reported as filled and does not end as an error")
+        checks.ok(len(ats.submissions) == sent, "and nothing was submitted")
+
+        # ------------------------------------------------ 8. the hub is down: the webhook has answered, so the execution itself has to say it
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait(timeout=30)
+        before_down = apply_executions(container, tmp)
+        e = start_apply("/gh/jobs/1?posting=hub-down")
+        down = poll(lambda: [s for i, s in apply_executions(container, tmp) if i > max([i for i, _ in before_down] or [0]) and s not in ("new", "running", "waiting")] or None, 90, step=2)
+        summary += ["== 8. the hub is down", "  the execution ended as: %s" % (down[0] if down else None)]
+        checks.ok(e.status_code == 200 and down == ["error"], "with the hub down the apply execution ends as an error, not as a success")
 
         summary.append("")
         summary.append("checks passed: %d, failed: %d" % (checks.passed, len(checks.failures)))

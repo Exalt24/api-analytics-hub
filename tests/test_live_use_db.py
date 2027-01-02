@@ -723,6 +723,21 @@ def test_a_disconnected_store_does_not_end_the_days_read_beside_a_connected_one(
     assert alone["read_to"] == (start + timedelta(days=9)).isoformat() and alone["disconnected"] == []
 
 
+def test_a_store_connected_and_never_read_is_named_beside_the_totals_that_leave_it_out(client, world):
+    tenant, key = account("neverread")
+    read = add_store(tenant, "read-%s.myshopify.com" % tenant[:6], "Main shop", month_rows=False)
+    today = datetime.now(timezone.utc).date()
+    admin_rows("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) "
+               "values (%s, %s, 'manual', %s, %s, 'succeeded', %s) returning 1", (tenant, read, today - timedelta(days=9), today, "%s 09:00+00" % today))
+    admin_rows("insert into metric_snapshot (tenant_id, connection_id, metric_key, observed_on, value_numeric, currency) "
+               "values (%s, %s, 'net_sales', %s, 25, 'EUR') returning 1", (tenant, read, today))
+    assert call(client, "get", "/api/kpis", key).json()["unread_stores"] == []
+    new = add_store(tenant, "new-%s.myshopify.com" % tenant[:6], "Second shop", month_rows=False)
+    assert call(client, "get", "/api/kpis", key).json()["unread_stores"] == ["Second shop"]
+    # chosen by itself, the page already says it is not synced
+    assert call(client, "get", "/api/kpis?connection_id=%s" % new, key).json()["unread_stores"] == []
+
+
 def short_report(name: str, shop: str, day: int = 1):
     """An account whose October report went out with its store read only to the 19th."""
     admin_rows("delete from report_schedule")

@@ -298,6 +298,16 @@ run("an export of an account that stopped, began late or has no store", () => {
     expect(readCsv(ok(await runExport(deps(), { ...request, format: "csv" })).bytes).flat()).toContain(said);
   });
 
+  it("names a store connected and never read, which the totals leave out", async () => {
+    // the second store is the one the test above connected
+    const said = "echo-two.invalid is connected but has not been read yet, so these figures do not include it.";
+    await admin.query("delete from metric_snapshot where connection_id = $1", [LATE]);
+    expect(await flatPdf("2026-10")).toContain(said);
+    expect(readCsv(ok(await runExport(deps(), { ...request, format: "csv" })).bytes).flat()).toContain(said);
+    await orders(LATE, "2026-10-12", 4);
+    expect(await flatPdf("2026-10")).not.toContain("has not been read yet");
+  });
+
   it("does not call a month part read because a disconnected store stops in it, and names that store", async () => {
     for (const [conn, upTo, at] of [[SHOP, "2026-10-31", "2026-11-01 06:00+00"], [LATE, "2026-10-12", "2026-10-13 06:00+00"]] as const) {
       await admin.query("insert into sync_run (tenant_id, connection_id, trigger, window_start, window_end, status, finished_at) values ($1, $2, 'manual', '2026-08-01', $3, 'succeeded', $4)", [TENANT, conn, upTo, at]);

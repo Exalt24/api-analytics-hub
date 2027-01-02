@@ -69,6 +69,10 @@ def _plain_number(printed: str) -> str:
     text = re.sub(r"(?<![A-Za-z])(?:US|AU|CA|NZ|HK|SG|NT|A|C|S|R)\$", "", printed)
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Sc").strip()
     text = _CURRENCY_WORD.sub(r"\1", text).strip()
+    # "5.00-" and "(5.00)" are how many receipts print a deduction
+    marked = re.fullmatch(r"\((.+)\)|(.+?)-", text)
+    if marked:
+        text = "-" + _CURRENCY_WORD.sub(r"\1", (marked.group(1) or marked.group(2)).strip()).strip().lstrip("-")
     if re.fullmatch(r"-?\d{1,3}(,\d{3})+(\.\d*)?", text):
         return text.replace(",", "")
     if re.fullmatch(r"-?(\d+|\d{1,3}(\.\d{3})+),\d{1,2}", text):
@@ -146,6 +150,9 @@ class TextractClient:
                     amount = Decimal(_plain_number(str(value.get("Text", ""))))
                 except InvalidOperation:
                     continue
+                # a discount is what was taken off, whichever way the receipt marks it
+                if kind in ("DISCOUNT", "SAVINGS", "YOU_SAVED", "OTHER_DISCOUNT"):
+                    amount = abs(amount)
                 if kind and kind not in out:
                     out[kind] = (amount, float(value.get("Confidence", 0.0)))
         return out

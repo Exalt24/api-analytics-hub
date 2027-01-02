@@ -55,6 +55,8 @@ main { max-width: 1100px; margin: 0 auto; padding: 32px 20px 64px; }
 }
 h1 { font-size: 24px; margin: 0; }
 h2 { font-size: 16px; margin: 32px 0 12px; }
+/* the browser's own h3 is larger than the section heading above it */
+h3 { font-size: 15px; }
 .sub { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
 
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; max-width: 100%; }
@@ -280,6 +282,9 @@ label, legend, summary, .linkish, .inv-actions button, .keybar > span { overflow
 .keygate input[type="checkbox"][aria-invalid="true"] { outline: 2px solid var(--bad); outline-offset: 1px; }
 .field-box { display: flex; flex-direction: column; gap: 4px; align-self: flex-start; max-width: 100%; }
 .field-box p { margin: 0; }
+/* a box with a refusal above it takes a line of its own: beside it, the next box stood higher than the one in focus */
+.field-box:has(> .error) { flex-basis: 100%; }
+.field-box:has(> .error) > .field { align-self: flex-start; }
 .signing-form:has(> .field-box [aria-invalid="true"]) { align-items: flex-start; }
 .signing-form:has(> .field-box [aria-invalid="true"]) > :is(button, .check) { margin-top: 22px; }
 /* a press target is at least 24 pixels high, so that a thumb does not hit the link below */
@@ -289,7 +294,8 @@ summary { line-height: 24px; }
 .sub + .cards { margin-top: 10px; }
 .signing-list li { margin-bottom: 14px; }
 /* the label takes the reading width and the box fills it: sized by its own words the label was 166 pixels, and a width on the box alone was a share of that */
-.signing-form .field:has(> textarea) { width: min(520px, 100%); }
+.signing-form .field:has(> textarea), .signing-form .counted { width: min(520px, 100%); }
+.counted p { margin: 0; }
 .signing-form textarea { width: 100%; box-sizing: border-box; font-family: inherit; resize: vertical; }
 .signing-form textarea.grows { field-sizing: content; }
 

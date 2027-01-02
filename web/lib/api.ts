@@ -97,6 +97,8 @@ export type KpiResponse = {
   read_to_names?: string[];
   /** For a calendar month, the figures an account began part way through it. */
   late?: { metric_key: string; label: string; first: string; accounts: string[] }[];
+  /** Connected stores never read yet, which the totals on all connections leave out. */
+  unread_stores?: string[];
   /** The first day at least one store has not been read in full. */
   read_to?: string | null;
   disconnected?: { label: string; last: string }[];

@@ -229,7 +229,7 @@ def apply_flow() -> dict:
     f = Flow()
     f.node("Notes", "n8n-nodes-base.stickyNote", 1, -420, -240, {
         "content": ("## Apply with review\nPOST `{apply_url, job_id}` to this workflow's webhook. The hub starts the run and this execution waits at the Wait node until the hub "
-                    "calls its resume URL (the run reached submitted, failed or manual review). The Wait holds no browser: the run state lives in the hub."), "height": 160, "width": 620, "color": 4})
+                    "calls its resume URL (the run reached submitted, filled, failed or manual review). The Wait holds no browser: the run state lives in the hub."), "height": 160, "width": 620, "color": 4})
     f.node("Webhook: apply", "n8n-nodes-base.webhook", 2, -420, 0, {"httpMethod": "POST", "path": "jobs-apply", "responseMode": "onReceived", "options": {}}, webhookId="job-apply-start")
     hub = "{{ ($env.HUB_BASE_URL || '').replace(/\\/+$/, '') }}"
     auth = ("Authorization", "{{ 'Bearer ' + $env.HUB_API_KEY }}")
@@ -250,21 +250,36 @@ def apply_flow() -> dict:
         "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 2},
         "conditions": [{"id": "c-manual", "leftValue": "={{ $json.state }}", "rightValue": "manual", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}, "options": {}})
     set_node(f, "Done: manual review", 1160, 40, [assignment("run_id", "string", "={{ $json.id }}"), assignment("outcome", "string", "manual")])
-    f.node("Stop and Error", "n8n-nodes-base.stopAndError", 1, 1160, 180, {"errorMessage": "={{ 'The application run ended as ' + $json.state + ': ' + ($json.detail || 'no detail') }}"})
-    http(f, "Report the outcome", 1420, -20, "POST", "{{ $env.APPLY_REPORT_URL || ($env.HUB_BASE_URL || '') + '/health' }}", [("Content-Type", "application/json")],
+    # with submission off a good run ends as filled, which is a success and not an error
+    f.node("Filled only?", "n8n-nodes-base.if", 2.2, 1160, 200, {"conditions": {
+        "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 2},
+        "conditions": [{"id": "c-filled", "leftValue": "={{ $json.state }}", "rightValue": "filled", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}, "options": {}})
+    set_node(f, "Done: filled", 1420, 140, [assignment("run_id", "string", "={{ $json.id }}"), assignment("outcome", "string", "filled")])
+    f.node("Stop and Error", "n8n-nodes-base.stopAndError", 1, 1420, 320, {"errorMessage": "={{ 'The application run ended as ' + $json.state + ': ' + ($json.detail || 'no detail') }}"})
+    http(f, "Report the outcome", 1680, -20, "POST", "{{ $env.APPLY_REPORT_URL || ($env.HUB_BASE_URL || '') + '/health' }}", [("Content-Type", "application/json")],
          "{{ JSON.stringify({ run_id: $json.run_id, outcome: $json.outcome }) }}", on_error="continueRegularOutput")
     f.link("Webhook: apply", "Start the run on the hub")
     f.link("Start the run on the hub", "Already submitted?", 0, 2)
+    # the webhook has already answered, so a hub that refuses or is down shows only as an execution that ends in error
+    f.node("Not started", "n8n-nodes-base.stopAndError", 1, 60, 200, {
+        "errorMessage": "={{ 'The hub did not start this application. Post it to the webhook again once the hub answers: ' + JSON.stringify($json.error || $json).slice(0, 200) }}"})
+    f.link("Start the run on the hub", "Not started", 1, 2)
     f.link("Already submitted?", "Read the run", 0, 2)
     f.link("Already submitted?", "Wait for the run to finish", 1, 2)
     f.link("Wait for the run to finish", "Read the run")
-    f.link("Read the run", "Run submitted?")
+    f.link("Read the run", "Run submitted?", 0, 2)
+    f.node("Not read", "n8n-nodes-base.stopAndError", 1, 520, 200, {
+        "errorMessage": "={{ 'Application run ' + $('Start the run on the hub').item.json.run_id + ' could not be read from the hub. It may have been sent: check it there before applying again. ' + JSON.stringify($json.error || $json).slice(0, 200) }}"})
+    f.link("Read the run", "Not read", 1, 2)
     f.link("Run submitted?", "Done: submitted", 0, 2)
     f.link("Run submitted?", "Manual review?", 1, 2)
     f.link("Manual review?", "Done: manual review", 0, 2)
-    f.link("Manual review?", "Stop and Error", 1, 2)
+    f.link("Manual review?", "Filled only?", 1, 2)
+    f.link("Filled only?", "Done: filled", 0, 2)
+    f.link("Filled only?", "Stop and Error", 1, 2)
     f.link("Done: submitted", "Report the outcome")
     f.link("Done: manual review", "Report the outcome")
+    f.link("Done: filled", "Report the outcome")
     return f.render(APPLY_ID, "Job apply with review")
 
 
