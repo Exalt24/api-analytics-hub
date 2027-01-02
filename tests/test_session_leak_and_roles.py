@@ -221,6 +221,7 @@ def test_a_known_role_still_resolves():
         "stops_on": None,
         "downloads": True,
         "reports_from": None,
+        "stops_zone": None,
     }))
     principal = asyncio.run(auth.resolve("aah_whatever"))
     assert principal.role is Role.OPERATOR
