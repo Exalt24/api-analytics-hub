@@ -107,7 +107,8 @@ test.describe("Inventory page on the built dashboard", () => {
     await expect(page.getByRole("alert").filter({ hasText: "From: Choose the start date." })).toBeVisible();
     await expect(page.getByLabel("From", { exact: true })).toBeFocused();
     await expect(page.getByLabel("From", { exact: true })).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    // exact: no API runs for this page here, so the suppliers read fails and offers its own, separately named button
+    await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
 
     await page.getByLabel("From", { exact: true }).fill("2030-01-10");
     await page.getByLabel("To", { exact: true }).fill("2030-01-12");
