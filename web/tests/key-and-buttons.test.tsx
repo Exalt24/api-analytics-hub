@@ -130,6 +130,10 @@ describe("a second key the server refuses", () => {
     expect(window.localStorage.getItem("apiKey")).toBe("aah_good_key_1");
     expect(host.textContent).toContain("That key was not accepted, so you are still signed in to Alpha Outfitters.");
     expect(host.textContent).toContain("Signed in with an API key.");
+    // the box that opens again carries nothing of the key that was refused
+    await press("Add another key");
+    expect(host.textContent).not.toContain("That key was not accepted");
+    expect(host.querySelector('input[aria-label="API key"]')?.getAttribute("aria-invalid")).toBeNull();
   });
 
   /** The page's side of the bar: every key it was given to read with. */

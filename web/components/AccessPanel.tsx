@@ -389,9 +389,11 @@ export function AccessPanel() {
       const answer = await api.connectStore(shop, given.signIn, name);
       if (!here()) return;
       empty();
-      setConnected([`${answer.shop} is connected.`, answer.kept].filter(Boolean).join(" "));
+      const said = [`${answer.shop} is connected.`, answer.kept].filter(Boolean).join(" ");
+      setConnected(said);
       setGone("");
-      announce(`${answer.shop} is connected.`);
+      // all of it: what the sign in is good for is the part a person has to act on
+      announce(said);
     }, "No answer came back, so the store may be connected. Check the connections on the dashboard before trying again.", {
       at: "store",
       form,
@@ -419,8 +421,10 @@ export function AccessPanel() {
       if (!here()) return;
       empty();
       shut(form);
-      announce(`The token of ${store.shop} is replaced.`);
-      setReplaced([`The token of ${store.shop} is replaced.`, answer.kept, "Press Sync now on the dashboard."].filter(Boolean).join(" "));
+      // all of it is said: that the token was not tried, and what to press, is what a person has to act on
+      const said = [`The token of ${store.shop} is replaced.`, answer.kept, "Press Sync now on the dashboard."].filter(Boolean).join(" ");
+      announce(said);
+      setReplaced(said);
     }, "No answer came back, so the token may have been saved. Press Sync now on the dashboard to see.", {
       at: "store",
       form,

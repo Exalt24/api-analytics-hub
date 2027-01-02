@@ -246,6 +246,8 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
             className="linkish"
             onClick={() => {
               pressed.current = true;
+              // the empty box that opens carries nothing of the last key that was refused
+              setProblem("");
               setAdding(true);
             }}
           >

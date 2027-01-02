@@ -199,6 +199,13 @@ describe("a saved promotion", () => {
 describe("an answer beside what was pressed", () => {
   const change: Change = { doing: "", error: null, done: "", run: async () => true, quiet: () => {} };
 
+  it("does not raise an old read failure while a press is under way", async () => {
+    await mount(<Said change={{ ...change, doing: "Removing the row" }} loadError="Could not reach the server." />);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await mount(<Said change={change} loadError="Could not reach the server." />);
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not reach the server.");
+  });
+
   async function answered(over: { top: number; bottom: number }, pressedInside: boolean) {
     Object.defineProperty(window, "innerHeight", { value: 400, configurable: true });
     const draw = (done: string) => (

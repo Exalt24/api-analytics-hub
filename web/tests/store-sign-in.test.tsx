@@ -112,5 +112,7 @@ describe("the ways into a Shopify store", () => {
     await press("Save token");
     expect(server.replaceStoreToken).toHaveBeenCalledWith("c1", { client_id: "the-client", client_secret: "shpss_the_secret" });
     expect(host.textContent).toContain(`The token of north.myshopify.com is replaced. ${KEPT}`);
+    // a screen reader hears the same sentences, not only the first one
+    await vi.waitFor(() => expect(document.getElementById("announcer")?.textContent).toContain(KEPT));
   });
 });
