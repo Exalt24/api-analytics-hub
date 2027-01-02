@@ -72,7 +72,10 @@ async def receive(conn: asyncpg.Connection, order_id: str, receipts: Sequence[tu
     status = ""
     for line_id, quantity in receipts:
         if seen and line_id in seen:
-            row = await _call(conn, "select (inventory_po_receive_seen($1::uuid, $2, $3, $4, $5, $6, $7)).status as status", order_id, line_id, quantity, seen[line_id], allow_over, by, on)
+            try:
+                row = await _call(conn, "select (inventory_po_receive_seen($1::uuid, $2, $3, $4, $5, $6, $7)).status as status", order_id, line_id, quantity, seen[line_id], allow_over, by, on)
+            except orders.ExpectedTooEarly as exc:
+                raise orders.AlreadyRecorded(str(exc).replace("while this page was open", "since you read the line")) from None
         else:
             row = await _call(conn, "select (inventory_po_receive($1::uuid, $2, $3, $4, $5, $6)).status as status", order_id, line_id, quantity, allow_over, by, on)
         status = row["status"]

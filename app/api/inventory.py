@@ -28,7 +28,7 @@ from app.inventory.sync import read_store, save_stores
 router = APIRouter()
 
 _STATUS_OF: dict[type[orders.OrderError], int] = {
-    orders.IllegalMove: 409, orders.NotAllowedInStatus: 409, orders.OverReceipt: 409, orders.NothingToOrder: 409, orders.ExpectedTooEarly: 422, orders.BadQuantity: 422, orders.NotFound: 404,
+    orders.IllegalMove: 409, orders.NotAllowedInStatus: 409, orders.OverReceipt: 409, orders.AlreadyRecorded: 409, orders.NothingToOrder: 409, orders.ExpectedTooEarly: 422, orders.BadQuantity: 422, orders.NotFound: 404,
 }
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
