@@ -34,7 +34,7 @@ import { announce } from "@/lib/announce";
 import { useFailure } from "@/lib/failure";
 import { intoView } from "@/lib/focus";
 import { dayWords, firstDayStored, daysIn, lastMonths, spanWords, syncReach, HALF_A_MONTH, SYNC_MAX_DAYS, lateWords, listWords, rangeWords } from "@/lib/history";
-import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
+import { byDay, changeText, compare, compareMonth, dayNote, daysCsv, fileSpan, heldCurrencies, METRICS, moneyByCurrency, monthBefore, monthDays, shiftDay, sortDays, totals, type DaySort } from "@/lib/kpis";
 import { monthName } from "@/lib/report/format";
 import { mayReadMonth } from "@/lib/key-limits";
 import { keep, recall } from "@/lib/remember";
@@ -308,6 +308,8 @@ export default function Page() {
   const heldBack = !behind && !!keyFloor && comparedFrom === keyFloor && chartDays.length > 0 && earlierDay(chartDays[0]) < keyFloor;
   const shown = (kind: "money" | "count", value: number, currency: string | null) => (kind === "money" ? formatMoney(value, currency) : formatCount(value));
   const slug = account.state === "ok" && account.slug ? `${account.slug}-` : "";
+  // a file is named for the days it holds: a window or a month that starts later than asked says from when
+  const span = fileSpan(month, days, partFrom, shortFrom);
   const failed = runs.filter((r) => r.status === "failed");
   const shownRuns = failedOnly && failed.length > 0 ? failed : runs;
   const sortBy = (key: string) => setSort((s) => ({ key, descending: s.key === key ? !s.descending : true }));
@@ -522,7 +524,7 @@ export default function Page() {
           {othersOff.map(nameOf).join(", ")} {othersOff.length === 1 ? "is" : "are"} disconnected, so nothing new is read from {othersOff.length === 1 ? "it" : "them"}.
         </p>
       ) : null}
-      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} today={today ?? undefined} readTo={readTo} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${month ?? `${days}-days`}.csv`} /> : null}
+      {others.length > 0 && data?.catalog ? <OtherFigures points={others} catalog={data.catalog} today={today ?? undefined} readTo={readTo} download={mayDownload(account)} fileName={`analytics-${slug}platforms-${span}.csv`} /> : null}
 
       {apiKey ? <SearchPanel key={`search-${keyNumber}`} /> : null}
 
@@ -583,7 +585,7 @@ export default function Page() {
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
               {mayDownload(account) ? (
-                <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points, readTo), `analytics-${slug}by-day-${month ?? `${days}-days`}.csv`, "text/csv; charset=utf-8")}>
+                <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points, readTo), `analytics-${slug}by-day-${span}.csv`, "text/csv; charset=utf-8")}>
                   Download CSV
                 </button>
               ) : null}

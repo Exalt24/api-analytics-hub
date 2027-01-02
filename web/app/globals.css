@@ -206,6 +206,9 @@ td { font-variant-numeric: tabular-nums; }
 
 /* without this a link keeps the browser's own blue, which cannot be read on the dark background */
 a { color: var(--accent); }
+/* off the page until Tab reaches it */
+.skip { position: absolute; left: -999px; top: 8px; z-index: 3; background: var(--bg); padding: 8px 12px; border-radius: var(--radius); }
+.skip:focus { left: 8px; }
 .small { font-size: 12px; }
 .keygate form .small { flex: 1 1 100%; margin: 0; }
 .steps { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }

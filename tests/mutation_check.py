@@ -2100,8 +2100,8 @@ MUTATIONS = [
     (
         'bill_pay',
         'billing: settling an unknown payment uses a new idempotency key',
-        'metadata={"tenant_id": tenant_id, "payment_id": payment_id}, idempotency_key=row["provider_idempotency_key"])',
-        'metadata={"tenant_id": tenant_id, "payment_id": payment_id}, idempotency_key="pay-" + str(uuid.uuid4()))',
+        '**({"invoice_id": str(row["invoice_id"])} if row["invoice_id"] else {})},\n                idempotency_key=row["provider_idempotency_key"])',
+        '**({"invoice_id": str(row["invoice_id"])} if row["invoice_id"] else {})},\n                idempotency_key="pay-" + str(uuid.uuid4()))',
         'an unknown outcome is settled with the same key, never by creating again',
     ),
     (

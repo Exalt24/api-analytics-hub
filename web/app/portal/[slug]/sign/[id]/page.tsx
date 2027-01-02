@@ -171,6 +171,12 @@ export default async function Page({
           {problem}
         </p>
       ) : null}
+      {req.signature ? (
+        <p>
+          {noFiles ? "Downloads are off for this key, so there is no copy to take here. " : <>Keep your copy: <a href={`/sign/${id}/document`}>the signed document</a>, <a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
+          <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a></>}
+        </p>
+      ) : null}
       <h2>The document</h2>
       {noFiles ? <p>{DOWNLOADS_OFF}</p> : <Document id={id} name={req.document_name} preview={preview} open={req.status === "pending"} />}
       <p>
@@ -183,12 +189,6 @@ export default async function Page({
       {req.signature ? (
         <p>
           Signed by {req.signature.signer_name_typed} at <LocalTime iso={req.signature.signed_at} />. Signature hash: <code>{req.signature.signature_hash}</code>
-        </p>
-      ) : null}
-      {req.signature ? (
-        <p>
-          {noFiles ? "Downloads are off for this key, so there is no copy to take here. " : <>Keep your copy: <a href={`/sign/${id}/document`}>the signed document</a>, <a href={`/sign/${id}/certificate`}>the certificate</a> and{" "}
-          <a href={`/sign/${id}/certificate?format=json`}>the certificate data (JSON)</a></>}
         </p>
       ) : null}
       {/* a signature or a refusal says the signer could read the document first, so a key that cannot open it is offered neither */}

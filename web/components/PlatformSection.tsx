@@ -253,7 +253,7 @@ export function PlatformSection({ connections, canKeep, onChanged }: { connectio
                     Yes, disconnect it
                   </button>
                   <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>
-                  <button type="button" className="linkish" aria-disabled={busy} aria-label={`Disconnect ${c.account} and delete its figures`} onClick={() => disconnect(c, i, true)}>
+                  <button type="button" className="linkish" aria-disabled={busy} aria-label={`Disconnect and delete its figures: ${c.account}`} onClick={() => disconnect(c, i, true)}>
                     Disconnect and delete its figures
                   </button>
                 </details>

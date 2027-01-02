@@ -85,7 +85,7 @@ describe("a store disconnected with its figures kept", () => {
     server.removeStore.mockResolvedValue({ id: "c1", figures_kept: false });
     await mount(<AccessPanel />);
     expect(host.textContent).toContain("Disconnected, with figures kept");
-    await press("Yes, delete the figures of demo.myshopify.com");
+    await press("Yes, delete them: the figures of demo.myshopify.com");
     expect(server.removeStore).toHaveBeenCalledWith("c1");
     expect(host.textContent).toContain("demo.myshopify.com is removed.");
   });

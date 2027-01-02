@@ -252,7 +252,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
                   // the connection says how the folder was found, so it is read again either way
                   changed("tools");
                   if (answer.problem) throw new ApiError(424, answer.problem);
-                  return `New receipts read from the folder: ${answer.read}.${answer.already_read ? ` Already read before: ${answer.already_read}.` : ""}${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
+                  return `New receipts read from the folder: ${answer.read}.${answer.unreadable ? ` Could not be read: ${answer.unreadable}. Type the figures in below, or remove the file.` : ""}${answer.already_read ? ` Already read before: ${answer.already_read}.` : ""}${answer.skipped ? ` Files not taken: ${answer.skipped}, listed below.` : ""}`;
                 })
               }
             >

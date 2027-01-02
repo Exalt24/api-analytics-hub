@@ -546,7 +546,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                         inputMode="numeric"
                         aria-label={named(`Quantity of ${l.sku ?? l.description} to order`)}
                         value={edits[l.id] ?? String(l.ordered)}
-                        disabled={busy !== ""}
+                        readOnly={busy !== ""}
                         onChange={(e) => {
                           setLocalError(undefined); // what was refused is not what the boxes hold now
                           setEdits({ ...edits, [l.id]: e.target.value });
@@ -608,7 +608,7 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
                       inputMode="numeric"
                       aria-label={named(`Received for ${l.sku ?? l.description}`)}
                       value={quantities[l.id] ?? ""}
-                      disabled={busy !== ""}
+                      readOnly={busy !== ""}
                       onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
                       onKeyDown={onEnter(() => ask("receipt"))}
                       {...marks(l.id)}

@@ -362,9 +362,9 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
     """Read what is new in the watched folder. The folder cursor moves only when every new file was dealt with, so a failed read is offered again."""
     dropbox = await tools.load(worker_db, tenant_id, "dropbox")
     if dropbox is None or await tools.load(worker_db, tenant_id, "textract") is None:
-        return {"read": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
+        return {"read": 0, "unreadable": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
     client = Named("Dropbox", dropbox.client())
-    count: dict[str, Any] = {"read": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
+    count: dict[str, Any] = {"read": 0, "unreadable": 0, "already_read": 0, "skipped": 0, "skipped_files": []}
     unread: list[str] = []
     # the files already dealt with in a listing that is offered again, so what a person has removed since stays removed
     done: list[str] = list(dropbox.settings.get("done") or [])
@@ -422,7 +422,7 @@ async def process_inbox(app_db, worker_db, tenant_id: str) -> dict[str, Any]:
                 unread.append(shown)
                 continue
             done.append(mark)
-            count["already_read" if result.get("already_read") else "read"] += 1
+            count["already_read" if result.get("already_read") else "read" if result["readable"] else "unreadable"] += 1
         if unread:
             count["problem"] = ("Amazon Textract could not read %s just now. It is tried again the next time the folder is read." % ", ".join(unread))[:300]
             await keep("done", done)

@@ -128,7 +128,10 @@ def _meta(detail: str) -> str:
         return "Meta did not answer."
     if "transport failure" in detail:
         return "Meta could not be reached."
-    words = re.sub(r"^HTTP \d+: ", "", detail)
+    words = re.sub(r"^HTTP \d+: ", "", detail).rstrip()
+    # the sentence after it must not read on from Meta's words
+    if words and words[-1] not in ".!?":
+        words += "."
     return words + " Replace the access token under Connected tools." if re.search(r"access token", words, re.I) else words
 
 

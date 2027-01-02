@@ -296,6 +296,15 @@ def test_a_receipt_shows_who_when_and_in_which_money(world, connected):
     assert row["readable"] is True
 
 
+def test_a_file_in_the_folder_that_could_not_be_read_is_not_counted_as_read(world, connected):
+    world.textract.load(b"\x89PNG-good-one", figures(("SUBTOTAL", "10.00"), ("TOTAL", "10.00")))
+    assert world.call("POST", "/api/receipts/inbox", key="operator").status_code == 200
+    world.dropbox.put("/receipts/inbox/good.png", b"\x89PNG-good-one")
+    world.dropbox.put("/receipts/inbox/blurry.png", b"\x89PNG-nothing-on-it")
+    answer = world.call("POST", "/api/receipts/inbox", key="operator").json()
+    assert (answer["read"], answer["unreadable"], answer["already_read"]) == (1, 1, 0), answer
+
+
 def test_an_unreadable_file_is_said_and_a_receipt_can_be_corrected_and_removed(world, connected):
     unread = upload(world, "blur.png", b"\x89PNG-nothing-on-it").json()
     assert unread["readable"] is False and unread["problems"] == ["the reader could not read this file"], unread

@@ -271,6 +271,12 @@ function daysCsvByCurrency(rows: readonly DayRow[], currencies: readonly string[
   return lines.join("\r\n") + "\r\n";
 }
 
+/** The days a downloaded file is named for: the window or month asked, and where its figures start when that is later than asked. */
+export function fileSpan(month: string | null, days: number, partFrom: number, shortFrom: string | null): string {
+  if (month) return partFrom > 1 ? `${month}-from-${month}-${String(partFrom).padStart(2, "0")}` : month;
+  return shortFrom ? `${days}-days-from-${shortFrom}` : `${days}-days`;
+}
+
 /** A date as the API writes it, moved by a number of days. */
 export function shiftDay(day: string, by: number): string {
   const d = new Date(`${day}T00:00:00Z`);

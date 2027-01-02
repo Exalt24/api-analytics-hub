@@ -280,7 +280,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
                     </button>
                   </form>
                   {c.spend_cap ? (
-                    <button type="button" className="linkish" aria-label={`Remove the spend cap: ${c.name}`} onClick={() => void change.run("Removing the cap", async () => (await api.removeSpendCap(c.id), `The spend cap of ${c.name} is removed.`))}>
+                    <button type="button" className="linkish" aria-label={`Remove the cap: ${c.name}`} onClick={() => void change.run("Removing the cap", async () => (await api.removeSpendCap(c.id), `The spend cap of ${c.name} is removed.`))}>
                       Remove the cap
                     </button>
                   ) : null}

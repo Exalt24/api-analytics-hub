@@ -621,7 +621,7 @@ export function AccessPanel() {
                         Yes, disconnect it
                       </button>
                       <p>Connected by mistake? Its figures can be deleted too. They leave the dashboard and the exports and cannot be brought back.</p>
-                      <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Disconnect ${s.shop} and delete its figures`} onClick={() => disconnect(s, true)}>
+                      <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Disconnect and delete its figures: ${s.shop}`} onClick={() => disconnect(s, true)}>
                         Disconnect and delete its figures
                       </button>
                     </details>
@@ -638,9 +638,9 @@ export function AccessPanel() {
                       <strong>{s.name ?? s.account}</strong>
                       {s.name ? ` (${s.account})` : ""}
                       <details className="ask">
-                        <summary aria-label={`Delete the figures of ${s.account}`}>Delete its figures</summary>
+                        <summary aria-label={`Delete its figures: ${s.account}`}>Delete its figures</summary>
                         <p>They leave the dashboard and the exports and cannot be brought back.</p>
-                        <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Yes, delete the figures of ${s.account}`} onClick={() => disconnect({ id: s.id, shop: s.account, name: s.name }, true)}>
+                        <button type="button" className="linkish" aria-disabled={busy || undefined} aria-label={`Yes, delete them: the figures of ${s.account}`} onClick={() => disconnect({ id: s.id, shop: s.account, name: s.name }, true)}>
                           Yes, delete them
                         </button>
                       </details>
