@@ -405,3 +405,8 @@ def test_property_random_texts_arrive_whole_and_each_part_once(seed):
 def test_whatever_a_reply_holds_it_is_read_and_never_stops_the_send(esm_class, data_coding, data, text):
     assert smpp.inbound_text(smpp.SubmitRequest("+1", "+2", esm_class, 0, data_coding, data, {})) == text
 
+
+def test_a_stop_carried_in_message_payload_is_read():
+    """short_message is empty then, and the text read as nothing at all."""
+    req = smpp.SubmitRequest("+1", "+2", 0, 0, 0, b"", {smpp.TLV_MESSAGE_PAYLOAD: smpp.segments.encode_gsm7("STOP")})
+    assert smpp.inbound_text(req) == "STOP"

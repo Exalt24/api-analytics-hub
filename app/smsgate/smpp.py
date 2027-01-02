@@ -243,7 +243,8 @@ def parse_submit(body: bytes) -> SubmitRequest:
 def inbound_text(req: SubmitRequest) -> str:
     """What a person texted. Whatever the bytes hold, something readable comes back: a reply is read between two submits, so an error here would
     stop the texts still waiting to go out."""
-    data = req.short_message
+    # a link may carry the text, a STOP included, in message_payload and leave short_message empty
+    data = req.short_message or req.tlvs.get(TLV_MESSAGE_PAYLOAD, b"")
     if req.esm_class & ESM_CLASS_UDHI and data:
         data = data[data[0] + 1:]
     if req.data_coding == DATA_CODING_UCS2:
