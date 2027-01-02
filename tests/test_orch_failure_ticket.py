@@ -9,6 +9,8 @@ The simulator plays a pipeline that fails over and over with noisy logs while pe
 from __future__ import annotations
 
 import random
+import threading
+import sqlite3
 import re
 import sys
 from pathlib import Path
@@ -23,7 +25,7 @@ from app.orchestration.ado import AdoClient  # noqa: E402
 from app.orchestration.asana import AsanaClient  # noqa: E402
 from app.orchestration.errors import AuthError, OutcomeUnknown  # noqa: E402
 from app.orchestration.failure_ticket import (AdoSink, AsanaSink, FailureReport, FailureTicketFlow, error_lines, fingerprint, normalise, redact, tag_for)  # noqa: E402
-from app.orchestration.ledger import Ledger  # noqa: E402
+from app.orchestration.ledger import GENESIS, Ledger, row_hash  # noqa: E402
 
 LOGS = {
     "tests": "##[section]Starting: Run tests\n2026-12-01T10:{m:02d}:{s:02d}.1234567Z collected {n} items\n2026-12-01T10:{m:02d}:{s:02d}Z FAILED tests/test_x.py::test_a - AssertionError: expected 3 got {n}\n"
@@ -80,6 +82,29 @@ def test_redaction_removes_tokens_and_secrets_but_keeps_the_error():
     out = redact(text)
     assert "abcdefghijklmnop1234" not in out and "hunter22" not in out and "xyz123" not in out and "A" * 44 not in out
     assert "Error: it broke" in out
+
+
+@pytest.mark.parametrize("line", [
+    "DB_PASSWORD=Sunflower-2027", "PGPASSWORD=Sunflower-2027", "AWS_SECRET_ACCESS_KEY=Sunflower-2027", "client_secret=Sunflower-2027", "GITHUB_TOKEN=Sunflower-2027",
+    "ADO_PAT: Sunflower-2027", "clientSecretValue = Sunflower-2027", "DATABASE_URL=postgres://app:Sunflower-2027@db.internal.invalid:5432/shop",
+    "cloning https://x-access-token:Sunflower-2027@github.invalid/acme/shop.git", "remote https://Sunflower-2027@github.invalid/acme/shop.git",
+    '{"password": "Sunflower-2027", "user": "app"}', '{"password": "a long Sunflower-2027 phrase"}', "password='two words Sunflower-2027'",
+    "Authorization: Basic Sunflower-2027", "Proxy-Authorization: token Sunflower-2027", "docker login --password Sunflower-2027 registry.invalid",
+    "GET https://store.invalid/c?sv=2025&sig=Sunflower-2027", "Set-Cookie: session=Sunflower-2027; Path=/",
+])
+def test_a_secret_under_any_of_its_names_does_not_reach_the_ticket(line):
+    out = redact("Error: migrate failed\n" + line)
+    assert "Sunflower-2027" not in out, out
+    assert "Error: migrate failed" in out
+
+
+@pytest.mark.parametrize("line", [
+    "PATH=/usr/local/bin:/usr/bin", "AccessDenied: not authorized to perform secretsmanager:GetSecretValue", "InvalidTokenError: signature has expired",
+    "TokenExpiredError: jwt expired", "tests/test_password.py:14: AssertionError", "error: 3 tokens: 5 expected", "fetching https://registry.invalid:8443/v2/app@sha256",
+    "git@github.invalid:acme/shop.git ssh://git@github.invalid/acme/shop",
+])
+def test_redaction_leaves_the_words_that_say_what_went_wrong(line):
+    assert redact(line) == line
 
 
 # ---------------------------------------------------------------- the flow against each vendor
@@ -343,3 +368,55 @@ def test_a_comment_whose_answer_is_lost_is_counted_and_not_written_again_within_
     now[0] = 1060.0
     third = flow.handle(run(3))
     assert (third.action, third.occurrences, len(sink.comments)) == ("counted", 3, 1)
+
+
+def test_a_ticket_a_person_deleted_is_filed_again(rig):
+    rep = FailureReport("web-ci", "tests", "41", "https://example.test/runs/41", "Error: boom")
+    first = rig.flow.handle(rep)
+    if rig.kind == "asana":
+        del rig.server.tasks[first.ref]
+        rig.server.projects[rig.project].remove(first.ref)  # a deleted task leaves its project too
+    else:
+        del rig.server.items[int(first.ref)]
+    again = rig.flow.handle(rep)
+    assert again.action == "created" and again.ref != first.ref and rig.tickets_for(again.fingerprint) == [again.ref]
+    assert "ticket_gone" in [row["action"] for row in rig.ledger.audit_rows()]
+
+
+# ---------------------------------------------------------------- two jobs on one ledger file
+
+@pytest.mark.parametrize("call, theirs", [
+    (lambda ledger: ledger.lease_ticket("fp1", "asana", 30.0),
+     "insert into tickets (fingerprint, sink, ref, state, occurrences, first_seen, last_seen, lease_until) values ('fp1','asana',null,'creating',1,0,0,9e12)"),
+    (lambda ledger: ledger.claim_event("ev1", "hook", "{}"),
+     "insert into events (event_key, hook_id, status, attempts, payload, received_at, lease_until) values ('ev1','hook','running',0,'{}',0,9e12)"),
+], ids=["lease", "event"])
+def test_a_second_job_waits_for_the_first_to_finish_writing_before_it_looks(tmp_path, call, theirs):
+    ledger = Ledger(str(tmp_path / "ledger.db"))
+    other = sqlite3.connect(str(tmp_path / "ledger.db"), isolation_level=None)
+    other.execute("begin immediate")
+    other.execute(theirs)
+    got: list = []
+    worker = threading.Thread(target=lambda: got.append(call(ledger)))
+    worker.start()
+    worker.join(timeout=0.5)
+    other.execute("commit")
+    worker.join(timeout=10)
+    other.close()
+    ledger.close()
+    assert got in ([False], ["running"]), "the second job saw what the first had written, and did not crash on it"
+
+
+def test_two_jobs_writing_the_audit_trail_do_not_break_its_chain(tmp_path):
+    path = str(tmp_path / "ledger.db")
+    ledger, first = Ledger(path, clock=lambda: 1.0), Ledger(path, clock=lambda: 1.0)
+    first._db.execute("begin immediate")
+    first._db.execute("insert into audit (ts, actor, action, subject, detail, prev_hash, hash) values (1.0,'a','b','c','',?,?)", (GENESIS, row_hash(GENESIS, 1.0, "a", "b", "c", "")))
+    worker = threading.Thread(target=lambda: ledger.audit("flow", "ticket_created", "fp1"))
+    worker.start()
+    worker.join(timeout=0.5)
+    first._db.execute("commit")
+    worker.join(timeout=10)
+    assert len(ledger.audit_rows()) == 2 and ledger.verify_audit() == []
+    first.close()
+    ledger.close()

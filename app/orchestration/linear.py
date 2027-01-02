@@ -16,6 +16,7 @@ mutation that creates something after an unknown answer (OutcomeUnknown), becaus
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any, Callable, Iterator
 
@@ -236,6 +237,10 @@ class LinearSink:
     def create(self, title: str, body: str, fingerprint: str) -> str:
         issue = self.client.create_issue(self.team_id, title, body, [self._label_id(fingerprint)])
         return str(issue["id"])
+
+    def gone(self, exc: ApiError) -> bool:
+        """Linear has no 404: a deleted issue is a 200 that says it was not found. A missing status or label is not a deleted ticket."""
+        return any(re.match(r"Entity not found: Issue\b", m) for m in getattr(exc, "messages", []))
 
     def comment(self, ref: str, text: str) -> None:
         self.client.add_comment(ref, text)

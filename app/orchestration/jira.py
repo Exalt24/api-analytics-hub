@@ -133,8 +133,6 @@ class JiraSink:
     """
 
     name = "jira"
-    #: A 404 on a remembered issue means a person deleted it, so the flow forgets the reference and looks or creates again.
-    recreate_when_gone = True
 
     def __init__(self, client: JiraClient, project_key: str, *, issue_type: str = "Bug"):
         if not PROJECT_KEY.fullmatch(project_key):

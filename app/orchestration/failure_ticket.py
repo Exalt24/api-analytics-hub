@@ -33,9 +33,25 @@ _NORMALISERS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\s+"), " "),
 ]
 
+#: A name that holds one of these is a secret's name, whatever stands before it (DB_PASSWORD, GITHUB_TOKEN, client_secret) or after it (AWS_SECRET_ACCESS_KEY,
+#: clientSecretValue). `secretsmanager` is another word, and `InvalidTokenError` is the name of what went wrong.
+_NAMED = (r"[\w.-]*(?:token|secret|password|passwd|pwd|passphrase|api[_-]?key|access[_-]?key|private[_-]?key)(?:(?-i:[A-Z])[\w-]*|[_\d-][\w-]*)?"
+          r"(?<!error)(?<!exception)(?<!warning)")
+#: Short words that count only as a whole part of a name: PAT and ADO_PAT, never PATH.
+_SHORT = r"[\w.-]*(?<![A-Za-z])(?:pat|sig|signature|cookie)(?![A-Za-z])[\w-]*"
+#: A quoted value whole, spaces and all; otherwise up to the next space.
+_VALUE = r"(?:\"(?:[^\"\\\r\n]|\\.)*\"|'[^'\r\n]*'|\S+)"
+
 _SECRETS: list[tuple[re.Pattern[str], str]] = [
+    # the credential after Basic, token and the rest, not only the word that says which kind it is
+    (re.compile(r"(?i)(authorization(?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?(?:(?:basic|bearer|token|apikey)\s+)?)(?!(?:basic|bearer|token|apikey)\s)[^\s\"'\\,}]+"), r"\1<redacted>"),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer <redacted>"),
-    (re.compile(r"(?i)\b(token|secret|password|passwd|pwd|pat|apikey|api_key|api-key|authorization|x-hook-secret)(\s*[=:]\s*)\S+"), r"\1\2<redacted>"),
+    # the password in an address (scheme://user:password@host), and a token standing alone where the user goes
+    (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://[^\s/:@\"']*:)[^\s/\"']+(?=@)"), r"\1<redacted>"),
+    (re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://)[^\s/:@\"']{12,}(?=@)"), r"\1<redacted>"),
+    (re.compile(r"(?i)(?<![\w.-])((?:%s|%s)(?:\\?[\"'])?\s*[=:]\s*)%s" % (_NAMED, _SHORT, _VALUE)), r"\1<redacted>"),
+    # a command line flag takes its value after a space
+    (re.compile(r"(?i)(?<![\w-])(--(?:password|passwd|token|secret|client-secret|api-key)\s+)(?!-)%s" % _VALUE), r"\1<redacted>"),
     (re.compile(r"\b[A-Za-z0-9+/_-]{40,}={0,2}"), "<redacted>"),
 ]
 
@@ -150,12 +166,13 @@ class FailureTicketFlow:
         ref = row["ref"]
         now = self.clock()
         reopened = False
+        gone = getattr(self.sink, "gone", lambda exc: exc.status == 404)
         try:
             if row["state"] == "closed" or self.sink.is_closed(ref):
                 self.sink.reopen(ref)
                 reopened = True
         except ApiError as exc:
-            if exc.status != 404 or not getattr(self.sink, "recreate_when_gone", False):
+            if not gone(exc):
                 raise
             # A person deleted the ticket and nothing told the ledger: forget it, so this failure looks for the tag and creates again.
             self.ledger.forget_ticket(fp)
