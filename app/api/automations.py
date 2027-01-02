@@ -63,6 +63,8 @@ def answered(vendor: str = "A connected tool"):
         raise HTTPException(409, str(exc)) from None
     except holds.StillHeld:
         raise HTTPException(409, "The same change is still being made. Look again in a minute.") from None
+    except (ads.Stale, comments.Stale) as exc:
+        raise HTTPException(409, str(exc)) from None
     except (ads.Refused, comments.Refused, disputes.Refused, receipts.Refused, shipping.Refused, tools.BadFields, GuardRefused) as exc:
         raise HTTPException(422, str(exc)) from None
     except LookupError as exc:
@@ -333,7 +335,7 @@ async def confirm_receipt(receipt_id: str, request: Request, body: SeenFigures |
         except receipts.Stale as exc:
             raise HTTPException(409, str(exc)) from None
         if not found:
-            raise HTTPException(404, "no such receipt")
+            raise HTTPException(404, receipts.REMOVED)
     return {"confirmed": receipt_id}
 
 

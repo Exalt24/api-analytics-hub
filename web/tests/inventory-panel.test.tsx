@@ -309,6 +309,18 @@ describe("a press that cannot be taken back asks first", () => {
     expect(host.querySelector<HTMLInputElement>(qty)?.value).toBe("");
   });
 
+  it("unticks the one-time override once a receipt is recorded", async () => {
+    server.receiveOrderAction.mockResolvedValue({ ok: true, orders: [order({})] });
+    await mount();
+    const tick = () => [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("Accept more than ordered"))?.querySelector("input") as HTMLInputElement;
+    await act(async () => tick().click());
+    await fill(qty, "110");
+    await press("Record receipt");
+    await press("Yes, record receipt");
+    expect(server.receiveOrderAction).toHaveBeenCalledTimes(1);
+    expect(tick().checked).toBe(false);
+  });
+
   it("after a lost answer reads the orders again, empties the boxes and says to check Received", async () => {
     server.receiveOrderAction.mockRejectedValue(new Error("socket hang up"));
     await mount();

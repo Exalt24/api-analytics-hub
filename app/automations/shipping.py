@@ -173,6 +173,9 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
     async with app_db.tenant(tenant_id) as conn:
         await conn.execute("select pg_advisory_xact_lock(hashtextextended($1, 0))", "shipment:%s:%s" % (tenant_id, _plain(order["order_id"])))
         row, order_id = await _existing(conn, order)
+        # a save from a screen that still lists a removed order would follow it again, and could write to its customer
+        if order.get("was") and row is not None and row["removed_at"] is not None:
+            raise Stale("Order %s was removed since you saw it, so nothing was saved. To follow it again, add it under Follow an order." % order_id)
         if order.get("was") and row is not None and row["tracking_number"] != order["was"]:
             raise Stale("Order %s was changed since you saw it. Check it and save again." % order_id)
         # typed into "Follow an order" for an order already on the list: a mistyped order number or a second parcel would wipe the first one's record

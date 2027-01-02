@@ -30,6 +30,10 @@ class Refused(RuntimeError):
     """This cannot be done as asked. The message is for the person."""
 
 
+class Stale(Refused):
+    """Refused because the page that asked is behind what is held now: it reads again before anything else is pressed."""
+
+
 def rules_from(raw: dict[str, Any]) -> RuleSet:
     def words(value: Any) -> tuple[str, ...]:
         if not isinstance(value, list) or not all(isinstance(w, str) for w in value):
@@ -513,7 +517,7 @@ async def resolve(app_db, worker_db, tenant_id: str, comment_id: str, action: st
     if item is None:
         raise LookupError("no such comment")
     if item["status"] != "open":
-        raise Refused("That comment was already dealt with.")
+        raise Stale("That comment was already dealt with.")
     if action != "leave" and not confirm:
         return {"dry_run": True, "would_write": {"comment_id": comment_id, "action": action, "text": text}}
     if action == "leave" and await tools.load(worker_db, tenant_id, "meta_page") is None:

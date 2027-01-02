@@ -51,6 +51,10 @@ class Busy(RuntimeError):
     """Another request is still reading this file."""
 
 
+#: said for a receipt that is not there: on a screen, that is one someone removed
+REMOVED = "That receipt was already removed."
+
+
 class Stale(RuntimeError):
     """The figures were changed after the screen that asks to confirm them was drawn."""
 
@@ -310,7 +314,7 @@ async def edit(app_db, tenant_id: str, receipt_id: str, figures: dict[str, str],
     async with app_db.tenant(tenant_id) as conn:
         row = await conn.fetchrow("select fields, problems, details, status from receipt where id = $1::uuid and removed_at is null for update", receipt_id)
         if row is None:
-            raise LookupError("no such receipt")
+            raise LookupError(REMOVED)
         fields, held = json.loads(row["fields"]), json.loads(row["details"])
         changed = False
         for kind, amount in amounts.items():
@@ -336,7 +340,7 @@ async def remove(app_db, tenant_id: str, receipt_id: str) -> None:
     """Take a receipt off the list. A copy already filed in Dropbox stays there, and giving the same file again reads it afresh."""
     async with app_db.tenant(tenant_id) as conn:
         if not await conn.fetchval("update receipt set removed_at = now() where id = $1::uuid and removed_at is null returning 1", receipt_id):
-            raise LookupError("no such receipt")
+            raise LookupError(REMOVED)
         await conn.execute("delete from receipt_unfiled where receipt_id = $1::uuid", receipt_id)
 
 

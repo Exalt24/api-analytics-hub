@@ -281,6 +281,8 @@ class SupplierBody(Strict):
     currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
     #: the lead time the form was filled with by "Change": one raised on another screen since then is not put back
     seen_lead_time_days: int | None = Field(default=None, ge=0, le=365)
+    #: the products the form showed on this supplier: one moved or taken off since, and still ticked, is not quietly put back
+    seen_products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
     #: what a person took away from the supplier's record as the form showed it: products unticked, and figures whose box was emptied
     remove_products: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
     clear: list[Literal["moq", "pack_size", "unit_cost"]] = Field(default_factory=list, max_length=3)
@@ -303,6 +305,16 @@ async def save_supplier(body: SupplierBody, request: Request, principal: Princip
             if held is not None and held not in (body.seen_lead_time_days, body.lead_time_days):
                 raise HTTPException(status_code=409, detail=f"The lead time for {name} was changed since this form was filled, to {held} days, "
                                     "so nothing was saved. Press Change to see it.")
+        back = set(body.products) & set(body.seen_products)
+        if back:
+            moved = await conn.fetchrow(
+                "select v.product_title, v.variant_title, s.name as now from inventory_variant v left join inventory_supplier s on s.id = v.supplier_id "
+                "where v.id = any($1::uuid[]) and lower(coalesce(s.name, '')) <> lower($2) order by v.product_title, v.variant_title limit 1 for update of v",
+                [str(p) for p in back], name)
+            if moved is not None:
+                product = " ".join(filter(None, (moved["product_title"], moved["variant_title"])))
+                what = "moved to %s" % moved["now"] if moved["now"] else "taken off %s" % name
+                raise HTTPException(status_code=409, detail=f"{product} was {what} since this form was filled, so nothing was saved. Press Change to see it.")
         supplier_id = await store.upsert_supplier(conn, principal.tenant_id, name=name, lead_time_days=body.lead_time_days)
         named = await store.assign_many(conn, supplier_id, [str(p) for p in body.products], moq=body.moq, pack_size=body.pack_size,
                                         unit_cost_minor=body.unit_cost_minor, currency=body.currency) if body.products else 0

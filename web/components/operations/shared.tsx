@@ -204,8 +204,8 @@ export function useChange(after: () => Promise<unknown>): Change {
         setError("No answer came back, so it may have been done. Look at the list before trying again.");
       } else {
         // 424: a vendor failed part way, and part of the change may stand, so the list is read again
-        // 409: someone changed it on another screen, so the list is read again before the next press
-        if (err instanceof ApiError && (err.status === 424 || err.status === 409)) await after();
+        // 409: someone changed it on another screen, so the list is read again before the next press. 404: it is gone, and so should its row be
+        if (err instanceof ApiError && (err.status === 424 || err.status === 409 || err.status === 404)) await after();
         setError(errorText(err, UNREACHED));
         if (form && err instanceof ApiError) markRefused(form, err, errorId);
       }

@@ -250,6 +250,21 @@ def test_a_supplier_is_added_and_named_for_products_from_the_app(world, client):
     assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 12, "seen_lead_time_days": 45}).status_code == 200
     assert client("post", "/api/inventory/suppliers", json={**named, "products": [], "remove_products": [pid]}).status_code == 200
     assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] is None
+    # a product moved to another supplier since the form was filled is not taken back
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 12}).status_code == 200
+    assert client("post", "/api/inventory/suppliers", json={"name": "Rival Goods", "lead_time_days": 30, "products": [pid]}).status_code == 200
+    seen = {**named, "lead_time_days": 12, "seen_lead_time_days": 12, "seen_products": [pid]}
+    late = client("post", "/api/inventory/suppliers", json=seen)
+    assert late.status_code == 409 and "Rival Goods" in late.json()["detail"], late.text
+    assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] == "Rival Goods"
+    # ticked without having been shown on this supplier: that is a move the person meant
+    assert client("post", "/api/inventory/suppliers", json={**named, "lead_time_days": 12}).status_code == 200
+    assert client("post", "/api/inventory/suppliers", json=seen).status_code == 200, "still where the form showed it"
+    # unticked in the form while someone else moved it: it leaves nothing behind, and nothing is refused
+    assert client("post", "/api/inventory/suppliers", json={"name": "Rival Goods", "lead_time_days": 30, "products": [pid]}).status_code == 200
+    assert client("post", "/api/inventory/suppliers", json={**seen, "products": [], "remove_products": [pid]}).status_code == 200
+    assert client("get", "/api/inventory/suppliers").json()["products"][0]["supplier"] == "Rival Goods"
+    assert client("post", "/api/inventory/suppliers/remove", json={"name": "Rival Goods"}).status_code == 200
     refused = client("post", "/api/inventory/stock")
     assert refused.status_code == 409 and "No Shopify store" in refused.json()["detail"]
 

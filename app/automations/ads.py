@@ -31,6 +31,10 @@ class Refused(RuntimeError):
     """This cannot be done as asked. The message is for the person."""
 
 
+class Stale(Refused):
+    """Refused because the page that asked is behind what is held now: it reads again before anything else is pressed."""
+
+
 def policy_from(raw: dict[str, Any]) -> Policy:
     try:
         return Policy(**raw)
@@ -268,11 +272,11 @@ async def apply(app_db, worker_db, tenant_id: str, plan_id: str, actor: str, con
     if not confirm:
         return {"dry_run": True, "would_write": [dataclasses.asdict(a) for a in actions]}
     if row["stale"] or row["superseded"] or row["moved"]:
-        raise Refused("That plan is out of date. Make a new one and read it before applying.")
+        raise Stale("That plan is out of date. Make a new one and read it before applying.")
     async with app_db.tenant(tenant_id) as conn:
         if not await conn.fetchval("update ad_plan set lease_until = now() + $2::text::interval where id = $1::uuid and (lease_until is null or lease_until < now()) returning 1",
                                    plan_id, holds.INTERVAL):
-            raise Refused("That plan is being applied now.")
+            raise Stale("That plan is being applied now.")
         # this plan's own writes, and the raises any plan of this account made for the same days
         found = await conn.fetch(
             "select key, kind, object_id, before, after, outcome, detail, at, plan_id::text as plan_id, at < now() - interval '5 minutes' as old from ad_write "

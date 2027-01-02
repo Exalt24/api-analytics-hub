@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { answerId, MISSED, type Answered } from "@/components/Answer";
 import { announce } from "@/lib/announce";
-import { errorText, unanswered } from "@/lib/api";
+import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks } from "@/lib/boxes";
 import { holdPlace } from "@/lib/focus";
 import { dropDraft, redraft, settle as settleDraft } from "@/lib/drafts";
@@ -37,6 +37,7 @@ export function usePress(after: () => Promise<unknown>, whose?: string | null) {
     const entry = { at, what, form, sent: written(form), whose: mine };
     running.current = entry;
     const settle = holdPlace();
+    let read = false;
     if (form) clearMarks(form);
     dropDraft(form);
     if (answer) clearMarks(document.body, answerId(answer.at));
@@ -53,10 +54,16 @@ export function usePress(after: () => Promise<unknown>, whose?: string | null) {
       redraft(form);
       const own = refused?.(err);
       const error = own || (unanswered(err) ? "No answer came back. Look at the lists on this page before trying again." : errorText(err, UNREACHED));
+      // changed or gone elsewhere: the lists are read first, so the words are written once, where the row then is, and not again as it moves
+      if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+        await after();
+        read = true;
+        if (now.current !== mine) return;
+      }
       setAnswer((shown) => ({ at, error, missed: shown?.missed, ...place }));
     } finally {
       if (now.current === mine) {
-        await after();
+        if (!read) await after();
         settle();
       }
       // a newer press may hold the lock by now

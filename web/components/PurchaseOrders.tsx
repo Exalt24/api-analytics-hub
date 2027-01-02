@@ -445,8 +445,11 @@ function OrderCard({ which, order, apiKey, ready, writer, apply, focused, setFoc
         "No answer came back. Check the Received column before entering the receipt again.",
       );
       // cleared after a lost or an out of date answer too: quantities left in the boxes are one press from counting the same stock twice
-      if (outcome !== "refused") setQuantities({});
-      else again();
+      if (outcome !== "refused") {
+        setQuantities({});
+        // the override was for this receipt: left ticked, the next slip of the finger would go through without a word
+        setAllowOver(false);
+      } else again();
     } else {
       // a placed order may be one the plan counts on, so its suggestions can be short until it is worked out again
       const next = (replanned?: boolean) =>

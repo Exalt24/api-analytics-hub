@@ -63,7 +63,7 @@ function supplierOf(filled: FormData, was: Drawn | null = null): SupplierBody {
   const taken = takenAway(filled, was);
   const body = {
     ...taken,
-    ...(was && name.toLowerCase() === was.name.toLowerCase() ? { seen_lead_time_days: was.lead } : {}),
+    ...(was && name.toLowerCase() === was.name.toLowerCase() ? { seen_lead_time_days: was.lead, seen_products: was.products } : {}),
     name,
     lead_time_days: lead,
     products: filled.getAll("product").map(String),

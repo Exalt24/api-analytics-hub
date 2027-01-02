@@ -184,6 +184,8 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
     event.preventDefault();
     if (busy || !apiKey) return;
     setAtForm(true);
+    // what came of the last press is not left beside what comes of this one
+    setSaved("");
     const data = new FormData(event.currentTarget);
     const email = String(data.get("email") ?? "").trim();
     if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email)) {

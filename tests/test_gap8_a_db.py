@@ -233,6 +233,14 @@ def test_an_edit_made_on_an_old_screen_does_not_undo_a_newer_number(world, conne
     assert rows(world)["4101"]["tracking_number"] == "RR222222241CN" and not told(world, "other@example.test")
 
 
+def test_an_edit_made_on_an_old_screen_does_not_bring_back_a_removed_order(world, connected):
+    assert follow(world, "4102", "RR111111142CN").json()["status"] == "tracking"
+    assert world.call("POST", "/api/shipments/remove", key="operator", json={"order_id": "4102"}).status_code == 200
+    old = follow(world, "4102", "RR111111142CN", was="RR111111142CN")
+    assert old.status_code == 409 and "was removed since you saw it" in old.json()["detail"], old.text
+    assert "4102" not in rows(world)
+
+
 def test_a_carrier_17track_cannot_tell_is_asked_for_and_then_taken(world, connected):
     first = follow(world, "4002", "CARRIER12345").json()
     assert first["status"] == "needs_fix" and first["note"] == "17TRACK cannot tell which carrier this is. Add its carrier code on this order: type the carrier's name in the code box and pick it.", first

@@ -265,6 +265,9 @@ def test_a_receipt_uploaded_or_dropped_in_the_folder_is_read_checked_and_filed(w
     assert httpx.post(world.base + connected["dropbox"], content=body, headers={"X-Dropbox-Signature": "0" * 64}, timeout=30).status_code == 403
     assert world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="other").status_code == 404
     assert world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="operator").status_code == 200
+    assert world.call("POST", "/api/receipts/%s/remove" % lunch["id"], key="operator").status_code == 200
+    gone = world.call("POST", "/api/receipts/%s/confirm" % lunch["id"], key="operator")
+    assert gone.status_code == 404 and gone.json()["detail"] == "That receipt was already removed.", gone.text
     assert world.call("GET", "/api/receipts", key="other").json()["receipts"] == []
 
 
@@ -300,6 +303,9 @@ def test_an_ad_plan_only_reads_and_the_account_changes_on_a_confirmed_press(worl
     # switched back on by hand, the same ad is paused again by a new plan: what an earlier plan wrote does not stand for this one
     world.ads.ads[loser]["status"] = "ACTIVE"
     second = world.call("POST", "/api/ads/plans", key="operator", json={"policy": policy, "daily": True}).json()
+    # a page still showing the first plan is told it changed, so it reads the newer one
+    old = world.call("POST", "/api/ads/plans/%s/apply" % plan["id"], json={"confirm": True})
+    assert old.status_code == 409 and "out of date" in old.json()["detail"], old.text
     assert world.call("POST", "/api/ads/plans/%s/apply" % second["id"], json={"confirm": True}).status_code == 200
     assert world.ads.ads[loser]["status"] == "PAUSED"
 
@@ -346,7 +352,7 @@ def test_comments_wait_for_a_person_until_automatic_answering_is_confirmed(world
     assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json=ask).json()["dry_run"] is True and not world.page.replies_by_page(price)
     done = world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True})
     assert done.status_code == 200 and len(world.page.replies_by_page(price)) == 1, done.text
-    assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True}).status_code == 422
+    assert world.call("POST", "/api/comments/%s/resolve" % price, key="operator", json={**ask, "confirm": True}).status_code == 409
     assert world.call("POST", "/api/comments/%s/resolve" % spam, key="operator", json={"action": "hide", "confirm": True}).status_code == 200
     assert world.page.comments[spam]["is_hidden"]
     said("answered", done.json())
