@@ -124,6 +124,16 @@ def _plain(order_id: str) -> str:
 _SAME_ORDER = "lower(ltrim(order_id, '#')) = $1"
 
 
+async def _not_this_one(conn, row, order: Mapping[str, Any]) -> bool:
+    """Whether a typed row is not to be taken for a store's parcel. It carries the order number alone, which each store of an account counts for itself, so with
+    several stores it is the same order only when the tracking number or the address says so."""
+    if row["shop_fulfillment_id"] or row["shop_order_id"] or row["tracking_number"] == order.get("tracking_number"):
+        return False
+    if row["email"] and order.get("email") and row["email"].lower() == order["email"].lower():
+        return False
+    return await conn.fetchval("select count(*) from platform_connection where platform = 'shopify' and status = 'active'") > 1
+
+
 async def _existing(conn, order: Mapping[str, Any]):
     """The row this order or fulfillment already has, and the order id a new row would take."""
     wanted, fulfillment, shop = order["order_id"], order.get("shop_fulfillment_id"), order.get("shop_order_id")
@@ -138,13 +148,13 @@ async def _existing(conn, order: Mapping[str, Any]):
         if row is not None:
             await conn.execute("update shipment set order_id = $2 where order_id = $1", shop, wanted)
             row = await conn.fetchrow("select * from shipment where order_id = $1", wanted)
-    if row is not None and fulfillment and row["shop_fulfillment_id"] not in (None, fulfillment):
+    if row is not None and fulfillment and (row["shop_fulfillment_id"] not in (None, fulfillment) or await _not_this_one(conn, row, order)):
         # a second parcel of the same order, under the fulfillment's full name
         full = wanted = order.get("full_name") or "%s.%s" % (wanted, fulfillment)
         at = 1
         while True:
             row = await conn.fetchrow("select * from shipment where " + _SAME_ORDER + " for update", _plain(wanted))
-            if row is None or row["shop_fulfillment_id"] in (None, fulfillment):
+            if row is None or (row["shop_fulfillment_id"] in (None, fulfillment) and not await _not_this_one(conn, row, order)):
                 break
             # another store's order of the same number holds that name: writing over it would send its customer this parcel
             at += 1
@@ -206,6 +216,9 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
 _HOLDS_EMAIL = ("told_email", "email", "delivered_to", "telling", "telling_delivered")
 #: Takes the address off a row. `erased` says the customer was told what `told_number` says, though the address is no longer here to compare.
 _ERASE = "email = null, state = (state %s) || '{\"erased\": true}'::jsonb, updated_at = now()" % " ".join("- '%s'" % key for key in _HOLDS_EMAIL)
+#: A run's state written back ($2): an address erased while it was at work stays erased.
+_STATE = ("state = case when email is null and state ? 'erased' then ($2::jsonb %s) || '{\"erased\": true}'::jsonb else $2::jsonb end"
+          % " ".join("- '%s'" % key for key in _HOLDS_EMAIL))
 
 
 async def remove(app_db, tenant_id: str, order_id: str) -> None:
@@ -308,19 +321,15 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
                 status = "problem"
             if now["cancelled"] == "true" and not json.loads(row["state"]).get("cancelled"):
                 state["cancelled"] = True
-                await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
+                await conn.execute("update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
                 kept, changed = now, False
             elif changed:
-                if now["email"] is None and row["email"] is not None:  # erased while this ran: the address is not written back
-                    for key in _HOLDS_EMAIL:
-                        state.pop(key, None)
-                    state["erased"] = True
                 # saved again while this ran: what was done is kept, and what this run found is not said about what the row holds now
-                await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
+                await conn.execute("update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
                 kept = now
             else:
                 kept = await conn.fetchrow(
-                    "update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
+                    "update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now(), attempts = attempts + $4::int, "
                     "note = case when $5 = 'pending' and attempts + $4::int >= $6 then coalesce($7, $3) else $3 end, "
                     "status = case when $5 = 'pending' and attempts + $4::int >= $6 then 'failed' else $5 end where order_id = $1 returning status, note",
                     order_id, json.dumps(state), None if note is None else note[:400], attempted, status, limit, given_up)
@@ -362,7 +371,7 @@ async def on_tracking(app_db, worker_db, tenant_id: str, event: Mapping[str, Any
         async with app_db.tenant(tenant_id) as conn:
             # the number may have been corrected while the news was being handled: it is then about a parcel the row no longer follows
             await conn.execute(
-                "update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now(), "
+                "update shipment set " + _STATE + ", " + _TASK_STATUS + ", lease_until = null, updated_at = now(), "
                 "tracking_status = case when tracking_number = $7 and $3 in ('delivered', 'problem', 'stopped', 'ignored') then $4 else tracking_status end, "
                 "status = case when tracking_number <> $7 then status when $3 in ('delivered', 'problem', 'stopped') then $3 when $3 = 'late' then 'problem' else status end, "
                 "delivered_at = case when tracking_number = $7 and $3 = 'delivered' then coalesce(delivered_at, now()) else delivered_at end, "

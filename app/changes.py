@@ -485,6 +485,16 @@ def claim_outbox(conn: psycopg.Connection, *, limit: int = 100, lease_seconds: i
     return sorted((Claimed(r[0], r[1], r[2], r[3], str(r[4])) for r in rows), key=lambda c: c.event_id)
 
 
+def _renew_claim(conn: psycopg.Connection, claimed: Claimed, lease_seconds: int, table: str) -> bool:
+    """Start the row's lease again before its push, since a long batch behind a slow sink outlasts the one it was claimed under. False when another worker has
+    taken the row since."""
+    _require_idle(conn, "renew_claim")
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(f"update {_outbox(table)} set lease_expires_at = now() + make_interval(secs => %s) where event_id = %s and claim_token = %s and status = 'pending'",
+                    (lease_seconds, claimed.event_id, claimed.claim_token))
+        return cur.rowcount == 1
+
+
 def record_outcome(
     conn: psycopg.Connection,
     claimed: Claimed,
@@ -548,6 +558,9 @@ def deliver_pending(
     """One pass: claim due rows, push each stored payload to the sink, store the outcome. Call it from a schedule until it returns nothing delivered."""
     result = DeliveryResult()
     for claimed in claim_outbox(conn, limit=limit, lease_seconds=lease_seconds, table=table):
+        if not _renew_claim(conn, claimed, lease_seconds, table):
+            result.lost_claim += 1
+            continue
         try:
             answer = sink(claimed.payload, claimed.idempotency_key)
             if not isinstance(answer, SinkAnswer):

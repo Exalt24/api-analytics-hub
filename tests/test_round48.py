@@ -1,4 +1,7 @@
-"""Review round 48: which store's parcel a dispute is answered with. No service is needed."""
+"""Review rounds 48 and 49: which store's parcel a dispute is answered with, and erased addresses staying erased. No service is needed."""
+from pathlib import Path
+
+from app.automations import shipping
 from app.automations.disputes import _parcels
 
 
@@ -23,3 +26,10 @@ def test_a_typed_parcel_is_taken_by_its_number_only_where_there_is_one_store():
     assert numbers(_parcels(typed, "111", "#1001", True)) == []
     # followed under Shopify's own id, which is one store's alone
     assert numbers(_parcels([parcel("111", "BY-ID")], "111", "#1001", True)) == ["BY-ID"]
+
+
+def test_no_write_of_a_runs_state_goes_round_the_erasure_check():
+    # a run writes back the state it read before its vendor calls, and an erasure may have landed since: every such write takes _STATE
+    source = Path(shipping.__file__).read_text(encoding="utf-8")
+    assert "set state = $" not in source
+    assert source.count('"update shipment set " + _STATE') == 4

@@ -636,6 +636,41 @@ def test_two_stores_with_the_same_order_number_never_send_one_customer_the_other
     assert world.rows("select count(*) from shipment where shop_order_id in ('71001', '81001')") == [(4,)]
 
 
+def test_a_typed_order_is_not_taken_over_by_another_stores_parcel_of_the_same_number(world, connected):
+    south, north = "south5201@example.test", "north5201@example.test"
+    assert follow(world, "5201", "RR520111111CN", email=south).json()["status"] == "tracking"
+    assert follow(world, "5202", "RR520333333CN").json()["status"] == "tracking"
+    second = world.rows("insert into platform_connection select (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'external_account', "
+                        "'second.myshopify.com'))).* from platform_connection c where c.id = %s returning id", world.store)[0][0]
+    try:
+        # the first store fulfils its own #5201: another parcel, another buyer
+        fulfillment(world, 931, "#5201.1", 73001, "RR520222222CN", north)
+        world.until(lambda: told(world, north) == ["RR520222222CN"])
+        assert told(world, south) == ["RR520111111CN"] and rows(world)["5201"]["tracking_number"] == "RR520111111CN"
+        # the number a person typed is proof enough that it is the same parcel
+        fulfillment(world, 932, "#5202.1", 73002, "RR520333333CN", north)
+        assert world.rows("select order_id from shipment where tracking_number = 'RR520333333CN'") == [("5202",)]
+    finally:
+        world.rows("delete from platform_connection where id = %s", second)
+
+
+def test_an_address_erased_while_a_carrier_update_is_handled_is_not_written_back(world, connected, monkeypatch):
+    email, number = "midpush@example.test", "RR530111111CN"
+    assert follow(world, "5301", number, email=email).json()["status"] == "tracking"
+    answered, removed = world.klaviyo._handle, []
+
+    def removes_first(seen):
+        if not removed and email.encode() in seen.body:
+            removed.append(world.call("POST", "/api/shipments/remove", key="operator", json={"order_id": "5301"}).status_code)
+        return answered(seen)
+
+    monkeypatch.setattr(world.klaviyo, "_handle", removes_first)
+    world.track17.set_status(number, "Delivered", "Delivered_Other")
+    assert world.track17.push(number) == 200
+    assert removed == [200]
+    assert world.rows("select email, state::text like %s, state ->> 'erased' from shipment where order_id = '5301'", "%midpush@%") == [(None, False, "true")]
+
+
 def test_shopifys_requests_to_erase_take_the_address_off_the_orders(world, connected):
     email, other = "erase@example.test", "keep@example.test"
     fulfillment(world, 921, "#5101.1", 72001, "RR510111111CN", email)

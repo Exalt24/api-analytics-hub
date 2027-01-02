@@ -550,6 +550,24 @@ def test_a_stale_workers_ok_does_not_count_while_another_worker_holds_the_row(co
     assert _ob(conn)[0][0] == "pending" and fresh
 
 
+def test_a_pass_that_outlasts_its_lease_does_not_push_a_row_another_pass_has_taken(conn):
+    _queue_one(conn, n=3)
+    pushed, second = [], []
+
+    def slow(payload, key):
+        pushed.append(key)
+        if len(pushed) == 1:
+            # the lease on the rows still waiting runs out while this push is on its way, and another pass starts
+            conn.execute("update change_outbox set lease_expires_at = now() - interval '1 second' where idempotency_key <> %s", (key,))
+            with psycopg.connect(DSN, autocommit=True) as other:
+                second.append(deliver_pending(other, slow).delivered)
+        return SinkAnswer("ok", "t")
+
+    first = deliver_pending(conn, slow)
+    assert (first.delivered, first.lost_claim, second) == (1, 2, [2])
+    assert len(pushed) == len(set(pushed)) == 3
+
+
 def test_many_rows_are_claimed_in_a_batch_once_each(conn):
     _queue_one(conn, n=7)
     sink = FakeSink()
