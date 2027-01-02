@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PublishPanel } from "@/components/PublishPanel";
 import { TextingPanel } from "@/components/TextingPanel";
+import { boxNote } from "@/lib/boxes";
 
 const calls = vi.hoisted(() => ({ me: vi.fn(), social: vi.fn(), queuePost: vi.fn(), texting: vi.fn() }));
 vi.mock("@/lib/api", async (original) => {
@@ -121,5 +122,13 @@ describe("the number a text is sent from", () => {
     await pass(5_100);
     expect(from().value).toBe("+15550000002");
     expect(from().selectedOptions[0].textContent).toContain("(removed)");
+  });
+});
+
+describe("a sign-in box that is needed with others", () => {
+  it("says what it is needed with, and does not call itself optional", () => {
+    expect(boxNote({ optional: true, secret: true, note: "this or a refresh token" })).toBe(" (this or a refresh token)");
+    expect(boxNote({ optional: true, secret: false, note: null })).toBe(" (optional)");
+    expect(boxNote({ secret: false }, true)).toBe(" (leave empty to keep it)");
   });
 });

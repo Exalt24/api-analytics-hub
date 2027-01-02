@@ -72,6 +72,20 @@ def clean_fields(platform: str, typed: dict[str, str]) -> dict[str, str]:
     return {key: value for key, value in values.items() if value}
 
 
+def box_notes(spec: ConnectorSpec) -> dict[str, str]:
+    """What a box's label says where "optional" would be wrong: on a platform that renews its own access, one of two sets of boxes has to be filled
+    (`_access_fields`, below)."""
+    if spec.renews is None:
+        return {}
+    keys = {f.key for f in spec.credential_fields}
+    client = "needed unless you paste only an access token"
+    notes = {"client_id": client, "client_secret": client, "code": "this or a refresh token",
+             "refresh_token": "this or a code" if "code" in keys else client, "access_token": "on its own, for a short trial"}
+    if spec.account_field and any(f.key == spec.account_field and f.optional for f in spec.credential_fields):
+        notes[spec.account_field] = "leave empty with a code"
+    return {key: note for key, note in notes.items() if key in keys}
+
+
 def _access_fields(spec: ConnectorSpec, values: dict[str, str]) -> dict[str, str]:
     """For a platform that renews its own access: what renews (a code or a refresh token, with the client it belongs to), or else a bare access token."""
     labels = {f.key: f.label for f in spec.credential_fields}

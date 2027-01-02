@@ -154,7 +154,7 @@ export type Access = { portal_url: string | null; can_connect_store: boolean; ca
 /** A connected account on any platform but Shopify, whose stores are listed on their own. */
 export type PlatformAccount = { id: string; platform: string; account: string; name: string | null; notice?: string | null };
 /** What one platform asks for, as the server's registry says it (app/api/platforms.py). */
-export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean };
+export type PlatformField = { key: string; label: string; secret: boolean; hint: string; optional: boolean; note?: string | null };
 export type Platform = { platform: string; label: string; metrics: string[]; fields: PlatformField[]; steps?: string[]; link?: { text: string; url: string; field: string } | null; movable?: boolean };
 /** `sign_in`: how the connection signs in to the store, in a few words (app/connectors/shopify_access.py). */
 export type Store = { id: string; shop: string; name: string | null; sign_in?: string | null };

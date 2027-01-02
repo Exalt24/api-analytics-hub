@@ -46,11 +46,12 @@ async def platforms(principal: Principal = Depends(requires("write:connections")
     out = []
     for platform in registry.platforms():
         spec = registry.get(platform)
+        notes = stored.box_notes(spec)
         out.append({
             "platform": platform,
             "label": spec.label,
             "metrics": sorted(spec.supported_metrics),
-            "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional} for f in spec.credential_fields],
+            "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "hint": f.hint, "optional": f.optional, "note": notes.get(f.key)} for f in spec.credential_fields],
             "steps": list(spec.steps),
             "link": None if spec.link is None else {"text": spec.link[0], "url": spec.link[1], "field": spec.link[2]},
             "movable": platform in MOVABLE,

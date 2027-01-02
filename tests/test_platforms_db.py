@@ -452,3 +452,13 @@ def test_a_store_that_moved_to_a_new_address_keeps_its_connection_and_its_figure
     assert back.status_code == 409 and "its own entry" in back.json()["detail"], back.text
     listed = call(client, world, "get", "/api/platforms").json()["platforms"]
     assert [p["platform"] for p in listed if p["movable"]] == ["odoo", "salesforce"]
+
+
+def test_a_box_that_is_needed_with_others_says_so_and_not_optional(client, world):
+    listed = {p["platform"]: {f["key"]: f["note"] for f in p["fields"]} for p in call(client, world, "get", "/api/platforms").json()["platforms"]}
+    assert listed["ga4"] == {"property_id": None, "client_id": "needed unless you paste only an access token", "client_secret": "needed unless you paste only an access token",
+                             "code": "this or a refresh token", "refresh_token": "this or a code", "access_token": "on its own, for a short trial"}
+    assert listed["quickbooks"]["refresh_token"] == "needed unless you paste only an access token" and listed["xero"]["tenant_id"] == "leave empty with a code"
+    assert set(listed["odoo"].values()) == {None}, "a box that really can be left empty keeps saying optional"
+    renewing = [p for p in registry.platforms() if registry.get(p).renews is not None]
+    assert renewing and all(listed[p][f.key] for p in renewing for f in registry.get(p).credential_fields if f.optional)
