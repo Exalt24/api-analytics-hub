@@ -3,6 +3,7 @@
  * reload. A password is never kept, and a file cannot be: its name is handed back so that the page can ask for it again.
  */
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { focusOn } from "@/lib/focus";
 import { keep, recall } from "@/lib/remember";
 
 interface Draft {
@@ -35,6 +36,29 @@ function untouched(box: Box): boolean {
   return box.value === box.defaultValue;
 }
 
+const UNSAVED = "[data-unsaved]";
+
+/** On a form that changes something held now, words brought back would read as what is in force. It says they are not, with the way to what is. */
+function markUnsaved(form: HTMLFormElement): void {
+  if (form.querySelector(UNSAVED)) return;
+  const note = document.createElement("p");
+  note.className = "muted small";
+  note.dataset.unsaved = "1";
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "linkish";
+  back.textContent = "Show what is saved";
+  back.addEventListener("click", () => {
+    form.reset();
+    dropDraft(form);
+    focusOn(form.querySelector<HTMLElement>('input:not([type="hidden"]), select, textarea'));
+  });
+  note.append("Not saved yet. These boxes show what you had typed. ", back);
+  form.prepend(note);
+}
+
+const clearUnsaved = (form: HTMLFormElement) => form.querySelector(UNSAVED)?.remove();
+
 /** Keeps what the boxes of a form hold now. A form no `draft` ref was given is left alone. */
 export function redraft(form: HTMLFormElement | null | undefined): void {
   const name = form?.dataset.draft;
@@ -51,7 +75,9 @@ export function redraft(form: HTMLFormElement | null | undefined): void {
 
 /** Forgets a form's words while they are on their way: put back by a return to the page, one more press would send them twice. */
 export function dropDraft(form: HTMLFormElement | null | undefined): void {
-  if (form?.dataset.draft) keep(PREFIX + form.dataset.draft, null);
+  if (!form?.dataset.draft) return;
+  keep(PREFIX + form.dataset.draft, null);
+  clearUnsaved(form);
 }
 
 /** What a form does with its words once they are taken: one that changes something held now shows that, and one that makes something keeps what it did not empty. */
@@ -95,7 +121,12 @@ export function draft(name: string, lost?: (files: string[]) => void): (form: HT
         }
         if (kept.files?.length) lostFiles.get(name)?.(kept.files);
       }
-      const typed = () => redraft(form);
+      const changed = () => boxesOf(form).some((box) => box.type !== "file" && !untouched(box));
+      if (form.dataset.edits && kept && changed()) markUnsaved(form);
+      const typed = () => {
+        redraft(form);
+        if (!changed()) clearUnsaved(form);
+      };
       form.addEventListener("input", typed);
       form.addEventListener("change", typed);
       return () => {
