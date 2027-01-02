@@ -1,5 +1,6 @@
 "use client";
 
+import { announce } from "@/lib/announce";
 import { KpiCard } from "@/components/KpiCard";
 import { WideTable } from "@/components/WideTable";
 import { formatCount, formatMoney, type KpiPoint, type MetricInfo } from "@/lib/api";
@@ -104,7 +105,10 @@ export function OtherFigures({ points, catalog, fileName, download = true, today
       </div>
       {download ? (
         <p className="table-tools">
-          <button type="button" className="linkish" onClick={() => saveText(otherCsv(columns, days, today, readTo), fileName, "text/csv; charset=utf-8")}>
+          <button type="button" className="linkish" onClick={() => {
+              saveText(otherCsv(columns, days, today, readTo), fileName, "text/csv; charset=utf-8");
+              announce(`Saved ${fileName}`);
+            }}>
             Download platform CSV
           </button>
         </p>

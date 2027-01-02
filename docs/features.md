@@ -32,7 +32,7 @@ Besides reading vendors, the hub collects its own events. `sdk/` is a small brow
 
 An hourly n8n workflow pulls ten job data vendors, normalises and dedupes them, archives the raw JSON, embeds each new job into Qdrant and scores a tailored resume and cover letter that refuses any claim the applicant's facts do not hold. A form filler types a field only at 0.95 confidence; the rest go to a review queue, and the answer resumes the run.
 
-Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](test-runs/2026-11-17-job-pipeline-n8n.txt)), with the embeddings and a chat model live ([output](test-runs/2026-11-17-job-pipeline-live.txt)). Not pointed at a vendor account or an employer's application form. [Details](job-pipeline.md), [vendors](job-vendors.md).
+Run against stand-ins, real Redis, Qdrant, RabbitMQ, Postgres and n8n ([output](test-runs/2027-01-02-job-pipeline-n8n.txt)), with the embeddings and a chat model live ([output](test-runs/2026-11-17-job-pipeline-live.txt)). Not pointed at a vendor account or an employer's application form. [Details](job-pipeline.md), [vendors](job-vendors.md).
 
 ---
 

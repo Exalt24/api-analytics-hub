@@ -61,7 +61,7 @@ DEADLOCK_TRIES = 4
 
 
 class JobPipeline:
-    async def _store(self, tenant_id: str, vendor: str, fresh: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, list[Any], list[dict[str, Any]]]:
+    async def _store(self, tenant_id: str, run_id: str, vendor: str, fresh: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, list[Any], list[dict[str, Any]]]:
         """The upserts for one batch in ONE transaction, in a fixed order, retried when Postgres picks this transaction to break a deadlock.
 
         Two batches that report some of the same jobs, handled at the same moment (n8n sends the vendors in parallel), would otherwise take the row locks of the
@@ -88,6 +88,7 @@ class JobPipeline:
                             inserted_rows.append({**j, "id": job_id})
                         else:
                             repeats += 1
+                    await store.count_new(conn, run_id, len(inserted_rows))
                     # a batch retried after an embedding failure: rows of this vendor stored but not yet embedded
                     pending = await conn.fetch("select id::text as id, title, company_name, location, remote, technologies, description, ats from job_posting "
                                                "where embedded_at is null and first_vendor = $1 limit 500", vendor)
@@ -138,8 +139,8 @@ class JobPipeline:
             res.archive_key = await outside.run("archive", self._archive.put_batch, tenant_id, vendor, batch_id, raw)
         except ArchiveError as exc:
             async with self._db.tenant(tenant_id) as conn:
-                await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, new_jobs=0, duplicates=0, embedded=0,
-                                       archive_key=None, status="failed", error_detail=str(exc)[:500])
+                await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, embedded=0, archive_key=None, status="failed",
+                                       error_detail=str(exc)[:500])
             raise
 
         # The window member is the fingerprint AND the vendor: the same vendor repeating a job inside the window is skipped, but a second vendor
@@ -160,7 +161,7 @@ class JobPipeline:
 
         fresh = [j for j, s in zip(good, seen) if not s]
         res.duplicates = len(good) - len(fresh)
-        inserted_rows, repeats, pending, refused = await self._store(tenant_id, vendor, fresh)
+        inserted_rows, repeats, pending, refused = await self._store(tenant_id, run_id, vendor, fresh)
         res.invalid += len(refused)
         if self._dedupe is not None and good:
             stored = [m for j, m in zip(good, members) if j not in refused]
@@ -194,7 +195,7 @@ class JobPipeline:
                 log.warning("embedding failed, rows stored without vectors: %s", str(exc)[:200], extra={"event": "jobs_embed_failed"})
 
         async with self._db.tenant(tenant_id) as conn:
-            await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, new_jobs=res.new_jobs, duplicates=res.duplicates,
-                                   embedded=res.embedded, archive_key=res.archive_key, status=res.status,
-                                   error_detail=", ".join(res.notes) or None)
+            total = await store.finish_run(conn, run_id, received=res.received, invalid=res.invalid, embedded=res.embedded, archive_key=res.archive_key,
+                                           status=res.status, error_detail=", ".join(res.notes) or None)
+        res.new_jobs, res.duplicates, res.embedded = total["new_jobs"], total["duplicates"], total["embedded"]
         return res

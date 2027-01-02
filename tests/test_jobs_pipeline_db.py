@@ -21,6 +21,7 @@ from app.jobs.embed import JobIndex, make_embeddings  # noqa: E402
 from app.jobs.fake_openai import FakeOpenAI  # noqa: E402
 from app.jobs.pipeline import JobPipeline  # noqa: E402
 from jobs_fixtures import DSN, QDRANT_URL, REDIS_URL, add_tenant, job, make_bucket, needs, reset_schema, run  # noqa: E402
+from app.jobs import store  # noqa: E402
 
 pytestmark = needs("postgres", "redis", "qdrant", "s3")
 
@@ -367,3 +368,39 @@ def test_a_batch_delivered_again_while_it_is_being_stored_waits_and_counts_nothi
     both, stored, runs = with_pipe(r, go)
     assert sorted(x.replayed for x in both) == [False, True] and [x.new_jobs for x in both] == [3, 3]
     assert (runs[0]["new_jobs"], runs[0]["duplicates"]) == (3, 0) and all(s["seen_count"] == 1 for s in stored)
+
+
+def test_a_batch_sent_again_keeps_what_its_first_try_added(r):
+    jobs = [job(i) for i in range(3)]
+
+    async def go(db, pipe):
+        add = r.index.add
+        r.index.add = lambda *a: (_ for _ in ()).throw(RuntimeError("the embedding service is down"))
+        first = await pipe.ingest_batch(r.a, "theirstack", "again", {}, jobs)
+        r.index.add = add
+        second = await pipe.ingest_batch(r.a, "theirstack", "again", {}, jobs)
+        return first, second, await rows(db, r.a, "select * from job_ingest_run")
+
+    first, second, runs = with_pipe(r, go)
+    assert (first.status, first.new_jobs) == ("partial", 3)
+    assert (second.status, second.new_jobs, second.duplicates, second.embedded) == ("ok", 3, 0, 3)
+    assert (runs[0]["new_jobs"], runs[0]["duplicates"], runs[0]["embedded"]) == (3, 0, 3)
+
+
+def test_a_try_that_died_after_its_rows_were_written_still_counts_them(r, monkeypatch):
+    jobs = [job(i) for i in range(2)]
+
+    async def go(db, pipe):
+        real = store.finish_run
+
+        async def dies(*a, **k):
+            raise ConnectionError("the API restarted")
+
+        monkeypatch.setattr(store, "finish_run", dies)
+        with pytest.raises(ConnectionError):
+            await pipe.ingest_batch(r.a, "apify", "restart", {}, jobs)
+        monkeypatch.setattr(store, "finish_run", real)
+        return await pipe.ingest_batch(r.a, "apify", "restart", {}, jobs)
+
+    res = with_pipe(r, go)
+    assert (res.new_jobs, res.duplicates) == (2, 0)

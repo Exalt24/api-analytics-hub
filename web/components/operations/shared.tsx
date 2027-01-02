@@ -192,11 +192,16 @@ export function useChange(after: () => Promise<unknown>): Change {
     setDone("");
     try {
       const said = await work();
+      // an empty answer is a refusal the section has already spoken: nothing was taken, so what was typed is kept, and the list is not read
+      // again, which could redraw the form over it (a section that changed something part way reads its list itself)
+      if (!said) {
+        redraft(form);
+        return false;
+      }
       // emptied by now where it went; a page moved on from keeps nothing
       if (form?.isConnected) settleDraft(form);
       setDone(said);
-      // an empty answer is a refusal the section has already spoken: announcing "" would cancel it before it is heard
-      if (said) announce(said);
+      announce(said);
       await after();
       return true;
     } catch (err) {

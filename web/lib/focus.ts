@@ -5,6 +5,9 @@
  * on. So after an action the focus goes to the words that say what happened, never onto a button: the button beside them is one Tab away. A
  * button given here hands the focus to what it stands in. `harmless` is for a button whose second press loses nothing, said where it is called.
  * `still` leaves the page where it is scrolled.
+ *
+ * A person who has gone on since their press (by Tab, the pointer or typing) is left where they are: a slow answer would otherwise take the
+ * rest of what they type into another box. The answer is still said, by the alert or announcement that carries it. It returns whether it moved.
  */
 import { announce } from "./announce";
 
@@ -13,6 +16,8 @@ const ACTS = 'button, a[href], summary, input[type="button"], input[type="submit
 
 /** Set once the person has moved the page themselves since their last press: it is then left where they put it. */
 let wandered = false;
+/** Set once the person has gone somewhere else since their last press. */
+let elsewhere = false;
 const PAGES = new Set(["PageUp", "PageDown"]);
 const STEPS = new Set(["Home", "End", "ArrowUp", "ArrowDown", " "]);
 if (typeof window !== "undefined") {
@@ -24,7 +29,8 @@ if (typeof window !== "undefined") {
     (event) => {
       const on = event.target instanceof Element ? event.target : null;
       // Enter is a new press also where it sends neither a click nor a submit (a box that acts on it); in a text area it is a new line
-      if (event.key === "Enter" && !on?.matches("textarea")) wandered = false;
+      if (event.key === "Enter" && !on?.matches("textarea")) wandered = elsewhere = false;
+      if (event.key === "Tab") elsewhere = true;
       // in a box the other keys move the caret, and on a button Space presses it: neither moves the page
       if (PAGES.has(event.key) || (STEPS.has(event.key) && !on?.matches("input, textarea, select") && !(event.key === " " && on?.matches(ACTS)))) went();
     },
@@ -32,8 +38,11 @@ if (typeof window !== "undefined") {
   );
   // the next press starts afresh; the click that hands a finished file to the browser is the page's own, not a press
   const pressed = (event: Event) => {
-    if (!(event.target instanceof HTMLAnchorElement && event.target.download)) wandered = false;
+    if (!(event.target instanceof HTMLAnchorElement && event.target.download)) wandered = elsewhere = false;
   };
+  const gone = () => void (elsewhere = true);
+  window.addEventListener("pointerdown", gone, true);
+  window.addEventListener("input", gone, true);
   window.addEventListener("click", pressed, true);
   window.addEventListener("submit", pressed, true);
 }
@@ -71,8 +80,15 @@ export function shut(box: HTMLDetailsElement): void {
   if (inside) focusOn(box.querySelector("summary"));
 }
 
-export function focusOn(target: HTMLElement | null | undefined, harmless = false, still = false): void {
-  if (!target) return;
+/** For a move the person is asking for with the key they are pressing now (Tab out of a pinned answer): it is made wherever they are. */
+export const asked = (): void => void (elsewhere = false);
+
+export function focusOn(target: HTMLElement | null | undefined, harmless = false, still = false): boolean {
+  if (!target) return false;
+  const on = document.activeElement;
+  // what has just been shut or hidden is not somewhere they are
+  // COPY-OK: selectors in code, not screen text
+  if (elsewhere && on instanceof HTMLElement && on !== target && on.matches(`${ACTS}, input, select, textarea`) && !on.closest("[hidden], details:not([open]) > :not(summary)")) return false;
   const words = harmless || !target.matches(ACTS) ? target : (target.parentElement ?? target);
   // COPY-OK: a selector in code, not screen text
   if (!words.matches(`${ACTS}, input, select, textarea, [tabindex]`)) words.tabIndex = -1;
@@ -80,6 +96,7 @@ export function focusOn(target: HTMLElement | null | undefined, harmless = false
   // the first column of a wide table says which row this is: a table left scrolled sideways would cut it off
   const wide = words.matches("tr > :first-child") ? words.closest(".table-wrap") : null;
   if (wide) wide.scrollLeft = 0;
+  return true;
 }
 
 /**

@@ -47,6 +47,11 @@ class Seen:
 Answer = tuple[int, dict[str, str], Any]
 
 
+class _Server(ThreadingHTTPServer):
+    #: the default backlog of 5 refuses a caller that opens ten connections at once, which a vendor's own server does not
+    request_queue_size = 64
+
+
 class FakeHTTP:
     """Start with `with FakeX(...) as server:`, then point the connector at `server.url`."""
 
@@ -97,7 +102,7 @@ class FakeHTTP:
 
             do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = _serve  # noqa: N815 - the names http.server looks for
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = _Server(("127.0.0.1", 0), Handler)
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()

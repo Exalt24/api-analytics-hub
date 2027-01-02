@@ -14,7 +14,7 @@ import { WideTable } from "@/components/WideTable";
 import { mayDownload, mayWrite, useAccount, type Account } from "@/lib/account";
 import { DOWNLOADS_OFF } from "@/lib/key-limits";
 import { FILTERS, LABEL_TEXT, NO_PLAN, SHORTAGE_TEXT, STATUS_TEXT, basisText, coverText, inboundText, matchesFilter, trendText, velocityText, type LabelFilter } from "@/lib/inventory/format";
-import { focusOn, held, keepPlace } from "@/lib/focus";
+import { asked as askedNow, focusOn, held, keepPlace } from "@/lib/focus";
 import { draftSeen } from "@/lib/inventory/seen";
 import { orderRef, promoFormSchema, workbookSettingsSchema, type PoFormat } from "@/lib/inventory/input";
 import type { OrderView } from "@/lib/inventory/orders";
@@ -225,8 +225,7 @@ export function InventoryPanel() {
     if (!toNotice.current || !notice) return;
     toNotice.current = false;
     // without scrolling: it is stuck to the top of the window, and scrolling to it takes the person away from the form
-    focusOn(noticeBox.current, false, true);
-    jumped.current = true;
+    jumped.current = focusOn(noticeBox.current, false, true);
   }, [notice, undo]);
   // the answers wrap to many lines on a narrow screen, so the room the page keeps above a control reached by Tab is measured (inventory.css)
   useEffect(() => {
@@ -613,6 +612,7 @@ export function InventoryPanel() {
   }
   /** The keyboard goes back to where the person was before the answers. */
   function goBack(pressable = false) {
+    askedNow();
     const heading = cameFromSection.current?.isConnected ? cameFromSection.current.querySelector<HTMLElement>("h2, h3") : null;
     // without scrolling: the person may have read far down the page since
     // a button takes the keyboard itself only where the key that brought it there presses nothing

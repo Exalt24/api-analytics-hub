@@ -97,18 +97,33 @@ const http = async (o) => {
   return { status: res.statusCode, headers, body: res.body };
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const hour = new Date().toISOString().slice(0, 13).replace(/[-T:]/g, '');
-const out = [];
-for (const item of $input.all()) {
+const now = new Date();
+const hour = now.toISOString().slice(0, 13).replace(/[-T:]/g, '');
+// Every vendor is pulled at the same time and given up on after four minutes, so a slow or throttled one fails by name before n8n's task
+// timeout (300 s) would throw away what the others had already answered.
+const DEADLINE_MS = 240000;
+const within = (promise) => {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer within ' + DEADLINE_MS / 1000 + ' seconds')), DEADLINE_MS); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
+const pulled = await Promise.all($input.all().map(async (item, at) => {
   const { vendor, cfg } = item.json;
   try {
-    const body = await pullVendor(vendor, cfg, http, sleep);
+    // two entries for one vendor are two batches: the id carries the entry's settings, without its keys
+    const { apiKey, apiToken, ...shape } = cfg || {};
+    const since = new Date(now.getTime() - ((cfg && cfg.windowDays) || 1) * 86400000).toISOString().slice(0, 19) + 'Z';
+    const body = await within(pullVendor(vendor, { since, ...cfg }, http, sleep));
+    // asked to deliver: nothing was pulled, so no run is filed here; the webhook ingests what the vendor posts
+    if (vendor === 'brightdata' && cfg && cfg.endpoint) return [];
     const n = normalizeBatch(vendor, body);
-    out.push({ json: { vendor, batch_id: vendor + '-' + hour, raw: body, jobs: n.jobs, invalid: n.invalid + (n.received - n.jobs.length - n.invalid), received: n.received } });
+    return inParts(vendor, vendor + '-' + hour + '-' + digest(JSON.stringify(shape)).slice(0, 8), body, n.jobs, n.invalid + (n.received - n.jobs.length - n.invalid), n.received)
+      .map((json) => ({ json, pairedItem: { item: at } }));
   } catch (e) {
-    out.push({ json: { vendor, error: String(e.message || e) } });
+    return [{ json: { vendor, error: String(e.message || e) }, pairedItem: { item: at } }];
   }
-}
+}));
+const out = pulled.flat();
 return out;
 """
 )
@@ -124,11 +139,8 @@ if (!Array.isArray(payload) && payload && Array.isArray(payload.items)) payload 
 const map = input.map || undefined;
 const n = normalizeBatch(vendor, payload, { map });
 // with no batch header the id comes from what was delivered: a repeat of the same file is the hub's replay, and a second file is never mistaken for the first
-const digest = (text) => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (b >>> 0).toString(16).padStart(8, '0') + (a >>> 0).toString(16).padStart(8, '0'); };
 const batch = (input.headers && (input.headers['dca-collection-id'] || input.headers['x-batch-id'])) || (vendor + '-push-' + digest(JSON.stringify(payload === undefined ? null : payload)));
-return [{ json: { vendor, batch_id: String(batch), raw: payload, jobs: n.jobs, invalid: n.invalid, received: n.received } }];
+return inParts(vendor, String(batch), payload, n.jobs, n.invalid, n.received).map((json) => ({ json }));
 """
 )
 

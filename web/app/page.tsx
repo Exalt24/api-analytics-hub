@@ -587,7 +587,11 @@ export default function Page() {
             <p className="table-tools">
               <span className="muted">Press a column name to sort.</span>
               {mayDownload(account) ? (
-                <button type="button" className="linkish" onClick={() => saveText(daysCsv(rows, today ?? undefined, data.points, readTo), `analytics-${slug}by-day-${span}.csv`, "text/csv; charset=utf-8")}>
+                <button type="button" className="linkish" onClick={() => {
+                  const name = `analytics-${slug}by-day-${span}.csv`;
+                  saveText(daysCsv(rows, today ?? undefined, data.points, readTo), name, "text/csv; charset=utf-8");
+                  announce(`Saved ${name}`);
+                }}>
                   Download CSV
                 </button>
               ) : null}
