@@ -40,6 +40,8 @@ CHANGES_FIGURES = ("orders/create", "orders/paid", "orders/updated", "orders/edi
 MAX_BODY = 2_000_000
 #: Topics that carry a tracking number: the order is followed through 17TRACK (app/automations/shipping.py).
 FOLLOWS_SHIPPING = ("fulfillments/create", "fulfillments/update")
+#: Shopify's requests to erase: a customer's data, or a whole shop's two days after the app is uninstalled.
+REDACTS = ("customers/redact", "shop/redact")
 
 
 async def _paid(worker_db, app_db, connection_ids: list[str], tenant_ids: list[str], webhook_id: str, order: dict) -> None:
@@ -88,6 +90,28 @@ async def _keep_shipment(worker_db, app_db, shop: str, webhook_id: str, fulfillm
         except (asyncpg.DataError, shipping.Refused, shipping.Stale):  # sending it again would not change it
             log.warning("shipment not followed", extra={"event": "shipment_failed"})
     return to_run
+
+
+async def _redact(worker_db, app_db, shop: str, topic: str, body: dict) -> bool:
+    """Erase the addresses and held sale reports a redact request names, for every account that ever connected the shop: a disconnected store's rows stay and must go
+    too. Done before the delivery is recorded, so a server stopped half way is sent it again, and doing it twice changes nothing. False for a shop nobody connected."""
+    async with worker_db.unscoped() as conn:
+        owners = await conn.fetch("select id, tenant_id from platform_connection where platform = 'shopify' and lower(external_account) = $1", shop)
+    customer = body.get("customer") if isinstance(body.get("customer"), dict) else {}
+    email = str(customer.get("email") or "").strip() or None
+    listed = body.get("orders_to_redact")
+    named = [str(i) for i in listed] if isinstance(listed, list) else []
+    for row in owners:
+        connection_id, tenant_id = str(row["id"]), str(row["tenant_id"])
+        orders, every = named, False
+        async with worker_db.unscoped() as conn:
+            if topic == "shop/redact":
+                orders = [r["shop_id"] for r in await conn.fetch("select distinct shop_id from shopify_delivery where connection_id = $1::uuid and shop_id is not null", connection_id)]
+                every = await conn.fetchval("select count(*) from platform_connection where tenant_id = $1 and platform = 'shopify'", row["tenant_id"]) == 1
+            await conn.execute("update shopify_delivery set conversion_event = null where connection_id = $1::uuid and conversion_event is not null "
+                               "and ($3 or shop_id = any($2::text[]))", connection_id, orders, topic == "shop/redact")
+        await shipping.forget(app_db, tenant_id, orders, email, every)
+    return bool(owners)
 
 
 async def _shipped(worker_db, app_db, shipments: list[tuple[str, str]]) -> None:
@@ -159,6 +183,7 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
     owners: list[str] = []
     gone: list[tuple[str, str]] = []
     to_run = await _keep_shipment(db, request.app.state.db, shop, webhook_id, body) if topic in FOLLOWS_SHIPPING else []
+    erased = topic in REDACTS and await _redact(db, request.app.state.db, shop, topic, body)
     async with db.unscoped() as conn:
         connections = await conn.fetch(
             "select id, tenant_id from platform_connection where platform = 'shopify' and lower(external_account) = $1 and status = 'active'", shop,
@@ -192,6 +217,8 @@ async def shopify_webhook(request: Request, background: BackgroundTasks):
                 if revoked:
                     gone.append((str(row["tenant_id"]), connection_id))
 
+    if erased and not connections:
+        return {"result": "received"}  # a disconnected store: there is no delivery to record it on, and its data is erased
     if not connections:
         # 200: an unknown shop will not become known by being sent again, and repeated failures make Shopify drop the subscription
         log.warning("webhook for a shop with no connection", extra={"event": "webhook_unknown_shop"})

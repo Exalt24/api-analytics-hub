@@ -119,10 +119,17 @@ def _bare(order: str | None) -> str:
     return re.sub(r"\.\d+$", "", str(order or "").strip().lstrip("#")).lower()
 
 
-def _parcels(shipments, order_id: str, name: str | None) -> list:
-    """The shipments followed for this order, however they were written down: by the shop's number, by its id, or as Shopify sent them."""
+def _parcels(shipments, order_id: str, name: str | None, several_stores: bool = False) -> list:
+    """The shipments followed for this order. One Shopify sent carries the order's id, which no two stores share, and is matched by nothing else. One a person typed
+    carries the order number alone: with several stores that could be any store's order, so it is not taken as proof."""
     wanted = {_bare(order_id), _bare(name)} - {""}
-    return [s for s in shipments if _bare(s["order_id"]) in wanted or (order_id and s["shop_order_id"] == order_id)]
+
+    def ours(s) -> bool:
+        if order_id and (s["shop_order_id"] == order_id or (not s["shop_order_id"] and _bare(s["order_id"]) == _bare(order_id))):
+            return True
+        return not several_stores and (not s["shop_order_id"] or not order_id) and _bare(s["order_id"]) in wanted
+
+    return [s for s in shipments if ours(s)]
 
 
 def _dispute(r) -> Dispute:
@@ -160,7 +167,7 @@ async def desk(app_db, tenant_id: str) -> dict[str, Any]:
         d, row = item.dispute, by_id[item.dispute.id]
         order = str(d.order_id or "").rsplit("/", 1)[-1]
         typed = {k: v for k, v in json.loads(row["facts"]).items() if k in TYPED_FACTS}
-        facts = _facts(typed, _parcels(shipments, order, d.order_name))
+        facts = _facts(typed, _parcels(shipments, order, d.order_name, len(stores) > 1))
         packet = evidence_packet(d, facts)
         queue.append({"connection_id": str(row["connection_id"]), "store": row["store"], "dispute_id": d.id, "order_id": order, "order_name": d.order_name,
                       "reason": packet.reason, "amount": d.amount, "currency": d.currency, "evidence_due_by": d.evidence_due_by, "bucket": item.bucket,

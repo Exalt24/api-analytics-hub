@@ -140,8 +140,15 @@ async def _existing(conn, order: Mapping[str, Any]):
             row = await conn.fetchrow("select * from shipment where order_id = $1", wanted)
     if row is not None and fulfillment and row["shop_fulfillment_id"] not in (None, fulfillment):
         # a second parcel of the same order, under the fulfillment's full name
-        wanted = order.get("full_name") or "%s.%s" % (wanted, fulfillment)
-        row = await conn.fetchrow("select * from shipment where " + _SAME_ORDER + " for update", _plain(wanted))
+        full = wanted = order.get("full_name") or "%s.%s" % (wanted, fulfillment)
+        at = 1
+        while True:
+            row = await conn.fetchrow("select * from shipment where " + _SAME_ORDER + " for update", _plain(wanted))
+            if row is None or row["shop_fulfillment_id"] in (None, fulfillment):
+                break
+            # another store's order of the same number holds that name: writing over it would send its customer this parcel
+            at += 1
+            wanted = "%s (%d)" % (full[:58], at)
     return row, row["order_id"] if row is not None else wanted
 
 
@@ -195,11 +202,24 @@ async def save(app_db, tenant_id: str, order: Mapping[str, Any]) -> tuple[str, b
     return order_id, True
 
 
+#: The keys of a run's state that hold the customer's address.
+_HOLDS_EMAIL = ("told_email", "email", "delivered_to", "telling", "telling_delivered")
+#: Takes the address off a row. `erased` says the customer was told what `told_number` says, though the address is no longer here to compare.
+_ERASE = "email = null, state = (state %s) || '{\"erased\": true}'::jsonb, updated_at = now()" % " ".join("- '%s'" % key for key in _HOLDS_EMAIL)
+
+
 async def remove(app_db, tenant_id: str, order_id: str) -> None:
-    """Stop following a shipment. The row is kept, so that following it again does not tell the customer twice."""
+    """Stop following a shipment and erase the customer's address from it. The row is kept, so that following it again does not tell the customer twice."""
     async with app_db.tenant(tenant_id) as conn:
-        if not await conn.fetchval("update shipment set removed_at = now(), updated_at = now() where order_id = $1 and removed_at is null returning 1", order_id):
+        if not await conn.fetchval("update shipment set removed_at = now(), " + _ERASE + " where order_id = $1 and removed_at is null returning 1", order_id):
             raise LookupError("That order is not followed.")
+
+
+async def forget(app_db, tenant_id: str, shop_order_ids: list[str], email: str | None, every_shop_order: bool = False) -> None:
+    """A customer, or a whole shop, is to be erased (Shopify's redact requests): the address goes from their orders. Order and tracking numbers stay."""
+    async with app_db.tenant(tenant_id) as conn:
+        await conn.execute("update shipment set " + _ERASE + " where shop_order_id = any($1::text[]) or ($2::text is not null and lower(email) = lower($2)) "
+                           "or ($3 and shop_order_id is not null)", shop_order_ids, email, every_shop_order)
 
 
 async def _claim(app_db, tenant_id: str, order_id: str):
@@ -291,6 +311,10 @@ async def _pass(app_db, worker_db, tenant_id: str, order_id: str) -> tuple[dict[
                 await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
                 kept, changed = now, False
             elif changed:
+                if now["email"] is None and row["email"] is not None:  # erased while this ran: the address is not written back
+                    for key in _HOLDS_EMAIL:
+                        state.pop(key, None)
+                    state["erased"] = True
                 # saved again while this ran: what was done is kept, and what this run found is not said about what the row holds now
                 await conn.execute("update shipment set state = $2::jsonb, " + _TASK_STATUS + ", lease_until = null, updated_at = now() where order_id = $1", order_id, json.dumps(state))
                 kept = now

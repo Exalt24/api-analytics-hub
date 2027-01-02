@@ -7,6 +7,7 @@ known the values really arrive at the server, with the resume file.
 """
 from __future__ import annotations
 
+import urllib.parse
 import os
 import pathlib
 
@@ -182,6 +183,21 @@ def test_a_submit_that_gets_no_answer_says_the_application_may_have_gone(resume,
     with FakeATS() as ats:
         out = drive(ats.url + "/lever/jobs/1", kb_with(resume_file=resume), submit=True)
     assert out.state == "failed" and formfill.MAYBE_SENT in out.detail and len(ats.submissions) == 1
+
+
+def page_form(on_submit: str) -> str:
+    return "data:text/html," + urllib.parse.quote(
+        "<form><label>Full name <input name=name required></label><label>Email <input name=email type=email required></label>"
+        "<p class=error style='display:none'>Please enter a valid email address</p><p role=alert>Applications close on Friday.</p>"
+        "<button type=submit>Submit application</button></form><script>document.forms[0].onsubmit = (e) => { e.preventDefault(); %s }</script>" % on_submit)
+
+
+def test_only_an_error_that_appears_after_the_press_is_read_as_a_refusal():
+    # a hidden message and a notice that stood before the press say nothing about this submit: the application may have gone
+    silent = drive(page_form(""), kb_with(), submit=True)
+    assert silent.state == "failed" and formfill.MAYBE_SENT in silent.detail and "valid email" not in silent.detail and "Friday" not in silent.detail, silent
+    refused = drive(page_form("document.querySelector('.error').style.display = 'block'"), kb_with(), submit=True)
+    assert "Please enter a valid email address" in refused.detail and formfill.MAYBE_SENT not in refused.detail, refused
 
 
 def test_a_lever_style_form_with_one_full_name_field_and_a_yes_no_radio_group_is_filled_and_submitted(resume):

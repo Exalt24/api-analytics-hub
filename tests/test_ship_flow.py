@@ -407,3 +407,23 @@ def test_an_arrival_told_under_a_lost_answer_does_not_swallow_the_corrected_numb
     losing[0] = False
     world.flow._tell_delivered("A1001", "RR222222222CN", st)
     assert [e["unique_id"] for e in world.shipped_events("Order Delivered")] == ["delivered:A1001", "delivered:A1001:1"]
+
+
+@pytest.mark.parametrize("status, sub", [("Exception", "Exception_Returned"), ("Delivered", "Delivered_Other")])
+def test_a_push_that_failed_half_way_writes_its_comment_once(world, monkeypatch, status, sub):
+    world.flow.order_shipped(order())
+    push = {"event": "TRACKING_UPDATED", "number": "RR123456789CN", "tag": "A1001", "status": status, "sub_status": sub}
+    real, failed = world.flow.clickup.update_task, []
+
+    def down_once(*args, **kw):
+        if not failed:
+            failed.append(True)
+            raise RuntimeError("ClickUp answered 503")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(world.flow.clickup, "update_task", down_once)
+    with pytest.raises(RuntimeError):
+        world.flow.on_tracking_event(push)
+    world.flow.on_tracking_event(push)
+    (task,) = world.tasks()
+    assert len(world.cu.comments[task["id"]]) == 1

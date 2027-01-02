@@ -287,6 +287,7 @@ async def _poll(page: Page, check: Callable[[], Awaitable[bool]], *, seconds: fl
 
 async def _errors(page: Page) -> list[str]:
     return await page.evaluate("""() => Array.from(document.querySelectorAll('[role=alert], .error, [aria-invalid=true]'))
+        .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
         .map((e) => (e.getAttribute('aria-label') || e.innerText || e.id || '').replace(/\\s+/g, ' ').trim()).filter(Boolean).slice(0, 10)""")
 
 
@@ -343,12 +344,14 @@ async def fill_form(page: Page, kb: dict[str, str], *, threshold: float = THRESH
     if btn is None:
         out.state, out.detail = "failed", "no submit button was found"
         return out
+    stood = set(await _errors(page))
     await btn.click()
     done = await _poll(page, lambda: _success(page), seconds=10)
     if done:
         out.state = "submitted"
         return out
-    errs = await _errors(page)
+    # what the page showed before the press says nothing about this submit
+    errs = [e for e in await _errors(page) if e not in stood]
     # Submit was pressed. A page that says why it refused did not take it; one that says nothing may still be sending it (a slow careers site answering a fetch).
     out.state, out.detail = "failed", "the page did not reach a success state" + ("; it says: " + " | ".join(errs) if errs else ", so it %s: check before applying again" % MAYBE_SENT)
     for e in errs:

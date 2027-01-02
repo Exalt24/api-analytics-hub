@@ -219,6 +219,7 @@ def test_a_shipment_can_be_removed_and_followed_again_without_telling_twice(worl
     world.track17.set_status("RR777777777CN", "Delivered", "Delivered_Other")
     assert world.track17.push("RR777777777CN") == 200
     assert world.rows("select status, removed_at is not null from shipment where order_id = '4001'") == [("tracking", True)]
+    assert world.rows("select email from shipment where order_id = '4001'") == [(None,)], "removing an order erases the customer's address"
     assert follow(world, "4001", "RR777777777CN", email=email).json()["status"] == "tracking"
     assert "4001" in rows(world) and len(told(world, email)) == 1
 
@@ -617,3 +618,37 @@ def test_the_form_and_the_server_call_each_typed_fact_by_one_name_and_a_count_sa
     assert {key: label for key, label, _ in typed} == disputes.LABELS
     counts = [label for _, label, kind in typed if kind == "count"]
     assert counts and all(label.startswith("Number of ") for label in counts), counts
+
+
+def test_two_stores_with_the_same_order_number_never_send_one_customer_the_others_parcel(world, connected):
+    north, south = "north5001@example.test", "south5001@example.test"
+    # the ids Shopify gives are its own for each store; the number "#5001" is not
+    fulfillment(world, 911, "#5001.1", 71001, "RR501111111CN", north)
+    fulfillment(world, 912, "#5001.2", 71001, "RR501222222CN", north)
+    fulfillment(world, 913, "#5001.1", 81001, "RR501333333CN", south)
+    fulfillment(world, 914, "#5001.2", 81001, "RR501444444CN", south)
+    world.until(lambda: len(told(world, north)) + len(told(world, south)) == 4)
+    assert sorted(told(world, north)) == ["RR501111111CN", "RR501222222CN"] and sorted(told(world, south)) == ["RR501333333CN", "RR501444444CN"]
+    held = world.rows("select shop_order_id, tracking_number, email from shipment where shop_order_id in ('71001', '81001') order by tracking_number")
+    assert held == [("71001", "RR501111111CN", north), ("71001", "RR501222222CN", north), ("81001", "RR501333333CN", south), ("81001", "RR501444444CN", south)]
+    # the same delivery of the second store again finds its own row, and makes no fifth one
+    fulfillment(world, 914, "#5001.2", 81001, "RR501444444CN", south, "fulfillments/update")
+    assert world.rows("select count(*) from shipment where shop_order_id in ('71001', '81001')") == [(4,)]
+
+
+def test_shopifys_requests_to_erase_take_the_address_off_the_orders(world, connected):
+    email, other = "erase@example.test", "keep@example.test"
+    fulfillment(world, 921, "#5101.1", 72001, "RR510111111CN", email)
+    fulfillment(world, 922, "#5102.1", 72002, "RR510222222CN", other)
+    world.until(lambda: len(told(world, email)) == 1 and len(told(world, other)) == 1)
+    assert shopify_delivery(world, "customers/redact", {"customer": {"email": email}, "orders_to_redact": [72001]}, "w-%s" % uuid.uuid4().hex).status_code == 200
+    emails = lambda: dict(world.rows("select shop_order_id, email from shipment where shop_order_id in ('72001', '72002')"))  # noqa: E731
+    assert emails() == {"72001": None, "72002": other}
+    assert world.rows("select count(*) from shipment where shop_order_id = '72001' and state::text like %s", "%erase@%") == [(0,)]
+    # two days after an uninstall the store is no longer connected, and the request must still be acted on
+    world.rows("update platform_connection set status = 'revoked' where id = %s", world.store)
+    try:
+        assert shopify_delivery(world, "shop/redact", {"shop_domain": "x"}, "w-%s" % uuid.uuid4().hex).status_code == 200
+        assert emails() == {"72001": None, "72002": None}
+    finally:
+        world.rows("update platform_connection set status = 'active' where id = %s", world.store)

@@ -73,6 +73,7 @@ The Operations page in `web/` (`/operations`) and the routes in `app/api/automat
 | What | How it starts | What a person does |
 |---|---|---|
 | Shipments (17TRACK; ClickUp and Klaviyo optional) | A Shopify `fulfillments/create` or `fulfillments/update` webhook, or `POST /api/shipments` | Reads status, customer told and task; the 17TRACK and ClickUp webhooks keep them current, and the clock retries a run that stopped |
+| Erasing a customer | Shopify's `customers/redact` and `shop/redact`, or Remove on a shipment | Takes the email off the order and out of what the run kept; order and tracking numbers stay. `customers/data_request` is recorded and listed with the store's messages, and answering it is the merchant's |
 | Receipts (Textract, Dropbox optional) | An upload, or a file dropped in the watched Dropbox folder (its webhook, and every 5 minutes) | Confirms a receipt whose figures do not add up; each is filed by month |
 | Disputes (the connected Shopify store) | A first read by a person, then every 6 hours | Sees what is due, what the evidence still lacks, and adds facts. An item reads Held only when the thing itself was given; a typed date or count is shown as noted, and the order confirmation, refund record and messages stay listed as still needed. Nothing is submitted to Shopify |
 | Ad plan (Meta) | A person, or once a day when asked | Reads the plan and applies it, creates a paused capped campaign, pauses, resumes or caps |

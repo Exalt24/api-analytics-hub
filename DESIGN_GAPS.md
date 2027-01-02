@@ -234,10 +234,11 @@ worker retrying a revoked credential forever), purge caches, scrub
 write the audit event.
 
 For Shopify specifically, `app/uninstalled` arrives with the token **already
-revoked**, so any API-based cleanup must happen before it, not after. The mandatory
-`customers/data_request`, `customers/redact` and `shop/redact` webhooks are absent
-from `ANALYTICS_TOPICS`; `shop/redact` arrives 48h after uninstall and is required
-for app-store approval.
+revoked**, so any API-based cleanup must happen before it, not after.
+`customers/redact` and `shop/redact` erase the customer addresses on shipments and
+the held sale reports. The mandatory topics are set in the app's own settings, not
+subscribed through `ANALYTICS_TOPICS`, and an app-store build still has to set them
+and answer `customers/data_request`.
 
 ### 19. Webhook secret rotation with an overlap window
 

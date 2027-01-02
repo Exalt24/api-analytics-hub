@@ -99,7 +99,7 @@ class ShipFlow:
         # What a change still has to carry somewhere is written on the order (the `_owed` keys) and struck off when that call goes through: a run that stops
         # half way has already saved the new value, so the next one cannot tell from it that anything changed.
         if corrected:  # a person fixed the number: register the new one from scratch
-            for key in ("registered", "problem", "statuses_seen", "status_at", "carrier_owed", "delivered_owed"):
+            for key in ("registered", "problem", "statuses_seen", "status_at", "carrier_owed", "delivered_owed", "erased"):
                 st.pop(key, None)
             if arrived:
                 st["reopen_owed"] = True  # the task was closed for a parcel that was not this order's
@@ -110,7 +110,7 @@ class ShipFlow:
             st.setdefault("task_owed", "carrier")
         elif st.get("registered") and shipment.carrier is not None and shipment.carrier != st.get("carrier"):
             st["carrier_owed"] = True
-        if not corrected and arrived and shipment.email and shipment.email != st.get("delivered_to", st.get("email") if st.get("delivered_sent") else None):
+        if not corrected and arrived and shipment.email and not st.get("erased") and shipment.email != st.get("delivered_to", st.get("email") if st.get("delivered_sent") else None):
             self._forget_delivered(st)
             st["delivered_owed"] = True  # the new address has not heard that it arrived
         st["tracking_number"], st["email"], st["carrier"] = shipment.tracking_number, shipment.email, shipment.carrier
@@ -234,7 +234,8 @@ class ShipFlow:
         raise RuntimeError("17TRACK did not register %s (%s: %s)" % (s.tracking_number, reason["class"], reason["message"]))
 
     def _notify_customer(self, s: Shipment, st: dict[str, Any], result: RunResult) -> None:
-        if st.get("klaviyo_sent") and st.get("told_number") == s.tracking_number and (not s.email or st.get("told_email") == s.email):
+        # an erased address cannot be compared, so the number alone says the customer has heard
+        if st.get("klaviyo_sent") and st.get("told_number") == s.tracking_number and (not s.email or st.get("erased") or st.get("told_email") == s.email):
             result.klaviyo_sent = True
             return
         if st.get("problem"):
@@ -251,6 +252,7 @@ class ShipFlow:
                                  value=s.value, value_currency=s.currency, time_iso=s.shipped_at_iso,
                                  unique_id="shipped:%s:%d" % (s.order_id, sends) if sends else "shipped:%s" % s.order_id)
         st["klaviyo_sent"], st["told_number"], st["told_email"] = True, s.tracking_number, s.email
+        st.pop("erased", None)
         result.klaviyo_sent = True
 
     def _ensure_task(self, s: Shipment, st: dict[str, Any], result: RunResult) -> None:
@@ -310,16 +312,17 @@ class ShipFlow:
                 self._tell_delivered(order_id, event["number"], st)
             task = self._task(st)
             if task:
-                self.clickup.add_comment(st["task_id"], "Delivered (%s)." % event.get("sub_status"))
                 closed = self.clickup.closed_status(self._list_of(task))
                 if closed:
                     self.clickup.update_task(st["task_id"], status=closed)
+                # last, since a push that failed half way is sent again, and a comment written twice shows while a status set twice does not
+                self.clickup.add_comment(st["task_id"], "Delivered (%s)." % event.get("sub_status"))
             outcome = "delivered"
         elif status in PROBLEM_STATUSES:
             task_id = self._task_for_news(order_id, event["number"], st)
             if task_id:
-                self.clickup.add_comment(task_id, "%s: %s" % (status, event.get("sub_status")))
                 self.clickup.update_task(task_id, priority=URGENT)
+                self.clickup.add_comment(task_id, "%s: %s" % (status, event.get("sub_status")))
             outcome = "problem"
         elif status == "Stopped":
             task_id = self._task_for_news(order_id, event["number"], st)
