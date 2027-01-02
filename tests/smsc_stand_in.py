@@ -33,6 +33,8 @@ class StandInSmsc:
         self.send_receipts = True
         self.pad_ids = False              # receipts carry the id with leading zeros, the way some SMSCs do
         self.binds = 0
+        self._deaf: set[socket.socket] = set()     # connections whose bytes go nowhere, as after a NAT forgets an idle one
+        self.pings = 0
         self.acks: list[tuple[int, int, int]] = []    # what the client answered to the SMSC's own PDUs: (command_id, sequence, status)
         self._ids = 0
         self._conn: socket.socket | None = None
@@ -93,6 +95,8 @@ class StandInSmsc:
         try:
             while True:
                 pdu = smpp.read_pdu(lambda n: self._recv_exact(conn, n))
+                if conn in self._deaf:
+                    continue
                 if pdu.command_id == smpp.BIND_TRANSCEIVER:
                     system_id, i = smpp.take_cstring(pdu.body, 0)
                     password, _ = smpp.take_cstring(pdu.body, i)
@@ -109,6 +113,7 @@ class StandInSmsc:
                 elif not bound:
                     self._write(conn, smpp.encode(smpp.GENERIC_NACK, pdu.sequence, b"", smpp.ESME_RINVBNDSTS))
                 elif pdu.command_id == smpp.ENQUIRE_LINK:
+                    self.pings += 1
                     self._write(conn, smpp.encode(smpp.ENQUIRE_LINK | smpp.RESPONSE_BIT, pdu.sequence))
                 elif pdu.command_id == smpp.UNBIND:
                     self._write(conn, smpp.encode(smpp.UNBIND | smpp.RESPONSE_BIT, pdu.sequence))
@@ -168,6 +173,12 @@ class StandInSmsc:
         self._write(conn, smpp.encode(smpp.SUBMIT_SM | smpp.RESPONSE_BIT, pdu.sequence, smpp.cstring(message_id, 65, "message_id")))
         if req.registered_delivery & 1 and self.send_receipts:
             self.send_receipt(message_id, self.receipt_stat)
+
+    def go_deaf(self) -> None:
+        """The connection bound now stays open and nothing on it is read any more. A new one works."""
+        with self._lock:
+            if self._conn is not None:
+                self._deaf.add(self._conn)
 
     # -- things the SMSC says on its own
     def _deliver(self, source: str, destination: str, esm_class: int, data_coding: int, payload: bytes) -> None:

@@ -220,12 +220,23 @@ class SubmitRequest:
     tlvs: dict[int, bytes]
 
 
+def number(ton: int, digits: str, *, beside_us: bool = False) -> str:
+    """The number as it is stored, "+" and country code. SMSCs do not agree on how they mark one (international, unknown, national), and a STOP
+    read as bare digits matches nobody. Short codes and sender names are returned as they came.
+    `beside_us`: the other end is a US number, so ten unmarked digits are a US number written without its 1."""
+    if ton not in (0, 1, 2) or not digits.isdigit() or digits.startswith("0"):
+        return digits
+    if len(digits) == 10 and digits[0] >= "2" and (ton == 2 or (ton == 0 and beside_us)):
+        return "+1" + digits
+    return "+" + digits if 8 <= len(digits) <= 15 else digits
+
+
 def parse_submit(body: bytes) -> SubmitRequest:
     """Read a submit_sm or deliver_sm body (the two share one layout)."""
     _, i = take_cstring(body, 0)
-    s_ton, s_npi = body[i], body[i + 1]
+    s_ton = body[i]
     source, i = take_cstring(body, i + 2)
-    d_ton, d_npi = body[i], body[i + 1]
+    d_ton = body[i]
     destination, i = take_cstring(body, i + 2)
     esm_class = body[i]
     i += 3
@@ -236,7 +247,8 @@ def parse_submit(body: bytes) -> SubmitRequest:
     if i + sm_length > len(body):
         raise ProtocolError("sm_length runs past the end of the PDU")
     short = body[i:i + sm_length]
-    return SubmitRequest(("+" + source) if (s_ton, s_npi) == (1, 1) else source, ("+" + destination) if (d_ton, d_npi) == (1, 1) else destination,
+    destination = number(d_ton, destination)
+    return SubmitRequest(number(s_ton, source, beside_us=destination.startswith("+1")), destination,
                          esm_class, registered_delivery, data_coding, short, parse_tlvs(body[i + sm_length:]))
 
 

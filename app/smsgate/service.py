@@ -174,6 +174,10 @@ def providers_from_env(env: Mapping[str, str] | None = None) -> list[dispatch.Sm
     return found
 
 
+#: how long a link carries nothing before it is asked whether it is still there
+KEEPALIVE_SECONDS = 30.0
+
+
 def quiet_for(zone: str | None, now: datetime) -> float:
     """Seconds until a marketing text may go to someone in this time zone; 0 when it may go now, or when no zone applies."""
     if not zone:
@@ -346,6 +350,13 @@ class Gateway:
         client = provider.client
 
         def read() -> list:
+            # a network between the two forgets an idle connection without closing it: a link gone quiet is asked to answer before anything is
+            # written to it, and one that does not is bound again, so no text is paid for and sent into nothing
+            if client.keepalive_due(KEEPALIVE_SECONDS):
+                try:
+                    client.enquire_link()
+                except (smpp.SmppError, OSError, TimeoutError):
+                    client.close()
             if not client.bound:
                 client.close()
                 client.bind()
