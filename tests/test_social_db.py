@@ -136,6 +136,8 @@ def test_a_wrong_password_is_refused_at_connect_and_nothing_is_kept(client, netw
 def test_a_post_for_now_goes_once_with_its_link_and_one_for_later_waits(client, networks):
     bsky = account(client, "bluesky")
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "x" * 301}).status_code == 422
+    long = client("post", "/api/social/posts", json={"account_id": bsky, "text": "x" * 352})
+    assert long.status_code == 422 and "This one is 52 over." in long.json()["detail"]
     later = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "tomorrow", "publish_at": later}).status_code == 202
     assert client("post", "/api/social/posts", json={"account_id": bsky, "text": "Open late today", "link": "https://example.com/hours"}).status_code == 202

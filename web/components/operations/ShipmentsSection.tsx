@@ -7,6 +7,7 @@ import { plural } from "@/lib/messages";
 import { changed, useChangedElsewhere } from "@/lib/changed";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 import { WideTable } from "@/components/WideTable";
+import { draft } from "@/lib/drafts";
 
 const STATUS: Record<string, string> = {
   pending: "Not finished",
@@ -156,7 +157,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
       <h2 id="shipments-heading" tabIndex={-1}>Shipments</h2>
       <p className="muted small">A Shopify fulfillment with a tracking number arrives here by itself once 17TRACK is connected. Any other order, or one shipped before then, can be typed in.</p>
       {canRun ? (
-        <form className="signing-form" aria-label="Follow an order" onSubmit={add} noValidate>
+        <form ref={draft("shipment")} className="signing-form" aria-label="Follow an order" onSubmit={add} noValidate>
           <label className="field">
             Order number
             <input name="order_id" autoComplete="off" maxLength={64} />

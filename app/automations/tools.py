@@ -359,6 +359,11 @@ _connecting: dict[tuple[str, str], asyncio.Lock] = {}
 async def connect(app_db, worker_db, tenant_id: str, name: str, typed: dict[str, str]) -> dict[str, Any]:
     """Check the fields, try them once, and keep them. Raises BadFields, Unanswered, CryptoError or an OrchestrationError; nothing is kept then."""
     async with _connecting.setdefault((tenant_id, name), asyncio.Lock()):
+        held = await load(worker_db, tenant_id, name)
+        if held:
+            # the form of a connect again opens empty: a plain setting the tool cannot do without is not asked for twice
+            plain = [f.key for f in TOOLS[name].fields if not f.secret and not f.optional]
+            typed = {**typed, **{key: held.values[key] for key in plain if held.values.get(key) and not str(typed.get(key, "")).strip()}}
         values = clean(TOOLS[name], typed)
         CredentialCipher()  # a server that cannot keep a credential says so before a code is spent
         traded = name == "dropbox" and "code" in values

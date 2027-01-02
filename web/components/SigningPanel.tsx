@@ -15,6 +15,7 @@ import { moment } from "@/lib/messages";
 import { useFailure } from "@/lib/failure";
 import { focusOn, held, intoView } from "@/lib/focus";
 import { saveBlob, saveText } from "@/lib/report/download";
+import { draft, dropDraft, redraft } from "@/lib/drafts";
 
 /** The backend's bounds (app/esign/service.py), met here before a large file is read and sent. */
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
@@ -89,6 +90,12 @@ export function SigningPanel() {
   const latest = useRef(0);
   const refusals = useRef(0);
   const form = useRef(null as HTMLFormElement | null);
+  // the names of files chosen before the page was left: a file cannot be kept, so it is asked for again
+  const [lost, setLost] = useState([] as string[]);
+  const keptForm = useCallback((element: HTMLFormElement | null) => {
+    form.current = element;
+    return draft("signing", setLost)(element);
+  }, []);
   // counts the changes of key: an answer asked for with an earlier one is dropped
   const session = useRef(0);
   // the downloads on their way, so that a second press asks for nothing and the row says it is waiting
@@ -181,6 +188,8 @@ export function SigningPanel() {
     setUnsent(null);
     setMade(null);
     setBusy(true);
+    setLost([]);
+    dropDraft(target);
     const mine = session.current;
     // read before anything is sent: a file saved again since it was chosen cannot be read, and no request was made then
     let document_b64: string;
@@ -189,6 +198,7 @@ export function SigningPanel() {
     } catch {
       setBusy(false);
       (target.elements.namedItem("file") as HTMLInputElement).value = "";
+      redraft(target);
       return refuse({ field: "file", text: "That file changed or could not be read. Choose it again." });
     }
     if (mine !== session.current) return;
@@ -201,10 +211,12 @@ export function SigningPanel() {
       if (mine !== session.current) return;
       setMade(row);
       empty();
+      if (target.isConnected) redraft(target);
       announce(`Request made for ${row.signer_name}. ${row.client_link ? "Send them the link." : "No link yet: client portals are not set up on this server."}`);
       await load();
     } catch (err) {
       if (mine !== session.current) return;
+      redraft(target);
       if (unanswered(err)) {
         // the request may exist: the list is read again before anyone presses a second time
         const answer = await api.signing().catch(() => null);
@@ -314,11 +326,12 @@ export function SigningPanel() {
       {apiKey && mayWrite(account) && !isViewer(account) ? (
         <section data-focus-home aria-labelledby="send-heading">
           <h2 id="send-heading">Send a document</h2>
-          <form ref={form} className="signing-form" onSubmit={(e) => void held(() => submit(e))} noValidate>
+          <form ref={keptForm} className="signing-form" onSubmit={(e) => void held(() => submit(e))} noValidate>
             <label className="field">
               Document, up to 5 MB
-              <input type="file" name="file" {...marked("file")} />
+              <input type="file" name="file" onChange={() => setLost([])} {...marked("file")} />
             </label>
+            {lost.length > 0 ? <p className="muted small">Choose the document again: {lost[0]}. A file is not kept when you leave the page.</p> : null}
             <label className="field">
               Signer&apos;s name
               <input type="text" name="name" autoComplete="off" maxLength={NAME_MAX} readOnly={busy} {...marked("name")} />

@@ -24,6 +24,7 @@ import { keep, recall } from "@/lib/remember";
 import type { ExportActionResult } from "@/lib/report/action-types";
 import { saveFile } from "@/lib/report/download";
 import { TookTooLong, withTimeLimit } from "@/lib/time-limit";
+import { recalculated } from "@/lib/inventory/notice";
 
 function storedKey(): string | undefined {
   try {
@@ -744,7 +745,13 @@ export function InventoryPanel() {
               <button type="button" disabled={!ready} aria-disabled={recalculating || undefined} onClick={() => void recalculate()}>
                 {recalculating ? "Recalculating" : "Recalculate plan"}
               </button>
-              <StockSetup changed={() => (key ? load(key) : undefined)} />
+              <StockSetup
+                changed={() => {
+                  // every change made there works the plan out again
+                  setNotice(recalculated);
+                  return key ? load(key) : undefined;
+                }}
+              />
             </div>
           ) : null}
           {plan.noStore ? (

@@ -14,7 +14,7 @@ from app.api.access import _cipher
 from app.api.auth import Principal, requires
 from app.api.refused import Refused
 from app.social import PublishError, service
-from app.social.bluesky import MAX_GRAPHEMES
+from app.social.bluesky import MAX_GRAPHEMES, graphemes
 
 router = APIRouter(prefix="/api/social")
 
@@ -182,8 +182,8 @@ async def _sendable(request: Request, tenant_id: str, body: NewPost) -> None:
         whole = body.text + ((" " + body.link) if body.link and body.link not in body.text else "")
         if not whole and not body.image_url:
             raise HTTPException(422, "Write something or give an image.")
-        if len(whole) > MAX_GRAPHEMES:
-            raise HTTPException(422, "A Bluesky post is at most 300 characters, the link included.")
+        if (over := graphemes(whole) - MAX_GRAPHEMES) > 0:
+            raise HTTPException(422, "A Bluesky post is at most 300 characters, the link included. This one is %d over." % over)
     if network == "pinterest" and not body.image_url.startswith("https://"):
         raise HTTPException(422, "A Pin needs an https image address.")
     if body.image_url:

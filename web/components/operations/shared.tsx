@@ -9,6 +9,7 @@ import { ApiError, errorText, unanswered } from "@/lib/api";
 import { clearMarks, markBox } from "@/lib/boxes";
 import { useFailure } from "@/lib/failure";
 import { focusOn, holdPlace, moved, uncover } from "@/lib/focus";
+import { dropDraft, redraft } from "@/lib/drafts";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -181,18 +182,22 @@ export function useChange(after: () => Promise<unknown>): Change {
     setMissed(false);
     const settle = holdPlace();
     if (form) clearMarks(form);
+    dropDraft(form);
     clearMarks(document.body, errorId);
     setDoing(what);
     setError(null);
     setDone("");
     try {
       const said = await work();
+      // emptied by now where it went; a page moved on from keeps nothing
+      if (form?.isConnected) redraft(form);
       setDone(said);
       // an empty answer is a refusal the section has already spoken: announcing "" would cancel it before it is heard
       if (said) announce(said);
       await after();
       return true;
     } catch (err) {
+      redraft(form);
       if (unanswered(err)) {
         await after();
         setError("No answer came back, so it may have been done. Look at the list before trying again.");

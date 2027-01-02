@@ -146,6 +146,11 @@ async def _readable(worker_db, tenant_id: str, platforms: list[str]):
 KEPT_WHEN_EMPTY = ("account_name", "database", "time_zone")
 
 
+def kept_keys(fields) -> set[str]:
+    """The boxes a person is never made to type again: the plain ones a platform cannot do without, such as its server address."""
+    return {f.key for f in fields if not f.secret and not f.optional}
+
+
 async def settings_held(worker_db, tenant_id: str, connection_id: str) -> dict[str, str]:
     """The stored settings of a connection that a replace keeps. Empty when the stored credential cannot be read."""
     row = await _row(worker_db, tenant_id, connection_id)
@@ -153,7 +158,8 @@ async def settings_held(worker_db, tenant_id: str, connection_id: str) -> dict[s
         values = _open(CredentialCipher(), tenant_id, connection_id, row)
     except (CryptoError, ValueError):
         return {}
-    return {key: values[key] for key in KEPT_WHEN_EMPTY if values.get(key)}
+    kept = kept_keys(registry.get(row["platform"]).credential_fields) | set(KEPT_WHEN_EMPTY)
+    return {key: values[key] for key in kept if values.get(key)}
 
 
 async def notices(worker_db, tenant_id: str) -> dict[str, str]:

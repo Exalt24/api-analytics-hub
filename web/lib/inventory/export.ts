@@ -74,7 +74,10 @@ export async function addPromotion(deps: InventoryDeps, raw: unknown): Promise<P
     const promoId = await withTenant(deps.db, principal.tenantId, async (trx) => {
       let variantId: string | null = null;
       if (req.sku) {
-        const found = await trx.selectFrom("inventory_variant").select("id").where("sku", "=", req.sku).execute();
+        const alike = await trx.selectFrom("inventory_variant").select(["id", "sku"]).where(sql<string>`lower(sku)`, "=", req.sku.toLowerCase()).execute();
+        // as typed first: two variants may differ only in case
+        const exact = alike.filter((v) => v.sku === req.sku);
+        const found = exact.length ? exact : alike;
         if (found.length !== 1 || !found[0]) return null;
         variantId = found[0].id;
       }

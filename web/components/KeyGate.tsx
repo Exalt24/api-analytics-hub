@@ -9,6 +9,7 @@ import { forgetClients, keptClients, rememberClient, type KeptClient } from "@/l
 import { focusOn } from "@/lib/focus";
 import { stopAfter } from "@/lib/messages";
 import { Waiting } from "@/components/Waiting";
+import { forgetDrafts } from "@/lib/drafts";
 
 /**
  * Lets a visitor supply an API key, with the read-only demo key one click away.
@@ -204,6 +205,7 @@ export function KeyGate({ onSet, next, account, readOnly }: Props) {
     window.localStorage.removeItem("apiKey");
     // signing out leaves no key behind, the kept ones included
     forgetClients();
+    forgetDrafts();
     setClients([]);
     setAdding(false);
     setHasKey(false);

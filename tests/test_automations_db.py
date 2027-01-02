@@ -105,6 +105,9 @@ def test_connecting_again_with_the_optional_boxes_empty_keeps_what_was_saved(wor
     assert answer.status_code == 201 and answer.json()["problem"] is None, answer.text
     assert set(world.clickup.webhooks) == made, "no second webhook"
     assert world.clickup.deliver(next(iter(made)), "taskStatusUpdated", [], task_id="none") == 200, "the stored secret still checks ClickUp's deliveries"
+    # nor is a plain setting the tool cannot do without asked for again: the new token alone is enough
+    answer = world.call("POST", "/api/tools/clickup", json={"fields": {"token": TOOL_FIELDS["clickup"]["token"]}})
+    assert answer.status_code == 201 and answer.json()["problem"] is None, answer.text
 
 
 def test_a_webhook_clickup_refuses_leaves_the_connection_and_says_so(world, connected, monkeypatch):

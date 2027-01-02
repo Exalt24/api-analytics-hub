@@ -7,6 +7,7 @@ import { Said, useChange, useLoaded } from "./shared";
 import { moment } from "@/lib/messages";
 import { emptier, takeNewer } from "@/lib/boxes";
 import { WideTable } from "@/components/WideTable";
+import { draft } from "@/lib/drafts";
 
 type Stat = AdPlan["stats"][number];
 
@@ -287,7 +288,7 @@ export function AdsSection({ canRun, canWrite }: { canRun: boolean; canWrite: bo
       {canWrite ? (
         <details className="ask">
           <summary>New campaign</summary>
-          <form className="signing-form" aria-label="New campaign" onSubmit={campaign} noValidate>
+          <form ref={draft("ad-campaign")} className="signing-form" aria-label="New campaign" onSubmit={campaign} noValidate>
             <label className="field">
               Name
               <input name="name" autoComplete="off" maxLength={200} />

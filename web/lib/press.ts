@@ -5,6 +5,7 @@ import { announce } from "@/lib/announce";
 import { errorText, unanswered } from "@/lib/api";
 import { clearMarks } from "@/lib/boxes";
 import { holdPlace } from "@/lib/focus";
+import { dropDraft, redraft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
@@ -37,15 +38,19 @@ export function usePress(after: () => Promise<unknown>, whose?: string | null) {
     running.current = entry;
     const settle = holdPlace();
     if (form) clearMarks(form);
+    dropDraft(form);
     if (answer) clearMarks(document.body, answerId(answer.at));
     setAnswer({ at, doing: what, ...place });
     try {
       const said = await work();
       if (now.current !== mine) return;
+      // emptied by now where it went; a page moved on from keeps nothing
+      if (form?.isConnected) redraft(form);
       setAnswer((shown) => ({ at, done: said, missed: shown?.missed, ...place }));
       announce(said);
     } catch (err) {
       if (now.current !== mine) return;
+      redraft(form);
       const own = refused?.(err);
       const error = own || (unanswered(err) ? "No answer came back. Look at the lists on this page before trying again." : errorText(err, UNREACHED));
       setAnswer((shown) => ({ at, error, missed: shown?.missed, ...place }));

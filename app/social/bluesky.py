@@ -7,15 +7,34 @@ Link positions are counted in UTF-8 bytes. Each image is at most 1,000,000 bytes
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import datetime, timezone
 
 import httpx
 
 from . import NEVER_SENT, PublishError
 
-LINK = re.compile(rb"https?://[^\s]+")
+#: With its scheme, or starting www. as people write it (not the tail of a longer word, and not an email address).
+LINK = re.compile(rb"(?:https?://|(?<![\w@./-])www\.(?=[\w-]+\.[\w-]))[^\s]+")
 MAX_GRAPHEMES = 300
 MAX_IMAGE_BYTES = 1_000_000
+
+
+def graphemes(text: str) -> int:
+    """Characters as a reader counts them, which is how Bluesky does: an emoji with its skin tone, a flag or a letter with its accent is one."""
+    count, joined, flag = 0, False, False
+    for ch in text:
+        point = ord(ch)
+        extends = (unicodedata.category(ch) in ("Mn", "Me", "Mc") or point == 0x200D or 0xFE00 <= point <= 0xFE0F
+                   or 0x1F3FB <= point <= 0x1F3FF or 0xE0020 <= point <= 0xE007F)
+        regional = 0x1F1E6 <= point <= 0x1F1FF
+        if not (count and (extends or joined or (regional and flag) or ch == "\n" and previous == "\r")):
+            count += 1
+            flag = regional
+        else:
+            flag = False
+        joined, previous = point == 0x200D, ch
+    return count
 
 
 def link_facets(text: str) -> list[dict]:
@@ -26,7 +45,7 @@ def link_facets(text: str) -> list[dict]:
         while url[-1:] and url[-1:] in b".,;:!?)" and not (url.endswith(b")") and url.count(b"(") >= url.count(b")")):
             url = url[:-1]
         facets.append({"index": {"byteStart": match.start(), "byteEnd": match.start() + len(url)},
-                       "features": [{"$type": "app.bsky.richtext.facet#link", "uri": url.decode("utf-8")}]})
+                       "features": [{"$type": "app.bsky.richtext.facet#link", "uri": ("https://" if url.startswith(b"www.") else "") + url.decode("utf-8")}]})
     return facets
 
 
@@ -78,8 +97,7 @@ class BlueskyClient:
         """images are (data, mime type, alt text). Returns the at:// address of the new post."""
         if not text and not images:
             raise ValueError("nothing to post")
-        # Code points are never fewer than graphemes, so this limit cannot let an over-long post through.
-        if len(text) > MAX_GRAPHEMES:
+        if graphemes(text) > MAX_GRAPHEMES:
             raise ValueError("a post is at most 300 characters")
         if len(images) > 4 or any(len(data) > MAX_IMAGE_BYTES for data, _, _ in images):
             raise ValueError("at most four images of 1,000,000 bytes each")

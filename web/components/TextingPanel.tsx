@@ -14,6 +14,7 @@ import { emptier, linesFor, markBox, takeNewer } from "@/lib/boxes";
 import { moment, plural } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { smsReason, smsState } from "@/lib/sms-words";
+import { draft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 /** As many as the server's first answer holds; one press asks for this many more. */
@@ -401,7 +402,7 @@ export function TextingPanel() {
               <h2 id="send-heading">Send a text</h2>
               {data.numbers.length === 0 ? first("Link a sending number") : null}
               {data.numbers.length > 0 ? (
-                <form className="signing-form" onSubmit={send} noValidate>
+                <form ref={draft("text")} className="signing-form" onSubmit={send} noValidate>
                   <label className="field">
                     From
                     <select name="from">
@@ -523,7 +524,7 @@ export function TextingPanel() {
               <>
                 {data.campaigns.length === 0 ? first("Add a campaign") : null}
                 {data.campaigns.length > 0 ? (
-                  <form
+                  <form ref={draft("agreement")}
                     className="signing-form"
                     aria-label="Record an agreement"
                     onSubmit={submit("optin", "Recording the agreement", async (form) => {
@@ -557,7 +558,7 @@ export function TextingPanel() {
                   </form>
                 ) : null}
                 <Answer answer={answer} at="optin" />
-                <form
+                <form ref={draft("stop-request")}
                   className="signing-form"
                   aria-label="Record a request to stop"
                   onSubmit={submit("stop", "Recording the request", async (form) => {
@@ -648,7 +649,7 @@ export function TextingPanel() {
             </ul>
             {admin ? (
               <>
-                <form
+                <form ref={draft("brand")}
                   className="signing-form"
                   aria-label="Add a brand"
                   onSubmit={submit("brand", "Adding the brand", async (form) => {
@@ -683,7 +684,7 @@ export function TextingPanel() {
                 <Answer answer={answer} at="brand" />
                 {data.brands.length === 0 ? <p className="muted">Add a brand first, then a campaign.</p> : null}
                 {data.brands.length > 0 ? (
-                  <form
+                  <form ref={draft("campaign")}
                     className="signing-form"
                     aria-label="Add a campaign"
                     onSubmit={submit("campaign", "Adding the campaign", async (form) => {
@@ -734,7 +735,7 @@ export function TextingPanel() {
                 <Answer answer={answer} at="campaign" />
                 {data.campaigns.length === 0 ? <p className="muted">Add a campaign first, then link its number.</p> : null}
                 {data.campaigns.length > 0 ? (
-                  <form
+                  <form ref={draft("number-link")}
                     className="signing-form"
                     aria-label="Link a number"
                     onSubmit={submit("number", "Linking the number", async (form) => {

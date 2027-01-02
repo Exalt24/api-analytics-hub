@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app.social import PublishError
-from app.social.bluesky import BlueskyClient, link_facets
+from app.social.bluesky import BlueskyClient, graphemes, link_facets
 from app.social.pinterest import PinterestClient
 
 
@@ -101,6 +101,25 @@ def test_an_expired_token_is_refreshed_and_the_post_sent_once():
     client, state = bluesky(records, expire_first=True)
     client.publish("hello")
     assert len(records) == 1 and "com.atproto.server.refreshSession" in state["calls"]
+
+
+def test_an_address_written_with_www_is_a_link():
+    facets = link_facets("See www.example.com/sale. Mail sam@www.example.com, awww.so cute.")
+    assert [f["features"][0]["uri"] for f in facets] == ["https://www.example.com/sale"]
+    assert facets[0]["index"] == {"byteStart": 4, "byteEnd": 4 + len("www.example.com/sale")}
+
+
+@pytest.mark.parametrize("text, seen", [("\U0001F468\u200d\U0001F469\u200d\U0001F467", 1), ("\U0001F1F5\U0001F1ED\U0001F1FA\U0001F1F8", 2),
+                                        ("\U0001F44D\U0001F3FD", 1), ("e\u0301", 1), ("1\ufe0f\u20e3", 1), ("a\r\nb", 3), ("", 0)])
+def test_characters_are_counted_as_a_reader_sees_them(text, seen):
+    assert graphemes(text) == seen
+
+
+def test_a_post_of_300_characters_with_emoji_is_taken():
+    records = []
+    client, _ = bluesky(records)
+    client.publish("a" * 299 + "\U0001F468\u200d\U0001F469\u200d\U0001F467")
+    assert len(records) == 1
 
 
 def test_bluesky_refuses_a_bad_password_and_oversized_posts():

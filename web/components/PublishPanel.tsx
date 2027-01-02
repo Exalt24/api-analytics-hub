@@ -13,6 +13,7 @@ import { emptier, markBox, takeNewer } from "@/lib/boxes";
 import { shortWords, UNFINISHED_TIME } from "@/lib/messages";
 import { usePress, type Place } from "@/lib/press";
 import { newKey } from "@/lib/send-key";
+import { draft } from "@/lib/drafts";
 
 const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 const NAMES: Record<string, string> = { bluesky: "Bluesky", pinterest: "Pinterest" };
@@ -70,6 +71,19 @@ function hereStamp(iso: string): string {
 type Accounts = Social["accounts"];
 type Start = Partial<NewPost>;
 
+const BLUESKY_LIMIT = 300;
+const characters = new Intl.Segmenter();
+
+/** How long the post in these boxes is as Bluesky counts it, the link included. Nothing for an empty box or another network. */
+function lengthOf(form: HTMLFormElement, accounts: Accounts): { words: string; over: boolean } {
+  if (accounts.find((a) => a.id === read(form, "account"))?.network !== "bluesky") return { words: "", over: false };
+  const [text, link] = [read(form, "text"), read(form, "link")];
+  const whole = link && !text.includes(link) ? `${text} ${link}` : text;
+  const length = [...characters.segment(whole)].length;
+  const over = length > BLUESKY_LIMIT;
+  return { words: length ? `${length} of ${BLUESKY_LIMIT} characters for Bluesky${over ? `, ${length - BLUESKY_LIMIT} over` : ""}` : "", over };
+}
+
 /** What the boxes of a post form hold. A time left as it was is sent back exactly, so that saving does not move it by its seconds. */
 function postFrom(form: HTMLFormElement, start: Start): NewPost {
   const at = read(form, "at");
@@ -85,15 +99,36 @@ function postFrom(form: HTMLFormElement, start: Start): NewPost {
   };
 }
 
-function PostForm({ label, button, accounts, start = {}, send }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void }) {
+function PostForm({ label, button, accounts, start = {}, send, kept }: { label: string; button: string; accounts: Accounts; start?: Start; send: (event: FormEvent<HTMLFormElement>) => void; kept?: string }) {
   const [unfinished, setUnfinished] = useState(false);
   const problem = useId();
   // the post's own account is no longer connected: nothing is picked for them, or a Pin would go out on another network
   const lost = start.account_id !== undefined && !accounts.some((a) => a.id === start.account_id);
   const [unpicked, setUnpicked] = useState(false);
   const which = useId();
+  const counter = useId();
+  const boxes = useRef(null as HTMLFormElement | null);
+  const [length, setLength] = useState({ words: "", over: false });
+  const count = () => {
+    if (!boxes.current) return;
+    const next = lengthOf(boxes.current, accounts);
+    setLength((was) => (was.words === next.words ? was : next));
+  };
+  // after every drawing too: boxes are filled from a kept draft and emptied after a post without anything being typed
+  useEffect(count);
+  const ref = useCallback(
+    (form: HTMLFormElement | null) => {
+      boxes.current = form;
+      // only a new post: an edit and a post made again start from the words of the post
+      return kept ? draft(kept)(form) : undefined;
+    },
+    [kept],
+  );
   return (
     <form
+      ref={ref}
+      onInput={count}
+      onChange={count}
       className="signing-form"
       aria-label={label}
       onSubmit={(e) => {
@@ -140,8 +175,13 @@ function PostForm({ label, button, accounts, start = {}, send }: { label: string
       ) : null}
       <label className="field">
         Text
-        <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} />
+        <textarea name="text" rows={3} maxLength={800} defaultValue={start.text} aria-describedby={length.words ? counter : undefined} />
       </label>
+      {length.words ? (
+        <p id={counter} className={length.over ? "bad small" : "muted small"}>
+          {length.words}
+        </p>
+      ) : null}
       <label className="field">
         Title (Pinterest) or image description
         <input type="text" name="title" autoComplete="off" maxLength={100} defaultValue={start.title} />
@@ -453,7 +493,7 @@ export function PublishPanel() {
             <section aria-labelledby="write-heading">
               <h2 id="write-heading">Write a post</h2>
               {usable.length === 0 ? <p className="muted">{admin ? "Connect an account below to write a post." : "No account is connected, so nothing can be posted. An admin key connects one."}</p> : null}
-              {usable.length > 0 ? <PostForm label="Write a post" button="Post" accounts={usable} send={(e) => change(e, "write", "Queueing the post", queue)} /> : null}
+              {usable.length > 0 ? <PostForm label="Write a post" button="Post" kept="post" accounts={usable} send={(e) => change(e, "write", "Queueing the post", queue)} /> : null}
               <Answer answer={answer} at="write" />
             </section>
           ) : null}

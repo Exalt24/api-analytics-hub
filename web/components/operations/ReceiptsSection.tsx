@@ -9,6 +9,7 @@ import { csvCell } from "@/lib/report/csv";
 import { saveText } from "@/lib/report/download";
 import { plural } from "@/lib/messages";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
+import { draft } from "@/lib/drafts";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const STATUS = { ok: "Adds up", needs_review: "Needs a look", confirmed: "Confirmed" };
@@ -232,7 +233,7 @@ export function ReceiptsSection({ canRun, files = true }: { canRun: boolean; fil
       <h2 id="receipts-heading" tabIndex={-1}>Receipts</h2>
       {canRun ? (
         <>
-          <form className="signing-form" aria-label="Read a receipt" onSubmit={add} noValidate>
+          <form ref={draft("receipt")} className="signing-form" aria-label="Read a receipt" onSubmit={add} noValidate>
             <label className="field">
               Picture or PDF, up to 5 MB
               <input type="file" name="file" accept=".png,.jpg,.jpeg,.pdf,.tif,.tiff" />

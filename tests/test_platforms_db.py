@@ -284,6 +284,19 @@ def test_a_new_token_typed_alone_keeps_the_setting_its_box_was_left_empty_for(cl
     assert kept == {"base_url": "https://kept.odoo.com", "database": "books", "api_key": "second-key"}
 
 
+def test_a_new_key_alone_keeps_the_server_address_the_hub_holds(client, world):
+    body = {"credentials": {"base_url": "https://held.odoo.com", "api_key": "first-key"}}
+    cid = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
+    r = call(client, world, "post", "/api/platforms/connections/%s/credentials" % cid, json={"credentials": {"base_url": "", "api_key": "second-key"}})
+    assert r.status_code == 200, r.text
+    blob = bytes(rows(world, "select credentials_enc from platform_connection where id = %s", cid)[0][0])
+    kept = json.loads(CredentialCipher().decrypt(blob, CredentialCipher.aad(world["tenant"], cid, "odoo")).reveal())
+    assert kept == {"base_url": "https://held.odoo.com", "api_key": "second-key"}
+    # a secret is never taken from what is held
+    r = call(client, world, "post", "/api/platforms/connections/%s/credentials" % cid, json={"credentials": {"base_url": "", "api_key": ""}})
+    assert r.status_code == 422, r.text
+
+
 def test_an_account_with_saved_figures_comes_back_on_its_own_row(client, world):
     body = {"credentials": {"base_url": "https://kept.odoo.com", "api_key": "one"}}
     cid = call(client, world, "post", "/api/platforms/odoo/connections", json=body).json()["id"]
