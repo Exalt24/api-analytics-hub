@@ -3,6 +3,7 @@
 /** What the sections of the Operations page share: reading a list, pressing something that changes it, and saying what happened. */
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { MISSED } from "@/components/Answer";
+import { TryAgain } from "@/components/TryAgain";
 import { Waiting } from "@/components/Waiting";
 import { announce } from "@/lib/announce";
 import { useLateWrites } from "@/lib/late";
@@ -14,7 +15,7 @@ import { dropDraft, redraft, settle as settleDraft } from "@/lib/drafts";
 
 export const UNREACHED = "Could not reach the server. Check your connection, then try again.";
 
-type FirstRead = { failed: string | null; retry: () => void };
+type FirstRead = { failed: string | null; retry: () => Promise<unknown> };
 const Board = createContext(null as null | ((id: string, read: FirstRead | null) => void));
 
 /** One line while the sections are first read, and one failure with a way to try again, however many of them it stopped. */
@@ -55,9 +56,7 @@ export function FirstReads({ arrived: given, children }: { arrived?: { current: 
       {failures.length > 0 ? (
         <div className="error">
           <span role="alert">{failures.join(" ")}</span>
-          <button type="button" className="linkish" onClick={() => waiting.forEach((r) => r.failed && r.retry())}>
-            Try again
-          </button>
+          <TryAgain press={() => Promise.all(waiting.map((r) => (r.failed ? r.retry() : undefined)))} />
         </div>
       ) : waiting.length > 0 ? (
         <Waiting what="Loading" quiet={done.current} />
@@ -96,7 +95,7 @@ export function useLoaded<T>(read: () => Promise<T>) {
   const unread = data === null;
   useEffect(() => {
     // the failure and its button stay until the answer, so the keyboard is not thrown to the top
-    const retry = () => void reload(true);
+    const retry = () => reload(true);
     report?.(id, unread ? { failed: error, retry } : null);
     return () => report?.(id, null);
   }, [report, id, unread, error, reload]);

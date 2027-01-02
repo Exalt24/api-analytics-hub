@@ -91,6 +91,20 @@ describe("a store disconnected with its figures kept", () => {
   });
 });
 
+describe("deleting a disconnected store's saved figures", () => {
+  it("is said as deleting them, not as disconnecting a store", async () => {
+    server.access.mockResolvedValue({
+      keys: [], portal_url: null, can_connect_store: false, can_add_client: false, stores: [],
+      disconnected: [{ id: "c1", platform: "shopify", account: "demo.myshopify.com", name: "Sample store" }],
+    });
+    server.removeStore.mockImplementation(() => new Promise(() => undefined));
+    await mount(<AccessPanel />);
+    await press("Yes, delete them: the figures of demo.myshopify.com");
+    expect(host.textContent).toContain("Deleting the saved figures");
+    expect(host.textContent).not.toContain("Disconnecting the store");
+  });
+});
+
 describe("shipments on a narrow screen", () => {
   it("name every cell, so that a row can be read stacked", async () => {
     server.shipments.mockResolvedValue({ older: 0, shipments: [{ order_id: "1005", tracking_number: "AB1", status: "needs_carrier", needs: "carrier", note: "Add its carrier code on this order.", task_id: null, task_status: null, told: null }] });

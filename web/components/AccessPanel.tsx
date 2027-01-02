@@ -440,7 +440,7 @@ export function AccessPanel() {
   }
 
   function disconnect(store: Store, remove = false) {
-    void change("Disconnecting the store", async (here) => {
+    void change(remove ? "Deleting the saved figures" : "Disconnecting the store", async (here) => {
       const answer = await (remove ? api.removeStore : api.disconnectStore)(store.id);
       if (!here()) return;
       setConnected("");
@@ -651,7 +651,7 @@ export function AccessPanel() {
                 </ul>
               </>
             ) : null}
-            {doing === "Saving the token" || doing === "Disconnecting the store" ? <Waiting what={doing} /> : null}
+            {doing === "Saving the token" || doing === "Disconnecting the store" || doing === "Deleting the saved figures" ? <Waiting what={doing} /> : null}
             {replaced ? <p className="ok-note">{replaced}</p> : null}
             {/* under the list the row left, where the screen still is: on a phone the foot of the form is a screen away */}
             {gone ? (

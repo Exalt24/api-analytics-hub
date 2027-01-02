@@ -6,6 +6,7 @@ import { KeptSelect } from "@/components/KeptSelect";
 import { KeyGate } from "@/components/KeyGate";
 import { useLateWrites } from "@/lib/late";
 import { answered, keyFor } from "@/lib/send-key";
+import { TryAgain } from "@/components/TryAgain";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { announce } from "@/lib/announce";
@@ -419,13 +420,7 @@ export function TextingPanel() {
         <div className="error">
           <span role="alert">{unread}</span>
           {data ? null : (
-            <button
-              type="button"
-              className="linkish"
-              onClick={() => void load(true)}
-            >
-              Try again
-            </button>
+            <TryAgain press={() => load(true)} />
           )}
         </div>
       ) : null}

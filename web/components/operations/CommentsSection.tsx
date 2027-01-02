@@ -64,7 +64,8 @@ function calledBy<T extends Told>(comment: T, queue: T[]): string {
 function Queued({ comment, words, change, canRun, reload }: { comment: QueuedComment; words: string; change: Change; canRun: boolean; reload: () => Promise<unknown> }) {
   const [problem, setProblem] = useState("");
   const answer = (action: "reply" | "hide" | "delete" | "leave", text: string | null) =>
-    void change.run("Sending to the Page", async () => {
+    // leaving one writes nothing to the Page, and an empty reply is refused before anything is sent
+    void change.run(action === "leave" ? "Taking it off the list" : action === "reply" && !text?.trim() ? "Checking the reply" : "Sending to the Page", async () => {
       if (action === "reply" && !text?.trim()) throw new ApiError(422, "Write the reply first.");
       return written(api.resolveComment(comment.comment_id, action, text), words, setProblem, reload);
     });

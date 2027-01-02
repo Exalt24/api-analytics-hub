@@ -176,6 +176,16 @@ describe("page comments", () => {
     for (const name of ["Reply", "Post reply", "Hide or delete", "Hide it", "Delete it for good", "Leave it"]) expect(named(`${name}: ${SHORT}`), name).toBeTruthy();
   });
 
+  it("names a leave and an empty reply for what they do, since neither sends anything to the Page", async () => {
+    calls.resolveComment.mockImplementation(() => new Promise(() => undefined));
+    await operations();
+    await submit(form(`Reply to comment: ${SHORT}`), { text: "" });
+    expect(text()).not.toContain("Sending to the Page");
+    await press(`Leave it: ${SHORT}`);
+    expect(text()).toContain("Taking it off the list");
+    expect(text()).not.toContain("Sending to the Page");
+  });
+
   it("says beside the comment that a reply was not posted, and keeps what was typed", async () => {
     calls.resolveComment.mockResolvedValue({ done: false, status: "FAILED", message: "The reply was not posted: Meta refused the key." });
     await operations();

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Answer, answerId, withGap } from "@/components/Answer";
 import { KeptSelect } from "@/components/KeptSelect";
 import { KeyGate } from "@/components/KeyGate";
+import { TryAgain } from "@/components/TryAgain";
 import { Waiting } from "@/components/Waiting";
 import { useAccount, type Account } from "@/lib/account";
 import { useFailure } from "@/lib/failure";
@@ -501,13 +502,7 @@ export function PublishPanel() {
       {unread ? (
         <div className="error">
           <span role="alert">{unread}</span>
-          <button
-            type="button"
-            className="linkish"
-            onClick={() => void load(true)}
-          >
-            Try again
-          </button>
+          <TryAgain press={() => load(true)} />
         </div>
       ) : null}
       {apiKey && !data && !unread ? <Waiting what="Loading" /> : null}

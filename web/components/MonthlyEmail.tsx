@@ -48,6 +48,7 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
   keyNow.current = apiKey;
   // the key whose read failed, and how often it was asked again
   const [unread, setUnread] = useState("");
+  const [asking, setAsking] = useState(false);
   const [attempt, setAttempt] = useState(0);
   // counts the settings read again after a refusal: the boxes are drawn anew with what is stored
   const [reread, setReread] = useState(0);
@@ -72,9 +73,11 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
         if (!current) return;
         setRead({ key: apiKey, state });
         setUnread("");
+        setAsking(false);
       })
       .catch((err: unknown) => {
         if (!current) return;
+        setAsking(false);
         // a server without this address has nothing to offer here, and the rest of the page says when the key is wrong
         if (!unanswered(err)) return setUnread("");
         setUnread(apiKey);
@@ -93,10 +96,11 @@ export function MonthlyEmail({ apiKey, writer, downloads = true }: { apiKey: str
         <h2 id="email-heading">Monthly email</h2>
         <p className="bad small">
           The monthly email could not be loaded.{" "}
-          <button type="button" className="linkish" aria-label="Try again to load the monthly email" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="linkish" aria-label="Try again to load the monthly email" onClick={() => (setAsking(true), setAttempt((n) => n + 1))}>
             Try again
           </button>
         </p>
+        {asking ? <Waiting what="Loading" /> : null}
       </section>
     );
   if (!apiKey || !state?.available) return null;

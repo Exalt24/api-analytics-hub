@@ -259,7 +259,8 @@ describe("a Try again that fails again", () => {
       (readdirSync(top, { recursive: true }) as string[])
         .filter((name) => name.endsWith(".tsx"))
         .map((name) => join(top, name).replace(/\\/g, "/"))
-        .filter((path) => />\s*Try again\s*<\/button>/.test(readFileSync(path, "utf-8"))),
+        // a file draws one itself or uses the shared button, which is not a screen of its own
+        .filter((path) => path !== "components/TryAgain.tsx" && />\s*Try again\s*<\/button>|<TryAgain /.test(readFileSync(path, "utf-8"))),
     );
     expect(drawn.sort()).toEqual([...COVERED, ...EXEMPT].sort());
   });
