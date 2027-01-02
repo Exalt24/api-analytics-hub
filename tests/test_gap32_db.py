@@ -502,7 +502,8 @@ def test_a_platforms_own_refusal_marks_the_box_it_is_about(monkeypatch, error, w
     ("track17", {"key": "wrong-key-000000"}, "key"),
 ])
 def test_a_refused_tool_form_says_which_box(world, tool, fields, first):
-    answer = world.call("POST", "/api/tools/%s" % tool, json={"fields": fields})
+    # a first connection: connected again, a plain setting already held is not asked for
+    answer = world.call("POST", "/api/tools/%s" % tool, key="other", json={"fields": fields})
     assert answer.status_code == 422, answer.text
     assert answer.json()["fields"][:1] == [first], answer.text
 
