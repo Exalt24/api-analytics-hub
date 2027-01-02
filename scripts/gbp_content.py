@@ -41,7 +41,7 @@ EXAMPLE = ROOT / "examples" / "gbp_content" / "businesses.json"
 
 
 def load_businesses(path: Path) -> list[Business]:
-    rows = json.loads(path.read_text(encoding="utf-8"))["businesses"]
+    rows = json.loads(path.read_text(encoding="utf-8-sig"))["businesses"]
     return [Business(**dict(row, offerings=tuple(Offering(*o) for o in row["offerings"]))) for row in rows]
 
 

@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     if not all(wanted):
         print("the sink's project arguments are missing", file=sys.stderr)
         return 1
-    text = sys.stdin.read() if args.log == "-" else Path(args.log).read_text(encoding="utf-8", errors="replace")
+    text = sys.stdin.read() if args.log == "-" else Path(args.log).read_text(encoding="utf-8-sig", errors="replace")
     report = FailureReport(args.pipeline, args.stage, args.run_id, args.run_url, text, args.branch)
     try:
         out = build_flow(args).handle(report)

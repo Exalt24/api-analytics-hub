@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     terms = Terms(gst_registered=not args.not_gst_registered, min_margin=args.min_margin)
     try:
-        results = shortlist(Path(args.file).read_text(encoding="utf-8"), terms)
+        results = shortlist(Path(args.file).read_text(encoding="utf-8-sig"), terms)
     except (OSError, ValueError) as exc:
         print(f"cannot read the sheet: {exc}", file=sys.stderr)
         return 1

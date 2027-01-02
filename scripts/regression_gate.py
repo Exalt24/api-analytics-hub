@@ -24,8 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--current", required=True)
     args = p.parse_args(argv)
     try:
-        baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-        current = json.loads(Path(args.current).read_text(encoding="utf-8"))
+        baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8-sig"))
+        current = json.loads(Path(args.current).read_text(encoding="utf-8-sig"))
         if not isinstance(baseline, dict) or not isinstance(current, dict):
             raise ValueError("a file is not a JSON object")
     except (OSError, ValueError) as exc:

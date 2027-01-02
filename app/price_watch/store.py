@@ -6,6 +6,7 @@ which opens its own short transactions: the browser work in the middle of a scan
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date
 from typing import Any
 
@@ -16,8 +17,10 @@ from app.db import Database
 from . import proposals
 from .matching import CatalogueItem, CompetitorItem, match_listing
 from .report import Observation, ProductRow, Report, ReviewItem, build_report, render_csv, render_markdown
-from .scraper import PageScraper, ScrapedProduct
+from .scraper import BrowserUnavailable, PageScraper, ScrapedProduct
 from .shipping import RateBand
+
+log = logging.getLogger(__name__)
 
 
 async def add_product(conn: asyncpg.Connection, tenant_id: str, *, sku: str, title: str, price_minor: int, currency: str, floor_minor: int,
@@ -104,9 +107,17 @@ async def scan_tenant(db: Database, tenant_id: str, scraper: PageScraper, day: d
     expected = await _expected_currency(db, tenant_id)
     results = []
     for l in listings:
-        scraped = await scraper.scrape(l["url"], assume_currency=expected)
-        async with db.tenant(tenant_id) as conn:
-            outcome = await record_scan(conn, tenant_id, str(l["id"]), scraped, day)
+        try:
+            scraped = await scraper.scrape(l["url"], assume_currency=expected)
+            async with db.tenant(tenant_id) as conn:
+                outcome = await record_scan(conn, tenant_id, str(l["id"]), scraped, day)
+        except BrowserUnavailable:
+            raise
+        except Exception as exc:  # one page nobody foresaw must not leave the pages after it unread
+            log.warning("price scan of one page failed: %s", type(exc).__name__)
+            scraped = ScrapedProduct(l["url"], None, None, None, None, None, None, "unknown", None, None, ("this page could not be read (%s)" % type(exc).__name__,))
+            async with db.tenant(tenant_id) as conn:
+                outcome = await record_scan(conn, tenant_id, str(l["id"]), scraped, day)
         results.append({"competitor": l["competitor"], "url": l["url"], "price_minor": scraped.price_minor, "currency": scraped.currency,
                         "problems": list(scraped.problems), "match": outcome})
     return results

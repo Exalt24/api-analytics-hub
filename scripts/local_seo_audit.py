@@ -25,7 +25,7 @@ from app.seo.teardown import FetchRefused, fetch  # noqa: E402
 
 
 def read(path: str | None) -> str | None:
-    return Path(path).read_text(encoding="utf-8") if path else None
+    return Path(path).read_text(encoding="utf-8-sig") if path else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--format", choices=("text", "json"), default="text")
     a = p.parse_args(argv)
     try:
-        profile = json.loads(Path(a.profile).read_text(encoding="utf-8"))
+        profile = json.loads(Path(a.profile).read_text(encoding="utf-8-sig"))
         html = read(a.page) if a.page else (fetch(a.url) if a.url else None)
         as_of = datetime.strptime(a.as_of, "%Y-%m-%d").date()
         result = local_audit.audit(profile, html, read(a.citations), read(a.reviews), as_of, read(a.competitor_reviews))

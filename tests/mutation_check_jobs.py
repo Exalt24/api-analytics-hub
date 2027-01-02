@@ -1,7 +1,7 @@
 # LIFESPAN: permanent (the repo's own mutation check for the job pipeline, run by hand)
 """Mutation control for the job pipeline: break each guard one at a time and prove the tests for it turn red.
 
-It works on a COPY of the repository (app, tests, migrations, n8n), made in a temporary folder and deleted at the end, so a killed run leaves nothing weakened in
+It works on a COPY of the repository (app, tests, migrations, n8n, scripts), made in a temporary folder and deleted at the end, so a killed run leaves nothing weakened in
 the real tree. Each mutant is one exact text replacement in one file; the named test files then run in the copy, and the mutant is KILLED when they fail. A mutant
 whose text is not found in the file is an error, not a pass, so a refactor that moves a guard cannot quietly turn this into a check of nothing.
 
@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COPY_DIRS = ("app", "tests", "migrations", "n8n")
+COPY_DIRS = ("app", "tests", "migrations", "n8n", "scripts")
 T_TAILOR, T_FORM, T_PIPE, T_HITL, T_DEDUPE, T_JS, T_NODE = (
     "tests/test_jobs_tailor.py", "tests/test_jobs_formfill.py", "tests/test_jobs_pipeline_db.py", "tests/test_jobs_hitl_db.py", "tests/test_jobs_dedupe.py",
     "tests/test_jobs_vendors_js.py", "node:n8n/jobs/normalize.test.js")
@@ -97,6 +97,18 @@ MUTATIONS = [
     ('paste: a platform key that cannot be sent blamed on the network', 'app/api/platforms.py', 'except UnicodeEncodeError:  # a curly quote or an accented letter', 'except ZeroDivisionError:  # a curly quote or an accented letter', ['tests/test_gap61_db.py'], 'the person would wait for a platform that was never asked'),
     ('paste: a tool key that cannot be sent answered in codec words', 'app/api/automations.py', 'except UnicodeEncodeError:  # before ValueError', 'except ZeroDivisionError:  # before ValueError', ['tests/test_gap61_db.py'], 'codec text on the screen'),
     ('connect: a lone token said to be connected and no more', 'app/api/access.py', 'if way == "token" else "")', 'if False else "")', ['tests/test_shopify_access_db.py'], 'a mistyped token would read as working'),
+    ('price: availability as an object', 'app/price_watch/scraper.py', 't = str(raw).lower()', 't = raw.lower()', ['tests/test_gap62_tools.py'], 'the page cannot be read'),
+    ('price: any words kept as a currency', 'app/price_watch/scraper.py', 'return code if re.fullmatch(r"[A-Z]{3}", code) else None', 'return code or None', ['tests/test_gap62_tools.py'], 'the row does not fit the column and the scan stops'),
+    ('price: one odd page stops the scan', 'app/price_watch/store.py', 'except Exception as exc:  # one page', 'except ZeroDivisionError as exc:  # one page', ['tests/test_gap62_tools.py'], 'the pages after it are never read'),
+    ('price: a missing browser hidden', 'app/price_watch/store.py', '        except BrowserUnavailable:\n            raise\n', '', ['tests/test_gap62_tools.py'], 'every page marked unreadable and no word why'),
+    ('seo: the byte order mark kept', 'app/seo/local_audit.py', 'io.StringIO(csv_text.lstrip("\\ufeff"))', 'io.StringIO(csv_text)', ['tests/test_gap62_tools.py'], 'no reviews on file'),
+    ('seo: slash dates dropped', 'app/seo/local_audit.py', '"%d/%m/%Y" if day_first else "%m/%d/%Y"', '"%Y-%m-%d"', ['tests/test_gap62_tools.py'], 'the newest reviews are not counted'),
+    ('seo: day first read as month first', 'app/seo/local_audit.py', 'int(m.group(1)) > 12', 'False', ['tests/test_gap62_tools.py'], 'dates land in the wrong month'),
+    ('seo: unread rows not said', 'app/seo/local_audit.py', 'if rev.get("unread"):', 'if False:', ['tests/test_gap62_tools.py'], 'rows vanish silently'),
+    ('sheets: shipments refuse cleared rows', 'app/inventory/shipments.py', 'continue  # cells cleared', 'pass  # cells cleared', ['tests/test_gap62_tools.py'], 'the whole file refused'),
+    ('sheets: shortlist refuses cleared rows', 'app/research/shortlist.py', ' if any(str(v or "").strip() for v in row.values())]', ']', ['tests/test_gap62_tools.py'], 'the whole file refused'),
+    ('sheets: affiliate refuses cleared rows', 'app/affiliate/reconcile.py', 'start=2) if any(row.values())]', 'start=2)]', ['tests/test_gap62_tools.py'], 'the whole file refused'),
+    ('sheets: a marked file refused by the audit', 'scripts/local_seo_audit.py', 'profile = json.loads(Path(a.profile).read_text(encoding="utf-8-sig"', 'profile = json.loads(Path(a.profile).read_text(encoding="utf-8"', ['tests/test_gap62_tools.py'], 'the audit cannot run'),
     ('sign: a direction mark in the name', 'app/esign/consent.py', 'return " ".join(pasted(unicodedata.normalize', 'return " ".join((unicodedata.normalize', ['tests/test_gap61_db.py'], 'the signer could never sign'),
     ('workbook: a control character in a title', 'app/inventory/workbook.py', 'value = ILLEGAL_CHARACTERS_RE.sub("", value)', 'value = value', ['tests/test_gap61_db.py'], 'the download answers 500'),
     ('workbook: a title read as a formula', 'app/inventory/workbook.py', 'cell.data_type = "s"', 'pass', ['tests/test_gap61_db.py'], "a store's words would run in the spreadsheet"),

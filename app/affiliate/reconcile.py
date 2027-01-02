@@ -92,10 +92,11 @@ def read_sales(path: Path) -> list[dict[str, str]]:
         if missing:
             raise Unreadable("the sales export is missing the column(s): %s" % ", ".join(missing))
         rows = [{key: (value or "").strip() for key, value in row.items() if key} for row in reader]
-    for number, row in enumerate(rows, start=2):
+    kept = [(number, row) for number, row in enumerate(rows, start=2) if any(row.values())]  # cells cleared in a spreadsheet leave a row of commas
+    for number, row in kept:
         if not row["Shopify Order ID"]:
             raise Unreadable("sales line %d has no Shopify order id" % number)
-    return rows
+    return [row for _, row in kept]
 
 
 def _codes(text: str) -> set[str]:

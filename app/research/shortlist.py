@@ -88,7 +88,7 @@ def shortlist(text: str, terms: Terms = Terms()) -> list[Result]:
     missing = [c for c in REQUIRED if c not in (reader.fieldnames or [])]
     if missing:
         raise ValueError("the sheet has no column: " + ", ".join(missing))
-    results = [assess(row, n, terms) for n, row in enumerate(reader, start=2)]
+    results = [assess(row, n, terms) for n, row in enumerate(reader, start=2) if any(str(v or "").strip() for v in row.values())]  # cleared cells leave a row of commas
     return sorted(results, key=lambda r: (not r.keep, -r.margin, r.product.lower()))
 
 

@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--format", choices=("text", "json"), default="text")
     a = p.parse_args(argv)
     try:
-        html = teardown.fetch(a.url) if a.url else Path(a.file).read_text(encoding="utf-8")
+        html = teardown.fetch(a.url) if a.url else Path(a.file).read_text(encoding="utf-8-sig")
         result = teardown.teardown(html, a.url or a.file)
     except (OSError, teardown.FetchRefused) as e:
         print("cannot run: %s" % e, file=sys.stderr)

@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", help="write the decision as JSON here")
     args = parser.parse_args(argv)
     try:
-        export = spend.read_export(Path(args.export).read_text(encoding="utf-8"))
+        export = spend.read_export(Path(args.export).read_text(encoding="utf-8-sig"))
     except (OSError, spend.ExportError) as exc:
         print("cannot read the export: %s" % exc, file=sys.stderr)
         return 2

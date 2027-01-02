@@ -111,12 +111,16 @@ def nap_from_page(page: Page, source: str = "site") -> Nap:
     return Nap(name, page.address_text[0] if page.address_text else "", page.tel_links[0] if page.tel_links else "", source)
 
 
+def _rows(csv_text: str) -> list[dict[str, str]]:
+    """The rows that hold something, keys in lower case. Excel's "CSV UTF-8" starts with a mark that would otherwise be part of the first column's name."""
+    rows = ({(k or "").strip().lower(): str(v or "").strip() for k, v in r.items()} for r in csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff"))))
+    return [r for r in rows if any(r.values())]
+
+
 def nap_from_citations(csv_text: str) -> list[Nap]:
     """Rows of `source,name,address,phone` (a header row names the columns; extra columns are ignored)."""
-    rows = csv.DictReader(io.StringIO(csv_text))
     out = []
-    for r in rows:
-        r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
+    for r in _rows(csv_text):
         out.append(Nap(r.get("name", ""), r.get("address", ""), r.get("phone", ""), r.get("source") or r.get("site") or r.get("url") or "citation"))
     return out
 
@@ -204,18 +208,29 @@ def nap_report(reference: Nap, others: Sequence[Nap]) -> dict:
 # ------------------------------------------------------------------------------------------------------- review velocity
 
 def parse_reviews(csv_text: str) -> list[tuple[date, float | None]]:
-    """Rows of `date[,rating]` with a header row; dates as yyyy-mm-dd. A row with no readable date is skipped and counted by the caller through len()."""
+    """Rows of `date[,rating]` with a header row; dates as yyyy-mm-dd or with slashes, month first unless the file shows it puts the day first. A row with no
+    readable date is left out here and counted by `unread_reviews`."""
+    rows = _rows(csv_text)
+    raws = [(r.get("date") or r.get("created") or "").split(" ")[0].split("T")[0] for r in rows]
+    day_first = any(m and int(m.group(1)) > 12 for m in (re.match(r"(\d{1,2})/\d{1,2}/\d{4}$", raw) for raw in raws))
     out: list[tuple[date, float | None]] = []
-    for r in csv.DictReader(io.StringIO(csv_text)):
-        r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
-        raw = r.get("date") or r.get("created") or ""
-        try:
-            d = datetime.strptime(raw[:10], "%Y-%m-%d").date()
-        except ValueError:
+    for r, raw in zip(rows, raws):
+        for pattern in ("%Y-%m-%d", "%d/%m/%Y" if day_first else "%m/%d/%Y"):
+            try:
+                d = datetime.strptime(raw, pattern).date()
+                break
+            except ValueError:
+                continue
+        else:
             continue
         rating = r.get("rating") or r.get("stars") or ""
         out.append((d, float(rating) if rating else None))
     return out
+
+
+def unread_reviews(csv_text: str) -> int:
+    """How many rows `parse_reviews` could not date."""
+    return len(_rows(csv_text)) - len(parse_reviews(csv_text))
 
 
 def _count(reviews: Sequence[tuple[date, float | None]], start: date, end: date) -> int:
@@ -275,6 +290,7 @@ def audit(profile: dict, page_html: str | None, citations_csv: str | None, revie
     out: dict[str, Any] = {"business": profile.get("name", ""), "as_of": as_of.isoformat(), "gbp": gbp_completeness(profile), "nap": nap_report(reference, others)}
     if reviews_csv is not None:
         out["reviews"] = review_velocity(parse_reviews(reviews_csv), as_of)
+        out["reviews"]["unread"] = unread_reviews(reviews_csv)
         if competitor_reviews_csv is not None:
             out["reviews"]["against_competitor"] = velocity_gap(out["reviews"], review_velocity(parse_reviews(competitor_reviews_csv), as_of))
     out["fix_first"] = fix_first(out)
@@ -312,5 +328,7 @@ def render(result: dict) -> str:
         lines += ["", "Review velocity: %d in 30 days, %d in 90 (%d in the 90 before), %d in a year; last review %s days ago" % (
             rev["last_30"], rev["last_90"], rev["previous_90"], rev["last_365"], rev["days_since_last"])]
         lines += ["  stars last 90 days: %s, low ratings: %d" % (rev["average_stars_last_90"], rev["low_ratings_last_90"])]
+        if rev.get("unread"):
+            lines += ["  rows left out because their date could not be read: %d" % rev["unread"]]
     lines += ["", "Fix first"] + ["  %d. %s" % (i + 1, t) for i, t in enumerate(result["fix_first"])]
     return "\n".join(lines)

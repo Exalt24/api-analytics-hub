@@ -87,7 +87,7 @@ def main() -> int:
         if renewing:
             reviews.sign_with(renewing)
     helpscout = HelpScoutClient(app_id=env["HELPSCOUT_APP_ID"], app_secret=env["HELPSCOUT_APP_SECRET"])
-    asyncio.run(show(helpscout, reviews, json.loads(args.weights.read_text(encoding="utf-8"))))
+    asyncio.run(show(helpscout, reviews, json.loads(args.weights.read_text(encoding="utf-8-sig"))))
     return 0
 
 

@@ -31,7 +31,7 @@ from app.policy_baseline.report import exit_code, render_json, render_table  # n
 
 def load_tenants(path: str) -> list[dict]:
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise SystemExit("cannot read the tenants file: %s" % exc)
     rows = data.get("tenants") if isinstance(data, dict) else None

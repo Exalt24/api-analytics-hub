@@ -191,6 +191,8 @@ def parse_csv(text: str, as_of: date) -> list[Shipment]:
     out: list[Shipment] = []
     problems: list[str] = []
     for number, row in enumerate(reader, start=2):
+        if not any(str(v or "").strip() for v in row.values()):
+            continue  # cells cleared in a spreadsheet leave a row of commas
         try:
             shipped = _day(row.get("shipped_on", ""), "shipped_on")
             if shipped is None:
