@@ -55,7 +55,8 @@ export function CarrierBox({ label }: { label: string }) {
         <input ref={box} name="carrier" autoComplete="off" maxLength={64} onInput={(e) => setTyped(e.currentTarget.value)} />
       </label>
       {shown ? (
-        <div className="small">
+        // on its own line: beside the box, in a row aligned by its bottom edge, a long list pushed the box down the screen while it was typed in
+        <div className="small under">
           {shown.problem ? <p className="bad">{shown.problem}</p> : null}
           {!shown.problem && shown.total === 0 ? <p className="muted">No carrier has that name.</p> : null}
           {shown.carriers.length > 0 ? (
