@@ -10,6 +10,8 @@ interface Draft {
   owner: string;
   boxes: Record<string, string | boolean>;
   files: string[];
+  /** For a form that changes something held now: what each box showed when it was typed over. */
+  was?: Record<string, string | boolean>;
 }
 
 const PREFIX = "draft:";
@@ -36,10 +38,14 @@ function untouched(box: Box): boolean {
   return box.value === box.defaultValue;
 }
 
+/** What a box shows with nothing typed in it: the value held when the form was drawn. */
+const held = (box: Box): string | boolean =>
+  ticks(box) ? box.defaultChecked : box instanceof HTMLSelectElement ? ([...box.options].find((option) => option.defaultSelected) ?? box.options[0])?.value ?? "" : box.defaultValue;
+
 const UNSAVED = "[data-unsaved]";
 
 /** On a form that changes something held now, words brought back would read as what is in force. It says they are not, with the way to what is. */
-function markUnsaved(form: HTMLFormElement): void {
+function markUnsaved(form: HTMLFormElement, moved: boolean): void {
   if (form.querySelector(UNSAVED)) return;
   const note = document.createElement("p");
   note.className = "muted small";
@@ -53,7 +59,8 @@ function markUnsaved(form: HTMLFormElement): void {
     dropDraft(form);
     focusOn(form.querySelector<HTMLElement>('input:not([type="hidden"]), select, textarea'));
   });
-  note.append("Not saved yet. These boxes show what you had typed. ", back);
+  // someone saved over what this was typed on: saving these words now would undo theirs, which a person has to know before they do it
+  note.append(moved ? "Not saved yet. What is saved has changed since you typed, and saving puts yours over it. " : "Not saved yet. These boxes show what you had typed. ", back);
   form.prepend(note);
 }
 
@@ -64,11 +71,15 @@ export function redraft(form: HTMLFormElement | null | undefined): void {
   const name = form?.dataset.draft;
   if (!form || !name) return;
   const draft: Draft = { owner: owner(), boxes: {}, files: [] };
+  const earlier = form.dataset.edits ? recall(PREFIX + name, isDraft)?.was : undefined;
   for (const box of boxesOf(form)) {
     if (box.type === "file") {
       const file = (box as HTMLInputElement).files?.[0];
       if (file) draft.files.push(file.name);
-    } else if (!untouched(box)) draft.boxes[slot(box)] = ticks(box) ? box.checked : box.value;
+    } else if (!untouched(box)) {
+      draft.boxes[slot(box)] = ticks(box) ? box.checked : box.value;
+      if (form.dataset.edits) (draft.was ??= {})[slot(box)] = earlier?.[slot(box)] ?? held(box);
+    }
   }
   keep(PREFIX + name, draft.files.length || Object.keys(draft.boxes).length ? draft : null);
 }
@@ -122,7 +133,8 @@ export function draft(name: string, lost?: (files: string[]) => void): (form: HT
         if (kept.files?.length) lostFiles.get(name)?.(kept.files);
       }
       const changed = () => boxesOf(form).some((box) => box.type !== "file" && !untouched(box));
-      if (form.dataset.edits && kept && changed()) markUnsaved(form);
+      const moved = () => boxesOf(form).some((box) => kept?.was?.[slot(box)] !== undefined && kept.was[slot(box)] !== held(box));
+      if (form.dataset.edits && kept && changed()) markUnsaved(form, moved());
       const typed = () => {
         redraft(form);
         if (!changed()) clearUnsaved(form);
