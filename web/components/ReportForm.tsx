@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { createUploadUrlAction } from "@/app/reports/actions";
-import { MISSED } from "@/components/Answer";
 import { useOnePress } from "@/components/OnePress";
 import { ExportResult } from "@/components/ExportResult";
 import { useReports } from "@/components/ReportsProvider";
@@ -50,7 +49,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
   });
   const { control, handleSubmit, setValue, getValues, formState } = form;
   const [uploading, setUploading] = useState(false);
-  const one = useOnePress(uploading);
+  const one = useOnePress(busy || uploading);
   const [sent, setSent] = useState("");
   const [uploadProblem, setUploadProblem] = useState("");
   // The file of a failed upload, so it can be sent again without choosing it again.
@@ -317,7 +316,7 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
                   id="includeSummary"
                   checked={state.includeSummary}
                   onCheckedChange={(v) => {
-                    if (busy) return void announce(MISSED);
+                    if (busy && one.turnedAway("summary")) return;
                     field.onChange(v);
                     setIncludeSummary(v);
                   }}
@@ -347,8 +346,10 @@ export function ReportForm({ reportsFrom }: { reportsFrom?: string | null } = {}
               data-focus-target
               aria-disabled={busy || uploading || undefined}
               onClick={(e) => {
-                // the file chooser is not opened while a file is on its way or a report is being made
-                if (busy || uploading) e.preventDefault();
+                // the file chooser is not opened while a file is on its way or a report is being made, and that is said
+                if (free.current) return;
+                e.preventDefault();
+                setUploadProblem("Still busy, so a file cannot be chosen yet. Choose it when this finishes.");
               }}
               onChange={(e) => {
                 const files = [...(e.target.files ?? [])];

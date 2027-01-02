@@ -79,6 +79,15 @@ describe("a press made while another is on its way", () => {
     expect([...host.querySelectorAll(".signing-list > li")][1].textContent).toContain(MISSED);
   });
 
+  it("answers a new signing request pressed while a withdrawal is on its way", async () => {
+    server.signing.mockResolvedValue({ requests: [{ id: "r1", document_name: "Retainer.txt", signer_name: "Ana Reyes", signer_email: "a@example.com", status: "pending", created_at: "2026-12-30T01:00:00Z", expires_at: "2099-01-02T01:00:00Z", client_link: null }] });
+    server.withdrawSigning.mockImplementation(never);
+    await mount(<SigningPanel />);
+    await press("Yes, withdraw it");
+    await send(host.querySelector('input[name="email"]')!.closest("form")!);
+    expect(host.textContent).toContain(MISSED);
+  });
+
   it("answers Sync now for another period while a sync runs, and not the same one", async () => {
     server.syncNow.mockImplementation(never);
     const targets = [{ id: "c1", name: "north.example" }];
