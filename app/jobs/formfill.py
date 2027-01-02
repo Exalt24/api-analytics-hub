@@ -33,6 +33,8 @@ from typing import Any, Awaitable, Callable
 
 from playwright.async_api import Page
 
+from app.words import APOSTROPHES
+
 THRESHOLD = 0.95
 
 ALIASES: dict[str, list[str]] = {
@@ -77,7 +79,7 @@ INVENTORY_JS = Path(__file__).with_name("inventory.js").read_text(encoding="utf-
 
 
 def norm(label: str) -> str:
-    s = re.sub(r"[*:?()\[\]]", " ", label.lower())
+    s = re.sub(r"[*:?()\[\]]", " ", label.translate(APOSTROPHES).lower())
     return re.sub(r"\s+", " ", s).strip()
 
 

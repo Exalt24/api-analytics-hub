@@ -183,7 +183,8 @@ def _day(text: str, name: str) -> date | None:
 
 def parse_csv(text: str, as_of: date) -> list[Shipment]:
     """Read a shipments export. A bad row is refused with its row number, never skipped: a dropped row is a shipment nobody chases."""
-    reader = csv.DictReader(io.StringIO(text))
+    # Excel's "CSV UTF-8" starts with a mark that would otherwise become part of the first column's name
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     missing = [c for c in ("order_ref", "tracking", "carrier", "status", "shipped_on") if c not in (reader.fieldnames or [])]
     if missing:
         raise ValueError("the file has no column named %s" % ", ".join(missing))

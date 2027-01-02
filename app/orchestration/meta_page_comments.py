@@ -34,6 +34,7 @@ from typing import Any, Callable, Iterator, Mapping
 import httpx
 
 from app.connectors.meta_creatives import read_usage_any
+from app.words import APOSTROPHES
 
 from . import http
 from .errors import ApiError, AuthError, OrchestrationError, OutcomeUnknown, RateLimitedError, UnreadableAnswer
@@ -218,7 +219,8 @@ class MetaPageClient:
 # --------------------------------------------------------------------------------------------- the rule layer
 def normalise(text: str) -> str:
     """Casefolded NFKC text with the invisible format characters removed (a zero width space inside a word would otherwise hide it from a keyword) and the spaces collapsed."""
-    text = unicodedata.normalize("NFKC", text or "")
+    # the apostrophe first: NFKC turns the acute accent some keyboards type into a space and a mark
+    text = unicodedata.normalize("NFKC", (text or "").translate(APOSTROPHES))
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
     return re.sub(r"\s+", " ", text.casefold()).strip()
 

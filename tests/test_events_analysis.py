@@ -259,6 +259,18 @@ def test_a_visitor_who_signs_up_later_is_one_person_in_the_funnel():
     assert [s["people"] for s in an.funnel(rows, ["page_view", "signup", "purchase"])] == [1, 1, 1]
 
 
+def test_a_person_who_comes_back_after_the_window_and_buys_has_converted():
+    day = 24 * 60
+    back = [row(0, "p1", "page_view"), row(10 * day, "p1", "page_view"), row(10 * day + 60, "p1", "purchase")]
+    assert [s["people"] for s in an.funnel(back, ["page_view", "purchase"])] == [1, 1]
+    # the furthest a person got in any one window, never steps gathered from two of them
+    split = [row(0, "p2", "page_view"), row(10, "p2", "signup"), row(10 * day, "p2", "page_view"), row(10 * day + 5, "p2", "purchase")]
+    assert [s["people"] for s in an.funnel(split, ["page_view", "signup", "purchase"])] == [1, 1, 0]
+    # one event is one step, even where two steps have the same name
+    once = [row(0, "p3", "page_view")]
+    assert [s["people"] for s in an.funnel(once, ["page_view", "page_view"])] == [1, 0]
+
+
 def test_a_funnel_needs_two_steps_and_an_empty_one_is_all_zero():
     with pytest.raises(ValueError):
         an.funnel([], ["page_view"])

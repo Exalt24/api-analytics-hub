@@ -26,6 +26,7 @@ import asyncio
 import csv
 import json
 import os
+import time
 import sys
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -166,13 +167,40 @@ def write_review(items: list[Item], path: Path) -> None:
             writer.writerow([_safe(c) for c in (item.action, item.kind, item.order, item.affiliate, item.expected, item.goaffpro)] + [""])
 
 
+#: How many times in a row one page is waited for before the run gives up.
+THROTTLE_WAITS = 10
+
+
+def _throttled(response: httpx.Response) -> float | None:
+    """The seconds to wait when Shopify refused for the query budget, or None when it did not."""
+    if response.status_code == 429:
+        after = response.headers.get("Retry-After", "")
+        return min(float(after), 30.0) if after.replace(".", "", 1).isdigit() else 2.0
+    if response.status_code != 200:
+        return None
+    body = response.json()
+    if not any((e.get("extensions") or {}).get("code") == "THROTTLED" for e in body.get("errors") or []):
+        return None
+    cost = (body.get("extensions") or {}).get("cost") or {}
+    status = cost.get("throttleStatus") or {}
+    short = float(cost.get("requestedQueryCost", 0)) - float(status.get("currentlyAvailable", 0))
+    return min(max(short / max(float(status.get("restoreRate", 50)), 1.0), 1.0), 30.0)
+
+
 def fetch_orders(shop: str, token: str, since: str, client: httpx.Client) -> list[dict]:
     url = "https://%s/admin/api/%s/graphql.json" % (shop, API_VERSION)
     orders: list[dict] = []
     after = None
+    waits = 0
     while True:
         response = client.post(url, headers={"X-Shopify-Access-Token": token},
                                json={"query": ORDERS_QUERY, "variables": {"after": after, "q": "created_at:>=%s status:any" % since}})
+        # a busy store answers that the budget for queries is spent: it refills by the second, and the pages already read are kept meanwhile
+        wait = _throttled(response)
+        if wait is not None and waits < THROTTLE_WAITS:
+            waits += 1
+            time.sleep(wait)
+            continue
         response.raise_for_status()
         body = response.json()
         if body.get("errors"):
@@ -182,6 +210,7 @@ def fetch_orders(shop: str, token: str, since: str, client: httpx.Client) -> lis
         if not page["pageInfo"]["hasNextPage"]:
             return orders
         after = page["pageInfo"]["endCursor"]
+        waits = 0
 
 
 def main(argv: list[str] | None = None) -> int:

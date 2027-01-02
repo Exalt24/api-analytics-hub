@@ -437,3 +437,22 @@ test("a full store never throws, and the visitor keeps one id", () => {
   assert.equal(r.client.identify("user-1"), true);
   assert.equal(r.client.id(), r.client.id());
 });
+
+test("two tabs share one queue, so neither writes over what the other is still holding", async () => {
+  const local = store();
+  const a = rig({ storage: local }, ["throw", "throw", "throw"]);
+  const b = rig({ storage: local, randomHex: (bytes) => "b".repeat(bytes * 2 - 2) + String(local.writes % 100).padStart(2, "0") }, ["throw", "throw", "throw"]);
+  a.client.track("purchase", undefined, { valueMinor: 4999, currency: "USD" });
+  await a.client.flush();
+  b.client.track("page_view");
+  const names = () => (JSON.parse(local.getItem("he_q") as string) as Array<{ name: string }>).map((e) => e.name).sort();
+  assert.deepEqual(names(), ["page_view", "purchase"]);
+  // tab A is closed; whoever sends next takes both, and then neither is sent again
+  const later = rig({ storage: local });
+  await later.client.flush();
+  assert.deepEqual(body(later.calls[0]).batch.map((e: { name: string }) => e.name).sort(), ["page_view", "purchase"]);
+  assert.deepEqual(names(), []);
+  await b.client.flush();
+  await later.client.flush();
+  assert.equal(later.calls.length, 1);
+});

@@ -158,7 +158,8 @@ export function createClient(options         ) {
   function loadQueue()       {
     try {
       const raw = local.getItem(K_QUEUE);
-      queue = raw ? (JSON.parse(raw)                 ) : [];
+      const held = raw ? (JSON.parse(raw)           ) : [];
+      queue = Array.isArray(held) ? (held                 ) : [];
     } catch {
       queue = [];
     }
@@ -233,7 +234,10 @@ export function createClient(options         ) {
     return e;
   }
 
+  // Every tab of the site shares the stored queue, so it is read again before each change: a copy loaded earlier would be written over another tab's
+  // events. An id sent twice is kept once by the hub.
   function enqueue(h                       )       {
+    loadQueue();
     queue.push(build(h));
     saveQueue();
     if (queue.length >= flushAt) void flush();
@@ -326,6 +330,7 @@ export function createClient(options         ) {
   // by id and not by count: while a send was out, the front of the queue may have left another way (the page was hidden, the cap trimmed it)
   function done(batch               )       {
     const gone = new Set(batch.map((e) => e.event_id));
+    loadQueue();
     queue = queue.filter((e) => !gone.has(e.event_id));
   }
 
@@ -334,6 +339,7 @@ export function createClient(options         ) {
   function flush()                {
     if (consent !== "granted") return Promise.resolve();
     if (current) return current.then(() => (queue.length && failures === 0 ? flush() : undefined));
+    loadQueue();
     if (!queue.length) return Promise.resolve();
     current = run().finally(() => {
       current = null;
@@ -367,6 +373,7 @@ export function createClient(options         ) {
   // ids again and the hub keeps one copy of each
   function flushOnHide()       {
     if (consent !== "granted" || !options.sendBeacon) return;
+    loadQueue();
     for (let from = 0; from < queue.length; ) {
       const batch = next(from);
       if (!options.sendBeacon(options.endpoint, payload(batch))) break;

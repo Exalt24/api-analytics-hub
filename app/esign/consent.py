@@ -12,6 +12,8 @@ import unicodedata
 
 CURRENT_VERSION = "2026-11-14.1"
 
+from app.words import APOSTROPHES
+
 CONSENT_TEXTS = {
     "2026-11-14.1": (
         "Consent to sign electronically\n"
@@ -43,7 +45,6 @@ def consent_text_sha256(version: str) -> str:
 
 #: The marks a keyboard, a phone or a word processor writes where a name has an apostrophe: curly quotes, the modifier letter and the accents.
 #: They look alike on screen, so a signer could not see why the name was refused.
-APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc\u2032\u00b4\u0060", "'"))
 
 
 def normalise_name(value: str) -> str:

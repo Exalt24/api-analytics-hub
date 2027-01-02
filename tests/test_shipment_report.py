@@ -215,3 +215,12 @@ def test_the_answer_does_not_depend_on_the_input_order():
                 assert s.tracking not in raised
             if s.status in ("Exception", "DeliveryFailure"):
                 assert s.tracking in raised
+
+
+def test_a_file_saved_by_excel_as_csv_utf8_is_read(tmp_path, capsys):
+    import scripts.shipment_report as cli
+    sample = (Path(__file__).resolve().parents[1] / "docs" / "sample-shipments.csv").read_text(encoding="utf-8")
+    marked = tmp_path / "excel.csv"
+    marked.write_text(sample, encoding="utf-8-sig")
+    assert parse_csv("\ufeff" + sample, AS_OF) == parse_csv(sample, AS_OF)
+    assert cli.main([str(marked), "--as-of", "2026-12-13"]) == 0, capsys.readouterr().err

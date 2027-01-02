@@ -309,3 +309,9 @@ def test_a_persons_yes_ticks_a_required_box_and_their_no_leaves_it(resume):
         assert declined.state == "waiting_review" and ats.submissions == [] and "unticked" in declined.reviews[0].reason
         agreed = drive(ats.url + "/gh/jobs/5", kb_with(resume_file=resume, **{key: "I agree"}), submit=True)
         assert agreed.state == "submitted" and len(ats.submissions) == 1, agreed
+
+
+def test_a_refusal_typed_with_a_phones_apostrophe_is_still_a_refusal():
+    box = formfill.Field("Do you agree to the terms?", "#t", kind="checkbox", required=True)
+    got = formfill.match_field(box, {"answer." + formfill.slug(box.label): "I don\u2019t agree"})
+    assert got.value is None and "your answer is no" in got.reason, got
