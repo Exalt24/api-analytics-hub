@@ -192,6 +192,7 @@ export type ShipmentRow = {
   updated_at: string;
 };
 /** `was`: the number the screen showed when a followed order is edited. */
+export type Carrier = { code: number; name: string; country: string };
 export type NewShipment = { order_id: string; tracking_number: string; email?: string; carrier?: number; was?: string };
 export type ReceiptRow = {
   id: string;
@@ -548,6 +549,7 @@ export const api = {
   connectTool: (tool: string, fields: Record<string, string>) => request<{ account: string }>(`/api/tools/${tool}`, { method: "POST", body: JSON.stringify({ fields }) }),
   disconnectTool: (tool: string) => request<{ disconnected: string }>(`/api/tools/${tool}/disconnect`, { method: "POST" }),
   shipments: (find?: string) => request<{ shipments: ShipmentRow[]; older?: boolean }>(find ? `/api/shipments?find=${encodeURIComponent(find)}` : "/api/shipments"),
+  carriers: (find: string) => request<{ carriers: Carrier[]; total: number }>(`/api/shipments/carriers?find=${encodeURIComponent(find)}`),
   addShipment: (body: NewShipment) => request<{ order_id?: string; status: string; note?: string | null }>("/api/shipments", { method: "POST", body: JSON.stringify(body) }),
   removeShipment: (order_id: string) => request<{ removed: string }>("/api/shipments/remove", { method: "POST", body: JSON.stringify({ order_id }) }),
   receipts: (find?: string) => request<{ receipts: ReceiptRow[]; skipped: SkippedFile[]; older?: boolean }>(find ? `/api/receipts?find=${encodeURIComponent(find)}` : "/api/receipts"),

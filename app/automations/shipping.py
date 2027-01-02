@@ -64,7 +64,7 @@ class Stale(RuntimeError):
 
 #: What 17TRACK's refusal of a number means to the person who can fix it, by its class (app/orchestration/track17.py).
 _PROBLEMS = {
-    "needs_carrier": ("carrier", "17TRACK cannot tell which carrier this is. Add its carrier code on this order."),
+    "needs_carrier": ("carrier", "17TRACK cannot tell which carrier this is. Add its carrier code on this order: type the carrier's name in the code box and pick it."),
     "invalid_number": ("number", "17TRACK says this is not a tracking number. Correct it on this order."),
     "needs_extra_field": ("field", "17TRACK needs one more detail for this carrier: %s"),
 }

@@ -235,7 +235,7 @@ def test_an_edit_made_on_an_old_screen_does_not_undo_a_newer_number(world, conne
 
 def test_a_carrier_17track_cannot_tell_is_asked_for_and_then_taken(world, connected):
     first = follow(world, "4002", "CARRIER12345").json()
-    assert first["status"] == "needs_fix" and first["note"] == "17TRACK cannot tell which carrier this is. Add its carrier code on this order.", first
+    assert first["status"] == "needs_fix" and first["note"] == "17TRACK cannot tell which carrier this is. Add its carrier code on this order: type the carrier's name in the code box and pick it.", first
     assert rows(world)["4002"]["needs"] == "carrier"
     second = follow(world, "4002", "CARRIER12345", carrier=3011)
     assert second.json()["status"] == "tracking", second.text

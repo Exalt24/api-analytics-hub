@@ -155,8 +155,8 @@ describe("the sections of Operations", () => {
 describe("a name beside what is typed", () => {
   it("every box of a shipment's edit form says which order it is for", () => {
     const form = readFileSync(join(__dirname, "..", "components", "operations", "ShipmentsSection.tsx"), "utf8");
-    const labels = [...form.slice(form.indexOf("aria-label={`Edit order"), form.indexOf("Remove order")).matchAll(/<label className="field">\s*([^\n]+)/g)].map((m) => m[1]);
+    const labels = [...form.slice(form.indexOf("aria-label={`Edit order"), form.indexOf("Remove order")).matchAll(/<label className="field">\s*([^\n]+)|<CarrierBox label=\{`([^`]+)`\}/g)].map((m) => m[1] ?? m[2]);
     expect(labels).toHaveLength(3);
-    for (const label of labels) expect(label).toContain("for order {s.order_id}");
+    for (const label of labels) expect(label).toMatch(/for order \$?\{s\.order_id\}/);
   });
 });

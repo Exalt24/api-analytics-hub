@@ -25,6 +25,7 @@ from app.automations import ads, comments, disputes, receipts, shipping, tools
 from app.automations.words import passing, why
 from app.connectors.base import ConnectorError
 from app.crypto import CryptoError
+from app.orchestration import carriers
 from app.orchestration.clickup import ClickUpWebhookReceiver
 from app.orchestration.dropbox import DropboxWebhookReceiver
 from app.orchestration.errors import AuthError, OrchestrationError, OutcomeUnknown
@@ -172,6 +173,16 @@ async def add_shipment(body: NewShipment, request: Request, principal: Principal
     except shipping.Busy:
         # what was typed is already kept, so this is not a refusal: the run that holds the order sends it
         return {"order_id": order_id, "status": "pending", "note": shipping.WAITS}
+
+
+@router.get("/api/shipments/carriers")
+async def find_carriers(find: str = Query(min_length=2, max_length=64), principal: Principal = Depends(requires("read:work"))):
+    """The carrier codes whose carrier's name holds what was typed (app/orchestration/carriers.py)."""
+    try:
+        matches, total = await carriers.search(find)
+    except carriers.Unreadable:
+        raise HTTPException(503, "17TRACK's carrier list could not be read. Try again, or look the code up on 17track.net.") from None
+    return {"carriers": matches, "total": total}
 
 
 class FollowedOrder(Body):

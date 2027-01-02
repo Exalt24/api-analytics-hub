@@ -5,6 +5,7 @@ import { api, ApiError, type NewShipment, type ShipmentRow } from "@/lib/api";
 import { emptier } from "@/lib/boxes";
 import { plural } from "@/lib/messages";
 import { changed, useChangedElsewhere } from "@/lib/changed";
+import { CarrierBox } from "./CarrierBox";
 import { Finder, Said, useChange, useFound, type Change } from "./shared";
 import { WideTable } from "@/components/WideTable";
 import { draft, editDraft } from "@/lib/drafts";
@@ -33,7 +34,7 @@ function typed(form: HTMLFormElement, order_id: string): NewShipment {
   const carrier = value("carrier");
   if (!order_id) throw new ApiError(422, tracking_number ? "Give the order number." : "Give the order number and the tracking number.");
   if (!tracking_number) throw new ApiError(422, "Give the tracking number.");
-  if (carrier && (!/^[1-9]\d{0,9}$/.test(carrier) || Number(carrier) > CARRIER_MAX)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list.", ["carrier"]);
+  if (carrier && (!/^[1-9]\d{0,9}$/.test(carrier) || Number(carrier) > CARRIER_MAX)) throw new ApiError(422, "A carrier code is a number, from the 17TRACK carrier list. Type the carrier's name and pick it under the box.", ["carrier"]);
   return { order_id, tracking_number, ...(email ? { email } : {}), ...(carrier ? { carrier: Number(carrier) } : {}) };
 }
 
@@ -100,10 +101,7 @@ function Row({ shipment: s, canRun, change, reload }: { shipment: ShipmentRow; c
                 New customer email for order {s.order_id} (empty keeps it)
                 <input name="email" type="email" autoComplete="off" maxLength={254} />
               </label>
-              <label className="field">
-                Carrier code for order {s.order_id} (only if asked)
-                <input name="carrier" inputMode="numeric" autoComplete="off" maxLength={10} />
-              </label>
+              <CarrierBox label={`Carrier code for order ${s.order_id} (only if asked; type a name to find it)`} />
               <button type="submit" className="primary">
                 Save
               </button>
@@ -170,10 +168,7 @@ export function ShipmentsSection({ canRun }: { canRun: boolean }) {
             Customer email (optional)
             <input name="email" type="email" autoComplete="off" maxLength={254} />
           </label>
-          <label className="field">
-            Carrier code (optional)
-            <input name="carrier" inputMode="numeric" autoComplete="off" maxLength={10} />
-          </label>
+          <CarrierBox label="Carrier code (optional; type a name to find it)" />
           <button type="submit" className="primary" aria-disabled={change.doing !== "" || undefined}>
             Follow order
           </button>
